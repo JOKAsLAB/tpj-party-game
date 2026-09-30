@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Pessoal de cada um (o CLAUDE.md é partilhado e vai no git)
+CLAUDE.local.md
+.claude/settings.local.json
+ESTADO.md
+uso_de_ia.md
+
+# Editor e sistema
+.vscode/
+Thumbs.db
+.DS_Store

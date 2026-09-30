@@ -1,0 +1,150 @@
+# Party game 2D: desenho
+
+Resumo: party game 2D em PyGame com três minijogos de arena vista de cima (hóquei, pinta a arena,
+petanca), todos jogáveis contra outro PC na rede ou contra a IA. Partilham a física e os controlos e,
+entre eles, cobrem a matéria lecionada toda. A escolha está nos ADR 0001 e 0002, em `decisoes/`.
+
+## A ideia
+
+Ao estilo do Buzz! Junior: uma partida é uma sequência de minijogos com pontuação acumulada e pódio
+no fim. Cada minijogo joga-se contra outro PC na rede ou contra a IA; não há dois jogadores no mesmo
+PC. Controlo por teclado. O tema é livre e o código é escrito por IA, como o docente pediu; na
+defesa avaliam-se os tópicos e as decisões (ver `CLAUDE.md` e `defesa/`).
+
+## O que os três partilham
+
+- Vista de cima, arena fechada, câmara fixa.
+- A física do motor: corpos circulares com atrito e impulsos (hóquei e petanca) e voo em arco com
+  sombra no chão (Pinta e petanca).
+- Controlos: mover e apontar nos três; carregar a força enquanto a tecla está premida na Pinta e na
+  petanca.
+- Modo em rede e modo contra a IA em todos, com a mesma arquitetura: o anfitrião simula, o estado
+  segue por UDP e o controlo por TCP; a IA entra como mais um controlador.
+
+## 1. Hóquei no gelo (tempo real, UDP)
+
+Vista de cima. Cada jogador tem um taco (retângulo que roda para apontar) e defende uma baliza. O
+disco é muito rápido. A meio da pista há barras rodadas e uma peça em forma de L. Aparecem
+power-ups no gelo.
+
+| Matéria | Como entra |
+|---|---|
+| P6 p.2, leis de Newton | inércia e atrito do disco; massas diferentes no impulso taco-disco; ação-reação no choque |
+| P6 pp.9–10, narrow phase | disco contra taco e barras: ponto do polígono mais próximo do centro, normal e penetração |
+| P6 pp.13–15, SAT | taco contra barras, ambos retângulos rodados: teste pelas normais das arestas |
+| P6 pp.10–12, convexo/côncavo, hull, decomposição | a peça em L é côncava: o convex hull (quickhull) serve de teste rápido e a decomposição em dois retângulos de teste exato |
+| P6 pp.17–18, deteção contínua | à velocidade máxima o disco atravessa uma barra num frame (tunneling); calcula-se o time of impact |
+| P4 p.27, Bytecode | cada power-up é um programa pequeno em dados, corrido por uma VM de pilha |
+| P4 pp.30–31, Type Object | tipos de obstáculo e de power-up definidos em JSON |
+| P5 e P10, FSM e NPC | IA com Defender, Atacar e Recuperar; prevê a trajetória do disco simulando a física para a frente |
+| P5 p.8, Moore/Mealy | o sprite da IA depende só do estado (Moore); o som sai na transição (Mealy) |
+
+É o primeiro minijogo: obriga a montar o motor, e a matéria (P4 a P6) é a das próximas aulas.
+
+## 2. Pinta a arena (tempo real, UDP)
+
+Vista de cima. Cada jogador dispara bolas de tinta que voam em arco e pintam o chão onde caem; quanto
+mais tempo carrega o disparo, mais longe vão. Ao fim de 60 s ganha quem tem mais área pintada. Há centenas de bolas e salpicos no ar ao mesmo tempo. As
+paredes e os obstáculos da arena são gerados a partir de uma semente.
+
+| Matéria | Como entra |
+|---|---|
+| Ficha, balística e gravidade | cada bola tem altura z com z'' = −g; a sombra no chão mostra onde vai cair |
+| P6 pp.4–8, broad phase, AABB | testar todos os pares é O(n²); grelha uniforme com AABB. Medir antes e depois e pôr os números no README |
+| P9 pp.7–8, ECS e data oriented design | as gotas são arrays de posições e velocidades processados por sistemas, em vez de um `Sprite` por gota. Comparar com a versão de sprites, com números |
+| P4 pp.8–11, Flyweight | a grelha do chão guarda referências para um objeto de tinta por cor |
+| P4 pp.15–17, Prototype | os tipos de disparo (normal, rápido, largo) são protótipos clonados |
+| P10, PCG | a arena sai de uma semente; pela rede só segue a semente |
+| P10 p.13, A* | a IA vai à zona por pintar mais próxima por A* na grelha |
+| P8 p.20 e p.7, diferenças e MTU | só as casas que mudaram de cor seguem pela rede, em pacotes abaixo dos 1500 bytes |
+
+## 3. Petanca (por turnos, TCP)
+
+Vista de cima, num campo de terra com pedras. Cada jogador tem três bolas e lança-as à vez, em arco,
+para ficarem o mais perto possível do bolim. Depois de cair, a bola rola com atrito e choca com as
+outras. No fim da ronda, pontua quem tem bolas mais perto do bolim do que a melhor do adversário.
+
+| Matéria | Como entra |
+|---|---|
+| P6 p.16, GJK | bola contra as pedras do campo, que são polígonos convexos irregulares. O hóquei usa SAT; o README compara os dois com medições |
+| P10 pp.10–11, árvore de jogo e MINIMAX | cada jogada é um ponto-alvo numa grelha à volta do bolim; fácil e médio diferem na profundidade |
+| P10 p.10, avaliação | a pontuação que a ronda daria se acabasse agora |
+| P10 p.12 e p.15, MCTS e Monte Carlo | nível difícil: rollouts com lançamentos ao acaso até acabarem as bolas; comparar com o MINIMAX em jogos IA contra IA, taxa de vitórias no README |
+| P10 p.14, redes neuronais | uma rede pequena aprende, com lançamentos simulados, que direção e força põem a bola num ponto. A procura escolhe onde pôr a bola e a rede diz como lá chegar. Escrita à mão, sem numpy, salvo se as medições disserem o contrário |
+| P10 p.9, agente que resolve problemas | README: estado, operadores, função sucessora e custo, aplicados a este jogo |
+| P4 p.7, undo | contra a IA, desfazer o último lançamento |
+
+Cada nó da procura corre uma simulação física, por isso a IA é cara: a profundidade e o número de
+iterações saem de medições. O corte alpha-beta está fora dos slides; se entrar, o README
+apresenta-o como extensão.
+
+## Motor (comum aos três)
+
+| Peça | Matéria | O que faz |
+|---|---|---|
+| Fluxo da partida | P5 (5-tuplo, DFA), P4 State | Menu → Procurar parceiro → Lobby → Minijogo → Resultados → … → Pódio; δ é a tabela (estado, evento) → estado |
+| Controladores | P4 Command | teclado, IA e rede produzem os mesmos comandos; o minijogo não sabe de onde vêm |
+| Game loop | P4 Game Loop, Update Method, Double Buffer; PyGame 101 | passo fixo com acumulador, para a física (e a deteção contínua) não depender dos FPS; `Group.update`; `display.flip` |
+| Física | P6, ficha | um só módulo: corpos circulares com atrito e impulsos, voo em arco com sombra; usado pelos três minijogos |
+| Base dos minijogos | P4 Subclass Sandbox | `Minigame` com operações dadas (`_award_points`, `_spawn`, `_play_sound`, `_timer`); cada minijogo implementa `setup`, `update` e `draw` |
+| Entidades | P4 Component, P9 actor | entidades feitas de componentes; o ECS fica só para as gotas da Pinta |
+| Eventos | P7, P4 Observer e Event Queue | eventos PyGame para golo e fim de ronda; a thread de rede mete mensagens num `queue.Queue` e o loop converte-as em eventos |
+| Serviços | P4 Service Locator, P9 pp.5–6 | áudio e rede por locator, com `NullAudio` para testes; nenhum Singleton, e o README explica porquê |
+| UI | P9 p.16, scene graph | menus, HUD e pódio como árvore de nós com posições relativas ao pai |
+| Códigos no menu | P5, NDFA | vários códigos de teclas com prefixos comuns, reconhecidos por um NDFA simulado com um conjunto de estados; desbloqueiam cores de tinta |
+
+## Aspeto
+
+A arte não é avaliada e o esforço vai para o código (ADR 0003). O que colide desenha-se por código, a
+partir das formas da física; o que não colide pode ser imagem.
+
+| O quê | Como | Matéria ou razão |
+|---|---|---|
+| Disco, tacos, barras, peça em L, bolas, bolim, pedras, obstáculos, grelha do chão pintado | desenhados por código a partir das formas da física | o que se vê é a hitbox; acompanha o JSON do Type Object e a semente |
+| Modo de debug | uma tecla mostra hitboxes, normais, a grelha da broad phase, o caminho do A* e os alvos do MCTS | sai da mesma geometria; serve o desenvolvimento e a defesa |
+| Texturas do gelo e da terra, salpicos de tinta, fundos do menu e do pódio, avatares | imagens geradas por IA ou de pacotes CC0, carregadas com `convert_alpha`; os salpicos são efeito, a área que conta é a da grelha | PyGame 101 pp.6–7: sprites; ficha: transparência |
+| Faíscas nos choques, tinta a rebentar quando a bola cai | sprite sheets desenhadas por um script que grava o PNG, animadas por tempo | ficha: animação; a IA de imagem não garante frames coerentes |
+| Som | um efeito por ação, feito num gerador do tipo sfxr | PyGame 101 p.14 e ficha: som; Definition of Done |
+| Paleta | poucas cores fixas, incluindo as de tinta desbloqueáveis; a cor de cada jogador em tudo o que é dele (taco, tinta, bolas) | formas e imagens a condizer |
+| Game feel | contorno e sombra em tudo; tremor de ecrã no golo, partículas nos choques, flash no impacto, bolas que achatam ao cair | Definition of Done: feedback visual e sonoro em todas as ações |
+
+A física não conhece imagens: o MCTS simula sem desenhar e o cliente só desenha o estado que recebe.
+As formas, a paleta e o modo de debug entram com o motor; imagens, som e game feel entram depois de
+os três minijogos jogarem. Imagens e sons gerados por IA ficam no `uso_de_ia.md` de quem os gerou e
+nos créditos do README.
+
+## Rede
+
+| Matéria | Onde |
+|---|---|
+| P8 pp.4, 13, 18–19: multicast, classe D, TTL | o anfitrião anuncia-se por multicast; ninguém escreve IPs |
+| P8 pp.14–17: sockets, TCP, estados | lobby, resultados e os lançamentos da petanca |
+| P8 pp.11 e 20: UDP | estado dos três minijogos (na petanca, enquanto as bolas voam e rolam) |
+| P8 p.20: protocolo binário | mensagens com `struct` em vez de texto |
+
+Proposta de autoridade: o PC que cria a sala é o anfitrião e corre a simulação. O outro envia
+comandos e recebe o estado. Assim há uma só versão da verdade sobre golos, área pintada e bolas
+mais perto do bolim.
+
+Factos verificados:
+- O `mc_client.py` do docente não corre no Windows: `bind` ao endereço do grupo dá WinError 10049;
+  com `bind(('', porta))` funciona (testado a 2026-09-28).
+- O servidor TCP da P8 p.16 não tem `bind` nem `listen` e está em Python 2.
+- Os dois PCs são os nossos. Ainda não se testou se a rede que usarmos deixa passar
+  ligações diretas e multicast; testa-se primeiro. Plano B: hotspot ou cabo, e o anfitrião aceita
+  um IP escrito à mão.
+
+## Fora do código
+
+| Tópico | Onde fica | Porquê |
+|---|---|---|
+| P2, limitações do hardware | README | contexto, não mecânica |
+| P3, coesão, acoplamento, herança | todo o código; README com diagrama | é critério de qualidade, não feature |
+| P9, subsistemas de um engine | README: que módulo faz de rendering, física, som, IA e rede | |
+| P11, engines e bibliotecas | README: porquê PyGame/SDL | |
+| P8 p.21, previsão no cliente | não entra | é tema de investigação dos slides, não matéria |
+| Ficha, vídeo | não entra | só se o docente o exigir |
+
+## Ordem de trabalho
+
+Marcos, datas, tarefas e o que se corta se o tempo apertar estão no `ROADMAP.md`.
