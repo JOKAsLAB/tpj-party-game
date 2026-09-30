@@ -1,0 +1,82 @@
+<!-- Regras comuns para o Claude Code dos dois membros do grupo. Vai no git: o que mudar aqui chega aos dois com git pull, por isso muda-se por PR, como o código. Preferências pessoais ficam no CLAUDE.local.md de cada um, que o git ignora. Os comentários HTML não chegam ao modelo. -->
+
+# Party game (TPJ)
+
+@ROADMAP.md
+
+## Enquadramento
+
+- Cadeira: Tópicos de Programação para Jogos (TPJ), Mestrado em Desenvolvimento de Jogos Digitais, Universidade de Aveiro, 2026/27. O projeto vale 50% da nota; os outros 50% são um teste escrito.
+- Grupo: dois alunos, com os nomes no `README.md`. O trabalho divide-se por tarefas, sem as atribuir a ninguém. Os commits ficam com o nome de quem os fez.
+- Entrega: 21 dez 2026.
+- Defesa: oral. Os dois explicam o projeto todo: os tópicos da matéria e as decisões, não a sintaxe.
+- Regime de IA: vibe coding. O docente pediu em aula que o código seja escrito por IA (não há registo escrito disto). O Claude escreve o código; os alunos têm de o perceber e defender.
+- A arte não é avaliada (dito em aula). O esforço vai para o código e para a matéria.
+
+## Identidade
+
+- Conceito: party game 2D em rede, ao estilo do Buzz! Junior, com três minijogos de arena vista de cima (hóquei, Pinta a arena, petanca), jogados contra outro PC ou contra a IA.
+- Pilares: a matéria lecionada toda, sem repetir tópicos; rede e IA em todos os minijogos, com o mesmo código de jogo; minijogos coerentes entre si (vista, física e controlos partilhados).
+
+## Stack
+
+- Python 3.14 e pygame-ce 2.5.8 (`requirements.txt`). O pacote é `pygame-ce`: `pip install pygame` instala outra biblioteca. No código importa-se na mesma com `import pygame`.
+- Ambiente: `python -m venv .venv`, ativar, `pip install -r requirements.txt`.
+- Testes: `unittest` da biblioteca padrão; o comando fica definido com o motor (M1).
+- Smoke test: arrancar com `SDL_VIDEODRIVER=dummy` e correr alguns segundos de cada minijogo; o comando fica definido no M1.
+- Repositório: GitHub, privado, os dois com acesso. Fora do git: `.venv/`, `CLAUDE.local.md`, `ESTADO.md`, `uso_de_ia.md`.
+- Não ler: `.venv/`, `__pycache__/`.
+
+## Mapa
+
+- `design.md`: o jogo, os três minijogos, o motor, a rede e onde entra cada tópico da matéria, com as páginas dos slides.
+- `ROADMAP.md`: marcos, datas e tarefas.
+- `decisoes/`: ADRs, uma decisão por ficheiro.
+- `defesa/`: a matéria da cadeira explicada tal como está no nosso código. É o material de estudo para a defesa.
+- `README.md`: a montra do projeto (o que é, como correr, arquitetura, medições, créditos).
+
+## Arquitetura
+
+- Ver `design.md`, secções "Motor" e "Rede". O PC que cria a sala é o anfitrião e corre a simulação (por confirmar antes do M2).
+
+## Regras de código
+
+- Código, nomes, commits e branches em inglês; documentação em português.
+- Type hints em todas as funções, métodos e atributos.
+- Sem números mágicos: constantes com nome, ou dados em JSON quando são tipos de objeto (Type Object).
+- Regras de jogo, física e IA em Python puro, sem pygame, e com testes. O pygame fica no desenho, no input e no som.
+- A física corre em passo fixo; o desenho lê o estado e nunca o altera.
+- Sem Singletons: os serviços (áudio, rede) chegam pelo Service Locator.
+- Nos caminhos quentes não se criam objetos a cada frame (as gotas da Pinta vivem em arrays).
+- Otimizar só com medição antes e depois; os números vão para `defesa/` e para o README.
+- A docstring da classe ou função que implementa um padrão ou algoritmo da matéria diz qual é e de que aula vem (ex.: `Command (P4).`), para se chegar do tópico ao código com uma pesquisa.
+- Sem código morto, comentado ou `print` de debug.
+- Bug: primeiro um teste que falha, depois a correção. Nunca desativar nem enfraquecer testes.
+
+## Fluxo de trabalho
+
+- Antes de começar: `git pull` e ver no `ROADMAP.md` o que falta.
+- Uma tarefa por branch (`feat/…`, `fix/…`, `docs/…`) e PR para `main`, lido pelos dois antes do merge. A `main` corre sempre.
+- Commits em Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`, `test:`, `docs:`).
+- A descrição do PR diz o que muda, porquê e que tópicos da matéria cobre.
+- Decisões que afetam o projeto ou a defesa ficam num ADR em `decisoes/`, com até 15 linhas: contexto, opções, decisão, consequências, data, quem decidiu e o que veio da IA.
+- Imagens e sons de terceiros ou gerados por IA: fonte e licença na secção Créditos do README.
+- Cada um regista o seu uso de IA num `uso_de_ia.md` seu, fora do git; é a base da declaração de uso de IA.
+
+## Explicar para a defesa
+
+`defesa/` tem um ficheiro por aula da matéria e um índice (`defesa/README.md`) que liga cada tópico ao código. Para cada tópico:
+
+1. O conceito, explicado de raiz, com a página do slide e, quando ajuda, um exemplo pequeno em Python testado.
+2. Onde está no nosso código (ficheiro, classe, função) e um excerto curto das linhas que importam.
+3. Porquê assim, e a alternativa que ficou de lado.
+4. Números, quando há medições.
+5. Perguntas que o júri pode fazer, com a resposta.
+
+Explicação completa e com código; um resumo dos slides não chega. O que não vem dos slides diz-se.
+
+## No fim de cada tarefa
+
+- O ficheiro do tópico em `defesa/` é atualizado no mesmo PR que muda o código, excertos incluídos.
+- O Claude diz que ficheiros tocou, como testar, e os 2 ou 3 pontos que os dois têm de saber explicar.
+- A tarefa fica marcada no `ROADMAP.md`.
