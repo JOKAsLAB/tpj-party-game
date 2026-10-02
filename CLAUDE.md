@@ -15,7 +15,7 @@
 
 ## Identidade
 
-- Conceito: party game 2D em rede, ao estilo do Buzz! Junior, com três minijogos de arena vista de cima (hóquei, Pinta a arena, petanca), jogados contra outro PC ou contra a IA.
+- Conceito: três minijogos 2D de arena vista de cima (hóquei, Pinta a arena, petanca) para dois jogadores, como os jogos de dois de telemóvel: escolhe-se o minijogo e o modo (em rede ou contra a IA), joga-se, e no fim há revanche ou sair (ADR 0005).
 - Pilares: a matéria lecionada toda, sem repetir tópicos; rede e IA em todos os minijogos, com o mesmo código de jogo; minijogos coerentes entre si (vista, física e controlos partilhados).
 
 ## Stack

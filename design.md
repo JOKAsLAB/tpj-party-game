@@ -2,13 +2,14 @@
 
 Resumo: party game 2D em PyGame com três minijogos de arena vista de cima (hóquei, pinta a arena,
 petanca), todos jogáveis contra outro PC na rede ou contra a IA. Partilham a física e os controlos e,
-entre eles, cobrem a matéria lecionada toda. A escolha está nos ADR 0001 e 0002, em `decisoes/`.
+entre eles, cobrem a matéria lecionada toda. A escolha dos minijogos está nos ADR 0001 e 0002 e a
+estrutura do jogo no ADR 0005, em `decisoes/`.
 
 ## A ideia
 
-Ao estilo do Buzz! Junior: uma partida é uma sequência de minijogos com pontuação acumulada e pódio
-no fim. Cada minijogo joga-se contra outro PC na rede ou contra a IA; não há dois jogadores no mesmo
-PC. Controlo por teclado. O tema é livre e o código é escrito por IA, como o docente pediu; na
+Como os jogos de dois jogadores de telemóvel: escolhe-se o minijogo, escolhe-se o modo (em rede,
+contra outro PC, ou contra a IA) e joga-se; no fim há revanche ou sair. Não há dois jogadores no
+mesmo PC. Controlo por teclado. O tema é livre e o código é escrito por IA, como o docente pediu; na
 defesa avaliam-se os tópicos e as decisões (ver `CLAUDE.md` e `defesa/`).
 
 ## O que os três partilham
@@ -25,7 +26,7 @@ defesa avaliam-se os tópicos e as decisões (ver `CLAUDE.md` e `defesa/`).
 
 Vista de cima. Cada jogador tem um taco (retângulo que roda para apontar) e defende uma baliza. O
 disco é muito rápido. A meio da pista há barras rodadas e uma peça em forma de L. Aparecem
-power-ups no gelo.
+power-ups no gelo. Ganha quem marcar primeiro 5 golos.
 
 | Matéria | Como entra |
 |---|---|
@@ -63,6 +64,7 @@ paredes e os obstáculos da arena são gerados a partir de uma semente.
 Vista de cima, num campo de terra com pedras. Cada jogador tem três bolas e lança-as à vez, em arco,
 para ficarem o mais perto possível do bolim. Depois de cair, a bola rola com atrito e choca com as
 outras. No fim da ronda, pontua quem tem bolas mais perto do bolim do que a melhor do adversário.
+Ganha quem chegar primeiro a 5 pontos.
 
 | Matéria | Como entra |
 |---|---|
@@ -82,7 +84,7 @@ apresenta-o como extensão.
 
 | Peça | Matéria | O que faz |
 |---|---|---|
-| Fluxo da partida | P5 (5-tuplo, DFA), P4 State | Menu → Procurar parceiro → Lobby → Minijogo → Resultados → … → Pódio; δ é a tabela (estado, evento) → estado |
+| Fluxo do jogo | P5 (5-tuplo, DFA), P4 State | Menu → Escolher minijogo → Modo → (em rede: Criar ou Procurar sala → Lobby) → Minijogo → Fim → Revanche (volta ao Minijogo) ou Sair (volta ao Menu); em rede, a revanche espera pelo sim dos dois. δ é a tabela (estado, evento) → estado |
 | Controladores | P4 Command | teclado, IA e rede produzem os mesmos comandos; o minijogo não sabe de onde vêm |
 | Game loop | P4 Game Loop, Update Method, Double Buffer; PyGame 101 | passo fixo com acumulador, para a física (e a deteção contínua) não depender dos FPS; `Group.update`; `display.flip` |
 | Física | P6, ficha | um só módulo: corpos circulares com atrito e impulsos, voo em arco com sombra; usado pelos três minijogos |
@@ -90,7 +92,7 @@ apresenta-o como extensão.
 | Entidades | P4 Component, P9 actor | entidades feitas de componentes; o ECS fica só para as gotas da Pinta |
 | Eventos | P7, P4 Observer e Event Queue | eventos PyGame para golo e fim de ronda; a thread de rede mete mensagens num `queue.Queue` e o loop converte-as em eventos |
 | Serviços | P4 Service Locator, P9 pp.5–6 | áudio e rede por locator, com `NullAudio` para testes; nenhum Singleton, e o README explica porquê |
-| UI | P9 p.16, scene graph | menus, HUD e pódio como árvore de nós com posições relativas ao pai |
+| UI | P9 p.16, scene graph | menus, HUD e ecrã de fim como árvore de nós com posições relativas ao pai |
 | Códigos no menu | P5, NDFA | vários códigos de teclas com prefixos comuns, reconhecidos por um NDFA simulado com um conjunto de estados; desbloqueiam cores de tinta |
 
 ## Aspeto
@@ -102,7 +104,7 @@ partir das formas da física; o que não colide pode ser imagem.
 |---|---|---|
 | Disco, tacos, barras, peça em L, bolas, bolim, pedras, obstáculos, grelha do chão pintado | desenhados por código a partir das formas da física | o que se vê é a hitbox; acompanha o JSON do Type Object e a semente |
 | Modo de debug | uma tecla mostra hitboxes, normais, a grelha da broad phase, o caminho do A* e os alvos do MCTS | sai da mesma geometria; serve o desenvolvimento e a defesa |
-| Texturas do gelo e da terra, salpicos de tinta, fundos do menu e do pódio, avatares | imagens geradas por IA ou de pacotes CC0, carregadas com `convert_alpha`; os salpicos são efeito, a área que conta é a da grelha | PyGame 101 pp.6–7: sprites; ficha: transparência |
+| Texturas do gelo e da terra, salpicos de tinta, fundos do menu e do ecrã de fim, avatares | imagens geradas por IA ou de pacotes CC0, carregadas com `convert_alpha`; os salpicos são efeito, a área que conta é a da grelha | PyGame 101 pp.6–7: sprites; ficha: transparência |
 | Faíscas nos choques, tinta a rebentar quando a bola cai | sprite sheets desenhadas por um script que grava o PNG, animadas por tempo | ficha: animação; a IA de imagem não garante frames coerentes |
 | Som | um efeito por ação, feito num gerador do tipo sfxr | PyGame 101 p.14 e ficha: som; Definition of Done |
 | Paleta | poucas cores fixas, incluindo as de tinta desbloqueáveis; a cor de cada jogador em tudo o que é dele (taco, tinta, bolas) | formas e imagens a condizer |
@@ -117,8 +119,8 @@ nos créditos do README.
 
 | Matéria | Onde |
 |---|---|
-| P8 pp.4, 13, 18–19: multicast, classe D, TTL | o anfitrião anuncia-se por multicast; ninguém escreve IPs |
-| P8 pp.14–17: sockets, TCP, estados | lobby, resultados e os lançamentos da petanca |
+| P8 pp.4, 13, 18–19: multicast, classe D, TTL | o anfitrião anuncia a sala e o minijogo por multicast; ninguém escreve IPs |
+| P8 pp.14–17: sockets, TCP, estados | lobby, revanche e os lançamentos da petanca |
 | P8 pp.11 e 20: UDP | estado dos três minijogos (na petanca, enquanto as bolas voam e rolam) |
 | P8 p.20: protocolo binário | mensagens com `struct` em vez de texto |
 

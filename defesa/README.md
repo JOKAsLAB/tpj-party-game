@@ -27,7 +27,7 @@ O ficheiro atualiza-se no mesmo PR que muda o código. Uma caixa marcada abaixo 
 - [ ] Update Method: `Group.update`
 - [ ] Double Buffer: `display.flip`
 - [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca
-- [ ] State: fluxo da partida
+- [ ] State: fluxo do jogo
 - [ ] Subclass Sandbox: `Minigame`
 - [ ] Component: entidades feitas de componentes
 - [ ] Observer: golo e fim de ronda
@@ -41,7 +41,7 @@ O ficheiro atualiza-se no mesmo PR que muda o código. Uma caixa marcada abaixo 
 
 ## P5 Máquinas de estados: `p05_fsm.md`
 
-- [ ] 5-tuplo e DFA: fluxo da partida, com δ numa tabela (estado, evento) → estado
+- [ ] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, jogo, fim, revanche), com δ numa tabela (estado, evento) → estado
 - [ ] NDFA: códigos de teclas no menu, com um conjunto de estados ativos
 - [ ] Moore e Mealy: IA do hóquei, em que o sprite depende do estado e o som sai na transição
 - [ ] FSM de um NPC: IA do hóquei com Defender, Atacar e Recuperar
@@ -65,8 +65,8 @@ O ficheiro atualiza-se no mesmo PR que muda o código. Uma caixa marcada abaixo 
 
 ## P8 Rede: `p08_rede.md`
 
-- [ ] IP, multicast (classe D) e TTL: o anfitrião anuncia-se e ninguém escreve IPs
-- [ ] Sockets e TCP: lobby, resultados e lançamentos da petanca
+- [ ] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs
+- [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca
 - [ ] UDP: estado dos três minijogos
 - [ ] Protocolo binário com `struct`
 - [ ] MTU e envio de diferenças: a grelha da Pinta
@@ -76,7 +76,7 @@ O ficheiro atualiza-se no mesmo PR que muda o código. Uma caixa marcada abaixo 
 - [ ] Actor e componentes: entidades
 - [ ] ECS e data oriented design: gotas da Pinta, comparadas com sprites
 - [ ] Singletons e alternativas: Service Locator
-- [ ] Scene graph: menus, HUD e pódio
+- [ ] Scene graph: menus, HUD e ecrã de fim
 - [ ] Subsistemas: que módulo faz de rendering, física, som, IA e rede (README)
 
 ## P10 IA: `p10_ia.md`

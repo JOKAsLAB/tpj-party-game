@@ -8,21 +8,23 @@ Entrega a 21 dez 2026. Dezembro tem entregas de outras cadeiras, por isso o cód
 
 Pronto quando os dois PCs se descobrem por multicast e trocam mensagens por TCP e UDP.
 
-- [x] Repositório, regras comuns (`CLAUDE.md`) e este roadmap
+- [X] Repositório, regras comuns (`CLAUDE.md`) e este roadmap
 - [ ] Nos dois PCs: repo clonado, `.venv` criado e o `CLAUDE.md` visível no `/context` do Claude Code
 - [ ] Protótipo descartável de TCP, UDP e multicast entre os dois PCs
 - [ ] Escolher a rede: Wi-Fi da UA, hotspot ou cabo
 
 ## M1 Motor e hóquei contra a IA, até 1 nov
 
-Pronto quando se joga uma partida de hóquei contra a IA do princípio ao fim, com o modo de debug, e os testes passam.
+Pronto quando se escolhe o hóquei no menu, se joga contra a IA até ao fim, com revanche e modo de debug, e os testes passam.
 
 Primeiro:
+
 - [ ] Interfaces: comandos, API da física e formato do estado
 
 Motor:
+
 - [ ] Game loop em passo fixo, Update Method e Double Buffer (P4)
-- [ ] Fluxo da partida como DFA, com o padrão State (P4, P5)
+- [ ] Fluxo do jogo como DFA, com o padrão State: menu, escolha do minijogo e do modo, fim com revanche ou sair (P4, P5)
 - [ ] Controladores com Command: teclado, IA e rede dão os mesmos comandos (P4)
 - [ ] `Minigame` com Subclass Sandbox e entidades com componentes (P4, P9)
 - [ ] Eventos: Observer, Event Queue e eventos PyGame (P4, P7)
@@ -30,6 +32,7 @@ Motor:
 - [ ] UI como scene graph (P9)
 
 Física e colisões:
+
 - [ ] Corpos circulares, atrito e impulsos (P6)
 - [ ] Narrow phase e SAT (P6)
 - [ ] Peça em L: convex hull e decomposição (P6)
@@ -37,6 +40,7 @@ Física e colisões:
 - [ ] Modo de debug: hitboxes e normais
 
 Hóquei:
+
 - [ ] Obstáculos e power-ups em JSON (Type Object) e power-ups em bytecode (P4)
 - [ ] IA com FSM (Defender, Atacar, Recuperar); Moore e Mealy (P5, P10)
 
@@ -45,18 +49,20 @@ Hóquei:
 Pronto quando se joga o hóquei entre os dois PCs sem escrever IPs.
 
 - [ ] Confirmar a autoridade no anfitrião (ADR)
-- [ ] Anfitrião anunciado por multicast (P8)
-- [ ] Lobby e resultados em TCP (P8)
+- [ ] Salas anunciadas por multicast, com o minijogo escolhido (P8)
+- [ ] Lobby e revanche em TCP; a revanche espera pelo sim dos dois (P8)
 - [ ] Estado em UDP, com mensagens binárias em `struct` (P8)
 
 ## M3 Pinta a arena e petanca, até 6 dez
 
-Pronto quando os três minijogos se jogam em rede e contra a IA, numa partida com pódio.
+Pronto quando os três minijogos se escolhem no menu e se jogam em rede e contra a IA, com revanche.
 
 Primeiro, porque a Pinta e a petanca precisam dele:
+
 - [ ] Voo em arco com gravidade e sombra, no módulo da física (ficha)
 
 Pinta a arena:
+
 - [ ] Broad phase com grelha e AABB, medida antes e depois (P6)
 - [ ] Gotas em ECS com arrays, comparadas com sprites (P9)
 - [ ] Flyweight na grelha do chão e Prototype nos disparos (P4)
@@ -64,6 +70,7 @@ Pinta a arena:
 - [ ] Rede: só as casas que mudaram, em pacotes abaixo do MTU (P8)
 
 Petanca:
+
 - [ ] GJK contra as pedras, comparado com o SAT (P6)
 - [ ] MINIMAX nos níveis fácil e médio e MCTS no difícil, comparados em jogos IA contra IA (P10)
 - [ ] Rede neuronal que dá a direção e a força (P10)
@@ -71,6 +78,7 @@ Petanca:
 - [ ] Turnos por TCP (P8)
 
 Menu:
+
 - [ ] Códigos de teclas com NDFA (P5)
 
 ## M4 Acabamento, até 18 dez
