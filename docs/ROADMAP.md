@@ -2,7 +2,7 @@
 
 Marcos, datas e tarefas, divididos por trabalho. Rascunho de 2026-09-30; muda-se por PR, como o resto.
 
-Entrega a 21 dez 2026. Dezembro tem entregas de outras cadeiras, por isso o código fecha a 6 dez e o resto é acabamento. Cada tarefa marcada aqui tem a explicação em `defesa/`.
+Entrega a 21 dez 2026. Dezembro tem entregas de outras cadeiras, por isso o código fecha a 6 dez e o resto é acabamento. Cada tarefa marcada aqui tem a explicação em `docs/defesa/`.
 
 ## M0 Arranque, até 11 out
 
@@ -83,18 +83,18 @@ Menu:
 
 ## M4 Acabamento, até 18 dez
 
-Pronto quando todas as ações têm imagem e som, o README está completo e `defesa/` cobre todos os tópicos.
+Pronto quando todas as ações têm imagem e som, o README está completo e `docs/defesa/` cobre todos os tópicos.
 
 - [ ] Imagens, sprite sheets feitas por script e game feel
 - [ ] Som: um efeito por ação
 - [ ] README final: arquitetura, subsistemas, porquê PyGame e SDL, limitações do hardware, medições, créditos
-- [ ] Revisão de `defesa/` inteira, para os dois saberem explicar tudo
+- [ ] Revisão de `docs/defesa/` inteira, para os dois saberem explicar tudo
 
 Entrega: 21 dez 2026.
 
 ## Defesa
 
-Data por definir. Antes dela, simula-se a apresentação e as perguntas a partir de `defesa/`.
+Data por definir. Antes dela, simula-se a apresentação e as perguntas a partir de `docs/defesa/`.
 
 ## Se o tempo apertar
 

@@ -3,14 +3,14 @@
 Resumo: party game 2D em PyGame com três minijogos de arena vista de cima (hóquei, pinta a arena,
 petanca), todos jogáveis contra outro PC na rede ou contra a IA. Partilham a física e os controlos e,
 entre eles, cobrem a matéria lecionada toda. A escolha dos minijogos está nos ADR 0001 e 0002 e a
-estrutura do jogo no ADR 0005, em `decisoes/`.
+estrutura do jogo no ADR 0005, em `docs/decisoes/`.
 
 ## A ideia
 
 Como os jogos de dois jogadores de telemóvel: escolhe-se o minijogo, escolhe-se o modo (em rede,
 contra outro PC, ou contra a IA) e joga-se; no fim há revanche ou sair. Não há dois jogadores no
 mesmo PC. Controlo por teclado. O tema é livre; na defesa avaliam-se os tópicos e as decisões (ver
-`defesa/` e `decisoes/`).
+`docs/defesa/` e `docs/decisoes/`).
 
 ## O que os três partilham
 
@@ -119,7 +119,7 @@ nos créditos do README.
 
 | Matéria | Onde |
 |---|---|
-| P8 pp.4, 13, 18–19: multicast, classe D, TTL | o anfitrião anuncia a sala e o minijogo por multicast; ninguém escreve IPs |
+| P8 pp.4, 10, 13, 18–19: multicast, classe D, TTL | o anfitrião anuncia a sala e o minijogo por multicast; ninguém escreve IPs |
 | P8 pp.14–17: sockets, TCP, estados | lobby, revanche e os lançamentos da petanca |
 | P8 pp.11 e 20: UDP | estado dos três minijogos (na petanca, enquanto as bolas voam e rolam) |
 | P8 p.20: protocolo binário | mensagens com `struct` em vez de texto |
@@ -149,4 +149,4 @@ Factos verificados:
 
 ## Ordem de trabalho
 
-Marcos, datas, tarefas e o que se corta se o tempo apertar estão no `ROADMAP.md`.
+Marcos, datas, tarefas e o que se corta se o tempo apertar estão no `docs/ROADMAP.md`.
