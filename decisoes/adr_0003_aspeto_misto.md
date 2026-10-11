@@ -1,6 +1,6 @@
 # ADR 0003: aspeto misto, com formas desenhadas por código e imagens só no que não colide
 
-Data: 2026-09-30. Quem decidiu: Joaquim Martins. A proposta inicial do grupo era fazer a arte toda com IA de imagem; a opção mista foi proposta pela IA.
+Data: 2026-09-30. Quem decidiu: Joaquim Martins. A proposta inicial do grupo era fazer a arte toda com IA de imagem.
 
 Contexto: a arte não é avaliada (dito em aula) e o esforço vai para o código. Mas quase tudo o que aparece no ecrã tem forma exata na física (círculos, retângulos rodados, os polígonos do GJK), os obstáculos da Pinta só existem depois de gerada a semente, e sprites, transparência, animação e som são matéria (PyGame 101 e ficha).
 

@@ -59,7 +59,7 @@
 - Uma tarefa por branch (`feat/…`, `fix/…`, `docs/…`) e PR para `main`, lido pelos dois antes do merge. A `main` corre sempre.
 - Commits em Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`, `test:`, `docs:`).
 - A descrição do PR diz o que muda, porquê e que tópicos da matéria cobre.
-- Decisões que afetam o projeto ou a defesa ficam num ADR em `decisoes/`, com até 15 linhas: contexto, opções, decisão, consequências, data, quem decidiu e o que veio da IA.
+- Decisões que afetam o projeto ou a defesa ficam num ADR em `decisoes/`, com até 15 linhas: contexto, opções, decisão, consequências, data e quem decidiu.
 - Imagens e sons de terceiros ou gerados por IA: fonte e licença na secção Créditos do README.
 - Cada um regista o seu uso de IA num `uso_de_ia.md` seu, fora do git; é a base da declaração de uso de IA.
 
