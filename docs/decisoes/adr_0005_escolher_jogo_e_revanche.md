@@ -1,8 +1,8 @@
 # ADR 0005: escolher o jogo e jogar, com revanche, em vez de uma partida com pódio
 
-Data: 2026-09-30. Quem decidiu: Joaquim Martins. As opções e a recomendação vieram da IA.
+Data: 2026-09-30. Quem decidiu: Joaquim Martins.
 
-Contexto: o desenho seguia o Buzz! Junior: uma partida era a sequência dos três minijogos, com pontos acumulados e pódio no fim. Nenhum tópico da matéria depende dessa camada.
+Contexto: no desenho anterior, uma partida era a sequência dos três minijogos, com pontos acumulados e pódio no fim. Nenhum tópico da matéria depende dessa camada.
 
 Opções: (a) manter a partida com pódio; (b) como os jogos de dois jogadores de telemóvel: escolher o minijogo e o modo (em rede ou contra a IA), jogar, e no fim revanche ou sair.
 
