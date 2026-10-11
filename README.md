@@ -29,6 +29,6 @@ pip install -r requirements.txt
 
 Ainda não há jogo para arrancar. O comando entra aqui com o motor (M1).
 
-## Uso de IA
+## Defesa e decisões
 
-O código é escrito por IA (Claude Code), como o docente pediu em aula. As regras que o Claude segue neste repositório estão no [CLAUDE.md](CLAUDE.md). A explicação de cada tópico e de cada decisão está em [defesa/](defesa/) e em [decisoes/](decisoes/).
+A explicação de cada tópico e de cada decisão está em [defesa/](defesa/) e em [decisoes/](decisoes/).

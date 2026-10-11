@@ -9,8 +9,8 @@ estrutura do jogo no ADR 0005, em `decisoes/`.
 
 Como os jogos de dois jogadores de telemóvel: escolhe-se o minijogo, escolhe-se o modo (em rede,
 contra outro PC, ou contra a IA) e joga-se; no fim há revanche ou sair. Não há dois jogadores no
-mesmo PC. Controlo por teclado. O tema é livre e o código é escrito por IA, como o docente pediu; na
-defesa avaliam-se os tópicos e as decisões (ver `CLAUDE.md` e `defesa/`).
+mesmo PC. Controlo por teclado. O tema é livre; na defesa avaliam-se os tópicos e as decisões (ver
+`defesa/` e `decisoes/`).
 
 ## O que os três partilham
 
