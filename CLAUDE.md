@@ -2,7 +2,7 @@
 
 # Party game (TPJ)
 
-@ROADMAP.md
+@docs/ROADMAP.md
 
 ## Enquadramento
 
@@ -24,20 +24,20 @@
 - Ambiente: `python -m venv .venv`, ativar, `pip install -r requirements.txt`.
 - Testes: `unittest` da biblioteca padrão; o comando fica definido com o motor (M1).
 - Smoke test: arrancar com `SDL_VIDEODRIVER=dummy` e correr alguns segundos de cada minijogo; o comando fica definido no M1.
-- Repositório: GitHub, privado, os dois com acesso. Fora do git: `.venv/`, `CLAUDE.local.md`, `ESTADO.md`, `uso_de_ia.md`.
+- Repositório: GitHub, privado, os dois com acesso. Fora do git: `.venv/`, o `CLAUDE.local.md` de cada um, na raiz (é o único sítio onde o Claude Code o lê), e o `.claude/ESTADO.md` e o `.claude/uso_de_ia.md`.
 - Não ler: `.venv/`, `__pycache__/`.
 
 ## Mapa
 
-- `design.md`: o jogo, os três minijogos, o motor, a rede e onde entra cada tópico da matéria, com as páginas dos slides.
-- `ROADMAP.md`: marcos, datas e tarefas.
-- `decisoes/`: ADRs, uma decisão por ficheiro.
-- `defesa/`: a matéria da cadeira explicada tal como está no nosso código. É o material de estudo para a defesa.
+- `docs/design.md`: o jogo, os três minijogos, o motor, a rede e onde entra cada tópico da matéria, com as páginas dos slides.
+- `docs/ROADMAP.md`: marcos, datas e tarefas.
+- `docs/decisoes/`: ADRs, uma decisão por ficheiro.
+- `docs/defesa/`: a matéria da cadeira explicada tal como está no nosso código. É o material de estudo para a defesa.
 - `README.md`: a montra do projeto (o que é, como correr, arquitetura, medições, créditos).
 
 ## Arquitetura
 
-- Ver `design.md`, secções "Motor" e "Rede". O PC que cria a sala é o anfitrião e corre a simulação (por confirmar antes do M2).
+- Ver `docs/design.md`, secções "Motor" e "Rede". O PC que cria a sala é o anfitrião e corre a simulação (por confirmar antes do M2).
 
 ## Regras de código
 
@@ -48,35 +48,39 @@
 - A física corre em passo fixo; o desenho lê o estado e nunca o altera.
 - Sem Singletons: os serviços (áudio, rede) chegam pelo Service Locator.
 - Nos caminhos quentes não se criam objetos a cada frame (as gotas da Pinta vivem em arrays).
-- Otimizar só com medição antes e depois; os números vão para `defesa/` e para o README.
+- Otimizar só com medição antes e depois; os números vão para `docs/defesa/` e para o README.
 - A docstring da classe ou função que implementa um padrão ou algoritmo da matéria diz qual é e de que aula vem (ex.: `Command (P4).`), para se chegar do tópico ao código com uma pesquisa.
 - Sem código morto, comentado ou `print` de debug.
 - Bug: primeiro um teste que falha, depois a correção. Nunca desativar nem enfraquecer testes.
 
 ## Fluxo de trabalho
 
-- Antes de começar: `git pull` e ver no `ROADMAP.md` o que falta.
+- Antes de começar: `git pull` e ver no `docs/ROADMAP.md` o que falta.
 - Uma tarefa por branch (`feat/…`, `fix/…`, `docs/…`) e PR para `main`, lido pelos dois antes do merge. A `main` corre sempre.
 - Commits em Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`, `test:`, `docs:`).
 - A descrição do PR diz o que muda, porquê e que tópicos da matéria cobre.
-- Decisões que afetam o projeto ou a defesa ficam num ADR em `decisoes/`, com até 15 linhas: contexto, opções, decisão, consequências, data e quem decidiu.
+- Decisões que afetam o projeto ou a defesa ficam num ADR em `docs/decisoes/`, com até 15 linhas: contexto, opções, decisão, consequências, data e quem decidiu.
 - Imagens e sons de terceiros ou gerados por IA: fonte e licença na secção Créditos do README.
-- Cada um regista o seu uso de IA num `uso_de_ia.md` seu, fora do git; é a base da declaração de uso de IA.
+- Cada um regista o seu uso de IA num `.claude/uso_de_ia.md` seu, fora do git; é a base da declaração de uso de IA.
 
 ## Explicar para a defesa
 
-`defesa/` tem um ficheiro por aula da matéria e um índice (`defesa/README.md`) que liga cada tópico ao código. Para cada tópico:
+`docs/defesa/` explica o projeto de duas maneiras, e uma aponta para a outra.
+
+Por aula: um ficheiro por aula da matéria e um índice (`docs/defesa/README.md`) que liga cada tópico ao código. Para cada tópico:
 
 1. O conceito, explicado de raiz, com a página do slide e, quando ajuda, um exemplo pequeno em Python testado.
-2. Onde está no nosso código (ficheiro, classe, função) e um excerto curto das linhas que importam.
+2. Onde está no nosso código (ficheiro, classe, função), com um excerto curto das linhas que importam e a ligação para a explicação desse ficheiro.
 3. Porquê assim, e a alternativa que ficou de lado.
 4. Números, quando há medições.
 5. Perguntas que o júri pode fazer, com a resposta.
+
+Por ficheiro de código: `docs/defesa/codigo/` tem um `.md` para cada `.py`, no mesmo caminho (`a/b.py` explica-se em `docs/defesa/codigo/a/b.md`; os `__init__.py` vazios não contam). Explica o ficheiro quase linha a linha, bloco a bloco, com o excerto à frente, e diz em cada bloco a aula e a página do slide. Acaba com uma tabela da matéria usada e com as perguntas que o docente pode fazer, com resposta. O modelo é a explicação do protótipo de rede, no ramo `proto/network` (`prototypes/network/README.md`).
 
 Explicação completa e com código; um resumo dos slides não chega. O que não vem dos slides diz-se.
 
 ## No fim de cada tarefa
 
-- O ficheiro do tópico em `defesa/` é atualizado no mesmo PR que muda o código, excertos incluídos.
+- No mesmo PR que muda o código atualizam-se o ficheiro da aula em `docs/defesa/` e a explicação de cada ficheiro de código tocado em `docs/defesa/codigo/`, excertos incluídos.
 - O Claude diz que ficheiros tocou, como testar, e os 2 ou 3 pontos que os dois têm de saber explicar.
-- A tarefa fica marcada no `ROADMAP.md`.
+- A tarefa fica marcada no `docs/ROADMAP.md`.
