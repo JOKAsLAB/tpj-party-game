@@ -2,7 +2,7 @@
 
 Party game 2D em rede, em Python com pygame-ce, para a cadeira de Tópicos de Programação para Jogos do Mestrado em Desenvolvimento de Jogos Digitais da Universidade de Aveiro (2026/27). Tem três minijogos de arena vista de cima, hóquei no gelo, Pinta a arena e petanca, que se jogam contra outro PC na rede ou contra a IA.
 
-Estado: em planeamento. O plano está no [ROADMAP.md](ROADMAP.md).
+Estado: em planeamento. O plano está no [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Grupo
 
@@ -11,10 +11,12 @@ Estado: em planeamento. O plano está no [ROADMAP.md](ROADMAP.md).
 
 ## Documentação
 
-- [design.md](design.md): o jogo, os minijogos, o motor, a rede e onde entra cada tópico da matéria.
-- [ROADMAP.md](ROADMAP.md): marcos, datas e tarefas.
-- [decisoes/](decisoes/): decisões de desenho e de arquitetura, uma por ficheiro.
-- [defesa/](defesa/): a matéria da cadeira explicada tal como está no código.
+Está toda em [docs/](docs/):
+
+- [design.md](docs/design.md): o jogo, os minijogos, o motor, a rede e onde entra cada tópico da matéria.
+- [ROADMAP.md](docs/ROADMAP.md): marcos, datas e tarefas.
+- [decisoes/](docs/decisoes/): decisões de desenho e de arquitetura, uma por ficheiro.
+- [defesa/](docs/defesa/): a matéria da cadeira explicada tal como está no código.
 
 ## Como correr
 
@@ -31,4 +33,4 @@ Ainda não há jogo para arrancar. O comando entra aqui com o motor (M1).
 
 ## Defesa e decisões
 
-A explicação de cada tópico e de cada decisão está em [defesa/](defesa/) e em [decisoes/](decisoes/).
+A explicação de cada tópico e de cada decisão está em [docs/defesa/](docs/defesa/) e em [docs/decisoes/](docs/decisoes/).
