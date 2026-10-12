@@ -1,6 +1,6 @@
 # ADR 0004: repositório partilhado, com as regras do Claude no repo
 
-Data: 2026-09-30. Quem decidiu: Joaquim Martins. As opções e a recomendação vieram da IA.
+Data: 2026-09-30. Quem decidiu: Joaquim Martins.
 
 Contexto: o projeto é de grupo e os dois usam Claude Code. O Claude de cada um precisa das mesmas regras, do desenho e das decisões, e na defesa os dois explicam o projeto todo.
 

@@ -12,6 +12,8 @@ Cada aula tem um ficheiro, criado quando entra o primeiro código (ou a secção
 
 O ficheiro atualiza-se no mesmo PR que muda o código. Uma caixa marcada abaixo quer dizer que o tópico já está explicado. O mapa do código (módulo, o que faz, que tópicos cobre) entra aqui com o motor, no M1.
 
+Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código quase linha a linha, no mesmo caminho do código, com a matéria e as perguntas que o docente pode fazer. Os dois lados apontam um para o outro.
+
 ## P2 História e hardware: `p02_hardware.md`
 
 - [ ] Limitações do hardware: contexto no README
