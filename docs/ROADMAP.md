@@ -2,7 +2,7 @@
 
 Marcos, datas e tarefas, divididos por trabalho. Rascunho de 2026-09-30; muda-se por PR, como o resto.
 
-Entrega a 21 dez 2026. Dezembro tem entregas de outras cadeiras, por isso o código fecha a 6 dez e o resto é acabamento. Cada tarefa marcada aqui tem a explicação em `docs/defesa/`.
+Entrega a 21 dez 2026. Dezembro tem entregas de outras cadeiras, por isso o código fecha a 11 dez e o resto é acabamento. Cada tarefa marcada aqui tem a explicação em `docs/defesa/`.
 
 ## M0 Arranque, até 11 out
 
@@ -13,13 +13,13 @@ Pronto quando os dois PCs se descobrem por multicast e trocam mensagens por TCP 
 - [X] Protótipo descartável de TCP, UDP e multicast entre os dois PCs
 - [X] Escolher a rede: Wi-Fi da UA, hotspot ou cabo (ADR 0007: hotspot de um telemóvel)
 
-## M1 Motor e hóquei contra a IA, até 1 nov
+## M1 Motor e hóquei contra a IA, até 15 nov
 
 Pronto quando se escolhe o hóquei no menu, se joga contra a IA até ao fim, com revanche e modo de debug, e os testes passam.
 
 Primeiro:
 
-- [ ] Interfaces: comandos, API da física e formato do estado
+- [X] Interfaces: comandos, API da física e formato do estado (ADR 0008)
 
 Motor:
 
@@ -44,7 +44,7 @@ Hóquei:
 - [ ] Obstáculos e power-ups em JSON (Type Object) e power-ups em bytecode (P4)
 - [ ] IA com FSM (Defender, Atacar, Recuperar); Moore e Mealy (P5, P10)
 
-## M2 Hóquei em rede, até 15 nov
+## M2 Hóquei em rede, até 22 nov
 
 Pronto quando se joga o hóquei entre os dois PCs sem escrever IPs.
 
@@ -53,7 +53,7 @@ Pronto quando se joga o hóquei entre os dois PCs sem escrever IPs.
 - [ ] Lobby e revanche em TCP; a revanche espera pelo sim dos dois (P8)
 - [ ] Estado em UDP, com mensagens binárias em `struct` (P8)
 
-## M3 Pinta a arena e petanca, até 6 dez
+## M3 Pinta a arena e petanca, até 11 dez
 
 Pronto quando os três minijogos se escolhem no menu e se jogam em rede e contra a IA, com revanche.
 

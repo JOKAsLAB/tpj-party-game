@@ -1,0 +1,88 @@
+import math
+import struct
+import unittest
+
+from party.minigames.hockey.state import (
+    SCORE_MAX,
+    HockeyEvent,
+    HockeyState,
+    PaddleState,
+    PuckState,
+)
+
+MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
+HOCKEY_STATE_BYTES: int = 49  # 7 of header and 42 of body; changing the format changes this
+PUCK_X_OFFSET: int = 7  # first float after the header
+
+
+def _state(
+    events: int = 0, puck_x: float = 400.0, score: tuple[int, int] = (3, 4)
+) -> HockeyState:
+    """Every number different, so that two swapped fields give a different state."""
+    return HockeyState(
+        tick=1234,
+        events=events,
+        puck=PuckState(puck_x, 300.25, -12.5, 6.0),
+        paddles=(PaddleState(100.0, 250.5, 0.5), PaddleState(700.0, 350.75, -1.5)),
+        score=score,
+    )
+
+
+class HockeyStateTest(unittest.TestCase):
+    def test_survives_pack_and_unpack(self) -> None:
+        state = _state(HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_WALL)
+        self.assertEqual(HockeyState.unpack(state.pack()), state)
+
+    def test_floats_keep_float32_precision(self) -> None:
+        decoded = HockeyState.unpack(_state(puck_x=123.456).pack())
+        self.assertTrue(math.isclose(decoded.puck.x, 123.456, rel_tol=1e-6))
+
+    def test_decoded_events_work_like_the_hosts(self) -> None:
+        decoded = HockeyState.unpack(_state(HockeyEvent.GOAL).pack())
+        assert isinstance(decoded.events, HockeyEvent)
+        self.assertIn(HockeyEvent.GOAL, decoded.events)
+        self.assertNotIn(HockeyEvent.PUCK_HIT_WALL, decoded.events)
+
+    def test_size_is_known_and_fits_one_datagram(self) -> None:
+        packed = _state().pack()
+        self.assertEqual(len(packed), HOCKEY_STATE_BYTES)
+        self.assertEqual(HockeyState.packed_size(), HOCKEY_STATE_BYTES)
+        self.assertLess(len(packed), MAX_UDP_PAYLOAD)
+
+    def test_nan_or_infinity_from_the_network_is_rejected(self) -> None:
+        for bad in (math.nan, math.inf, -math.inf):
+            packed = bytearray(_state().pack())
+            struct.pack_into("!f", packed, PUCK_X_OFFSET, bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                HockeyState.unpack(bytes(packed))
+
+    def test_score_outside_one_byte_is_rejected(self) -> None:
+        for score in ((-1, 0), (0, SCORE_MAX + 1)):
+            with self.subTest(score=score), self.assertRaises(ValueError):
+                _state(score=score)
+
+    def test_wrong_size_is_rejected(self) -> None:
+        packed = _state().pack()
+        for data in (packed[:-1], packed + b"\x00"):
+            with self.subTest(size=len(data)), self.assertRaises(ValueError):
+                HockeyState.unpack(data)
+
+    def test_other_minigame_is_rejected(self) -> None:
+        packed = bytearray(_state().pack())
+        packed[0] = 99
+        with self.assertRaises(ValueError):
+            HockeyState.unpack(bytes(packed))
+
+    def test_unknown_event_bit_is_rejected(self) -> None:
+        unknown = HockeyState.EVENT_BITS + 1
+        with self.assertRaises(ValueError):
+            _state(events=unknown)
+
+    def test_every_event_has_a_known_bit(self) -> None:
+        for event in HockeyEvent:
+            with self.subTest(event=event):
+                self.assertTrue(HockeyState.EVENT_BITS & event)
+
+
+if __name__ == "__main__":
+    unittest.main()
