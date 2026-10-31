@@ -7,6 +7,7 @@ from party.core.commands import (
     Charge,
     Command,
     Move,
+    Neutral,
     PlayerIntent,
     Release,
     unpack_command,
@@ -16,7 +17,9 @@ from party.core.state import MAX_TICK
 
 class PackTest(unittest.TestCase):
     def test_every_command_survives_pack_and_unpack(self) -> None:
-        commands: list[Command] = [Move(7, -1.0, 0.5), Aim(8, 0.25), Charge(9), Release(10)]
+        commands: list[Command] = [
+            Move(7, -1.0, 0.5), Aim(8, 0.25), Charge(9), Release(10), Neutral(11),
+        ]
         for command in commands:
             with self.subTest(command=command):
                 packed = command.pack()
@@ -93,6 +96,15 @@ class ExecuteTest(unittest.TestCase):
         self.assertTrue(intent.released)
         intent.clear_edges()
         self.assertFalse(intent.released)
+
+    def test_neutral_drops_everything_without_a_shot(self) -> None:
+        intent = PlayerIntent()
+        Move(0, 1.0, -1.0).execute(intent)
+        Aim(0, -1.0).execute(intent)
+        Release(0).execute(intent)
+        Charge(1).execute(intent)
+        Neutral(2).execute(intent)
+        self.assertEqual(intent, PlayerIntent())
 
 
 if __name__ == "__main__":

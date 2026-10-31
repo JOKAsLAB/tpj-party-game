@@ -25,7 +25,7 @@ PUCK_X_OFFSET: int = 7  # first float after the header
 
 
 def _state(
-    events: int = 0, puck_x: float = 400.0, score: tuple[int, int] = (3, 4)
+    events: HockeyEvent = HockeyEvent(0), puck_x: float = 400.0, score: tuple[int, int] = (3, 4)
 ) -> HockeyState:
     """Every number different, so that two swapped fields give a different state."""
     return HockeyState(
@@ -68,7 +68,7 @@ def _state(
 ```
 
 - O estado que chega tem de se usar como o do anfitrião. Antes de o `_from_body` converter para `HockeyEvent`, o `in` dava `TypeError` no estado que chegava e funcionava no do anfitrião.
-- O `assert isinstance` prova que chega um `HockeyEvent` e diz isso ao verificador de tipos. No `State`, o campo `events` tem o tipo `int`, que é o que o cabeçalho leva.
+- O `assert isinstance` prova em runtime que chega mesmo um `HockeyEvent`. O pyright já sabe o tipo, porque o `HockeyState` é um `State[HockeyEvent]`, mas os genéricos desaparecem quando o programa corre. Quem garante o tipo no outro PC é a conversão no `_from_body`, e este teste verifica-a.
 
 ### Tamanho
 
@@ -110,7 +110,7 @@ def _state(
                 _state(score=score)
 
     def test_unknown_event_bit_is_rejected(self) -> None:
-        unknown = HockeyState.EVENT_BITS + 1
+        unknown = HockeyEvent(HockeyState.EVENT_BITS + 1)  # IntFlag keeps bits it does not name
         with self.assertRaises(ValueError):
             _state(events=unknown)
 
@@ -124,7 +124,7 @@ def _state(
 - **Outro minijogo**: muda o primeiro byte (o id do minijogo) para 99. O `bytearray` é uma cópia dos bytes que se pode alterar.
 - **NaN e infinito**: o `struct.pack_into` escreve um `float32` estragado por cima do `x` do disco, como faria um pacote corrompido. Os três valores têm de dar `ValueError` ao chegar.
 - **Marcador fora de um byte**: -1 e 256, criados no anfitrião. Dão `ValueError` logo, e não só no `pack`.
-- **Bit desconhecido**: `EVENT_BITS` é 7 (os bits 1, 2 e 4), e 7 + 1 = 8 é o primeiro bit que nenhum evento usa. **Este teste apanhou um erro**: o `~` de um `IntFlag` só inverte os bits definidos, por isso a verificação nunca disparava (ver `party/core/state.md`).
+- **Bit desconhecido**: `EVENT_BITS` é 7 (os bits 1, 2 e 4), e 7 + 1 = 8 é o primeiro bit que nenhum evento usa. `HockeyEvent(8)` não dá erro, porque um `IntFlag` guarda os bits que não conhece (o comportamento `KEEP`, por omissão desde o Python 3.11); é o `State` que o rejeita, e é isso que se testa. **Este teste apanhou um erro**: o `~` de um `IntFlag` só inverte os bits definidos, por isso a verificação nunca disparava (ver `party/core/state.md`).
 - **Todos os eventos conhecidos**: se alguém acrescentar um `HockeyEvent` e se esquecer do `EVENT_BITS`, este teste falha.
 
 ## Perguntas que o docente pode fazer

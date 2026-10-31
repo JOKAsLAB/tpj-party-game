@@ -86,7 +86,7 @@ apresenta-o como extensão.
 |---|---|---|
 | Fluxo do jogo | P5 (5-tuplo, DFA), P4 State | Menu → Escolher minijogo → Modo → (em rede: Criar ou Procurar sala → Lobby) → Minijogo → Fim → Revanche (volta ao Minijogo) ou Sair (volta ao Menu); em rede, a revanche espera pelo sim dos dois. δ é a tabela (estado, evento) → estado |
 | Controladores | P4 Command | teclado, IA e rede produzem os mesmos comandos; o minijogo não sabe de onde vêm |
-| Game loop | P4 Game Loop, Update Method, Double Buffer; PyGame 101 | passo fixo com acumulador, para a física (e a deteção contínua) não depender dos FPS; `Group.update`; `display.flip` |
+| Game loop | P4 Game Loop, Update Method, Double Buffer; PyGame 101 | passo fixo de 1/60 s (16 666 666 ns) com acumulador, para a física (e a deteção contínua) não depender dos FPS; o loop chama o `update` do minijogo e o minijogo o de cada entidade; o desenho interpola entre os dois últimos estados; `display.flip` (ADR 0009) |
 | Física | P6, ficha | um só módulo: corpos circulares com atrito e impulsos, voo em arco com sombra; usado pelos três minijogos |
 | Base dos minijogos | P4 Subclass Sandbox | `Minigame` com operações dadas (`_award_points`, `_spawn`, `_play_sound`, `_timer`); cada minijogo implementa `setup`, `update` e `draw` |
 | Entidades | P4 Component, P9 actor | entidades feitas de componentes; o ECS fica só para as gotas da Pinta |

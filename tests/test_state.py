@@ -16,7 +16,7 @@ PUCK_X_OFFSET: int = 7  # first float after the header
 
 
 def _state(
-    events: int = 0, puck_x: float = 400.0, score: tuple[int, int] = (3, 4)
+    events: HockeyEvent = HockeyEvent(0), puck_x: float = 400.0, score: tuple[int, int] = (3, 4)
 ) -> HockeyState:
     """Every number different, so that two swapped fields give a different state."""
     return HockeyState(
@@ -74,7 +74,7 @@ class HockeyStateTest(unittest.TestCase):
             HockeyState.unpack(bytes(packed))
 
     def test_unknown_event_bit_is_rejected(self) -> None:
-        unknown = HockeyState.EVENT_BITS + 1
+        unknown = HockeyEvent(HockeyState.EVENT_BITS + 1)  # IntFlag keeps bits it does not name
         with self.assertRaises(ValueError):
             _state(events=unknown)
 
