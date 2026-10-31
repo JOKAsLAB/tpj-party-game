@@ -1,0 +1,140 @@
+# `tools/measure_tick.py`
+
+O script que mede quanto custa um tick do hóquei e um frame desenhado: o tempo, onde se gasta e a memória. A regra do `CLAUDE.md` é otimizar só com medição antes e depois. Este script dá a medição de base, que mostrou que não há nada a otimizar (ver Números). Corre-se na raiz do repositório com `python -m tools.measure_tick`.
+
+## O código, bloco a bloco
+
+### Constantes e montagem
+
+```python
+TICKS: int = 10_000
+REPEATS: int = 5  # the fastest repeat is the one least disturbed by the rest of the PC
+FRAMES: int = 2_000
+PROFILE_LINES: int = 8
+FRAME_BUDGET_NS: int = TICK_NS  # at 60 FPS a frame lasts one tick
+NS_PER_US: int = 1_000
+BYTES_PER_KIB: int = 1024
+
+
+def _loop() -> GameLoop[HockeyState]:
+    return GameLoop(HockeySimulation(), (IdleController(), IdleController()), FixedStep())
+```
+
+- 10 000 ticks são quase 3 minutos de jogo: chega para a média não depender de um tick lento.
+- Mede-se 5 vezes, e conta sobretudo a mais rápida: as outras foram perturbadas pelo resto do PC (o antivírus, o browser). A mediana mostra-se ao lado.
+- O jogo monta-se como na `app.py`, com a simulação do hóquei e dois controladores inativos.
+
+### O tempo de um tick
+
+```python
+def _tick_us() -> list[float]:
+    """Microseconds per tick in each repeat; one advance per tick, as at 60 FPS."""
+    results: list[float] = []
+    for _ in range(REPEATS):
+        loop = _loop()
+        started = time.perf_counter_ns()
+        for _ in range(TICKS):
+            loop.advance(TICK_NS)
+        results.append((time.perf_counter_ns() - started) / TICKS / NS_PER_US)
+    return results
+```
+
+- Cada `advance(TICK_NS)` corre exatamente um tick, como a 60 FPS. O tempo total a dividir por 10 000 dá o tempo de um tick, com o loop, a simulação, a física e o `State`.
+
+### A memória
+
+```python
+def _memory() -> tuple[float, float]:
+    """Bytes alive at the busiest moment of a tick, above what was alive before it (the
+    temporary objects), and bytes still held after all the ticks (a leak would grow this).
+    The peaks go into an array made before tracing starts: a growing list would be measured too."""
+    loop = _loop()
+    loop.advance(TICK_NS)
+    peaks = array("q", bytes(TICKS * array("q").itemsize))
+    tracemalloc.start()
+    start_bytes, _ = tracemalloc.get_traced_memory()
+    for i in range(TICKS):
+        before, _ = tracemalloc.get_traced_memory()
+        tracemalloc.reset_peak()
+        loop.advance(TICK_NS)
+        _, peak = tracemalloc.get_traced_memory()
+        peaks[i] = peak - before
+    end_bytes, _ = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    return statistics.median(peaks), end_bytes - start_bytes
+```
+
+- `tracemalloc` (biblioteca padrão) segue a memória que o Python reserva. Dá dois números: quanto está reservado agora e o máximo desde o último `reset_peak`.
+- Por tick: o pico durante o tick menos o que havia antes é a memória temporária desse tick, os objetos que nascem e morrem nele (o `State` novo, as listas do `poll`…).
+- No fim: o que ficou reservado a mais depois de 10 000 ticks. Se houvesse uma fuga (objetos guardados sem querer), este número crescia com os ticks.
+- Os picos guardam-se num `array` de inteiros de 64 bits, criado antes de a medição começar. **A primeira versão usava uma lista**, e o script dizia que ficavam 395 KiB retidos: era a própria lista dos picos a crescer dentro da medição (10 000 inteiros acima da cache de inteiros pequenos do Python, de 28 a 32 bytes cada, mais a lista). Com o `array`, os números ficam guardados em bruto, sem objetos, e o retido desceu para 0,5 KiB.
+- Limitação: o `tracemalloc` mede bytes, não conta objetos. O Python não tem um contador barato de "objetos criados". O inventário por tick sai da leitura do código: 1 `HockeyState`, 1 `PuckState`, 2 `PaddleState`, 1 tuplo dos tacos, 2 `zip` e 2 listas do `poll`.
+
+### Onde vai o tempo
+
+```python
+def _profile() -> None:
+    loop = _loop()
+    profiler = cProfile.Profile()
+    profiler.enable()
+    for _ in range(TICKS):
+        loop.advance(TICK_NS)
+    profiler.disable()
+    pstats.Stats(profiler).sort_stats("tottime").print_stats(PROFILE_LINES)
+```
+
+- O `cProfile` (biblioteca padrão) conta as chamadas a cada função e o tempo gasto em cada uma. Ordenado por `tottime`, o tempo dentro da própria função, mostra as 8 que mais gastam.
+- O profiler torna tudo mais lento (cada chamada é registada), por isso os tempos absolutos vêm do `_tick_us`, sem profiler. Daqui tiram-se as proporções.
+
+### O desenho
+
+```python
+def _draw_us() -> float:
+    """Microseconds to draw one frame on an off-screen surface (no window, no flip)."""
+    pygame.init()
+    try:
+        surface = pygame.Surface(WINDOW_SIZE)
+        renderer = HockeyRenderer()
+        loop = _loop()
+        loop.advance(2 * TICK_NS)
+        started = time.perf_counter_ns()
+        for _ in range(FRAMES):
+            renderer.draw(surface, loop.previous, loop.current, loop.alpha)
+        return (time.perf_counter_ns() - started) / FRAMES / NS_PER_US
+    finally:
+        pygame.quit()
+```
+
+- Desenha-se numa superfície em memória, do tamanho da janela, sem abrir janela nem fazer `flip`. Mede o custo do nosso desenho, não o da placa gráfica nem a espera pelo monitor.
+
+## Números
+
+No portátil do Joaquim, com Python 3.14.7 e pygame-ce 2.5.8, a 2026-10-31:
+
+| Medida | Valor |
+|---|---|
+| Tick do hóquei (loop, simulação, física e `State`) | 4,0 µs, o mais rápido e a mediana de 5 × 10 000 ticks |
+| Parte do orçamento de um frame a 60 FPS (16,6 ms) | 0,02% |
+| Memória temporária por tick | 648 bytes (mediana) |
+| Memória retida depois de 10 000 ticks | 0,5 KiB (sem fuga) |
+| Desenho de um frame, fora do ecrã | 54,7 µs |
+
+O `cProfile` mostra que a função que mais gasta é a validação do `State` (`__post_init__`, com um `isfinite` por número): perto de um terço do tick, medido dentro do profiler. Com 4 µs por tick, não vale a pena mexer. Se a Pinta (centenas de gotas) apertar, é por aí que se começa.
+
+Decisão: não se otimiza nada no M1. O "é barato" do ADR 0008 passou a ter número.
+
+## Matéria usada
+
+| Tópico | Slides | No código |
+|---|---|---|
+| Game Loop: o orçamento de um frame | P4 p.24 | o tick comparado com 1/60 s |
+
+Fora dos slides: `tracemalloc`, `cProfile`, `pstats`, `array`, a cache de inteiros pequenos do Python.
+
+## Perguntas que o docente pode fazer
+
+1. **Criar um `State` novo a cada tick não é caro?** Medido: o tick inteiro demora 4 µs e usa 648 bytes temporários, que o Python liberta logo. É 0,02% de um frame.
+2. **Como mediram a memória?** Com o `tracemalloc`: o pico durante cada tick menos o que havia antes dá os objetos temporários; o que fica no fim mostra se há fuga.
+3. **Que erro tiveram na medição?** A lista onde se guardavam os picos estava a ser medida e parecia uma fuga de 395 KiB. Passou para um `array` criado antes da medição.
+4. **Porque mediram 5 vezes e usaram a mais rápida?** Porque as outras foram perturbadas pelo resto do PC. A mediana mostra-se ao lado, e aqui as duas coincidem.
+5. **O que otimizariam primeiro, se fosse preciso?** A validação do `State`, que é a maior fatia no `cProfile`. Só com uma medição que mostre que é preciso.

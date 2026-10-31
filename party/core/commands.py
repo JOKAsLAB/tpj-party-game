@@ -16,14 +16,22 @@ _HEADER: struct.Struct = struct.Struct("!BI")  # type id, tick; network byte ord
 @dataclass(slots=True)
 class PlayerIntent:
     """What one player wants right now. Commands write it; the minigame reads it each tick.
-    A new PlayerIntent() is the neutral one: on pause or focus loss the intent is replaced,
-    so a charge never stays stuck waiting for a Release."""
+    PlayerIntent() is the neutral one, and the Neutral command puts it back on pause or focus
+    loss, so a charge never stays stuck waiting for a Release."""
 
     move_x: float = 0.0
     move_y: float = 0.0
     turn: float = 0.0
     charging: bool = False
     released: bool = False
+
+    def reset(self) -> None:
+        """Back to the neutral intent in place, without making a new object."""
+        self.move_x = 0.0
+        self.move_y = 0.0
+        self.turn = 0.0
+        self.charging = False
+        self.released = False
 
     def clear_edges(self) -> None:
         """Forget one-tick events once the minigame has read them."""
@@ -118,7 +126,19 @@ class Release(Command):
         intent.released = True
 
 
-COMMAND_TYPES: tuple[type[Command], ...] = (Move, Aim, Charge, Release)
+@dataclass(frozen=True, slots=True)
+class Neutral(Command):
+    """Let go of everything: stop, stop turning and drop a charge without shooting. The local
+    controller sends it on pause or focus loss, when key releases can be lost."""
+
+    TYPE_ID = 5
+    PAYLOAD = struct.Struct("!")
+
+    def execute(self, intent: PlayerIntent) -> None:
+        intent.reset()
+
+
+COMMAND_TYPES: tuple[type[Command], ...] = (Move, Aim, Charge, Release, Neutral)
 _BY_TYPE_ID: dict[int, type[Command]] = {command.TYPE_ID: command for command in COMMAND_TYPES}
 
 

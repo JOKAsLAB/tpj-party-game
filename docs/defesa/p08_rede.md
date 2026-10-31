@@ -39,7 +39,7 @@ assert struct.unpack("!BIff", packet) == (1, 812, -1.0, 0.5)
 
 | Mensagem | Bytes de dados | Datagrama IP (+ UDP 8, p.12, + IP 20, p.6) |
 |---|---|---|
-| `Charge`, `Release` | 5 | 33 |
+| `Charge`, `Release`, `Neutral` | 5 | 33 |
 | `Aim` | 9 | 37 |
 | `Move` | 13 | 41 |
 | `HockeyState` | 49 | 77 |
