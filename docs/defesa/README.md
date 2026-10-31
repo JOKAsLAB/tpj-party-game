@@ -14,6 +14,17 @@ O ficheiro atualiza-se no mesmo PR que muda o código. Uma caixa marcada abaixo 
 
 Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código quase linha a linha, no mesmo caminho do código, com a matéria e as perguntas que o docente pode fazer. Os dois lados apontam um para o outro.
 
+## Mapa do código
+
+| Módulo | O que faz | Tópicos |
+|---|---|---|
+| `party/core/commands.py` | comandos dos jogadores e o seu formato binário | Command (P4), protocolo binário (P8) |
+| `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
+| `party/core/state.py` | estado de um tick, imutável, e o seu formato binário | Double Buffer (P4), protocolo binário (P8) |
+| `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
+| `party/physics/body.py` | corpos, círculos e polígonos convexos | Newton, convexo e côncavo (P6) |
+| `party/physics/world.py` | mundo da física, passo fixo; o `Contact` que a narrow phase vai preencher | Game Loop (P4) |
+
 ## P2 História e hardware: `p02_hardware.md`
 
 - [ ] Limitações do hardware: contexto no README
@@ -28,7 +39,7 @@ Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código
 - [ ] Game Loop: passo fixo com acumulador
 - [ ] Update Method: `Group.update`
 - [ ] Double Buffer: `display.flip`
-- [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca
+- [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos e o contrato dos controladores estão explicados; faltam os controladores e o desfazer)
 - [ ] State: fluxo do jogo
 - [ ] Subclass Sandbox: `Minigame`
 - [ ] Component: entidades feitas de componentes
@@ -70,7 +81,7 @@ Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código
 - [ ] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs
 - [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca
 - [ ] UDP: estado dos três minijogos
-- [ ] Protocolo binário com `struct`
+- [X] Protocolo binário com `struct`: comandos e estado do hóquei, com os tamanhos medidos
 - [ ] MTU e envio de diferenças: a grelha da Pinta
 
 ## P9 Game engines: `p09_engines.md`

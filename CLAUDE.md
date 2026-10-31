@@ -22,13 +22,15 @@
 
 - Python 3.14 e pygame-ce 2.5.8 (`requirements.txt`). O pacote é `pygame-ce`: `pip install pygame` instala outra biblioteca. No código importa-se na mesma com `import pygame`.
 - Ambiente: `python -m venv .venv`, ativar, `pip install -r requirements.txt`.
-- Testes: `unittest` da biblioteca padrão; o comando fica definido com o motor (M1).
-- Smoke test: arrancar com `SDL_VIDEODRIVER=dummy` e correr alguns segundos de cada minijogo; o comando fica definido no M1.
+- Testes: `unittest` da biblioteca padrão, em `tests/`. Na raiz do repositório, com o `.venv` ativo: `python -m unittest discover -s tests -t .`
+- Smoke test: arrancar com `SDL_VIDEODRIVER=dummy` e correr alguns segundos de cada minijogo; o comando fica definido com o game loop (M1).
 - Repositório: GitHub, privado, os dois com acesso. Fora do git: `.venv/`, o `CLAUDE.local.md` de cada um, na raiz (é o único sítio onde o Claude Code o lê), e o `.claude/ESTADO.md` e o `.claude/uso_de_ia.md`.
 - Não ler: `.venv/`, `__pycache__/`.
 
 ## Mapa
 
+- `party/`: o código do jogo. `core/` tem os comandos, os controladores e o formato do estado; `physics/`, a física; `minigames/`, um pacote por minijogo.
+- `tests/`: os testes, um ficheiro por área (comandos, estado, física).
 - `docs/design.md`: o jogo, os três minijogos, o motor, a rede e onde entra cada tópico da matéria, com as páginas dos slides.
 - `docs/ROADMAP.md`: marcos, datas e tarefas.
 - `docs/decisoes/`: ADRs, uma decisão por ficheiro.
@@ -38,6 +40,7 @@
 ## Arquitetura
 
 - Ver `docs/design.md`, secções "Motor" e "Rede". O PC que cria a sala é o anfitrião e corre a simulação (por confirmar antes do M2).
+- O minijogo é uma simulação pura: recebe comandos, avança um tick e publica um `State` imutável, que o desenho, a IA e a rede leem (ADR 0008).
 
 ## Regras de código
 
