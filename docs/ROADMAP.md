@@ -10,8 +10,8 @@ Pronto quando os dois PCs se descobrem por multicast e trocam mensagens por TCP 
 
 - [X] Repositório, regras comuns (`CLAUDE.md`) e este roadmap
 - [ ] Nos dois PCs: repo clonado, `.venv` criado e o `CLAUDE.md` visível no `/context` do Claude Code
-- [ ] Protótipo descartável de TCP, UDP e multicast entre os dois PCs
-- [ ] Escolher a rede: Wi-Fi da UA, hotspot ou cabo
+- [X] Protótipo descartável de TCP, UDP e multicast entre os dois PCs
+- [X] Escolher a rede: Wi-Fi da UA, hotspot ou cabo (ADR 0007: hotspot de um telemóvel)
 
 ## M1 Motor e hóquei contra a IA, até 1 nov
 
