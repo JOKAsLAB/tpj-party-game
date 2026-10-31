@@ -4,7 +4,7 @@ import math
 import struct
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from enum import IntEnum
+from enum import IntEnum, IntFlag
 from typing import ClassVar, Self
 
 MAX_TICK: int = 2**32 - 1  # the tick travels as an unsigned 32-bit integer
@@ -23,12 +23,13 @@ class MinigameId(IntEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class State(ABC):
+class State[E: IntFlag](ABC):
     """One finished tick, never changed after it is made (the idea of Double Buffer, P4):
-    the renderer, the AI and the network never see a world halfway through an update."""
+    the renderer, the AI and the network never see a world halfway through an update.
+    `E` is the minigame's event flags, so `GOAL in state.events` is checked by the type checker."""
 
     tick: int
-    events: int
+    events: E
 
     MINIGAME: ClassVar[MinigameId]
     EVENT_BITS: ClassVar[int]

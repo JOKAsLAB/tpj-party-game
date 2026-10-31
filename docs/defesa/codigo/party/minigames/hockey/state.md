@@ -65,7 +65,7 @@ class PaddleState:
 
 ```python
 @dataclass(frozen=True, slots=True)
-class HockeyState(State):
+class HockeyState(State[HockeyEvent]):
     puck: PuckState
     paddles: tuple[PaddleState, PaddleState]
     score: tuple[int, int]
@@ -75,6 +75,7 @@ class HockeyState(State):
     BODY = struct.Struct("!4f6f2B")  # puck x y vx vy, two paddles x y angle, two scores
 ```
 
+- `State[HockeyEvent]` diz que os eventos do hóquei são `HockeyEvent`: o `events` do `HockeyState` tem esse tipo, e o pyright aceita `HockeyEvent.GOAL in state.events` sem conversões.
 - Os campos vêm depois dos da base (`tick`, `events`), por isso cria-se com `HockeyState(tick, events, puck, paddles, score)`.
 - `paddles` e `score` são tuplos de dois, um por jogador: o tipo diz que são sempre dois, e um tuplo, ao contrário de uma lista, não se altera.
 - `EVENT_BITS` junta todos os eventos. O teste `test_every_event_has_a_known_bit` falha se alguém acrescentar um evento e se esquecer de o pôr aqui.

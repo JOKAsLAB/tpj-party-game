@@ -11,7 +11,7 @@ import math
 import struct
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from enum import IntEnum
+from enum import IntEnum, IntFlag
 from typing import ClassVar, Self
 ```
 
@@ -19,6 +19,7 @@ from typing import ClassVar, Self
 - `struct`, para o formato binário (P8 p.20).
 - `ABC` e `abstractmethod`: o `State` é abstrato; só os estados dos minijogos se criam.
 - `IntEnum`: uma enumeração cujos valores são inteiros, para o id do minijogo caber num byte.
+- `IntFlag`: uma enumeração de bits que se juntam com `|`. Aqui só serve de limite ao tipo dos eventos: cada minijogo define o seu.
 - `Self` é "a classe em que o método está a ser chamado": `HockeyState.unpack` devolve um `HockeyState`, não um `State` qualquer. Está fora dos slides.
 
 ### O tick, o cabeçalho e o id do minijogo
@@ -47,12 +48,13 @@ class MinigameId(IntEnum):
 
 ```python
 @dataclass(frozen=True, slots=True)
-class State(ABC):
+class State[E: IntFlag](ABC):
     """One finished tick, never changed after it is made (the idea of Double Buffer, P4):
-    the renderer, the AI and the network never see a world halfway through an update."""
+    the renderer, the AI and the network never see a world halfway through an update.
+    `E` is the minigame's event flags, so `GOAL in state.events` is checked by the type checker."""
 
     tick: int
-    events: int
+    events: E
 
     MINIGAME: ClassVar[MinigameId]
     EVENT_BITS: ClassVar[int]
@@ -62,6 +64,7 @@ class State(ABC):
 - A ideia é a do Double Buffer da P4 p.23: quem lê nunca vê o mundo a meio de uma atualização. No slide há dois buffers que se trocam; aqui, o minijogo atualiza o seu mundo (o buffer de trás) e, no fim do tick, faz um `State` novo e imutável (o da frente). É uma cópia, não uma troca, e é isso que se diz se perguntarem: a intenção do padrão mantém-se, a mecânica é outra.
 - `frozen=True`: ninguém altera um estado depois de feito. O desenho, a IA e a rede podem lê-lo ao mesmo tempo sem se estragarem uns aos outros.
 - `tick` e `events` são os campos de todos os minijogos. `events` é um campo de bits: cada bit é uma coisa que aconteceu neste tick (golo, choque), definida por cada minijogo.
+- `[E: IntFlag]` torna a classe genérica: `E` é o tipo dos eventos de cada minijogo, e o hóquei declara-se `HockeyState(State[HockeyEvent])`. Assim, `HockeyEvent.GOAL in state.events` é verificado pelo pyright no som e no desenho, e um evento de outro minijogo dá erro antes de correr. Em runtime o `E` desaparece (o Python não verifica tipos), por isso o `_from_body` continua a converter o número que chega num `HockeyEvent`. É a sintaxe de genéricos do Python 3.12 (PEP 695), fora dos slides. A decisão está no ADR 0009.
 - As três `ClassVar` são o que cada minijogo tem de dizer: o seu id, os bits de evento que existem e o formato do corpo.
 
 ### `__post_init__` e `_validate`: validar o estado
@@ -140,7 +143,7 @@ class State(ABC):
 | Protocolo binário | P8 p.20 | `_HEADER`, `pack`, `unpack` |
 | MTU | P8 p.7 | tamanho fixo e pequeno (ver o `HockeyState`) |
 
-Fora dos slides: Template Method, `Self`, `IntEnum`, o `~` dos `IntFlag` no Python 3.11+, a ordem dos bytes (`!`).
+Fora dos slides: Template Method, `Self`, `IntEnum`, o `~` dos `IntFlag` no Python 3.11+, a ordem dos bytes (`!`), os genéricos (`State[E]`, PEP 695).
 
 ## Perguntas que o docente pode fazer
 
@@ -152,3 +155,4 @@ Fora dos slides: Template Method, `Self`, `IntEnum`, o `~` dos `IntFlag` no Pyth
 6. **Para que serve o id do minijogo no cabeçalho?** Para rejeitar um pacote de outro minijogo em vez de o ler como se fosse deste.
 7. **E se chegar um bit de evento que não existe, ou um NaN?** `ValueError` nos dois casos. Quer dizer versões diferentes do jogo nos dois PCs ou um pacote estragado.
 8. **Que erro apanharam os testes aqui?** O `~` de um `IntFlag` só inverte os bits definidos, por isso a verificação de eventos desconhecidos dava sempre 0. O teste falhou, e a correção foi passar para `int` antes de inverter.
+9. **Porque é que o `State` é genérico nos eventos?** Para o som e o desenho escreverem `HockeyEvent.GOAL in state.events` com o tipo verificado antes de correr. Com `events: int`, cada leitor teria de converter à mão, e um evento de outro minijogo só dava erro (ou silêncio) em runtime. O genérico não muda nada quando o programa corre: a conversão no `_from_body` continua a ser precisa (ADR 0009).

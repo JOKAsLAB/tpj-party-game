@@ -10,7 +10,7 @@ Cada aula tem um ficheiro, criado quando entra o primeiro código (ou a secção
 4. Números, quando há medições.
 5. Perguntas que o júri pode fazer, com resposta.
 
-O ficheiro atualiza-se no mesmo PR que muda o código. Uma caixa marcada abaixo quer dizer que o tópico já está explicado. O mapa do código (módulo, o que faz, que tópicos cobre) entra aqui com o motor, no M1.
+O ficheiro atualiza-se no mesmo PR que muda o código. Uma caixa marcada abaixo quer dizer que o tópico já está explicado. O mapa do código, abaixo, diz o que faz cada módulo e que tópicos cobre.
 
 Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código quase linha a linha, no mesmo caminho do código, com a matéria e as perguntas que o docente pode fazer. Os dois lados apontam um para o outro.
 
@@ -18,12 +18,19 @@ Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código
 
 | Módulo | O que faz | Tópicos |
 |---|---|---|
+| `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
+| `party/app.py` | janela, eventos, relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`) (P4) |
 | `party/core/commands.py` | comandos dos jogadores e o seu formato binário | Command (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
+| `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
+| `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário | Double Buffer (P4), protocolo binário (P8) |
+| `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado | Double Buffer (P4) |
+| `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, fotografia do tick | Update Method (P4) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/physics/body.py` | corpos, círculos e polígonos convexos | Newton, convexo e côncavo (P6) |
 | `party/physics/world.py` | mundo da física, passo fixo; o `Contact` que a narrow phase vai preencher | Game Loop (P4) |
+| `tools/measure_tick.py` | medição do tick e do desenho: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 
 ## P2 História e hardware: `p02_hardware.md`
 
@@ -36,9 +43,9 @@ Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código
 
 ## P4 Padrões: `p04_padroes.md`
 
-- [ ] Game Loop: passo fixo com acumulador
-- [ ] Update Method: `Group.update`
-- [ ] Double Buffer: `display.flip`
+- [X] Game Loop: passo fixo com acumulador
+- [X] Update Method: o loop chama o `update` do minijogo, e o minijogo o de cada taco
+- [X] Double Buffer: `display.flip`, e os estados `previous` e `current` com interpolação
 - [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos e o contrato dos controladores estão explicados; faltam os controladores e o desfazer)
 - [ ] State: fluxo do jogo
 - [ ] Subclass Sandbox: `Minigame`
