@@ -132,9 +132,20 @@ Factos verificados:
 - O `mc_client.py` do docente não corre no Windows: `bind` ao endereço do grupo dá WinError 10049;
   com `bind(('', porta))` funciona (testado a 2026-09-28).
 - O servidor TCP da P8 p.16 não tem `bind` nem `listen` e está em Python 2.
-- Os dois PCs são os nossos. Ainda não se testou se a rede que usarmos deixa passar
-  ligações diretas e multicast; testa-se primeiro. Plano B: hotspot ou cabo, e o anfitrião aceita
-  um IP escrito à mão.
+- Os dois PCs são os nossos, ligados ao hotspot de um telemóvel (ADR 0007). Medido a 2026-10-12,
+  na UA, com o `prototypes/network/net_probe.py`: multicast, TCP e UDP passam nos dois sentidos.
+  Plano B, para redes sem multicast: o anfitrião aceita um IP escrito à mão.
+
+| Anfitrião → join | Descoberta | TCP | RTT UDP, mediana | p95 | máximo | Sem resposta |
+|---|---|---|---|---|---|---|
+| A → B | 843 ms | 224,9 ms | 8,7 ms | 20,1 ms | 49,0 ms | 0 de 100 |
+| A → B | 3000 ms | 277,3 ms | 27,3 ms | 400,2 ms | 500,1 ms | 2 de 100 |
+| A → B | 77 ms | 239,7 ms | 41,8 ms | 342,1 ms | 477,4 ms | 0 de 100 |
+| B → A | 49 ms | 128,8 ms | 17,5 ms | 112,0 ms | 225,7 ms | 0 de 100 |
+| B → A | 348 ms | 60,5 ms | 15,6 ms | 90,7 ms | 215,8 ms | 0 de 100 |
+| B → A | 58 ms | 125,5 ms | 17,0 ms | 81,1 ms | 181,7 ms | 0 de 100 |
+
+A e B são os dois PCs. TCP: abrir a ligação e trocar uma mensagem. Sem resposta: sem eco em 500 ms.
 
 ## Fora do código
 

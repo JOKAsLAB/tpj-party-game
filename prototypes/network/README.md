@@ -1,6 +1,6 @@
 # Protótipo de rede (M0)
 
-Descartável. Responde a uma pergunta: nesta rede, os dois PCs encontram-se por multicast e falam TCP e UDP, e com que latência? Vive só no ramo `proto/network` e nunca entra na `main`. A rede do jogo escreve-se de raiz no M2.
+Descartável. Responde a uma pergunta: nesta rede, os dois PCs encontram-se por multicast e falam TCP e UDP, e com que latência? Fica em `prototypes/`, à parte do jogo, que nunca o importa: serve para repetir as medições do ADR 0007 e para testar uma rede antes de se jogar nela. A rede do jogo escreve-se de raiz no M2.
 
 Este ficheiro diz como correr o protótipo, explica o código quase linha a linha, liga-o à matéria da P8 e junta as perguntas que o docente pode fazer.
 
