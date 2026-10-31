@@ -34,7 +34,7 @@ class PaddleState:
 
 
 @dataclass(frozen=True, slots=True)
-class HockeyState(State):
+class HockeyState(State[HockeyEvent]):
     puck: PuckState
     paddles: tuple[PaddleState, PaddleState]
     score: tuple[int, int]

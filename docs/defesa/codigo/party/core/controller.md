@@ -7,26 +7,30 @@ O contrato dos controladores: a única coisa que o minijogo sabe sobre quem joga
 ### Importações
 
 ```python
-from typing import Protocol
+from typing import Any, Protocol
 
 from party.core.commands import Command
 from party.core.state import State
 ```
 
 - `Protocol` define uma interface por forma: qualquer classe com o método certo cumpre-a, sem herdar de nada. Está fora dos slides (PEP 544).
+- `Any` serve para dizer "um `State` de um minijogo qualquer", seja qual for o tipo dos seus eventos.
 - O controlador recebe um `State` e devolve `Command`s: depende dos dois, e nenhum dos dois depende dele.
 
 ### `Controller`
 
 ```python
-class Controller(Protocol):
-    """Keyboard, AI or network (Command, P4): the minigame asks each one the same way."""
+class Controller[S: State[Any]](Protocol):
+    """Keyboard, AI or network (Command, P4): the minigame asks each one the same way.
+    `S` is the minigame's state, so the hockey AI reads a `HockeyState` without a cast."""
 
-    def poll(self, tick: int, state: State) -> list[Command]:
+    def poll(self, tick: int, state: S) -> list[Command]:
         """Commands for `tick`, given the last state this player has seen. The minigame makes
         the tick-0 state before the first poll, so there is always one."""
         ...
 ```
+
+- `[S: State[Any]]`: o controlador é genérico no estado do minijogo. A IA do hóquei é um `Controller[HockeyState]` e lê `state.puck` com tipo, sem converter. O teclado não lê o estado, por isso serve qualquer minijogo. Sintaxe do Python 3.12 (PEP 695), fora dos slides; decisão no ADR 0009.
 
 - Em cada tick, o minijogo chama `poll` em cada um dos dois controladores e executa os comandos que vierem.
 - `tick` é o tick para que são os comandos, e vai para dentro deles. É o ciclo de jogo que o dá, porque o controlador não tem relógio próprio.

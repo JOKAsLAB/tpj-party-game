@@ -42,14 +42,22 @@ _HEADER: struct.Struct = struct.Struct("!BI")  # type id, tick; network byte ord
 @dataclass(slots=True)
 class PlayerIntent:
     """What one player wants right now. Commands write it; the minigame reads it each tick.
-    A new PlayerIntent() is the neutral one: on pause or focus loss the intent is replaced,
-    so a charge never stays stuck waiting for a Release."""
+    PlayerIntent() is the neutral one, and the Neutral command puts it back on pause or focus
+    loss, so a charge never stays stuck waiting for a Release."""
 
     move_x: float = 0.0
     move_y: float = 0.0
     turn: float = 0.0
     charging: bool = False
     released: bool = False
+
+    def reset(self) -> None:
+        """Back to the neutral intent in place, without making a new object."""
+        self.move_x = 0.0
+        self.move_y = 0.0
+        self.turn = 0.0
+        self.charging = False
+        self.released = False
 
     def clear_edges(self) -> None:
         """Forget one-tick events once the minigame has read them."""
@@ -60,7 +68,8 @@ class PlayerIntent:
 - `slots=True` faz a classe guardar os campos numa estrutura fixa, em vez de um dicionário por objeto: gasta menos memória, lê mais depressa e rejeita atributos com o nome mal escrito (`intent.mvoe_x = 1` dá erro). Está fora dos slides.
 - Não é `frozen`, ao contrário dos comandos: a intenção muda a cada comando, de propósito.
 - Há dois tipos de campo. `move_x`, `move_y`, `turn` e `charging` são estados: valem até outro comando os mudar (a tecla continua premida). `released` é um evento de um só tick: o disparo sai uma vez. Por isso o minijogo chama `clear_edges` depois de o ler; sem isso, o disparo repetia-se em todos os ticks.
-- A intenção neutra é uma `PlayerIntent()` nova, tudo a zero. Na pausa ou quando a janela perde o foco (alt-tab), a intenção troca-se por uma neutra; sem isso, um `Release` que nunca chegou deixava a carga presa. Quem faz a troca é o game loop, que é a tarefa seguinte.
+- A intenção neutra é a de uma `PlayerIntent()` acabada de criar, tudo a zero. O `reset` repõe-na no mesmo objeto, sem criar outro: o minijogo guarda uma referência à intenção de cada jogador, e um objeto novo deixava essa referência a apontar para o antigo. Quem chama o `reset` é o comando `Neutral` (mais abaixo).
+- O teste `test_neutral_drops_everything_without_a_shot` compara a intenção depois do `reset` com uma `PlayerIntent()` nova. Se alguém acrescentar um campo e se esquecer do `reset`, o teste falha.
 - A ordem conta. Um `Release` seguido de um `Charge` no mesmo tick deixa `released` e `charging` ligados: o disparo sai e começa logo outra carga, que é o que o jogador fez.
 
 ### `_check_axis`: validar um eixo
@@ -168,10 +177,30 @@ class Release(Command):
 - Não têm campos além do tick: `struct.Struct("!")` tem tamanho 0, e o comando inteiro são os 5 bytes do cabeçalho.
 - O `Release` desliga a carga e liga o `released`, o evento de um tick que o `clear_edges` apaga.
 
+### `Neutral`: largar tudo
+
+```python
+@dataclass(frozen=True, slots=True)
+class Neutral(Command):
+    """Let go of everything: stop, stop turning and drop a charge without shooting. The local
+    controller sends it on pause or focus loss, when key releases can be lost."""
+
+    TYPE_ID = 5
+    PAYLOAD = struct.Struct("!")
+
+    def execute(self, intent: PlayerIntent) -> None:
+        intent.reset()
+```
+
+- O problema: quando a janela perde o foco (alt-tab), o jogo pausa e ninguém consulta os controladores. O que estava premido quando a pausa começou não pode continuar premido no regresso, ou o jogador ficava a andar ou a carregar sozinho. O `Neutral` faz a intenção recomeçar limpa, faça o sistema o que fizer às teclas largadas fora da janela.
+- A solução: o controlador local, ao ver a perda de foco ou a pausa, manda um `Neutral`. O `execute` repõe a intenção neutra, e a carga cai sem disparar (`released` fica `False`): largar o jogo não é um lançamento.
+- Porque é um comando e não uma troca feita pelo game loop: por ser comando, viaja pela rede como os outros (5 bytes). No M2, se o convidado fizer alt-tab, o anfitrião recebe o `Neutral` e o taco dele para. Se fosse o loop a trocar a intenção, o anfitrião só sabia do seu próprio foco (ADR 0009).
+- Não tem campos, como o `Charge` e o `Release`.
+
 ### `COMMAND_TYPES` e `_BY_TYPE_ID`: do número à classe
 
 ```python
-COMMAND_TYPES: tuple[type[Command], ...] = (Move, Aim, Charge, Release)
+COMMAND_TYPES: tuple[type[Command], ...] = (Move, Aim, Charge, Release, Neutral)
 _BY_TYPE_ID: dict[int, type[Command]] = {command.TYPE_ID: command for command in COMMAND_TYPES}
 ```
 
@@ -207,7 +236,7 @@ def unpack_command(data: bytes, offset: int = 0) -> tuple[Command, int]:
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Command: o pedido feito objeto | P4 pp.3–4 | `Command`, `Move`, `Aim`, `Charge`, `Release` |
+| Command: o pedido feito objeto | P4 pp.3–4 | `Command`, `Move`, `Aim`, `Charge`, `Release`, `Neutral` |
 | Comandos mapeados numa tabela | P4 p.5 | `_BY_TYPE_ID` |
 | Comandos parametrizados pelo ator | P4 p.6 | `execute(intent)`, com a intenção no lugar do ator |
 | Desfazer | P4 p.7 | ainda não: entra no desfazer da petanca (M3) |
@@ -224,8 +253,8 @@ Fora dos slides: dataclasses, `slots`, `frozen`, `ClassVar`, a ordem dos bytes (
 4. **Como é que quem recebe os bytes sabe que comando é?** O primeiro byte é o `TYPE_ID`, e o dicionário `_BY_TYPE_ID` dá a classe. A classe dá o tamanho do resto.
 5. **O que acontece se chegar lixo pela rede?** Cabeçalho incompleto, tipo desconhecido, dados incompletos ou um eixo fora de [-1, 1] (incluindo NaN) dão `ValueError`. Nada passa em silêncio.
 6. **Porque é que cada comando leva o tick?** Por UDP, os pacotes podem chegar repetidos, atrasados ou fora de ordem (P8 p.11). Com o tick, o anfitrião sabe a que momento do jogo o comando pertence (M2).
-7. **Quantos bytes tem um comando?** 5 de cabeçalho (1 do tipo e 4 do tick), mais 8 no `Move`, 4 no `Aim` e 0 no `Charge` e no `Release`.
+7. **Quantos bytes tem um comando?** 5 de cabeçalho (1 do tipo e 4 do tick), mais 8 no `Move`, 4 no `Aim` e 0 no `Charge`, no `Release` e no `Neutral`.
 8. **Porque é que os eixos vão de -1 a 1 e não em píxeis por segundo?** Para afinar as velocidades num só sítio, o minijogo. A IA e o teclado dizem a mesma coisa ("tudo para a esquerda") sem conhecerem os números.
 9. **Onde está o desfazer da P4 p.7?** Ainda não está. Entra na petanca, onde desfazer o último lançamento contra a IA é um comando com `undo`.
 10. **Isto não é herança, quando a regra é composição?** É um nível só, para dar a todos os comandos a mesma interface e o mesmo `pack`. O próprio padrão do slide é uma classe base `Command` com subclasses.
-11. **E se o jogador fizer alt-tab a meio de uma carga?** A intenção troca-se por uma neutra, `PlayerIntent()`, e a carga não fica presa à espera de um `Release` que nunca vem. Quem faz isso é o game loop.
+11. **E se o jogador fizer alt-tab a meio de uma carga?** O controlador local manda um `Neutral`, que repõe a intenção neutra: a carga cai sem disparar e não fica presa à espera de um `Release` que nunca vem. É um comando para viajar pela rede: no M2, o anfitrião fica a saber que o convidado largou o jogo (ADR 0009).

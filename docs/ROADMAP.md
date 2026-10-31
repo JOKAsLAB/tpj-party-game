@@ -23,7 +23,7 @@ Primeiro:
 
 Motor:
 
-- [ ] Game loop em passo fixo, Update Method e Double Buffer (P4)
+- [X] Game loop em passo fixo, Update Method e Double Buffer (P4) (ADR 0009)
 - [ ] Fluxo do jogo como DFA, com o padrão State: menu, escolha do minijogo e do modo, fim com revanche ou sair (P4, P5)
 - [ ] Controladores com Command: teclado, IA e rede dão os mesmos comandos (P4)
 - [ ] `Minigame` com Subclass Sandbox e entidades com componentes (P4, P9)
