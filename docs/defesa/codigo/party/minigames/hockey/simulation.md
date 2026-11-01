@@ -74,7 +74,7 @@ class Paddle:
 
 - É o Update Method da P4 p.25: cada objeto simula um tick do seu comportamento. O taco lê a intenção do seu jogador e muda a velocidade do corpo. Quem muda a posição é a física, no `PhysicsWorld.step`, que corre a seguir.
 - A velocidade é o eixo vezes a velocidade máxima: com o eixo a 0,5, o taco anda a metade.
-- **A diagonal.** Cada eixo vai de -1 a 1, por isso `Move(1, 1)` é um vetor de comprimento √2: sem correção, o taco andava 41% mais depressa na diagonal (566 em vez de 400 unidades por segundo). É o erro clássico do movimento com WASD. Quando o comprimento do vetor (`hypot`) passa de 1, divide-se a velocidade por ele, e a diagonal fica a 400. Abaixo de 1 não se mexe, para um stick analógico a meio continuar a dar meia velocidade. Foi o `qa` que o apanhou; primeiro escreveu-se o teste que falhava (141 em vez de 100 unidades num quarto de segundo), depois a correção.
+- **A diagonal.** Cada eixo vai de -1 a 1, por isso `Move(1, 1)` é um vetor de comprimento √2: sem correção, o taco andava 41% mais depressa na diagonal (566 em vez de 400 unidades por segundo). É o erro clássico do movimento com WASD. Quando o comprimento do vetor (`hypot`) passa de 1, divide-se a velocidade por ele, e a diagonal fica a 400. Abaixo de 1 não se mexe, para um stick analógico a meio continuar a dar meia velocidade. Primeiro escreveu-se o teste que falhava (141 em vez de 100 unidades num quarto de segundo), depois a correção.
 - O `Move` aceita os dois eixos em [-1, 1] e deixa ao minijogo decidir a velocidade, por isso a correção é do `Paddle`, não do comando.
 - O `Body` não tem velocidade angular, por isso o ângulo muda aqui: ângulo += rodar × velocidade de rotação × dt. É o mesmo Euler que a física usa para a posição.
 - O `math.remainder(…, tau)` mantém o ângulo em [-π, π]. Sem isso, um jogador a rodar sempre para o mesmo lado fazia o ângulo crescer sem fim, e o `float32` em que o ângulo viaja pela rede (ADR 0008) perdia precisão com números grandes.
@@ -181,7 +181,7 @@ class HockeySimulation:
 |---|---|---|
 | Update Method | P4 pp.25–26 | `Paddle.update`, chamado pelo `HockeySimulation.update` em cada tick |
 | Double Buffer | P4 p.23 | o mundo muda durante o tick; o `_snapshot` é a cópia imutável que se lê |
-| Game Loop de passo fixo | P4 p.24 | `update(tick, intents, dt)` com o `dt` do loop |
+| Game Loop (o passo fixo é fora dos slides, ver `loop.md`) | P4 p.24 | `update(tick, intents, dt)` com o `dt` do loop |
 | Primeira lei de Newton | P6 p.2 | velocidade constante entre comandos; a física move |
 | Formas convexas para o SAT | P6 pp.10, 13 | `PADDLE_SHAPE` é um `Polygon` convexo |
 | Flyweight (a ideia) | P4 pp.8–11 | uma só `PADDLE_SHAPE` para os dois tacos e o desenho |

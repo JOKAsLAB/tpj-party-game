@@ -12,10 +12,10 @@ from array import array
 
 import pygame
 
-from party.app import WINDOW_SIZE, IdleController
-from party.core.loop import TICK_NS, FixedStep, GameLoop
+from party.app import WINDOW_SIZE, hockey_against_ai
+from party.core.keyboard import KeyboardController
+from party.core.loop import TICK_NS, GameLoop
 from party.minigames.hockey.renderer import HockeyRenderer
-from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
 
 TICKS: int = 10_000
@@ -28,7 +28,8 @@ BYTES_PER_KIB: int = 1024
 
 
 def _loop() -> GameLoop[HockeyState]:
-    return GameLoop(HockeySimulation(), (IdleController(), IdleController()), FixedStep())
+    """The match the game runs, with nobody at the keys."""
+    return hockey_against_ai(KeyboardController())
 
 
 def _tick_us() -> list[float]:

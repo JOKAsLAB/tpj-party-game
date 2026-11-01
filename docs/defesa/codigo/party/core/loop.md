@@ -45,7 +45,7 @@ class FixedStep:
         self._paused: bool = False
 ```
 
-- A P4 p.24 pede três coisas a um game loop: não bloquear à espera de input, controlar o ritmo e separar o tempo de jogo do tempo real. O slide não diz como se faz a terceira com a física em passo fixo. A técnica usada aqui é a do acumulador, de Glenn Fiedler, "Fix Your Timestep!" (2004), https://gafferongames.com/post/fix_your_timestep/. Está fora dos slides.
+- O diagrama da P4 p.24 mostra o ciclo: ler o input, atualizar o jogo, desenhar, e um relógio antes de recomeçar. As três exigências de um game loop vêm do livro que a P4 diz seguir (p.2), Robert Nystrom, *Game Programming Patterns*, capítulo "Game Loop" (https://gameprogrammingpatterns.com/game-loop.html): processar o input sem esperar por ele, controlar o ritmo pelo tempo que passa, e separar o avanço do tempo de jogo do input e da velocidade do processador. O slide não diz como se faz a terceira com a física em passo fixo. A técnica usada aqui é a do acumulador, que está no mesmo capítulo do Nystrom (secção "Play catch up") e em Glenn Fiedler, "Fix Your Timestep!" (2004), https://gafferongames.com/post/fix_your_timestep/. Está fora dos slides.
 - A ideia: o ecrã produz tempo (cada frame demora o que demora) e a simulação consome-o em fatias iguais. O que sobra de um frame fica no acumulador para o seguinte.
 - Porquê inteiros e não `float`: somar 1/60 em `float` milhares de vezes acumula erro de arredondamento, e um tick podia "escorregar" para o frame seguinte sem razão. Com inteiros a soma é exata. O teste `test_fast_display_runs_zero_or_one_tick_and_loses_no_time` prova que, ao fim de 1440 frames, nenhum tempo se perdeu nem se inventou. Não prova que os inteiros são melhores: um acumulador em `float` também podia passar nele.
 - Um tick de 0 ns ou um limite menor do que um tick não fazem sentido e dão `ValueError`.
@@ -243,19 +243,19 @@ class GameLoop[S: State[Any]]:
 
 ## Números
 
-Com `python -m tools.measure_tick` (ver `tools/measure_tick.md`), no portátil do Joaquim, sem pygame: um tick do hóquei, com o loop, a simulação e o `State`, demora **4,0 µs**, que é 0,02% dos 16,6 ms de um frame a 60 FPS. O pico de memória temporária é de **648 bytes** por tick, e depois de 10 000 ticks ficam retidos **0,5 KiB** (não há fuga). Com estes números, a cópia de um `State` por tick não precisa de ser otimizada.
+Com `python -m tools.measure_tick` (ver `tools/measure_tick.md`), no portátil do Joaquim, sem pygame: um tick do hóquei, com o loop, os controladores (teclado e IA), a simulação e o `State`, demora **4,4 µs**, que é 0,03% dos 16,6 ms de um frame a 60 FPS (4,0 µs a 2026-10-31, antes dos controladores). O pico de memória temporária é de **648 bytes** por tick, e depois de 10 000 ticks ficam retidos **0,5 KiB** (não há fuga). Com estes números, a cópia de um `State` por tick não precisa de ser otimizada.
 
 ## Matéria usada
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Game Loop: input, update, render; não bloquear; ritmo; tempo de jogo separado do real | P4 p.24 | `GameLoop.advance`, `_run_tick`, `FixedStep` |
+| Game Loop: o ciclo input, update, render | P4 p.24 | `GameLoop.advance`, `_run_tick`, `FixedStep` |
 | Update Method | P4 pp.25–26 | `Simulation.update`, chamado uma vez por tick |
 | Double Buffer | P4 p.23 | `previous` e `current`, trocados por referência |
 | Command | P4 pp.3–7 | `poll` e `execute` em cada tick |
 | Data coupling | P3 p.9 | intenções por argumento, estado por retorno |
 
-Fora dos slides: o acumulador e a interpolação (Fiedler, "Fix Your Timestep!", 2004), a espiral da morte, o tempo em inteiros, a injeção de dependências, os genéricos (PEP 695) e o `Protocol` (PEP 544).
+Fora dos slides: as três exigências do game loop (não bloquear, ritmo, tempo de jogo separado do real), o acumulador e a interpolação, do livro que a P4 segue (Nystrom, capítulo "Game Loop") e de Fiedler ("Fix Your Timestep!", 2004); a espiral da morte, o tempo em inteiros, a injeção de dependências, os genéricos (PEP 695) e o `Protocol` (PEP 544).
 
 ## Perguntas que o docente pode fazer
 

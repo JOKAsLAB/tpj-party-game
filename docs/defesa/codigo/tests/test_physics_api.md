@@ -17,7 +17,7 @@ STEP: float = 1 / 60
 SQUARE: tuple[tuple[float, float], ...] = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
 ```
 
-- `STEP` é o passo fixo de 60 por segundo, o mesmo que o jogo vai usar (P4 p.24).
+- `STEP` é o passo fixo de 60 por segundo, o mesmo que o jogo usa (o passo fixo é fora dos slides e está explicado no `loop.md`).
 - `SQUARE` é um quadrado de lado 1, o polígono convexo mais simples.
 
 ### Formas

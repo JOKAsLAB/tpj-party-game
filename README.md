@@ -32,22 +32,44 @@ pip install -r requirements.txt
 Com o `.venv` ativo, na raiz do repositório:
 
 ```
-python -m party                              # jogar (por agora, a arena do hóquei com os tacos parados)
+python -m party                              # jogar (por agora, o taco da esquerda contra a IA; o disco ainda não se mexe)
 python -m party --smoke 3                    # smoke test: 3 s sem janela real
 python -m unittest discover -s tests -t .    # testes
 python -m tools.measure_tick                 # medições do tick e do desenho
 ```
 
+## Controlos
+
+| Tecla | Ação |
+|---|---|
+| W, A, S, D | mover o taco |
+| Q, E | rodar o taco (Q no sentido contrário ao dos ponteiros do relógio, E no dos ponteiros) |
+| Espaço | carregar a força enquanto está premido e lançar ao largar (Pinta e petanca) |
+| Esc | sair |
+
+As teclas estão num mapa (`KeyBindings`, em `party/core/keyboard.py`) e trocam-se sem mexer no resto do código. Ao perder o foco da janela, o jogo pausa e larga todas as teclas.
+
+## Arquitetura
+
+Um tick passa por quatro partes:
+
+1. **Controladores.** O teclado, a IA e, no M2, a rede dão os mesmos comandos, e o minijogo não sabe de onde vêm (padrão Command, [ADR 0010](docs/decisoes/adr_0010_controladores.md)).
+2. **Game loop.** Corre em passo fixo, com um acumulador: em cada tick recolhe os comandos e avança o minijogo um passo, seja qual for o ritmo do desenho ([ADR 0009](docs/decisoes/adr_0009_game_loop.md)).
+3. **Minijogo.** Uma simulação pura, com as regras e a física, que no fim de cada tick publica um `State` imutável ([ADR 0008](docs/decisoes/adr_0008_simulacao_e_estado.md)).
+4. **Quem lê o estado.** O desenho, a IA e, no M2, a rede só leem o `State`, nunca o alteram. O desenho interpola entre os dois últimos estados, para o movimento ser suave a qualquer número de FPS.
+
+O pygame só entra na janela, no input e no desenho (`party/app.py`, `party/core/keyboard.py` e os `renderer.py` de cada minijogo). As regras, a física e o game loop testam-se sem ele. A explicação de cada parte, ficheiro a ficheiro, está em [docs/defesa/](docs/defesa/README.md).
+
 ## Medições
 
-Medido com `python -m tools.measure_tick` num portátil, com Python 3.14.7 e pygame-ce 2.5.8, a 2026-10-31. O orçamento de um frame a 60 FPS é de 16,6 ms.
+Medido com `python -m tools.measure_tick` num portátil, com Python 3.14.7 e pygame-ce 2.5.8, a 2026-11-01, já com o teclado e a IA a jogar. O orçamento de um frame a 60 FPS é de 16,6 ms.
 
 | Medida | Valor |
 |---|---|
-| Um tick do hóquei (game loop, simulação, física e estado) | 4,0 µs (0,02% do frame) |
+| Um tick do hóquei (game loop, controladores, simulação, física e estado) | 4,4 µs (0,03% do frame); 4,0 µs antes dos controladores |
 | Memória temporária por tick | 648 bytes |
 | Memória retida depois de 10 000 ticks | 0,5 KiB, sem fuga |
-| Desenho de um frame, fora do ecrã | 54,7 µs |
+| Desenho de um frame, fora do ecrã | 50 a 52,5 µs |
 
 Com estes valores, criar um estado imutável novo em cada tick (ADR 0008) não precisa de otimização. A explicação está em [docs/defesa/codigo/tools/measure_tick.md](docs/defesa/codigo/tools/measure_tick.md).
 

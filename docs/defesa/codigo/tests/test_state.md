@@ -40,7 +40,7 @@ def _state(
 - `MAX_UDP_PAYLOAD`: o maior datagrama UDP que não se fragmenta numa rede Ethernet. Os 1500 bytes do MTU (P8 p.7), menos 20 do cabeçalho IP (p.6) e 8 do UDP (p.12). Fica no teste porque só o teste o usa; a rede (M2) terá a sua.
 - `HOCKEY_STATE_BYTES` fixa o tamanho do formato. Se alguém mudar o `BODY`, o teste falha e obriga a decidir de propósito (e a atualizar os números da defesa).
 - `PUCK_X_OFFSET`: o `x` do disco começa no byte 7, logo a seguir ao cabeçalho. Serve para estragar esse número de propósito.
-- `_state` faz um estado de exemplo com todos os números diferentes, para uma troca de campos se notar. Na primeira versão os dois tacos tinham `y = 300`, e trocar o `left.y` com o `right.y` passava despercebido; o `qa` apanhou isso. Os valores são exatos em `float32` (250.5, -12.5…), para a comparação poder ser exata. Os parâmetros deixam cada teste mudar só o que lhe interessa.
+- `_state` faz um estado de exemplo com todos os números diferentes, para uma troca de campos se notar. Na primeira versão os dois tacos tinham `y = 300`, e trocar o `left.y` com o `right.y` passava despercebido. Os valores são exatos em `float32` (250.5, -12.5…), para a comparação poder ser exata. Os parâmetros deixam cada teste mudar só o que lhe interessa.
 
 ### Ida e volta e precisão
 

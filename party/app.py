@@ -5,8 +5,9 @@ from typing import Any
 
 import pygame
 
-from party.core.commands import Command
+from party.core.keyboard import QUIT_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop
+from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
 from party.minigames.hockey.state import HockeyState
@@ -16,21 +17,26 @@ WINDOW_SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))  # one worl
 MAX_FPS: int = 120  # cap on drawing only; the simulation keeps its own tick rate
 
 
-class IdleController:
-    """Gives no commands. Stands in for both players until the keyboard and AI controllers exist."""
-
-    def poll(self, tick: int, state: HockeyState) -> list[Command]:
-        return []
+def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
+    """The M1 match: this PC's keyboard plays the left paddle (seat 0), the AI the right (seat 1)."""
+    return GameLoop(HockeySimulation(), (keyboard, HockeyAI(seat=1)), FixedStep())
 
 
-def handle_event(event: pygame.event.Event, loop: GameLoop[Any]) -> bool:
+def handle_event(
+    event: pygame.event.Event, loop: GameLoop[Any], keyboard: KeyboardController
+) -> bool:
     """React to one window event; returns False when the player asked to quit."""
     if event.type == pygame.QUIT:
         return False
-    if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-        return False
-    if event.type == pygame.WINDOWFOCUSLOST:
+    if event.type == pygame.KEYDOWN:
+        if event.key == QUIT_KEY:
+            return False
+        keyboard.press(event.key)
+    elif event.type == pygame.KEYUP:
+        keyboard.release(event.key)
+    elif event.type == pygame.WINDOWFOCUSLOST:
         loop.pause()
+        keyboard.let_go()
     elif event.type == pygame.WINDOWFOCUSGAINED:
         loop.resume()
     return True
@@ -44,14 +50,15 @@ def run(max_seconds: float | None = None) -> int:
         screen = pygame.display.set_mode(WINDOW_SIZE)
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
-        loop = GameLoop(HockeySimulation(), (IdleController(), IdleController()), FixedStep())
+        keyboard = KeyboardController()
+        loop = hockey_against_ai(keyboard)
         renderer = HockeyRenderer()
         max_ns = None if max_seconds is None else int(max_seconds * NANOSECONDS_PER_SECOND)
         started = last = time.perf_counter_ns()
         running = True
         while running:
             for event in pygame.event.get():  # never waits: the game keeps moving without input
-                if not handle_event(event, loop):
+                if not handle_event(event, loop, keyboard):
                     running = False
             now = time.perf_counter_ns()
             loop.advance(now - last)

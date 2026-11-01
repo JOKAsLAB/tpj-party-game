@@ -25,7 +25,7 @@ Motor:
 
 - [X] Game loop em passo fixo, Update Method e Double Buffer (P4) (ADR 0009)
 - [ ] Fluxo do jogo como DFA, com o padrão State: menu, escolha do minijogo e do modo, fim com revanche ou sair (P4, P5)
-- [ ] Controladores com Command: teclado, IA e rede dão os mesmos comandos (P4)
+- [X] Controladores com Command: teclado e IA dão os mesmos comandos (P4) (ADR 0010; o da rede está no M2)
 - [ ] `Minigame` com Subclass Sandbox e entidades com componentes (P4, P9)
 - [ ] Eventos: Observer, Event Queue e eventos PyGame (P4, P7)
 - [ ] Serviços por Service Locator, com `NullAudio` para os testes (P4, P9)
@@ -52,6 +52,7 @@ Pronto quando se joga o hóquei entre os dois PCs sem escrever IPs.
 - [ ] Salas anunciadas por multicast, com o minijogo escolhido (P8)
 - [ ] Lobby e revanche em TCP; a revanche espera pelo sim dos dois (P8)
 - [ ] Estado em UDP, com mensagens binárias em `struct` (P8)
+- [ ] Controlador da rede: os comandos do outro PC chegam ao anfitrião como os do teclado (P4, P8)
 
 ## M3 Pinta a arena e petanca, até 11 dez
 

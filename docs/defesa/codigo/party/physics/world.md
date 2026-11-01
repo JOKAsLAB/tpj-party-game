@@ -91,7 +91,7 @@ class PhysicsWorld:
         return self._contacts
 ```
 
-- `dt` é a duração do passo, em segundos. O ciclo de jogo chama sempre com o mesmo valor (1/60 s), com um acumulador: é o Game Loop de passo fixo da P4 p.24. Assim, o jogo dá o mesmo resultado a 30 ou a 144 FPS, e a deteção contínua (P6 pp.17–18) trabalha sempre com o mesmo intervalo. O mundo não impõe o valor; quem o impõe é o ciclo de jogo.
+- `dt` é a duração do passo, em segundos. O ciclo de jogo chama sempre com o mesmo valor (1/60 s), com um acumulador: é o Game Loop (P4 p.24) em passo fixo, técnica que o slide não traz e que o `loop.md` explica. Assim, o jogo dá o mesmo resultado a 30 ou a 144 FPS, e a deteção contínua (P6 pp.17–18) trabalha sempre com o mesmo intervalo. O mundo não impõe o valor; quem o impõe é o ciclo de jogo.
 - `dt` 0, negativo, infinito ou NaN é erro. Andar para trás no tempo é sempre engano, e com `dt` infinito um corpo parado ficava com 0 × ∞ = NaN na posição.
 - Cada corpo que não é estático anda velocidade × tempo. É a primeira lei de Newton (P6 p.2): sem forças, a velocidade mantém-se. Esta forma de avançar chama-se método de Euler e está fora dos slides; quando entrar o atrito, muda-se primeiro a velocidade e depois a posição (Euler semi-implícito), que é mais estável.
 - A lista de contactos esvazia-se e devolve-se. Por ser a mesma lista em todos os passos, quem a quiser guardar para lá do passo tem de a copiar, e a docstring diz isso.
@@ -100,7 +100,7 @@ class PhysicsWorld:
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Game Loop de passo fixo | P4 p.24 | `step(dt)` com `dt` fixo |
+| Game Loop (o passo fixo é fora dos slides, ver `loop.md`) | P4 p.24 | `step(dt)` com `dt` fixo |
 | Primeira lei de Newton | P6 p.2 | posição += velocidade × dt |
 | Narrow phase: o que se devolve | P6 p.9 | `Contact` (preenche-se na tarefa das colisões) |
 | Deteção contínua precisa de dt fixo | P6 pp.17–18 | razão do passo fixo |
@@ -109,7 +109,7 @@ Fora dos slides: o método de Euler e o semi-implícito, `Sequence`, `__slots__`
 
 ## Perguntas que o docente pode fazer
 
-1. **Porque passo fixo?** Para a física não depender dos FPS (P4 p.24). Com passo variável, um PC lento dava passos maiores, o disco atravessava paredes mais vezes e os dois PCs simulavam coisas diferentes.
+1. **Porque passo fixo?** Para a física não depender dos FPS. O Game Loop é da P4 p.24; o passo fixo vem do livro que a P4 segue e de Fiedler (ver `loop.md`). Com passo variável, um PC lento dava passos maiores, o disco atravessava paredes mais vezes e os dois PCs simulavam coisas diferentes.
 2. **Quem garante que o dt é fixo?** O ciclo de jogo, com um acumulador. O mundo aceita qualquer dt positivo, e os testes usam 1/60.
 3. **Porque é que o `step` devolve a mesma lista sempre?** Para não criar uma lista nova a cada passo. O preço é quem a quiser guardar ter de a copiar.
 4. **Porque é que um corpo estático não se move, mesmo com velocidade?** Porque é parede: o `is_static` manda mais do que a velocidade. O teste `test_static_body_stays` verifica isso.

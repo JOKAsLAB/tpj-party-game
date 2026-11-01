@@ -90,7 +90,7 @@ class HockeyRenderer:
 
 ## Números
 
-Um frame desenhado (fundo, linha, disco e dois tacos), numa superfície de 800×600 fora do ecrã e sem o `flip`, demora **54,7 µs** (média de 2000 frames, `python -m tools.measure_tick`). Com o tick de 4 µs, o jogo inteiro usa menos de 0,4% de um frame a 60 FPS. O resto do tempo do frame passa-se à espera no `clock.tick`.
+Um frame desenhado (fundo, linha, disco e dois tacos), numa superfície de 800×600 fora do ecrã e sem o `flip`, demora **50 a 52,5 µs** (média de 2000 frames, `python -m tools.measure_tick`, a 2026-11-01; a 2026-10-31 deu 54,7 µs, e a diferença é ruído). Com o tick de 4,4 µs, o jogo inteiro usa menos de 0,4% de um frame a 60 FPS. O resto do tempo do frame passa-se à espera no `clock.tick`.
 
 ## Matéria usada
 
@@ -107,4 +107,4 @@ Fora dos slides: a interpolação entre ticks, a matriz de rotação 2D, o eixo 
 2. **O desenho pode alterar o estado?** Não: os estados são imutáveis, e o desenho só os lê. Isto deixa o mesmo desenho servir o anfitrião e o outro PC.
 3. **Como é que se desenha um retângulo rodado?** Roda-se cada canto da forma da física com a matriz de rotação e desenha-se o polígono. Como a forma é a da física, o que se vê é a hitbox.
 4. **Porque é que os cantos ficam guardados na classe?** Para não criar uma lista nova em cada frame: os números reescrevem-se no lugar.
-5. **Quanto custa desenhar um frame?** 54,7 µs medidos, fora do ecrã e sem o `flip`.
+5. **Quanto custa desenhar um frame?** 50 a 52,5 µs medidos, fora do ecrã e sem o `flip`.
