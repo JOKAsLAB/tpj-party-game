@@ -1,0 +1,161 @@
+import unittest
+from collections.abc import Sequence
+
+import pygame
+
+from party.core.commands import Aim, Charge, Command, Move, Neutral, PlayerIntent, Release
+from party.core.keyboard import QUIT_KEY, KeyBindings, KeyboardController
+from party.minigames.hockey.simulation import HockeySimulation
+from party.minigames.hockey.state import HockeyState
+
+STATE: HockeyState = HockeySimulation().initial_state()  # the keyboard never reads it; any will do
+
+
+def _intent_after(commands: Sequence[Command]) -> PlayerIntent:
+    intent = PlayerIntent()
+    for command in commands:
+        command.execute(intent)
+    return intent
+
+
+class KeyboardControllerTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.keyboard = KeyboardController()
+
+    def poll(self, tick: int = 1) -> list[Command]:
+        return list(self.keyboard.poll(tick, STATE))  # a copy: the keyboard reuses its list
+
+    def test_no_keys_no_commands(self) -> None:
+        self.assertEqual(self.poll(), [])
+
+    def test_holding_a_key_moves_once_and_letting_go_stops(self) -> None:
+        self.keyboard.press(pygame.K_w)
+        self.assertEqual(self.poll(1), [Move(1, 0.0, -1.0)])
+        self.assertEqual(self.poll(2), [])  # still held: the intent keeps the last Move
+        self.keyboard.release(pygame.K_w)
+        self.assertEqual(self.poll(3), [Move(3, 0.0, 0.0)])
+
+    def test_wasd_gives_each_direction_and_the_diagonals(self) -> None:
+        cases: dict[tuple[int, ...], tuple[float, float]] = {
+            (pygame.K_w,): (0.0, -1.0),
+            (pygame.K_s,): (0.0, 1.0),
+            (pygame.K_a,): (-1.0, 0.0),
+            (pygame.K_d,): (1.0, 0.0),
+            (pygame.K_w, pygame.K_d): (1.0, -1.0),
+            (pygame.K_s, pygame.K_a): (-1.0, 1.0),
+        }
+        for keys, (x, y) in cases.items():
+            with self.subTest(keys=keys):
+                keyboard = KeyboardController()
+                for key in keys:
+                    keyboard.press(key)
+                self.assertEqual(keyboard.poll(1, STATE), [Move(1, x, y)])
+
+    def test_opposite_keys_cancel_out(self) -> None:
+        self.keyboard.press(pygame.K_a)
+        self.assertEqual(self.poll(1), [Move(1, -1.0, 0.0)])
+        self.keyboard.press(pygame.K_d)
+        self.assertEqual(self.poll(2), [Move(2, 0.0, 0.0)])
+        self.keyboard.release(pygame.K_a)
+        self.assertEqual(self.poll(3), [Move(3, 1.0, 0.0)])
+
+    def test_a_movement_tap_between_two_ticks_moves_nothing(self) -> None:
+        """The axes are what is held when the tick runs; only the space bar's presses are queued."""
+        self.keyboard.press(pygame.K_d)
+        self.keyboard.release(pygame.K_d)
+        self.assertEqual(self.poll(), [])
+
+    def test_q_and_e_turn_the_aim(self) -> None:
+        self.keyboard.press(pygame.K_q)
+        self.assertEqual(self.poll(1), [Aim(1, -1.0)])
+        self.keyboard.release(pygame.K_q)
+        self.keyboard.press(pygame.K_e)
+        self.assertEqual(self.poll(2), [Aim(2, 1.0)])
+
+    def test_space_charges_and_releasing_it_shoots(self) -> None:
+        self.keyboard.press(pygame.K_SPACE)
+        self.assertEqual(self.poll(1), [Charge(1)])
+        self.keyboard.release(pygame.K_SPACE)
+        self.assertEqual(self.poll(2), [Release(2)])
+
+    def test_a_tap_shorter_than_a_frame_still_shoots(self) -> None:
+        self.keyboard.press(pygame.K_SPACE)
+        self.keyboard.release(pygame.K_SPACE)
+        commands = self.poll()
+        self.assertEqual(commands, [Charge(1), Release(1)])
+        self.assertTrue(_intent_after(commands).released)
+
+    def test_queued_presses_keep_their_order_and_take_the_tick_of_the_poll(self) -> None:
+        for _ in range(2):
+            self.keyboard.press(pygame.K_SPACE)
+            self.keyboard.release(pygame.K_SPACE)
+        self.assertEqual(self.poll(7), [Charge(7), Release(7), Charge(7), Release(7)])
+
+    def test_a_repeated_press_of_a_held_key_changes_nothing(self) -> None:
+        self.keyboard.press(pygame.K_SPACE)
+        self.keyboard.press(pygame.K_SPACE)
+        self.assertEqual(self.poll(), [Charge(1)])
+
+    def test_a_release_without_its_press_changes_nothing(self) -> None:
+        self.keyboard.release(pygame.K_SPACE)  # pressed before the window had focus
+        self.keyboard.release(pygame.K_w)
+        self.assertEqual(self.poll(), [])
+
+    def test_keys_without_an_action_are_ignored(self) -> None:
+        self.keyboard.press(pygame.K_x)
+        self.keyboard.release(pygame.K_x)
+        self.assertEqual(self.poll(), [])
+
+    def test_letting_go_sends_neutral_and_forgets_the_held_keys(self) -> None:
+        self.keyboard.press(pygame.K_w)
+        self.keyboard.press(pygame.K_SPACE)
+        held = self.poll(1)
+        self.keyboard.let_go()
+        commands = self.poll(2)
+        self.assertEqual(commands, [Neutral(2)])
+        self.assertEqual(_intent_after([*held, *commands]), PlayerIntent())
+        self.keyboard.release(pygame.K_w)  # releases that arrive late change nothing
+        self.keyboard.release(pygame.K_SPACE)  # and do not shoot
+        self.assertEqual(self.poll(3), [])
+
+    def test_a_release_just_before_letting_go_does_not_shoot(self) -> None:
+        """In case the system sends the releases before the focus loss, in the same frame."""
+        self.keyboard.press(pygame.K_SPACE)
+        self.poll(1)
+        self.keyboard.release(pygame.K_SPACE)
+        self.keyboard.let_go()
+        commands = self.poll(2)
+        self.assertEqual(commands, [Neutral(2)])
+        self.assertFalse(_intent_after(commands).released)
+
+    def test_keys_pressed_after_letting_go_count_after_the_neutral(self) -> None:
+        self.keyboard.let_go()
+        self.keyboard.press(pygame.K_d)
+        commands = self.poll()
+        self.assertEqual(commands, [Neutral(1), Move(1, 1.0, 0.0)])
+        self.assertEqual(_intent_after(commands).move_x, 1.0)
+
+
+class KeyBindingsTest(unittest.TestCase):
+    def test_remapped_keys_give_the_same_commands(self) -> None:
+        arrows = KeyBindings(
+            up=pygame.K_UP, down=pygame.K_DOWN, left=pygame.K_LEFT, right=pygame.K_RIGHT,
+            turn_left=pygame.K_COMMA, turn_right=pygame.K_PERIOD, charge=pygame.K_RETURN,
+        )
+        keyboard = KeyboardController(arrows)
+        keyboard.press(pygame.K_a)  # no longer bound
+        keyboard.press(pygame.K_LEFT)
+        keyboard.press(pygame.K_RETURN)
+        self.assertEqual(keyboard.poll(1, STATE), [Charge(1), Move(1, -1.0, 0.0)])
+
+    def test_one_key_for_two_actions_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            KeyBindings(charge=pygame.K_w)
+
+    def test_the_quit_key_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            KeyBindings(charge=QUIT_KEY)
+
+
+if __name__ == "__main__":
+    unittest.main()

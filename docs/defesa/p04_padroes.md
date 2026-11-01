@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces do M1) e o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009).
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009) e a Event Queue (fila do teclado, ADR 0010).
 
 ## Command (pp.3–7)
 
@@ -25,6 +25,8 @@ assert actor == ["jump", "jump"]
 
 - `party/core/commands.py`: os comandos `Move`, `Aim`, `Charge`, `Release` e `Neutral`. Explicação linha a linha em [`codigo/party/core/commands.md`](codigo/party/core/commands.md).
 - `party/core/controller.py`: o `Controller`, o contrato de quem produz comandos. Explicação em [`codigo/party/core/controller.md`](codigo/party/core/controller.md).
+- `party/core/keyboard.py`: o `KeyboardController`, que transforma as teclas em comandos, e o `KeyBindings`, o mapa das teclas. Explicação em [`codigo/party/core/keyboard.md`](codigo/party/core/keyboard.md).
+- `party/minigames/hockey/ai.py`: a `HockeyAI`, que dá os mesmos comandos a partir do estado do jogo. Explicação em [`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md).
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -39,7 +41,27 @@ class Move(Command):
         intent.move_y = self.y
 ```
 
-Em cada tick, o minijogo pede comandos aos dois controladores (`poll`) e executa-os. O teclado, a IA e a rede dão os mesmos objetos.
+Em cada tick, o minijogo pede comandos aos dois controladores (`poll`) e executa-os. O teclado e a IA dão os mesmos objetos, e a rede vai dar também. O teclado faz-se assim:
+
+```python
+        move_x = self._axis(bindings.left, bindings.right)
+        move_y = self._axis(bindings.up, bindings.down)
+        if move_x != self._move_x or move_y != self._move_y:
+            self._move_x, self._move_y = move_x, move_y
+            commands.append(Move(tick, float(move_x), float(move_y)))
+```
+
+E a IA chega ao mesmo `Move` por outro caminho, a partir da posição do disco:
+
+```python
+        move_x = _stick(self._guard_x - paddle.x)
+        move_y = _stick(guard_y - paddle.y)
+        if move_x != self._move_x or move_y != self._move_y:
+            self._move_x, self._move_y = move_x, move_y
+            commands.append(Move(tick, move_x, move_y))
+```
+
+No teclado, os eixos são inteiros (uma tecla está premida ou não) e só passam a `float` no comando; a IA calcula-os já em `float`, porque pode empurrar o stick a meio. O minijogo não distingue um do outro. Montar IA contra IA, ou trocar o teclado pela rede, muda só os controladores que a `app.py` passa ao loop.
 
 ### Porquê assim, e o que ficou de fora
 
@@ -48,30 +70,38 @@ Em cada tick, o minijogo pede comandos aos dois controladores (`poll`) e executa
 - **A intenção partilhada tem um custo.** Os comandos escrevem e o minijogo lê a mesma `PlayerIntent`: é common coupling (P3 p.9). Fica contido: uma estrutura de cinco campos, definida no mesmo ficheiro dos comandos, com quem a escreve e quem a lê conhecidos. É o preço de o comando não saber nada de física.
 - **Largar o jogo também é um comando.** Na pausa ou no alt-tab, o controlador local manda um `Neutral`, que repõe a intenção neutra. Durante a pausa ninguém consulta os controladores, e o jogo não pode retomar com uma tecla dada como premida desde antes: a intenção recomeça limpa, faça o sistema o que fizer às teclas largadas fora da janela. Por ser comando, no M2 viaja pela rede e o anfitrião sabe que o convidado largou o jogo (ADR 0009).
 - **Também são dados.** Cada comando sabe passar-se a bytes (`pack`), para ir pela rede (ver `p08_rede.md`).
+- **A tabela de teclas está ao contrário do slide.** Na p.5, um dicionário vai da tecla para o comando (`w` dá `Up`). O nosso `KeyBindings` vai da ação para a tecla, porque um eixo sai de duas teclas ao mesmo tempo: A e D premidas dão zero, e numa tabela tecla → comando cada tecla não sabe das outras. As teclas continuam a ser dados: trocá-las é criar outro `KeyBindings`.
+- **As teclas esperam numa fila pelo tick.** O slide executa o comando no momento em que lê a tecla. Aqui, as teclas chegam ao ritmo dos frames e os comandos aplicam-se ao ritmo dos ticks, por isso o teclado guarda-as numa fila até ao `poll` seguinte. Assim, um toque mais curto do que um frame continua a dar `Charge` e `Release`. É a Event Queue da mesma aula (ver abaixo) e o "pôr pedidos em fila" da definição do Command (p.3).
+- **Os eixos só se mandam quando mudam.** A intenção guarda o último `Move` e o último `Aim`, por isso o teclado e a IA só criam um comando quando o valor muda. Com o D premido durante dez segundos, sai um `Move` e não 600.
 - **Ficou de fora:** um comando por tecla, à maneira do slide (`JumpCommand`, `FireCommand`…). Os nossos três minijogos partilham os mesmos controlos (mover, apontar, carregar), por isso cinco comandos chegam para os três.
+- **Ficou de fora:** ler o teclado com `pygame.key.get_pressed()` em cada tick. Era mais curto, mas perdia os toques curtos e prendia o controlador ao estado global do pygame (ADR 0010).
 - **Ainda não está:** o desfazer (p.7). Entra na petanca, para desfazer o último lançamento contra a IA.
 
 ### Números
 
 Um comando tem 5 bytes de cabeçalho (tipo e tick), mais 8 no `Move`, 4 no `Aim` e 0 no `Charge`, no `Release` e no `Neutral`.
 
+O teclado e a IA juntos acrescentaram 0,4 µs a cada tick (de 4,0 para 4,4 µs, medido antes e depois no mesmo dia), e a memória temporária por tick ficou nos 648 bytes. A IA, a 200 unidades do alvo, chega em 46 ticks (0,77 s) e manda 22 comandos pelo caminho.
+
 ### Perguntas que o júri pode fazer
 
 1. **Que problema resolve o Command aqui?** Há três fontes de comandos (teclado, IA, rede) e um só minijogo. Sem o padrão, o minijogo teria de saber de onde vem cada pedido.
-2. **Qual é a diferença para o slide?** O recetor: no slide é o ator, aqui é a intenção do jogador. Assim, o comando não depende da física.
+2. **Qual é a diferença para o slide?** O recetor: no slide é o ator, aqui é a intenção do jogador. Assim, o comando não depende da física. E a tabela de teclas vai da ação para a tecla, porque os eixos dependem de duas teclas.
 3. **Onde está o desfazer?** Ainda não: entra na petanca (M3).
+4. **Como provam que o minijogo não sabe quem joga?** O loop recebe uma lista de controladores e só lhes chama o `poll`. A `app.py` põe o teclado num lugar e a IA no outro, e um jogo IA contra IA é só trocar o teclado por outra `HockeyAI`. Os testes do teclado e da IA comparam os mesmos objetos `Move`.
+5. **Porque é que o teclado não manda um `Move` em cada tick?** Porque a intenção guarda o último. Mandar só quando muda dá o mesmo resultado com menos objetos e, no M2, com menos mensagens na rede.
 
 ## Game Loop (p.24)
 
 ### O conceito
 
-O slide mostra o ciclo **process input → update game → render**, com um relógio antes de voltar ao início. Um game loop tem três exigências:
+O slide mostra o ciclo **process input → update game → render**, com um relógio antes de voltar ao início. As três exigências seguintes não estão no slide. Vêm do livro que a P4 diz seguir (p.2), Robert Nystrom, *Game Programming Patterns*, capítulo "Game Loop" (https://gameprogrammingpatterns.com/game-loop.html): o loop "processes user input without blocking" e "tracks the passage of time to control the rate of gameplay", para "decouple the progression of game time from user input and processor speed".
 
 1. Não bloquear à espera de input: o jogo continua a mexer mesmo sem o jogador tocar em nada.
 2. Controlar o ritmo: sem isso, o jogo anda mais depressa num PC mais rápido.
 3. Separar o tempo de jogo do tempo real.
 
-A terceira tem duas soluções. Com passo variável, cada frame multiplica as velocidades pelo tempo que passou: é simples, mas a física dá resultados diferentes conforme os FPS. Com passo fixo, a física avança sempre em fatias iguais, e um acumulador decide quantas fatias cabem em cada frame. O slide não detalha o acumulador; a técnica é de Glenn Fiedler, "Fix Your Timestep!" (2004), https://gafferongames.com/post/fix_your_timestep/.
+A terceira tem duas soluções. Com passo variável, cada frame multiplica as velocidades pelo tempo que passou: é simples, mas a física dá resultados diferentes conforme os FPS. Com passo fixo, a física avança sempre em fatias iguais, e um acumulador decide quantas fatias cabem em cada frame. O slide não detalha o acumulador. O mesmo capítulo do Nystrom descreve-o na secção "Play catch up" (uma variável `lag` que junta o tempo real, e um `while (lag >= MS_PER_UPDATE)` que corre os passos fixos) e a interpolação em "Stuck in the middle" (`render(lag / MS_PER_UPDATE)`). A versão mais citada é a de Glenn Fiedler, "Fix Your Timestep!" (2004), https://gafferongames.com/post/fix_your_timestep/.
 
 ### Onde está no nosso código
 
@@ -110,7 +140,7 @@ As três exigências: o `event.get()` não bloqueia; o `clock.tick(120)` control
 
 ### Números
 
-Um tick do hóquei demora 4,0 µs: 0,02% dos 16,6 ms de um frame a 60 FPS (`python -m tools.measure_tick`, ver [`codigo/tools/measure_tick.md`](codigo/tools/measure_tick.md)).
+Um tick do hóquei, já com o teclado e a IA, demora 4,4 µs: 0,03% dos 16,6 ms de um frame a 60 FPS (`python -m tools.measure_tick`, ver [`codigo/tools/measure_tick.md`](codigo/tools/measure_tick.md)). Antes dos controladores eram 4,0 µs.
 
 ### Perguntas que o júri pode fazer
 
@@ -189,7 +219,7 @@ O desenho usa os dois para interpolar: desenha `previous + (current − previous
 |---|---|
 | Memória temporária por tick (um `State` novo e o resto) | 648 bytes |
 | Memória retida depois de 10 000 ticks | 0,5 KiB |
-| Desenho de um frame, com interpolação, fora do ecrã | 54,7 µs |
+| Desenho de um frame, com interpolação, fora do ecrã | 50 a 52,5 µs |
 
 ### Perguntas que o júri pode fazer
 
@@ -197,3 +227,57 @@ O desenho usa os dois para interpolar: desenha `previous + (current − previous
 2. **Isto é mesmo Double Buffer, se fazem um estado novo por tick?** No ecrã é o padrão tal como no slide. Nos estados, é a intenção do padrão (ninguém lê um estado a meio), com uma cópia nova em vez de reutilizar o buffer. A cópia mede-se em 648 bytes por tick.
 3. **Para que servem dois estados, se o desenho podia ler só o último?** Para interpolar entre eles e o movimento ser suave a qualquer frequência de ecrã.
 4. **Como é que um golo não se perde quando correm dois ticks num frame?** O loop guarda os estados de todos os ticks do frame em `frame_states`.
+
+## Event Queue (pp.34–35)
+
+### O conceito
+
+Separar o momento em que uma mensagem ou um evento é enviado do momento em que é processado (p.34). Quem envia põe o pedido numa fila e volta logo; quem processa tira os pedidos da fila mais tarde, pela ordem em que entraram (FIFO: o primeiro a entrar é o primeiro a sair). O emissor e o recetor ficam separados no código e no tempo. A versão ingénua do slide (p.35) usa uma `queue.Queue` entre duas threads: uma fica parada no `get()` até a outra pôr uma mensagem com `put()`.
+
+A própria fila de eventos do pygame é uma Event Queue: o SDL põe lá as teclas quando elas acontecem, e o jogo tira-as com `pygame.event.get()` quando chega a vez dele.
+
+Um exemplo pequeno, fora do nosso código:
+
+```python
+from collections import deque
+
+queue: deque[str] = deque()
+queue.append("tecla A")  # quem envia não espera
+queue.append("tecla B")
+processed = [queue.popleft() for _ in range(len(queue))]  # mais tarde, por ordem
+assert processed == ["tecla A", "tecla B"]
+```
+
+### Onde está no nosso código
+
+Por agora, na fila do controlador de teclado (`party/core/keyboard.py`, explicado em [`codigo/party/core/keyboard.md`](codigo/party/core/keyboard.md)). As teclas chegam ao ritmo dos frames, e os comandos aplicam-se ao ritmo dos ticks:
+
+```python
+    def press(self, key: int) -> None:
+        ...
+        if key == self._bindings.charge:
+            self._queue.append(Charge)
+
+    def poll(self, tick: int, state: State[Any]) -> list[Command]:
+        ...
+        for make in self._queue:
+            commands.append(make(tick))
+        self._queue.clear()
+```
+
+O `press` é quem envia: põe o pedido na fila e volta. O `poll` é quem processa, uma vez por tick, por ordem. Os eixos não passam pela fila, porque são estado (que teclas estão premidas) e não acontecimentos.
+
+### Porquê assim, e o que ficou de fora
+
+- **Os frames e os ticks não coincidem.** A 120 FPS, metade dos frames não corre nenhum tick; num frame lento correm dois. Sem a fila, um toque no espaço premido e largado entre dois ticks perdia-se. Com ela, o `Charge` e o `Release` esperam pelo tick seguinte. Um toque no W, A, S ou D tão curto perde-se na mesma, porque os eixos não passam pela fila. Num taco, um tick de movimento são 6,7 unidades e não se nota; num lançamento, perder o toque era perder a jogada.
+- **A fila guarda o tipo do comando, e não o comando.** Quando a tecla chega, ainda não se sabe o tick em que vai ser aplicada. O `poll` cria o comando já com o tick certo.
+- **Numa pausa, a fila esvazia-se.** O `let_go` tira o que lá estava e põe só um `Neutral`, porque o `Neutral` desfazia o resto no mesmo tick.
+- **Ainda não está:** a fila das mensagens da rede, em que a thread de rede põe os comandos e os estados que chegam e o game loop os tira (M2). É a forma da p.35, com duas threads.
+- **Ficou de fora:** um `deque` em vez da lista. A fila do teclado esvazia-se toda de uma vez, e a lista chega. O `deque` serve quando se tira um elemento de cada vez do início.
+
+### Perguntas que o júri pode fazer
+
+1. **Onde está a Event Queue no vosso código?** Na fila do teclado: o `press` põe e o `poll` tira, por ordem, uma vez por tick. E a fila de eventos do pygame, que o `run` esvazia em cada frame.
+2. **Que problema resolve?** O input chega quando o jogador carrega, e o jogo aplica-o ao seu ritmo. Sem a fila, os toques no espaço mais curtos do que um tick perdiam-se.
+3. **Porque não usam uma fila thread-safe (`queue.Queue`)?** Porque aqui só há uma thread: quem põe e quem tira são o mesmo ciclo do jogo. A `queue.Queue` entra com a rede, que corre noutra thread.
+4. **E um toque rápido no W também espera na fila?** Não. Os eixos são estado e não passam pela fila, por isso um toque mais curto do que um tick não mexe o taco. É de propósito, e há um teste a fixá-lo (`test_a_movement_tap_between_two_ticks_moves_nothing`).

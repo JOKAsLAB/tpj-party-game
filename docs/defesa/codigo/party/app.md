@@ -1,6 +1,6 @@
 # `party/app.py`
 
-O lado pygame do game loop: abre a janela, lê os eventos, mede o tempo de cada frame, avança o `GameLoop` e desenha. Quase tudo precisa de uma janela, e cobre-o o smoke test (`python -m party --smoke 3`, ver `__main__.md`). A reação aos eventos (`handle_event`) testa-se à parte, com eventos feitos à mão (`tests/test_app.py`). A lógica do loop está em `party/core/loop.py` e testa-se lá.
+O lado pygame do game loop: monta o jogo, abre a janela, lê os eventos, passa as teclas ao controlador de teclado, mede o tempo de cada frame, avança o `GameLoop` e desenha. Quase tudo precisa de uma janela, e cobre-o o smoke test (`python -m party --smoke 3`, ver `__main__.md`). A reação aos eventos (`handle_event`) testa-se à parte, com eventos feitos à mão (`tests/test_app.py`). A lógica do loop está em `party/core/loop.py` e testa-se lá.
 
 ## O código, bloco a bloco
 
@@ -15,17 +15,18 @@ MAX_FPS: int = 120  # cap on drawing only; the simulation keeps its own tick rat
 - A janela tem o tamanho da arena, com uma unidade do mundo por píxel. Se um dia a janela mudar de tamanho, a escala entra no desenho, e a física não muda.
 - `MAX_FPS` limita só o desenho: sem ele, o loop desenhava milhares de frames por segundo e gastava um núcleo do processador para nada. A simulação corre a 60 ticks por segundo seja qual for este valor, por causa do acumulador.
 
-### `IdleController`
+### `hockey_against_ai`: montar a partida
 
 ```python
-class IdleController:
-    """Gives no commands. Stands in for both players until the keyboard and AI controllers exist."""
-
-    def poll(self, tick: int, state: HockeyState) -> list[Command]:
-        return []
+def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
+    """The M1 match: this PC's keyboard plays the left paddle (seat 0), the AI the right (seat 1)."""
+    return GameLoop(HockeySimulation(), (keyboard, HockeyAI(seat=1)), FixedStep())
 ```
 
-- Um controlador que nunca dá comandos: cumpre o contrato `Controller` sem herdar dele. Ocupa o lugar dos dois jogadores até existirem o teclado e a IA, que são as tarefas seguintes do M1. Por isso, por agora, a janela mostra os tacos parados.
+- A partida do M1: o hóquei, o teclado deste PC no taco da esquerda e a IA no da direita. A ordem do tuplo é a ordem dos lugares, e o `seat=1` da IA tem de bater com a posição dela no tuplo.
+- O teclado vem de fora porque quem o cria também lhe passa as teclas (o `run`). O loop não sabe nada de teclas.
+- Está numa função para o jogo, os testes (`tests/test_app.py`) e a medição (`tools/measure_tick.py`) montarem exatamente a mesma partida. Antes, cada um repetia a linha do `GameLoop`. Quando houver menu, é o fluxo do jogo (DFA) que escolhe o minijogo e o modo, e esta função dá lugar a essa escolha.
+- Até aqui, os dois lugares eram ocupados por um `IdleController`, que nunca dava comandos. Saiu, porque já não o usava ninguém.
 
 ### `run`: abrir e preparar
 
@@ -38,7 +39,8 @@ def run(max_seconds: float | None = None) -> int:
         screen = pygame.display.set_mode(WINDOW_SIZE)
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
-        loop = GameLoop(HockeySimulation(), (IdleController(), IdleController()), FixedStep())
+        keyboard = KeyboardController()
+        loop = hockey_against_ai(keyboard)
         renderer = HockeyRenderer()
         max_ns = None if max_seconds is None else int(max_seconds * NANOSECONDS_PER_SECOND)
         started = last = time.perf_counter_ns()
@@ -46,29 +48,37 @@ def run(max_seconds: float | None = None) -> int:
 ```
 
 - O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre.
-- É aqui que o jogo se monta: a simulação do hóquei, dois controladores e o `FixedStep`. O `GameLoop` recebe-os prontos (injeção de dependências, ver `loop.md`).
+- É aqui que o jogo se monta: o teclado, com as teclas por omissão (WASD, Q e E, espaço), e a partida contra a IA. O `GameLoop` recebe a simulação, os controladores e o `FixedStep` prontos (injeção de dependências, ver `loop.md`). O `run` guarda o teclado para lhe passar as teclas.
 - `max_seconds` é para o smoke test: corre esse tempo e sai. Sem ele, joga-se até fechar.
 - `time.perf_counter_ns()` é o relógio de maior resolução do Python, em nanossegundos inteiros, e nunca anda para trás. O `Clock` do pygame dá milissegundos, que eram grosseiros demais para frames de 8 ms (120 FPS).
 
 ### `handle_event`: a reação a um evento
 
 ```python
-def handle_event(event: pygame.event.Event, loop: GameLoop[Any]) -> bool:
+def handle_event(
+    event: pygame.event.Event, loop: GameLoop[Any], keyboard: KeyboardController
+) -> bool:
     """React to one window event; returns False when the player asked to quit."""
     if event.type == pygame.QUIT:
         return False
-    if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-        return False
-    if event.type == pygame.WINDOWFOCUSLOST:
+    if event.type == pygame.KEYDOWN:
+        if event.key == QUIT_KEY:
+            return False
+        keyboard.press(event.key)
+    elif event.type == pygame.KEYUP:
+        keyboard.release(event.key)
+    elif event.type == pygame.WINDOWFOCUSLOST:
         loop.pause()
+        keyboard.let_go()
     elif event.type == pygame.WINDOWFOCUSGAINED:
         loop.resume()
     return True
 ```
 
-- Fechar a janela ou carregar no Esc sai do jogo: a função devolve `False`, e o `run` para.
-- Quando a janela perde o foco (alt-tab, clicar noutra janela), o jogo pausa. No regresso, retoma. Um `WINDOWFOCUSGAINED` sem perda de foco antes (ao abrir a janela, por exemplo) não faz nada, porque o `resume` do loop só atua depois de uma pausa (ver `loop.md`).
-- Está numa função à parte para se testar sem janela: os testes criam os eventos com `pygame.event.Event(pygame.WINDOWFOCUSLOST)` e veem o loop pausar. Dentro do `run`, a pausa só se testava com alt-tabs à mão. Foi o `qa` que apontou a falta deste teste.
+- Fechar a janela ou carregar no Esc sai do jogo: a função devolve `False`, e o `run` para. O Esc (`QUIT_KEY`, que vem de `keyboard.py`) é verificado antes de a tecla ir para o teclado, por isso fica reservado, e o `KeyBindings` recusa-o: nenhuma ação o pode usar.
+- Qualquer outra tecla, a descer (`KEYDOWN`) ou a subir (`KEYUP`), vai para o controlador de teclado, que decide se é dele e o que quer dizer (ver `codigo/party/core/keyboard.md`). A `app.py` só traduz os eventos do pygame em chamadas: é o único sítio que conhece os tipos de evento.
+- Quando a janela perde o foco (alt-tab, clicar noutra janela), o jogo pausa e o teclado larga tudo: esquece as teclas premidas e manda um `Neutral` no tick seguinte (ADR 0009). No regresso, retoma. Um `WINDOWFOCUSGAINED` sem perda de foco antes (ao abrir a janela, por exemplo) não faz nada, porque o `resume` do loop só atua depois de uma pausa (ver `loop.md`).
+- Está numa função à parte para se testar sem janela: os testes criam os eventos com `pygame.event.Event(pygame.WINDOWFOCUSLOST)` e veem o loop pausar e o taco parar. Dentro do `run`, só se testava com alt-tabs à mão.
 - `GameLoop[Any]`: a função serve qualquer minijogo, por isso não fixa o tipo do estado.
 
 ### Os eventos no loop
@@ -76,12 +86,13 @@ def handle_event(event: pygame.event.Event, loop: GameLoop[Any]) -> bool:
 ```python
         while running:
             for event in pygame.event.get():  # never waits: the game keeps moving without input
-                if not handle_event(event, loop):
+                if not handle_event(event, loop, keyboard):
                     running = False
 ```
 
-- A primeira exigência do game loop (P4 p.24) é não bloquear à espera de input. O `pygame.event.get()` devolve os eventos que houver, mesmo nenhum, e o jogo continua. O `event.wait()` ficaria parado até chegar um.
-- A intenção neutra no alt-tab é a outra metade disto: o controlador de teclado vai mandar um `Neutral` quando vir a perda de foco. Durante a pausa ninguém o consulta, e a intenção tem de recomeçar limpa, faça o sistema o que fizer às teclas largadas fora da janela (ADR 0009). Pelo código do SDL2, a perda de foco parece gerar `KEYUP` para as teclas premidas, mas não o confirmámos a correr, e o `Neutral` não depende disso. Entra com o teclado, na tarefa seguinte.
+- A primeira exigência do game loop é não bloquear à espera de input. Não está escrita no slide (a P4 p.24 só tem o diagrama do ciclo): vem do livro que a P4 diz seguir (p.2), em que o loop "processes user input, but doesn't wait for it" (Nystrom, *Game Programming Patterns*, capítulo "Game Loop", https://gameprogrammingpatterns.com/game-loop.html). O `pygame.event.get()` devolve os eventos que houver, mesmo nenhum, e o jogo continua. O `event.wait()` ficaria parado até chegar um.
+- As teclas lidas aqui ainda não mexem em nada: ficam no controlador de teclado até ao próximo tick (Event Queue, P4 pp.34–35). Os eventos chegam uma vez por frame, e os comandos aplicam-se uma vez por tick.
+- A intenção neutra no alt-tab é a outra metade disto. Durante a pausa ninguém consulta o teclado, e a intenção tem de recomeçar limpa, faça o sistema o que fizer às teclas largadas fora da janela (ADR 0009). Pelo código do SDL2, a perda de foco parece gerar `KEYUP` para as teclas premidas, mas não o confirmámos a correr. O `Neutral` não depende disso: se esses `KEYUP` chegarem antes da perda de foco, no mesmo frame, o `let_go` tira-os da fila; se chegarem depois, o teclado ignora-os.
 
 ### Um frame: update e render
 
@@ -110,17 +121,21 @@ def handle_event(event: pygame.event.Event, loop: GameLoop[Any]) -> bool:
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Game Loop: não bloquear, controlar o ritmo, input/update/render | P4 p.24 | `event.get()`, `clock.tick`, `advance` e `draw` |
+| Game Loop: o ciclo input, update, render | P4 p.24 | `event.get()`, `clock.tick`, `advance` e `draw` |
 | Double Buffer | P4 p.23 | `pygame.display.flip()` |
+| Command: quem pede separado de quem executa | P4 pp.3–4 | as teclas vão para o `KeyboardController`, e o minijogo só vê comandos |
+| Event Queue: as teclas esperam pelo tick | P4 pp.34–35 | `keyboard.press` e `keyboard.release` só põem na fila |
 | Event loop | P7 | o `for event in pygame.event.get()` (a matéria da P7 explica-se com os eventos, numa tarefa seguinte) |
 
-Fora dos slides: `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`, `WINDOWFOCUSGAINED`), o `try … finally`.
+Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`, `WINDOWFOCUSGAINED`), o `try … finally`.
 
 ## Perguntas que o docente pode fazer
 
 1. **O que faz o loop se o jogador não carregar em nada?** Continua: o `event.get()` não espera. Os ticks correm e o desenho continua.
 2. **Para que serve o `clock.tick(120)`, se a simulação tem o seu próprio ritmo?** Para não desenhar milhares de frames por segundo e gastar o processador. A simulação continua a 60 ticks por segundo graças ao acumulador.
 3. **Onde está o Double Buffer no ecrã?** No `pygame.display.flip()`: desenha-se na superfície de trás e mostra-se de uma vez.
-4. **O que acontece no alt-tab?** O jogo pausa ao perder o foco e retoma ao voltar, sem uma rajada de ticks (o acumulador volta a zero). O controlador de teclado vai juntar o `Neutral`.
+4. **O que acontece no alt-tab?** O jogo pausa ao perder o foco e retoma ao voltar, sem uma rajada de ticks (o acumulador volta a zero). O teclado larga tudo e, no primeiro tick depois de voltar, o `Neutral` para o taco, mesmo que a tecla tenha sido largada noutra janela.
 5. **Como testam a pausa sem fazer alt-tab?** A reação aos eventos está no `handle_event`, e os testes dão-lhe eventos de foco criados com `pygame.event.Event`.
 6. **Porque `perf_counter_ns` e não o tempo que o `clock.tick` devolve?** O `clock.tick` dá milissegundos inteiros, grosseiros para frames de 8 ms; o `perf_counter_ns` dá nanossegundos e nunca anda para trás.
+7. **Porque é que a `app.py` não traduz as teclas em comandos ela própria?** Porque isso juntava os eventos do pygame com as regras das teclas (eixos, toques curtos, alt-tab) num sítio que precisa de janela para ser testado. A `app.py` só encaminha. O `KeyboardController` decide, e testa-se sem janela.
+8. **Como jogariam IA contra IA, ou dois jogadores?** Mudando os controladores na `hockey_against_ai`: `(HockeyAI(0), HockeyAI(1))` para IA contra IA. Em rede, o lugar do outro jogador vai ser um controlador da rede. O minijogo não muda.

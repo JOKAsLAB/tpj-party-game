@@ -116,7 +116,7 @@ class ScriptedController:
 - Um tick e um quarto dão 1 tick e sobra um quarto: `alpha` 0,25. Depois de mais quase um tick, o `alpha` continua em [0, 1).
 - Na pausa, 10 s não dão nenhum tick. No regresso, o meio tick que sobrava antes da pausa foi deitado fora: o `alpha` é 0, e um frame de quase um tick ainda não chega para correr um.
 - Um `resume` sem pausa antes não mexe no acumulador: o meio tick continua lá. Este teste falhou antes da guarda no `resume`, que apagava o resto.
-- O `dt` é o tick em segundos. **Este teste falhou na primeira versão**, que pedia 9 casas decimais iguais a 1/60. O tick inteiro tem 16 666 666 ns, 0,67 ns abaixo de 1/60 s, e a nona casa nota isso. O erro estava na expectativa, não no código: a física e o relógio usam o mesmo tick, e o tempo de jogo não se afasta do real. Ficaram 8 casas, com o porquê comentado. Havia também uma linha que comparava o `dt` com `TICK_NS / NANOSECONDS_PER_SECOND`, a mesma conta do código, que passava sempre; o `qa` apontou-a e saiu.
+- O `dt` é o tick em segundos. **Este teste falhou na primeira versão**, que pedia 9 casas decimais iguais a 1/60. O tick inteiro tem 16 666 666 ns, 0,67 ns abaixo de 1/60 s, e a nona casa nota isso. O erro estava na expectativa, não no código: a física e o relógio usam o mesmo tick, e o tempo de jogo não se afasta do real. Ficaram 8 casas, com o porquê comentado. Havia também uma linha que comparava o `dt` com `TICK_NS / NANOSECONDS_PER_SECOND`, a mesma conta do código, que passava sempre, e saiu.
 
 ### Valores errados
 

@@ -19,12 +19,14 @@ Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código
 | Módulo | O que faz | Tópicos |
 |---|---|---|
 | `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
-| `party/app.py` | janela, eventos, relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`) (P4) |
+| `party/app.py` | monta a partida; janela, eventos (as teclas vão para o teclado), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`) (P4) |
 | `party/core/commands.py` | comandos dos jogadores e o seu formato binário | Command (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
+| `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário | Double Buffer (P4), protocolo binário (P8) |
+| `party/minigames/hockey/ai.py` | IA do hóquei como controlador: guarda a baliza, à altura do disco | Command (P4), IA num adversário (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado | Double Buffer (P4) |
 | `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, fotografia do tick | Update Method (P4) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
@@ -46,12 +48,12 @@ Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código
 - [X] Game Loop: passo fixo com acumulador
 - [X] Update Method: o loop chama o `update` do minijogo, e o minijogo o de cada taco
 - [X] Double Buffer: `display.flip`, e os estados `previous` e `current` com interpolação
-- [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos e o contrato dos controladores estão explicados; faltam os controladores e o desfazer)
+- [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato e os controladores do teclado e da IA estão explicados; faltam o da rede e o desfazer)
 - [ ] State: fluxo do jogo
 - [ ] Subclass Sandbox: `Minigame`
 - [ ] Component: entidades feitas de componentes
 - [ ] Observer: golo e fim de ronda
-- [ ] Event Queue: mensagens da rede num `queue.Queue`
+- [ ] Event Queue: mensagens da rede num `queue.Queue` (em parte: a fila do teclado está explicada; falta a da rede)
 - [ ] Service Locator: áudio e rede, com `NullAudio` nos testes
 - [ ] Singleton: não se usa, e o ficheiro explica porquê
 - [ ] Type Object: obstáculos e power-ups do hóquei em JSON
