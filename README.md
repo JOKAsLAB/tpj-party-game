@@ -71,6 +71,8 @@ Medido com `python -m tools.measure_tick` num portátil, com Python 3.14.7 e pyg
 | Memória retida depois de 10 000 ticks | 0,5 KiB, sem fuga |
 | Desenho de um frame, fora do ecrã | 50 a 52,5 µs |
 
+Atrito e choques entre círculos (ADR 0012), medidos a 2026-11-02 noutro portátil, antes e depois no mesmo: o tick do hóquei passou de 8,9 para 9,7 µs e a memória temporária ficou nos 648 bytes ([docs/defesa/p06_fisica.md](docs/defesa/p06_fisica.md)).
+
 Com estes valores, criar um estado imutável novo em cada tick (ADR 0008) não precisa de otimização. A explicação está em [docs/defesa/codigo/tools/measure_tick.md](docs/defesa/codigo/tools/measure_tick.md).
 
 ## Defesa e decisões
