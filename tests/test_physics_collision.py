@@ -2,7 +2,7 @@ import math
 import unittest
 
 from party.physics.body import Body, Circle, Compound, Polygon
-from party.physics.collision import Hit, collide
+from party.physics.collision import CONTACT_SKIN, TOI_TOLERANCE, Hit, collide, time_of_impact
 
 RADIUS: float = 1.0
 HALF: float = 1.0  # half the side of the test square
@@ -18,6 +18,9 @@ L_PIECE: Compound = Compound(  # an upright bar 1 wide and 3 tall, with a foot 2
     ),
 )
 SMALL_RADIUS: float = 0.2
+FAST: float = 100.0  # world units per second
+STEP: float = 0.1  # seconds: long enough for the fast circle to cross 10 units
+THIN: float = 0.5  # a wall thinner than the fast circle moves in a step
 
 
 def _circle(x: float, y: float) -> Body:
@@ -119,6 +122,57 @@ class CompoundTest(HitTestCase):
         piece = Body(L_PIECE, 0.0, 0.0)
         self.assertHit(collide(piece, box), 0.0, 1.0, 0.6)
         self.assertHit(collide(box, piece), 0.0, -1.0, 0.6)
+
+
+class TimeOfImpactTest(unittest.TestCase):
+    def assertImpact(self, impact: float | None, gap: float, speed: float) -> None:
+        """The circle meets the other body when it has closed `gap` and gone the skin into it."""
+        if impact is None:
+            self.fail("expected the bodies to meet in this step")
+        self.assertAlmostEqual(impact, (gap + CONTACT_SKIN) / speed, delta=TOI_TOLERANCE / speed)
+
+    def test_a_circle_meets_a_still_circle_when_the_gap_closes(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST)
+        still = Body(Circle(RADIUS), 10.0, 0.0)
+        self.assertImpact(time_of_impact(moving, RADIUS, still, STEP), 10.0 - 2 * RADIUS, FAST)
+
+    def test_a_thin_wall_is_met_before_the_circle_jumps_it(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST)
+        wall = Body(Polygon(((-THIN / 2, -5.0), (THIN / 2, -5.0), (THIN / 2, 5.0), (-THIN / 2, 5.0))), 5.0, 0.0)
+        self.assertImpact(time_of_impact(moving, RADIUS, wall, STEP), 5.0 - THIN / 2 - RADIUS, FAST)
+
+    def test_the_speed_that_counts_is_the_relative_one(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST / 2)
+        oncoming = Body(Circle(RADIUS), 10.0, 0.0, vx=-FAST / 2)
+        self.assertImpact(time_of_impact(moving, RADIUS, oncoming, STEP), 10.0 - 2 * RADIUS, FAST)
+
+    def test_a_concave_piece_is_met_at_its_parts_not_its_hull(self) -> None:
+        falling = Body(Circle(SMALL_RADIUS), 2.0, 5.0, vy=-FAST)  # straight down onto the foot
+        piece = Body(L_PIECE, 0.0, 0.0)
+        self.assertImpact(time_of_impact(falling, SMALL_RADIUS, piece, STEP), 5.0 - 1.0 - SMALL_RADIUS, FAST)
+
+    def test_no_impact_when_too_far_moving_away_or_passing_by(self) -> None:
+        still = Body(Circle(RADIUS), 10.0, 0.0)
+        cases = {
+            "too far for one step": Body(Circle(RADIUS), -20.0, 0.0, vx=FAST),
+            "moving away": Body(Circle(RADIUS), 0.0, 0.0, vx=-FAST),
+            "passing by": Body(Circle(RADIUS), 0.0, 3.0, vx=FAST),
+            "not moving": Body(Circle(RADIUS), 0.0, 0.0),
+            "touching and moving away": Body(Circle(RADIUS), 10.0 - 2 * RADIUS, 0.0, vx=-FAST),
+        }
+        for name, moving in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(time_of_impact(moving, RADIUS, still, STEP))
+
+    def test_bodies_only_touching_meet_at_once(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST)
+        touching = Body(Circle(RADIUS), 2 * RADIUS, 0.0)
+        self.assertImpact(time_of_impact(moving, RADIUS, touching, STEP), 0.0, FAST)
+
+    def test_bodies_already_overlapping_are_left_to_the_discrete_test(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST)
+        overlapping = Body(Circle(RADIUS), RADIUS, 0.0)
+        self.assertIsNone(time_of_impact(moving, RADIUS, overlapping, STEP))
 
 
 if __name__ == "__main__":

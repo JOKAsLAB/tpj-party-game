@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes são pequenos programas que confirmam, sozinhos, que a física faz o que deve: que as formas erradas são recusadas, que os corpos não aceitam valores absurdos, que o atrito trava como deve e que as bolas ressaltam como na vida real. Correm em milésimos de segundo e sem janela, por isso correm antes de cada PR.
 
-Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 28 testes: `ShapeTest` valida as formas, `CompoundTest` as formas compostas, `BodyTest` os corpos, `WorldTest` o mundo, `FrictionTest` o atrito e `CollisionTest` os choques.
+Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 30 testes: `ShapeTest` valida as formas, `CompoundTest` as formas compostas, `BodyTest` os corpos, `WorldTest` o mundo, `FrictionTest` o atrito e `CollisionTest` os choques.
 
 ## O código, bloco a bloco
 
@@ -19,11 +19,17 @@ STEP: float = 1 / 60
 SQUARE: tuple[tuple[float, float], ...] = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
 RADIUS: float = 1.0
 TOUCHING: float = 2 * RADIUS  # distance between the centres of two balls that just touch
+BULLET_SPEED: float = 6000.0  # world units per second: 100 per step, far more than the wall is thick
+THIN_WALL_HALF: float = 0.25
+THIN_WALL: tuple[tuple[float, float], ...] = (
+    (-THIN_WALL_HALF, -5.0), (THIN_WALL_HALF, -5.0), (THIN_WALL_HALF, 5.0), (-THIN_WALL_HALF, 5.0),
+)
 ```
 
 - `STEP` é o passo fixo de 60 por segundo, o mesmo que o jogo usa (o passo fixo é fora dos slides e está explicado no `loop.md`).
 - `SQUARE` é um quadrado de lado 1, o polígono convexo mais simples.
 - `RADIUS` é o raio das bolas dos testes de choque, e `TOUCHING` a distância entre os centros de duas bolas só encostadas: a soma dos raios.
+- `BULLET_SPEED` e `THIN_WALL` são dos testes da deteção contínua: uma bola a 6000 por segundo anda 100 num passo de 1/60 s, contra uma parede com 0,5 de espessura.
 
 ### Auxiliares
 
@@ -311,6 +317,22 @@ class FrictionTest(unittest.TestCase):
         self.assertAlmostEqual(ball.x, 2.0 - RADIUS)
         self.assertEqual((wall.x, wall.y), (3.0, 0.0))
 
+    def test_a_fast_ball_bounces_off_a_wall_thinner_than_its_step(self) -> None:
+        ball = _ball(0.0, vx=BULLET_SPEED)
+        wall = Body(Polygon(THIN_WALL), 50.0, 0.0, is_static=True)
+        world = _world(ball, wall)
+        world.step(STEP)
+        world.step(STEP)
+        self.assertLess(ball.vx, 0.0)
+        self.assertLess(ball.x, 50.0)
+
+    def test_a_ball_stopped_by_its_time_of_impact_ends_the_step_touching(self) -> None:
+        ball = _ball(0.0, vx=BULLET_SPEED)
+        wall = Body(Polygon(THIN_WALL), 50.0, 0.0, is_static=True)
+        contacts = _world(ball, wall).step(STEP)
+        self.assertEqual(len(contacts), 1)
+        self.assertAlmostEqual(ball.x, 50.0 - THIN_WALL_HALF - RADIUS)
+
     def test_static_bodies_never_collide_with_each_other(self) -> None:
         contacts = _world(_ball(0.0, is_static=True), _ball(1.0, is_static=True)).step(STEP)
         self.assertEqual(len(contacts), 0)
@@ -320,6 +342,8 @@ class FrictionTest(unittest.TestCase):
 - **Mesmo sítio**: dois centros iguais não têm direção entre eles; o código usa `SAME_CENTRE_NORMAL` e separa-os. Sem isso, dividia por zero e as posições ficavam NaN. `math.dist` é a distância entre dois pontos.
 - **Encostadas ou longe**: à distância exata da soma dos raios, ou mais, não há choque.
 - **Parede polígono** (tarefa do SAT): uma bola contra um quadrado estático com a face esquerda em x = 2. O mundo usa a narrow phase de `collision.py`, e o resultado é o de qualquer parede: a bola ressalta com a mesma rapidez, fica só encostada (centro a um raio da face) e a parede não se mexe. Os casos do círculo contra polígono testam-se um a um em `test_physics_collision.md`; aqui confirma-se que o mundo os usa.
+- **Bala contra parede fina** (tarefa da deteção contínua): uma bola a 100 por passo contra uma parede de 0,5 a 50 de distância. Sem deteção contínua, no primeiro passo ia de 0 a 100 e passava para o outro lado sem nunca tocar: **este teste falhava antes da tarefa**, com a bola a 6000 para a direita. Com ela, ao fim de dois passos a bola vem para trás e está do lado de cá da parede.
+- **Acaba o passo encostada**: no primeiro passo, a bola para no time of impact, uma pele dentro da parede; a fase discreta vê o contacto e encosta-a à face, a um raio dela. Foi este teste que apanhou o sinal trocado da pele: com ele, a bola parava fora da parede e não havia contacto (`0 != 1`).
 - **Estáticos**: duas paredes sobrepostas não geram contactos.
 
 ## O que não se testou, e porquê

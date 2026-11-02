@@ -1,8 +1,8 @@
 # `tests/test_physics_collision.py`
 
-**Em resumo:** estes testes põem peças em sítios escolhidos de propósito (uma moeda encostada a uma face, a um canto, já dentro de um quadrado; dois quadrados rodados quase a tocar) e confirmam que a narrow phase responde certo: se se tocam, em que direção os separar e quanto. Os valores esperados fazem-se à mão, com geometria simples.
+**Em resumo:** estes testes põem peças em sítios escolhidos de propósito (uma moeda encostada a uma face, a um canto, já dentro de um quadrado; dois quadrados rodados quase a tocar) e confirmam que a narrow phase responde certo: se se tocam, em que direção os separar e quanto. Os últimos atiram um círculo rápido contra outras peças e confirmam em que instante ele toca (o time of impact). Os valores esperados fazem-se à mão, com geometria simples.
 
-Os testes de `party/physics/collision.py`. Comando: `python -m unittest tests.test_physics_collision`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 18 testes: 7 no `CirclePolygonTest` (círculo contra polígono), 5 no `PolygonPolygonTest` (SAT) e 6 no `CompoundTest` (a peça em L). O círculo contra círculo já está testado no mundo (`test_physics_api.md`).
+Os testes de `party/physics/collision.py`. Comando: `python -m unittest tests.test_physics_collision`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 26 testes: 7 no `CirclePolygonTest` (círculo contra polígono), 5 no `PolygonPolygonTest` (SAT), 6 no `CompoundTest` (a peça em L) e 8 no `TimeOfImpactTest` (deteção contínua). O círculo contra círculo já está testado no mundo (`test_physics_api.md`).
 
 ## O código, bloco a bloco
 
@@ -25,6 +25,9 @@ L_PIECE: Compound = Compound(  # an upright bar 1 wide and 3 tall, with a foot 2
     ),
 )
 SMALL_RADIUS: float = 0.2
+FAST: float = 100.0  # world units per second
+STEP: float = 0.1  # seconds: long enough for the fast circle to cross 10 units
+THIN: float = 0.5  # a wall thinner than the fast circle moves in a step
 
 
 def _circle(x: float, y: float) -> Body:
@@ -40,6 +43,7 @@ def _square(x: float, y: float, angle: float = 0.0, shape: Polygon = SQUARE) -> 
 - Rodado 45° (`DIAMOND_ANGLE`), o quadrado fica um losango, com os cantos sobre os eixos, a √2 do centro.
 - `SQRT_HALF` (≈ 0,707) é a componente de uma seta diagonal de comprimento 1: (0,707; 0,707).
 - `L_PIECE` é um L escrito à mão: uma barra em pé (de x 0 a 1, y 0 a 3) e um pé para a direita (x 1 a 3, y 0 a 1). O hull é o pentágono que tapa o canto de dentro com a reta de (3, 1) a (1, 3). `SMALL_RADIUS` é o raio de um disco pequeno, que cabe nesse canto.
+- `FAST`, `STEP` e `THIN` são dos testes do time of impact: um círculo a 100 por segundo, num passo de 0,1 s, anda 10, muito mais do que a espessura de uma parede de 0,5.
 
 ### `HitTestCase`: comparar um resultado
 
@@ -186,11 +190,84 @@ class CompoundTest(HitTestCase):
 - **Rodado e deslocado:** o L em (10, 0), rodado um quarto de volta. O pé passa a apontar para cima: ocupa x de 9 a 10 e y de 1 a 3. O disco a 0,15 acima da ponta do pé sobrepõe-se 0,05, com a normal para cima. As partes andam e rodam com o corpo, sem se criar nenhum corpo por parte.
 - **Contra um polígono:** um quadrado de lado 2 com a face de baixo 0,6 dentro do pé. É o SAT contra a parte. Com a ordem trocada, a normal vira e a profundidade fica.
 
+### O time of impact
+
+**Problema:** confirmar que a deteção contínua encontra o instante certo do choque, também contra uma parede fina, uma peça a mexer-se e o L, e que não inventa choques.
+
+```python
+class TimeOfImpactTest(unittest.TestCase):
+    def assertImpact(self, impact: float | None, gap: float, speed: float) -> None:
+        """The circle meets the other body when it has closed `gap` and gone the skin into it."""
+        if impact is None:
+            self.fail("expected the bodies to meet in this step")
+        self.assertAlmostEqual(impact, (gap + CONTACT_SKIN) / speed, delta=TOI_TOLERANCE / speed)
+```
+
+- O instante esperado é (folga + pele) ÷ velocidade: o tempo de fechar a folga e entrar a pele no outro corpo. A tolerância é a da procura, também a dividir pela velocidade, porque está em distância e o resultado em tempo.
+- **A primeira versão desta fórmula tinha "folga − pele"**, com o mesmo engano que o código. Os testes passavam os dois juntos. Foi o teste do mundo, que verifica o contacto no fim do passo, que mostrou que ambos estavam mal (`test_physics_api.md`). Um teste que copia a conta do código não a confirma.
+
+```python
+    def test_a_circle_meets_a_still_circle_when_the_gap_closes(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST)
+        still = Body(Circle(RADIUS), 10.0, 0.0)
+        self.assertImpact(time_of_impact(moving, RADIUS, still, STEP), 10.0 - 2 * RADIUS, FAST)
+
+    def test_a_thin_wall_is_met_before_the_circle_jumps_it(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST)
+        wall = Body(Polygon(((-THIN / 2, -5.0), (THIN / 2, -5.0), (THIN / 2, 5.0), (-THIN / 2, 5.0))), 5.0, 0.0)
+        self.assertImpact(time_of_impact(moving, RADIUS, wall, STEP), 5.0 - THIN / 2 - RADIUS, FAST)
+
+    def test_the_speed_that_counts_is_the_relative_one(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST / 2)
+        oncoming = Body(Circle(RADIUS), 10.0, 0.0, vx=-FAST / 2)
+        self.assertImpact(time_of_impact(moving, RADIUS, oncoming, STEP), 10.0 - 2 * RADIUS, FAST)
+
+    def test_a_concave_piece_is_met_at_its_parts_not_its_hull(self) -> None:
+        falling = Body(Circle(SMALL_RADIUS), 2.0, 5.0, vy=-FAST)  # straight down onto the foot
+        piece = Body(L_PIECE, 0.0, 0.0)
+        self.assertImpact(time_of_impact(falling, SMALL_RADIUS, piece, STEP), 5.0 - 1.0 - SMALL_RADIUS, FAST)
+```
+
+- **Círculo parado:** a 10 de distância entre centros, com raios de 1, a folga é 8. A 100 por segundo, toca ao fim de (8 + 0,01) ÷ 100 ≈ 0,08 s.
+- **Parede fina:** uma parede de 0,5 com o centro a 5. A face está a 4,75, e a folga até à borda do círculo é 3,75. Num passo, o círculo anda 10: na fase discreta ia de 0 a 10 e passava a parede sem nunca a tocar numa fotografia. Aqui o choque é encontrado.
+- **Velocidade relativa:** dois círculos a 50 um contra o outro tocam no mesmo instante que um a 100 contra um parado.
+- **O L:** um círculo pequeno cai a direito sobre o pé, ao lado da barra. Toca o pé ao fim de 3,8 de folga. **Este teste falhou com a primeira versão**, que procurava a distância ao L inteiro: ao lado da barra a distância ficava parada, e a procura desistia antes de chegar ao pé.
+
+```python
+    def test_no_impact_when_too_far_moving_away_or_passing_by(self) -> None:
+        still = Body(Circle(RADIUS), 10.0, 0.0)
+        cases = {
+            "too far for one step": Body(Circle(RADIUS), -20.0, 0.0, vx=FAST),
+            "moving away": Body(Circle(RADIUS), 0.0, 0.0, vx=-FAST),
+            "passing by": Body(Circle(RADIUS), 0.0, 3.0, vx=FAST),
+            "not moving": Body(Circle(RADIUS), 0.0, 0.0),
+            "touching and moving away": Body(Circle(RADIUS), 10.0 - 2 * RADIUS, 0.0, vx=-FAST),
+        }
+        for name, moving in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(time_of_impact(moving, RADIUS, still, STEP))
+
+    def test_bodies_only_touching_meet_at_once(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST)
+        touching = Body(Circle(RADIUS), 2 * RADIUS, 0.0)
+        self.assertImpact(time_of_impact(moving, RADIUS, touching, STEP), 0.0, FAST)
+
+    def test_bodies_already_overlapping_are_left_to_the_discrete_test(self) -> None:
+        moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST)
+        overlapping = Body(Circle(RADIUS), RADIUS, 0.0)
+        self.assertIsNone(time_of_impact(moving, RADIUS, overlapping, STEP))
+```
+
+- **Sem choque**, cinco casos: longe demais para um passo (a 28 de folga, anda 10); a afastar-se; a passar ao lado (3 acima, com raios que somam 2); parado; e encostado mas a afastar-se, como o disco logo depois de ressaltar. Este último é o que a regra "se a distância deixa de descer, não se tocam" despacha.
+- **Só encostados e a aproximar-se:** o choque é já, ao fim de só a pele. Assim a fase discreta vê o contacto neste passo, e não no seguinte.
+- **Já sobrepostos:** a deteção contínua não se mete; a fase discreta trata deles.
+
 ## O que dizer na defesa
 
 - "Os testes da narrow phase usam posições escolhidas para cada caso do algoritmo: face, canto, centro dentro, peça rodada e a fronteira do só encostado. Os valores esperados fazem-se à mão."
 - "Há um teste em que as caixas à volta das peças se sobrepõem mas há uma folga na diagonal: é aí que se vê que o SAT faz mais do que um teste de caixas."
 - "Na peça em L há um disco dentro do hull que não toca nenhuma parte: mostra que o hull é só o teste rápido e que a resposta exata vem das partes."
+- "O time of impact testa-se com instantes feitos à mão, incluindo uma parede mais fina do que o círculo anda num passo, que a fase discreta deixaria passar."
 
 ## Perguntas que o docente pode fazer
 
@@ -198,3 +275,4 @@ class CompoundTest(HitTestCase):
 2. **Porque testam os cantos nos dois sentidos?** Porque a normal "para fora" de uma aresta depende do sentido em que os cantos estão escritos. Com o sentido errado, o círculo dentro do quadrado era empurrado para dentro.
 3. **Que caso mostra que o SAT é preciso?** O losango e o quadrado com as caixas sobrepostas e uma folga na diagonal. Só o eixo da face do losango os separa.
 4. **Porque é que o círculo contra círculo não está aqui?** Porque já estava testado no mundo, desde a tarefa dos impulsos, e continua (`test_physics_api.md`).
+5. **Que erros apanharam estes testes?** Dois na deteção contínua. A pele estava com o sinal trocado, e o círculo parava antes da parede em vez de dentro dela (apanhado pelo teste do mundo, porque este teste tinha a mesma conta errada). E a procura no L desistia ao lado da barra (apanhado pelo teste do L).
