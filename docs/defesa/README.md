@@ -44,7 +44,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
 4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes e `tools/measure_tick`.
-5. [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md) e os outros ficheiros por aula, à medida que forem existindo.
+5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
 
@@ -79,7 +79,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário | Double Buffer (P4), protocolo binário (P8) |
-| `party/minigames/hockey/ai.py` | IA do hóquei como controlador: guarda a baliza, à altura do disco | Command (P4), IA num adversário (P10) |
+| `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física | Command (P4), FSM, Moore e Mealy (P5), NPC (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado; o L, que não se mexe; liga o modo de debug | Double Buffer (P4) |
 | `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco | hull, decomposição, SAT (P6) |
 | `party/minigames/hockey/data.py` | o que os ficheiros JSON do hóquei partilham: campos obrigatórios e cores | — |
@@ -126,8 +126,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [ ] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, jogo, fim, revanche), com δ numa tabela (estado, evento) → estado
 - [ ] NDFA: códigos de teclas no menu, com um conjunto de estados ativos
-- [ ] Moore e Mealy: IA do hóquei, em que o sprite depende do estado e o som sai na transição
-- [ ] FSM de um NPC: IA do hóquei com Defender, Atacar e Recuperar
+- [X] Moore e Mealy: IA do hóquei, em que o alvo depende só do estado e o comando do estado e da posição do taco
+- [X] FSM de um NPC: IA do hóquei com Defender, Atacar e Recuperar
 
 ## P6 e ficha, física e colisões: `p06_fisica.md`
 
@@ -164,7 +164,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P10 IA: `p10_ia.md`
 
-- [ ] NPC: IA do hóquei, que prevê o disco simulando a física
+- [X] NPC: IA do hóquei, que prevê o disco simulando a física
 - [ ] PCG: arena da Pinta gerada por semente; pela rede só vai a semente
 - [ ] A*: a IA da Pinta vai à zona por pintar mais próxima
 - [ ] Agente que resolve problemas: estado, operadores, sucessores e custo, na petanca
