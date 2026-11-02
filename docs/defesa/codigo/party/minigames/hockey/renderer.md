@@ -12,7 +12,15 @@ import math
 import pygame
 
 from party.core.interpolation import lerp, lerp_angle
-from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, PADDLE_SHAPE, PUCK_RADIUS
+from party.minigames.hockey.simulation import (
+    ARENA_HEIGHT,
+    ARENA_WIDTH,
+    L_OUTLINE,
+    L_X,
+    L_Y,
+    PADDLE_SHAPE,
+    PUCK_RADIUS,
+)
 from party.minigames.hockey.state import HockeyState, PaddleState
 
 Colour = tuple[int, int, int]
@@ -21,13 +29,14 @@ BACKGROUND: Colour = (20, 24, 32)
 CENTRE_LINE: Colour = (90, 100, 120)
 CENTRE_LINE_WIDTH: int = 2
 PUCK_COLOUR: Colour = (235, 235, 235)
+OBSTACLE_COLOUR: Colour = (120, 130, 150)
 PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
 ```
 
 - É o único ficheiro do hóquei que importa o pygame. As regras e a física não o conhecem.
-- As medidas vêm da simulação (`ARENA_WIDTH`, `PUCK_RADIUS`, `PADDLE_SHAPE`): o que se desenha é exatamente o que a física usa, como pede o `design.md` ("o que se vê é a hitbox").
+- As medidas vêm da simulação (`ARENA_WIDTH`, `PUCK_RADIUS`, `PADDLE_SHAPE`, o contorno e a posição do L): o que se desenha é exatamente o que a física usa, como pede o `design.md` ("o que se vê é a hitbox").
 - `Colour` é um nome para o tipo "três inteiros RGB", só para os tipos se lerem melhor.
-- Cada jogador tem uma cor (vermelho e azul), a mesma em tudo o que é dele (`design.md`, paleta).
+- Cada jogador tem uma cor (vermelho e azul), a mesma em tudo o que é dele (`design.md`, paleta). Os obstáculos, que não são de ninguém, são cinzentos.
 
 ### `HockeyRenderer` e os cantos reutilizados
 
@@ -37,14 +46,16 @@ class HockeyRenderer:
     is the previous tick, 1 the current one, so motion is smooth at any frame rate. One world
     unit is one pixel; the paddles are drawn from the physics shape, so what you see is the hitbox."""
 
-    __slots__ = ("_corners",)
+    __slots__ = ("_corners", "_l_outline")
 
     def __init__(self) -> None:
         self._corners: list[list[float]] = [[0.0, 0.0] for _ in PADDLE_SHAPE.points]  # reused
+        self._l_outline: list[tuple[float, float]] = [(L_X + x, L_Y + y) for x, y in L_OUTLINE]  # never moves
 ```
 
 - O desenho guarda uma lista com os 4 cantos do taco, criada uma vez. Em cada frame, os números lá dentro são reescritos em vez de se criar uma lista nova: a regra do `CLAUDE.md` pede que não se criem objetos a cada frame nos caminhos quentes.
 - São listas e não tuplos porque se alteram no lugar. O `pygame.draw.polygon` aceita qualquer sequência de pares de números.
+- O L não se mexe, por isso os seus cantos no ecrã calculam-se uma vez, aqui: o contorno em coordenadas do corpo, mais a posição do L. Em cada frame só se desenha.
 
 ### `draw`: um frame
 
@@ -55,6 +66,7 @@ class HockeyRenderer:
         surface.fill(BACKGROUND)
         centre_x = ARENA_WIDTH / 2
         pygame.draw.line(surface, CENTRE_LINE, (centre_x, 0), (centre_x, ARENA_HEIGHT), CENTRE_LINE_WIDTH)
+        pygame.draw.polygon(surface, OBSTACLE_COLOUR, self._l_outline)
         puck_x = lerp(previous.puck.x, current.puck.x, alpha)
         puck_y = lerp(previous.puck.y, current.puck.y, alpha)
         pygame.draw.circle(surface, PUCK_COLOUR, (puck_x, puck_y), PUCK_RADIUS)
@@ -63,7 +75,8 @@ class HockeyRenderer:
 ```
 
 - O desenho recebe a superfície onde desenhar, os dois estados e o `alpha`, e não sabe nada do loop. Isto deixa medi-lo numa superfície fora do ecrã (ver `tools/measure_tick.md`).
-- Primeiro apaga o frame anterior pintando o fundo, depois desenha a linha do meio, o disco e os tacos.
+- Primeiro apaga o frame anterior pintando o fundo, depois desenha a linha do meio, o L, o disco e os tacos.
+- O L desenha-se pelo contorno, de uma vez: o `pygame.draw.polygon` aceita formas côncavas. O que se vê é a união das duas partes da física, ou seja, a hitbox. O modo de debug, quando entrar, mostra também o hull e o corte entre as partes.
 - A posição do disco é a interpolação entre o tick anterior e o atual: com `alpha` 0,25, o disco aparece a um quarto do caminho. É isto que deixa o movimento suave a qualquer ritmo de desenho (até 120 FPS, o limite da `app.py`), com a simulação a 60 (ver `loop.md`). Sem vsync pode haver tearing; o vsync fica por decidir.
 - O desenho é feito na superfície da janela, que é o buffer de trás. Só aparece no ecrã com o `pygame.display.flip()` da `app.py`: o Double Buffer da P4 p.23 ao nível do ecrã.
 
