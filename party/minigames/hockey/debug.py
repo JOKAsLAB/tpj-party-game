@@ -2,11 +2,10 @@
 
 import pygame
 
-from party.minigames.hockey.simulation import PADDLE_SHAPE, PUCK_RADIUS, STATIC_PIECES
+from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Colour
+from party.minigames.hockey.simulation import PADDLE_SHAPE, PUCK_RADIUS, WALLS
 from party.physics.body import Compound, Polygon
 from party.physics.outline import Arrow, Corner, edge_normals, place
-
-Colour = tuple[int, int, int]
 
 HITBOX_COLOUR: Colour = (90, 255, 140)
 HULL_COLOUR: Colour = (255, 210, 60)
@@ -29,17 +28,20 @@ class HockeyDebugView:
         self._outlines: list[list[Corner]] = []
         self._hulls: list[list[Corner]] = []
         self._normals: list[list[Arrow]] = []
-        for shape, x, y in STATIC_PIECES:
+        for wall, x, y in WALLS:
+            self._add_static(wall, x, y, 0.0)
+        for obstacle in ARENA_OBSTACLES:
+            shape, x, y, angle = obstacle.kind.shape, obstacle.x, obstacle.y, obstacle.angle
             if isinstance(shape, Compound):
-                self._hulls.append(_placed(shape.hull, x, y))
+                self._hulls.append(_placed(shape.hull, x, y, angle))
                 for part in shape.parts:
-                    self._add_static(part, x, y)
+                    self._add_static(part, x, y, angle)
             else:
-                self._add_static(shape, x, y)
+                self._add_static(shape, x, y, angle)
         self._paddle_normals: list[Arrow] = _arrows(len(PADDLE_SHAPE.points))  # reused every frame
 
-    def _add_static(self, polygon: Polygon, x: float, y: float) -> None:
-        outline = _placed(polygon, x, y)
+    def _add_static(self, polygon: Polygon, x: float, y: float, angle: float) -> None:
+        outline = _placed(polygon, x, y, angle)
         normals = _arrows(len(outline))
         edge_normals(outline, NORMAL_LENGTH, normals)
         self._outlines.append(outline)
@@ -65,9 +67,9 @@ class HockeyDebugView:
         pygame.draw.line(surface, VELOCITY_COLOUR, (x, y), ahead, LINE_WIDTH)
 
 
-def _placed(polygon: Polygon, x: float, y: float) -> list[Corner]:
+def _placed(polygon: Polygon, x: float, y: float, angle: float) -> list[Corner]:
     corners = [[0.0, 0.0] for _ in polygon.points]
-    place(polygon.points, x, y, 0.0, corners)
+    place(polygon.points, x, y, angle, corners)
     return corners
 
 

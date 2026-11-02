@@ -1,8 +1,8 @@
 # `party/minigames/hockey/simulation.py`
 
-**Em resumo:** este ficheiro é o hóquei propriamente dito. Monta a pista (o disco, os dois tacos, as quatro paredes e a peça em L) e, em cada tick, faz os tacos obedecer aos jogadores, deixa a física mover tudo e anota se o disco bateu num taco ou numa parede. Os golos e o marcador ainda não existem: são a tarefa das regras do hóquei.
+**Em resumo:** este ficheiro é o hóquei propriamente dito. Monta a pista (o disco, os dois tacos, as quatro paredes e os obstáculos do ficheiro `obstacles.json`) e, em cada tick, faz os tacos obedecer aos jogadores, deixa a física mover tudo e anota se o disco bateu num taco ou numa parede. Os golos e o marcador ainda não existem: são a tarefa das regras do hóquei.
 
-As regras do hóquei por cima da física: é o que o game loop corre em cada tick. Os tacos andam e rodam conforme as intenções e não saem da sua metade; o disco desliza no gelo e ressalta nos tacos, nas paredes e no L (narrow phase e SAT, ADR 0013; peça em L, ADR 0014). Um disco muito rápido não atravessa nada, graças à deteção contínua da física (ADR 0015). Os golos e o marcador entram nas tarefas seguintes. Quando entrar o `Minigame` com Subclass Sandbox, esta classe passa a ser uma subclasse dele.
+As regras do hóquei por cima da física: é o que o game loop corre em cada tick. Os tacos andam e rodam conforme as intenções e não saem da sua metade; o disco desliza no gelo e ressalta nos tacos, nas paredes e nos obstáculos (narrow phase e SAT, ADR 0013; peça em L, ADR 0014; obstáculos em JSON, ADR 0017). Um disco muito rápido não atravessa nada, graças à deteção contínua da física (ADR 0015). Os golos e o marcador entram nas tarefas seguintes. Quando entrar o `Minigame` com Subclass Sandbox, esta classe passa a ser uma subclasse dele.
 
 ## O código, bloco a bloco
 
@@ -24,15 +24,6 @@ PADDLE_MASS: float = 10.0  # much heavier than the puck: the puck bounces off it
 PUCK_RESTITUTION: float = 0.9  # a hit keeps 90% of the closing speed; walls and paddles keep it all
 PUCK_FRICTION: float = 20.0  # world units per second per second: ice, so a hard hit slides for long
 WALL_THICKNESS: float = 100.0  # far more than the puck moves in a tick, so it cannot pass through
-L_THICKNESS: float = 20.0  # the L piece: an upright bar with a foot to the right, at the bottom
-L_HEIGHT: float = 120.0
-L_WIDTH: float = 80.0
-L_X: float = ARENA_WIDTH / 2 - L_WIDTH / 2  # top left corner, astride the centre line
-L_Y: float = 60.0  # well above the puck's start, so a serve does not hit it
-L_OUTLINE: tuple[Point, ...] = (  # body coordinates, from the top left corner
-    (0.0, 0.0), (L_THICKNESS, 0.0), (L_THICKNESS, L_HEIGHT - L_THICKNESS),
-    (L_WIDTH, L_HEIGHT - L_THICKNESS), (L_WIDTH, L_HEIGHT), (0.0, L_HEIGHT),
-)
 ```
 
 - Sem números mágicos (regra do `CLAUDE.md`): todas as medidas e velocidades têm nome e estão no topo, num só sítio para afinar. As velocidades estão aqui e não nos comandos, como decidiu o ADR 0008: o comando diz "tudo para a direita" (eixo 1) e o minijogo decide quanto isso vale.
@@ -43,8 +34,8 @@ L_OUTLINE: tuple[Point, ...] = (  # body coordinates, from the top left corner
 - **Massas.** O taco pesa 10 vezes o disco. No impulso (`world.md`), o mais leve muda mais de velocidade, por isso o disco ressalta no taco quase como numa parede que se mexe, e o taco quase não se desvia. Um taco a 400 manda o disco a (1 + 0,9) × 400 × 10/11 = 690,9 por segundo (medido).
 - **Restituição** 0,9: cada choque do disco guarda 90% da velocidade de aproximação. As paredes e os tacos ficam com o valor por omissão, 1, e num choque vale a menor das duas (ADR 0012), por isso manda a do disco.
 - **Atrito** 20: o disco perde 20 de velocidade por segundo. A 690, desliza mais de meio minuto antes de parar: é gelo.
-- **Paredes com 100 de espessura**: o disco anda no máximo 11,5 por tick, por isso não há tick em que salte uma parede. Para coisas finas, como as barras que vêm com os obstáculos em JSON, há a deteção contínua da física (P6 pp.17–18, `world.md`), que para o disco no instante do choque.
-- **A peça em L**: uma barra em pé, com 20 de largura e 120 de altura, e um pé de 80 para a direita, em baixo. Fica a meio da pista, por cima da linha do meio (`L_X` é o canto de cima à esquerda) e bem acima do disco (`L_Y` = 60; o disco começa em y = 300). O contorno (`L_OUTLINE`) está em coordenadas do corpo, a partir do canto de cima à esquerda, com o y para baixo, como no ecrã. Por agora está em constantes; a tarefa dos obstáculos em JSON (Type Object, P4) passa-o para dados.
+- **Paredes com 100 de espessura**: o disco anda no máximo 11,5 por tick, por isso não há tick em que salte uma parede. Para coisas finas, como as barras do `obstacles.json`, há a deteção contínua da física (P6 pp.17–18, `world.md`), que para o disco no instante do choque.
+- Os obstáculos (o L e as barras) já não estão aqui: vêm do `obstacles.json`, pelo `obstacles.py` (Type Object, P4 pp.30–31; `obstacles.md`).
 
 ### `_rectangle` e `PADDLE_SHAPE`: a forma do taco
 
@@ -73,10 +64,10 @@ PADDLE_SHAPE: Polygon = _rectangle(PADDLE_THICKNESS, PADDLE_LENGTH)  # standing 
 **Problema:** o disco tem de ressaltar nas bordas da pista, também nos cantos, com a mesma física dos tacos; e o modo de debug tem de as poder desenhar.
 
 ```python
-StaticPiece = tuple[Polygon | Compound, float, float]  # a shape that never moves, and where its body sits
+Wall = tuple[Polygon, float, float]  # a wall's shape, and where its body sits
 
 
-def _walls() -> tuple[StaticPiece, ...]:
+def _walls() -> tuple[Wall, ...]:
     """Four static rectangles just outside the arena, overlapping at the corners. For now they
     close the arena all round; the goals come with the hockey rules."""
     half = WALL_THICKNESS / 2
@@ -88,30 +79,19 @@ def _walls() -> tuple[StaticPiece, ...]:
         (along, -half, ARENA_HEIGHT / 2),
         (along, ARENA_WIDTH + half, ARENA_HEIGHT / 2),
     )
+
+
+WALLS: tuple[Wall, ...] = _walls()  # for the physics and the debug view
 ```
 
-- Uma **peça fixa** (`StaticPiece`) é uma forma e o sítio onde fica o seu corpo. A função devolve as peças, e não corpos: os corpos fazem-se em cada partida (abaixo), e o modo de debug lê as mesmas peças para as desenhar (`debug.md`).
-
+- Uma parede (`Wall`) é uma forma e o sítio onde fica o seu corpo. A função devolve as paredes, e não corpos: os corpos fazem-se em cada partida (abaixo), e o modo de debug lê as mesmas paredes para as desenhar (`debug.md`). `WALLS` calcula-as uma vez, quando o módulo carrega.
 - Quatro retângulos estáticos, colados por fora às bordas da pista: em cima, em baixo, à esquerda e à direita. A face de dentro de cada um coincide com a borda (o centro está a meia espessura para fora).
 - São mais compridos do que a pista e sobrepõem-se nos cantos, para não haver frestas. Duas paredes sobrepostas não chocam, porque são estáticas (`world.md`).
 - Os corpos são estáticos (`is_static=True`): não se mexem e têm massa inversa 0. O disco ressalta nelas com o mesmo impulso com que ressalta nos tacos, sem código à parte.
 - Duas formas partilhadas (`across` para cima e baixo, `along` para os lados), como a do taco.
 - Por agora a pista está fechada. As balizas serão aberturas nas paredes da esquerda e da direita, na tarefa das regras do hóquei.
+- As paredes ficam no código, e não no JSON, porque são a pista em si, e não obstáculos: mudam com as medidas da pista e não com o desenho de um nível.
 - A alternativa era prender o disco à pista com um `min(max(...))`, como o `confine` do taco. Ficou de lado porque o disco não teria um choque a sério (sem normal, sem restituição, sem evento) e os cantos ficavam mal tratados (ADR 0013).
-
-### `L_SHAPE` e `STATIC_PIECES`: a forma do L e todas as peças fixas
-
-**Problema:** o L é côncavo, e a física só testa choques com formas convexas; a forma tem de se calcular uma vez, não em cada partida nem em cada tick. E a física e o modo de debug têm de ver as mesmas peças fixas.
-
-```python
-L_SHAPE: Compound = make_compound(L_OUTLINE)  # worked out once, when the module loads
-STATIC_PIECES: tuple[StaticPiece, ...] = (*_walls(), (L_SHAPE, L_X, L_Y))  # for the physics and the debug view
-```
-
-- O `make_compound` (`concave.md`) calcula o hull do L pelo quickhull (P6 p.11) e corta-o em dois retângulos (decomposição convexa, P6 p.12), e junta tudo num `Compound` (`body.md`).
-- Corre quando o módulo é carregado, uma vez por execução do jogo. O `Compound` é imutável, por isso pode ser partilhado por todas as partidas.
-- Ao nível do módulo fica só a forma, e não o corpo. Um `Body` é mutável: um corpo partilhado seria estado global, como um Singleton, que a regra do `CLAUDE.md` proíbe. O corpo cria-se em cada partida, no `HockeySimulation` (abaixo).
-- `STATIC_PIECES` junta as quatro paredes e o L numa só lista, pública. A simulação faz um corpo por peça; o modo de debug desenha-as (`debug.md`). Assim não há duas listas que se possam desencontrar.
 
 ### `Paddle`: o Update Method ao nível dos objetos
 
@@ -208,13 +188,21 @@ class HockeySimulation:
         self._world.add(self._puck)
         for paddle in self._paddles:
             self._world.add(paddle.body)
-        for shape, x, y in STATIC_PIECES:
+        for shape, x, y in WALLS:
             self._world.add(Body(shape, x, y, is_static=True))
+        for obstacle in ARENA_OBSTACLES:
+            kind = obstacle.kind
+            self._world.add(Body(
+                kind.shape, obstacle.x, obstacle.y, angle=obstacle.angle,
+                is_static=True, restitution=kind.restitution,
+            ))
 ```
 
 - Cumpre o contrato `Simulation[HockeyState]` do `loop.py` sem herdar dele: tem `initial_state` e `update` com os tipos certos, e o pyright confirma-o quando os testes o passam ao `GameLoop`.
 - O disco começa parado ao centro, com a sua massa, restituição e atrito. O primeiro taco começa a 100 da parede esquerda, na metade esquerda; o segundo a 100 da direita, na metade direita.
-- As paredes e o L entram no mundo como qualquer outro corpo, um corpo estático por peça fixa. A simulação não os guarda: só a física precisa deles. O L é estático, como as paredes, e o disco ressalta nele com o mesmo impulso.
+- As paredes e os obstáculos entram no mundo como qualquer outro corpo, um corpo estático por peça. A simulação não os guarda: só a física precisa deles.
+- Cada obstáculo dá um corpo com a forma e a restituição do seu tipo e com a posição e o ângulo que tem na pista: é aqui que o Type Object (`obstacles.md`) chega à física. As barras, com restituição 0,6, tiram velocidade ao disco; o L devolve-a toda.
+- A forma e o tipo partilham-se; o corpo faz-se em cada partida. Um `Body` é mutável, e um corpo partilhado entre partidas seria estado global, como um Singleton, que a regra do `CLAUDE.md` proíbe.
 - O marcador é um tuplo: imutável, e o mesmo objeto vai para todos os estados até alguém marcar.
 - Com o taco direito, o disco ao centro só se alcança com o taco rodado na horizontal: em pé, a margem da metade (`PADDLE_REACH`) deixa-o a 21 do disco. O saque, quando entrar, resolve isto.
 
@@ -254,7 +242,7 @@ class HockeySimulation:
 
 - Percorre os contactos do passo (`world.md`). Os que não envolvem o disco (um taco rodado a roçar uma parede) ignoram-se.
 - O `is` compara a identidade: é mesmo este corpo, e não outro com os mesmos valores (`body.md`, `eq=False`).
-- Na pista só há três tipos de corpo: o disco, os tacos (que se mexem) e os corpos estáticos (as paredes e o L). Por isso o outro corpo de um contacto com o disco é uma parede se for estático, e um taco se não for. Bater no L conta como bater numa parede: o som é o mesmo.
+- Na pista só há três tipos de corpo: o disco, os tacos (que se mexem) e os corpos estáticos (as paredes e os obstáculos). Por isso o outro corpo de um contacto com o disco é uma parede se for estático, e um taco se não for. Bater num obstáculo conta como bater numa parede: o som é o mesmo.
 - Os eventos são bits (`HockeyEvent` é um `IntFlag`, `state.md`): o `|=` liga o bit sem apagar os outros, e dois choques no mesmo tick dão um só som de cada tipo ([bases: Enum, IntEnum e IntFlag](../../../../bases.md#enum-intenum-e-intflag)). É o evento que sai na transição, a ideia de Mealy (P5), que o som e a rede vão usar.
 - O `GOAL` continua por ligar: chega com as balizas.
 
@@ -289,7 +277,7 @@ class HockeySimulation:
 | Primeira lei de Newton | P6 p.2 | velocidade constante entre comandos; a física move |
 | Formas convexas para o SAT | P6 pp.10, 13 | `PADDLE_SHAPE` e as paredes são `Polygon` convexos |
 | Narrow phase e SAT (em `collision.md`) | P6 pp.9, 13–15 | o disco ressalta nos tacos e nas paredes |
-| Convex hull e decomposição (em `concave.md`) | P6 pp.11–12 | `L_SHAPE`, o L como hull e dois retângulos |
+| Type Object (em `obstacles.md`) | P4 pp.30–31 | um corpo por obstáculo, com a forma e a restituição do tipo |
 | 2.ª lei de Newton, massas | P6 p.2 | `PADDLE_MASS` 10 vezes `PUCK_MASS` |
 | Mealy: o evento sai na transição | P5 | `_puck_hits` liga os bits do choque |
 | Flyweight (a ideia) | P4 pp.8–11 | uma só `PADDLE_SHAPE` para os dois tacos e o desenho |
@@ -312,4 +300,4 @@ Fora dos slides: o clamp, o `math.remainder`, a margem pela metade da diagonal, 
 6. **Isto já é o hóquei?** Quase: o disco já ressalta nos tacos e nas paredes. Faltam as balizas, os golos, o marcador e a IA com FSM, que são tarefas seguintes do M1.
 7. **Porque é que as paredes têm 100 de espessura?** Para o disco nunca saltar uma parede de um tick para o outro, mesmo sem deteção contínua. Para coisas finas, como as barras, a deteção contínua da física para o disco no instante do choque.
 8. **Como sabe o hóquei se o disco bateu num taco ou numa parede?** Pelos contactos que a física devolve: se o outro corpo é estático, é uma parede (ou o L); senão, é um taco.
-9. **Porque é que a forma do L está ao nível do módulo e o corpo não?** A forma é imutável e calcula-se uma vez. O corpo é mutável, e partilhá-lo entre partidas seria estado global; cria-se em cada partida.
+9. **Onde estão os obstáculos?** No `obstacles.json`, lido pelo `obstacles.py` quando o jogo arranca (Type Object). A simulação só faz um corpo por obstáculo, com a forma e a restituição do tipo e a posição e o ângulo da pista.

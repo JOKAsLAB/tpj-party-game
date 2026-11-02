@@ -71,7 +71,7 @@ Medido com `python -m tools.measure_tick` num portátil, com Python 3.14.7 e pyg
 | Memória retida depois de 10 000 ticks | 0,5 KiB, sem fuga |
 | Desenho de um frame, fora do ecrã | 50 a 52,5 µs |
 
-Atrito e choques entre círculos (ADR 0012), medidos a 2026-11-02 noutro portátil, antes e depois no mesmo: o tick do hóquei passou de 8,9 para 9,7 µs e a memória temporária ficou nos 648 bytes. Com a narrow phase, o SAT e as quatro paredes (ADR 0013), passou para 71–72 µs, 0,43% do frame, com a mesma memória. Com a peça em L (ADR 0014), medido lado a lado noutra altura, passou de 73,8 para 83,7 µs, 0,50% do frame. Com a deteção contínua (ADR 0015), também lado a lado: de 87 para 92 µs com o disco quase parado, e de 97 para 110 µs (0,66% do frame) com ele a voar ([docs/defesa/p06_fisica.md](docs/defesa/p06_fisica.md)).
+Atrito e choques entre círculos (ADR 0012), medidos a 2026-11-02 noutro portátil, antes e depois no mesmo: o tick do hóquei passou de 8,9 para 9,7 µs e a memória temporária ficou nos 648 bytes. Com a narrow phase, o SAT e as quatro paredes (ADR 0013), passou para 71–72 µs, 0,43% do frame, com a mesma memória. Com a peça em L (ADR 0014), medido lado a lado noutra altura, passou de 73,8 para 83,7 µs, 0,50% do frame. Com a deteção contínua (ADR 0015), também lado a lado: de 87 para 92 µs com o disco quase parado, e de 97 para 110 µs (0,66% do frame) com ele a voar. Com os obstáculos lidos de JSON e as duas barras novas (ADR 0017), de ~91 para ~111 µs no `measure_tick` ([docs/defesa/p06_fisica.md](docs/defesa/p06_fisica.md)).
 
 Com estes valores, criar um estado imutável novo em cada tick (ADR 0008) não precisa de otimização. A explicação está em [docs/defesa/codigo/tools/measure_tick.md](docs/defesa/codigo/tools/measure_tick.md).
 

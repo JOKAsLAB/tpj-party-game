@@ -3,25 +3,28 @@ import unittest
 import pygame
 
 from party.minigames.hockey.debug import HITBOX_COLOUR, HULL_COLOUR, NORMAL_COLOUR, NORMAL_LENGTH
+from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Obstacle
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
-    L_HEIGHT,
-    L_THICKNESS,
-    L_WIDTH,
-    L_X,
-    L_Y,
     PADDLE_START_INSET,
     PADDLE_THICKNESS,
     HockeySimulation,
 )
+from party.physics.body import Point
 
 NEAR: int = 1  # pixels around a point where a one pixel line may land
+L_PIECE: Obstacle = next(obstacle for obstacle in ARENA_OBSTACLES if obstacle.kind.name == "l_piece")
+L_OUTLINE: tuple[Point, ...] = L_PIECE.kind.outline  # from the top left corner, going round to the right
+BAR_RIGHT: float = L_OUTLINE[1][0]
+FOOT_TOP: float = L_OUTLINE[2][1]
+FOOT_END: float = L_OUTLINE[3][0]
+L_BOTTOM: float = L_OUTLINE[4][1]
 L_HULL_MIDDLE: tuple[int, int] = (  # the middle of the hull's slanted edge, over the L's inner corner
-    round(L_X + (L_THICKNESS + L_WIDTH) / 2), round(L_Y + (L_HEIGHT - L_THICKNESS) / 2),
+    round(L_PIECE.x + (BAR_RIGHT + FOOT_END) / 2), round(L_PIECE.y + FOOT_TOP / 2),
 )
-L_CUT_POINT: tuple[int, int] = (round(L_X + L_THICKNESS), round(L_Y + L_HEIGHT - L_THICKNESS / 2))
+L_CUT_POINT: tuple[int, int] = (round(L_PIECE.x + BAR_RIGHT), round(L_PIECE.y + (FOOT_TOP + L_BOTTOM) / 2))
 PADDLE_NORMAL_POINT: tuple[int, int] = (  # halfway along the arrow off the right edge of the left paddle
     round(PADDLE_START_INSET + PADDLE_THICKNESS / 2 + NORMAL_LENGTH / 2), round(ARENA_HEIGHT / 2),
 )

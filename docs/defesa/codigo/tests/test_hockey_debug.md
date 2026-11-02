@@ -12,16 +12,23 @@ Os testes de `party/minigames/hockey/debug.py`, através do `HockeyRenderer`. Co
 
 ```python
 NEAR: int = 1  # pixels around a point where a one pixel line may land
+L_PIECE: Obstacle = next(obstacle for obstacle in ARENA_OBSTACLES if obstacle.kind.name == "l_piece")
+L_OUTLINE: tuple[Point, ...] = L_PIECE.kind.outline  # from the top left corner, going round to the right
+BAR_RIGHT: float = L_OUTLINE[1][0]
+FOOT_TOP: float = L_OUTLINE[2][1]
+FOOT_END: float = L_OUTLINE[3][0]
+L_BOTTOM: float = L_OUTLINE[4][1]
 L_HULL_MIDDLE: tuple[int, int] = (  # the middle of the hull's slanted edge, over the L's inner corner
-    round(L_X + (L_THICKNESS + L_WIDTH) / 2), round(L_Y + (L_HEIGHT - L_THICKNESS) / 2),
+    round(L_PIECE.x + (BAR_RIGHT + FOOT_END) / 2), round(L_PIECE.y + FOOT_TOP / 2),
 )
-L_CUT_POINT: tuple[int, int] = (round(L_X + L_THICKNESS), round(L_Y + L_HEIGHT - L_THICKNESS / 2))
+L_CUT_POINT: tuple[int, int] = (round(L_PIECE.x + BAR_RIGHT), round(L_PIECE.y + (FOOT_TOP + L_BOTTOM) / 2))
 PADDLE_NORMAL_POINT: tuple[int, int] = (  # halfway along the arrow off the right edge of the left paddle
     round(PADDLE_START_INSET + PADDLE_THICKNESS / 2 + NORMAL_LENGTH / 2), round(ARENA_HEIGHT / 2),
 )
 ```
 
-- `L_HULL_MIDDLE` é o meio do lado inclinado do hull, a reta que tapa o canto de dentro do L: de (L_X + 20, L_Y) a (L_X + 80, L_Y + 100).
+- O L vem do `obstacles.json`: procura-se o obstáculo do tipo `l_piece`, e as medidas tiram-se do seu contorno, que começa no canto de cima à esquerda e dá a volta pela direita (o lado direito da barra, o topo do pé, a ponta do pé, o fundo). Assim o teste continua certo se o L mudar de sítio ou de medidas no ficheiro.
+- `L_HULL_MIDDLE` é o meio do lado inclinado do hull, a reta que tapa o canto de dentro do L: do topo do lado direito da barra até à ponta de cima do pé.
 - `L_CUT_POINT` fica no corte entre a barra e o pé, a meio da altura do pé.
 - `PADDLE_NORMAL_POINT` fica a meio da seta que sai do lado direito do taco esquerdo, na posição inicial.
 - Uma linha de 1 pixel pode cair um pixel ao lado do ponto calculado, por arredondamento. Por isso procura-se a cor num quadrado de 3 × 3 pixels (`NEAR`).
