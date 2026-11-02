@@ -6,7 +6,7 @@
 
 - **O que é:** um party game 2D para dois jogadores, com três minijogos de arena vista de cima: hóquei, Pinta a arena e petanca. Escolhe-se o minijogo e o modo (contra a IA ou em rede, entre dois PCs), joga-se, e no fim há revanche ou sair (`docs/design.md`).
 - **Para que serve, na cadeira:** cada minijogo carrega tópicos diferentes da matéria, sem repetir. O hóquei monta o motor e a física, a Pinta leva ECS, A* e geração procedural, a petanca leva GJK, MINIMAX e MCTS. As listas por aula, abaixo, dizem onde está cada tópico.
-- **Onde está:** hoje joga-se o hóquei contra uma IA simples, só com tacos; a física (o disco a mexer e a bater) é a próxima tarefa. O que falta está no `docs/ROADMAP.md`.
+- **Onde está:** hoje joga-se o hóquei contra uma IA simples: o disco desliza e ressalta nos tacos e nas paredes, mas ainda não há balizas nem golos. O que falta está no `docs/ROADMAP.md`.
 - **Como está dividido:** em duas frentes. A frente A tem o motor (`party/app.py` e `party/core/`), a rede e a Pinta; a frente B tem a física (`party/physics/`), o hóquei e a petanca (ADR 0011). Na defesa, cada um explica também a frente do outro.
 
 ## O caminho de um tick
@@ -43,7 +43,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `keyboard` → `interpolation` → hóquei (`state`, `simulation`, `ai`, `renderer`) → `app` → `__main__`; depois a física (`body`, `world`), os testes e `tools/measure_tick`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `keyboard` → `interpolation` → hóquei (`state`, `simulation`, `ai`, `renderer`) → `app` → `__main__`; depois a física (`body`, `world`, `collision`), os testes e `tools/measure_tick`.
 5. [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -81,10 +81,11 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário | Double Buffer (P4), protocolo binário (P8) |
 | `party/minigames/hockey/ai.py` | IA do hóquei como controlador: guarda a baliza, à altura do disco | Command (P4), IA num adversário (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado | Double Buffer (P4) |
-| `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, fotografia do tick | Update Method (P4) |
+| `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes, choques do disco, fotografia do tick | Update Method (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/physics/body.py` | corpos, círculos e polígonos convexos; massa, restituição e atrito | Newton, convexo e côncavo (P6) |
-| `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento, choques entre círculos e impulsos | Game Loop (P4); Newton, narrow phase (P6) |
+| `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento, pares e impulsos | Game Loop (P4); Newton (P6) |
+| `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono e SAT | narrow phase, SAT (P6) |
 | `tools/measure_tick.py` | medição do tick e do desenho: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 
 ## P2 História e hardware: `p02_hardware.md`
@@ -126,8 +127,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Leis de Newton: disco, tacos e bolas (inércia, atrito, impulsos)
 - [ ] Balística e gravidade: voo em arco com sombra na Pinta e na petanca
 - [ ] Broad phase, AABB e grelha uniforme: gotas da Pinta, com medição antes e depois
-- [ ] Narrow phase: disco contra taco e barras
-- [ ] SAT: taco contra barras, ambos retângulos rodados
+- [X] Narrow phase: disco contra taco e barras
+- [X] SAT: taco contra barras, ambos retângulos rodados
 - [ ] Convexo e côncavo, convex hull e decomposição: a peça em L do hóquei
 - [ ] GJK: bola contra as pedras da petanca, comparado com o SAT
 - [ ] Deteção contínua e time of impact: o disco rápido que atravessaria uma barra

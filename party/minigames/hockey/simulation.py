@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from party.core.commands import PlayerIntent
 from party.minigames.hockey.state import HockeyEvent, HockeyState, PaddleState, PuckState
 from party.physics.body import Body, Circle, Polygon
-from party.physics.world import PhysicsWorld
+from party.physics.world import Contact, PhysicsWorld
 
 ARENA_WIDTH: float = 800.0  # world units; the left half is the first player's, the right the second's
 ARENA_HEIGHT: float = 600.0
@@ -18,13 +18,37 @@ PADDLE_SPEED: float = 400.0  # world units per second at full stick
 PADDLE_TURN_SPEED: float = math.pi  # radians per second at full turn: half a turn
 PADDLE_START_INSET: float = 100.0  # distance from each paddle's back wall at the start
 PLAYERS: int = 2
+PUCK_MASS: float = 1.0
+PADDLE_MASS: float = 10.0  # much heavier than the puck: the puck bounces off it as off a moving wall
+PUCK_RESTITUTION: float = 0.9  # a hit keeps 90% of the closing speed; walls and paddles keep it all
+PUCK_FRICTION: float = 20.0  # world units per second per second: ice, so a hard hit slides for long
+WALL_THICKNESS: float = 100.0  # far more than the puck moves in a tick, so it cannot pass through
 
-_HALF_THICKNESS: float = PADDLE_THICKNESS / 2
-_HALF_LENGTH: float = PADDLE_LENGTH / 2
-PADDLE_SHAPE: Polygon = Polygon((  # a rectangle standing up, centred on the body; shared by both
-    (-_HALF_THICKNESS, -_HALF_LENGTH), (_HALF_THICKNESS, -_HALF_LENGTH),
-    (_HALF_THICKNESS, _HALF_LENGTH), (-_HALF_THICKNESS, _HALF_LENGTH),
-))
+
+def _rectangle(width: float, height: float) -> Polygon:
+    """A rectangle centred on its body."""
+    half_width, half_height = width / 2, height / 2
+    return Polygon((
+        (-half_width, -half_height), (half_width, -half_height),
+        (half_width, half_height), (-half_width, half_height),
+    ))
+
+
+PADDLE_SHAPE: Polygon = _rectangle(PADDLE_THICKNESS, PADDLE_LENGTH)  # standing up; shared by both
+
+
+def _walls() -> tuple[Body, ...]:
+    """Four static rectangles just outside the arena, overlapping at the corners. For now they
+    close the arena all round; the goals come with the hockey rules."""
+    half = WALL_THICKNESS / 2
+    across = _rectangle(ARENA_WIDTH + 2 * WALL_THICKNESS, WALL_THICKNESS)
+    along = _rectangle(WALL_THICKNESS, ARENA_HEIGHT + 2 * WALL_THICKNESS)
+    return (
+        Body(across, ARENA_WIDTH / 2, -half, is_static=True),
+        Body(across, ARENA_WIDTH / 2, ARENA_HEIGHT + half, is_static=True),
+        Body(along, -half, ARENA_HEIGHT / 2, is_static=True),
+        Body(along, ARENA_WIDTH + half, ARENA_HEIGHT / 2, is_static=True),
+    )
 
 
 class Paddle:
@@ -34,7 +58,7 @@ class Paddle:
     __slots__ = ("body", "_min_x", "_max_x", "_min_y", "_max_y")
 
     def __init__(self, x: float, min_x: float, max_x: float) -> None:
-        self.body: Body = Body(PADDLE_SHAPE, x, ARENA_HEIGHT / 2)
+        self.body: Body = Body(PADDLE_SHAPE, x, ARENA_HEIGHT / 2, mass=PADDLE_MASS)
         self._min_x: float = min_x + PADDLE_REACH
         self._max_x: float = max_x - PADDLE_REACH
         self._min_y: float = PADDLE_REACH
@@ -64,15 +88,19 @@ class Paddle:
 
 
 class HockeySimulation:
-    """The hockey minigame as the game loop sees it (`Simulation[HockeyState]`). For now the
-    paddles move and the puck waits in the centre; collisions come with the physics task."""
+    """The hockey minigame as the game loop sees it (`Simulation[HockeyState]`). The paddles move,
+    and the puck slides and bounces off them and off the walls; goals and score come with the
+    hockey rules."""
 
     __slots__ = ("_world", "_puck", "_paddles", "_score")
 
     def __init__(self) -> None:
         half = ARENA_WIDTH / 2
         self._world: PhysicsWorld = PhysicsWorld()
-        self._puck: Body = Body(Circle(PUCK_RADIUS), half, ARENA_HEIGHT / 2)
+        self._puck: Body = Body(
+            Circle(PUCK_RADIUS), half, ARENA_HEIGHT / 2,
+            mass=PUCK_MASS, restitution=PUCK_RESTITUTION, friction=PUCK_FRICTION,
+        )
         self._paddles: tuple[Paddle, Paddle] = (
             Paddle(PADDLE_START_INSET, 0.0, half),
             Paddle(ARENA_WIDTH - PADDLE_START_INSET, half, ARENA_WIDTH),
@@ -81,6 +109,8 @@ class HockeySimulation:
         self._world.add(self._puck)
         for paddle in self._paddles:
             self._world.add(paddle.body)
+        for wall in _walls():
+            self._world.add(wall)
 
     def initial_state(self) -> HockeyState:
         return self._snapshot(0, HockeyEvent(0))
@@ -90,10 +120,21 @@ class HockeySimulation:
             raise ValueError(f"hockey takes {PLAYERS} intents, got {len(intents)}")
         for paddle, intent in zip(self._paddles, intents):
             paddle.update(intent, dt)
-        self._world.step(dt)
+        events = self._puck_hits(self._world.step(dt))
         for paddle in self._paddles:
             paddle.confine()
-        return self._snapshot(tick, HockeyEvent(0))
+        return self._snapshot(tick, events)
+
+    def _puck_hits(self, contacts: Sequence[Contact]) -> HockeyEvent:
+        """What the puck hit this tick, from the physics contacts: the only static bodies are
+        walls, and the only other moving bodies are paddles."""
+        events = HockeyEvent(0)
+        puck = self._puck
+        for contact in contacts:
+            if contact.a is puck or contact.b is puck:
+                other = contact.b if contact.a is puck else contact.a
+                events |= HockeyEvent.PUCK_HIT_WALL if other.is_static else HockeyEvent.PUCK_HIT_PADDLE
+        return events
 
     def _snapshot(self, tick: int, events: HockeyEvent) -> HockeyState:
         puck = self._puck
