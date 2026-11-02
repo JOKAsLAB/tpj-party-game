@@ -70,7 +70,15 @@
 
 ## Explicar para a defesa
 
-`docs/defesa/` explica o projeto de duas maneiras, e uma aponta para a outra.
+`docs/defesa/` explica o projeto de duas maneiras, e uma aponta para a outra. A entrada é o `docs/defesa/README.md`: o projeto em poucos minutos, o caminho de um tick, a ordem de leitura, o mapa do código e os tópicos por aula. O Python que o código usa explica-se uma vez, do zero, em `docs/defesa/bases.md`.
+
+Para quem programa pouco, sem cortar matéria. Em todos os ficheiros de `docs/defesa/`:
+
+- No topo, "Em resumo": 2 a 3 frases que alguém que não programa percebe.
+- Antes de cada excerto, numa frase, o problema que aquele bloco resolve; depois, a explicação linha a linha.
+- Cada termo técnico explica-se na primeira vez que aparece no ficheiro: primeiro em palavras simples, com um exemplo do dia a dia quando ajuda, e só depois o nome da matéria e a página do slide. O Python liga para a secção do `bases.md`, em vez de se repetir.
+- Frases curtas, uma ideia por ponto. A profundidade fica toda, por camadas: o simples, o termo, o pormenor (alternativas, PEPs, números).
+- Cada tópico acaba com "O que dizer na defesa": 2 a 3 frases para dizer em voz alta, com os termos da matéria.
 
 Por aula: um ficheiro por aula da matéria e um índice (`docs/defesa/README.md`) que liga cada tópico ao código. Para cada tópico:
 
