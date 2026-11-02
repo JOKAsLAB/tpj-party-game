@@ -5,7 +5,7 @@ from typing import Any
 
 import pygame
 
-from party.core.keyboard import QUIT_KEY, KeyboardController
+from party.core.keyboard import DEBUG_KEY, QUIT_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
@@ -23,15 +23,19 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 
 
 def handle_event(
-    event: pygame.event.Event, loop: GameLoop[Any], keyboard: KeyboardController
+    event: pygame.event.Event, loop: GameLoop[Any], keyboard: KeyboardController, renderer: HockeyRenderer
 ) -> bool:
-    """React to one window event; returns False when the player asked to quit."""
+    """React to one window event; returns False when the player asked to quit. F3 switches the
+    debug drawing on this PC only, so it never becomes a command (ADR 0016)."""
     if event.type == pygame.QUIT:
         return False
     if event.type == pygame.KEYDOWN:
         if event.key == QUIT_KEY:
             return False
-        keyboard.press(event.key)
+        if event.key == DEBUG_KEY:
+            renderer.debug = not renderer.debug
+        else:
+            keyboard.press(event.key)
     elif event.type == pygame.KEYUP:
         keyboard.release(event.key)
     elif event.type == pygame.WINDOWFOCUSLOST:
@@ -58,7 +62,7 @@ def run(max_seconds: float | None = None) -> int:
         running = True
         while running:
             for event in pygame.event.get():  # never waits: the game keeps moving without input
-                if not handle_event(event, loop, keyboard):
+                if not handle_event(event, loop, keyboard, renderer):
                     running = False
             now = time.perf_counter_ns()
             loop.advance(now - last)

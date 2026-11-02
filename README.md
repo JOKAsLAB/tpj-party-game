@@ -45,6 +45,7 @@ python -m tools.measure_tick                 # medições do tick e do desenho
 | W, A, S, D | mover o taco |
 | Q, E | rodar a pontaria (Pinta e petanca); no hóquei não fazem nada, porque o taco é redondo |
 | Espaço | carregar a força enquanto está premido e lançar ao largar (Pinta e petanca) |
+| F3 | ligar e desligar o modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco |
 | Esc | sair |
 
 As teclas estão num mapa (`KeyBindings`, em `party/core/keyboard.py`) e trocam-se sem mexer no resto do código. Ao perder o foco da janela, o jogo pausa e larga todas as teclas.

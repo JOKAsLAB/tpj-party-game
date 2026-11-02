@@ -4,7 +4,7 @@ from collections.abc import Sequence
 import pygame
 
 from party.core.commands import Aim, Charge, Command, Move, Neutral, PlayerIntent, Release
-from party.core.keyboard import QUIT_KEY, KeyBindings, KeyboardController
+from party.core.keyboard import DEBUG_KEY, QUIT_KEY, KeyBindings, KeyboardController
 from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
 
@@ -152,9 +152,10 @@ class KeyBindingsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             KeyBindings(charge=pygame.K_w)
 
-    def test_the_quit_key_is_refused(self) -> None:
-        with self.assertRaises(ValueError):
-            KeyBindings(charge=QUIT_KEY)
+    def test_the_keys_the_game_keeps_are_refused(self) -> None:
+        for name, key in {"quit": QUIT_KEY, "debug": DEBUG_KEY}.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                KeyBindings(charge=key)
 
 
 if __name__ == "__main__":
