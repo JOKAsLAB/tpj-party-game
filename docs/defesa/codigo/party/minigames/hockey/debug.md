@@ -26,8 +26,9 @@ Na imagem: o taco vermelho, deitado, acabou de bater no disco, que vai para a di
 ```python
 import pygame
 
-from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Colour
-from party.minigames.hockey.simulation import PADDLE_SHAPE, PUCK_RADIUS, WALLS
+from party.minigames.hockey.data import Colour
+from party.minigames.hockey.obstacles import ARENA_OBSTACLES
+from party.minigames.hockey.simulation import PADDLE_SHAPE, POWERUP_RADIUS, PUCK_RADIUS, WALLS
 from party.physics.body import Compound, Polygon
 from party.physics.outline import Arrow, Corner, edge_normals, place
 
@@ -106,6 +107,10 @@ class HockeyDebugView:
         edge_normals(corners, NORMAL_LENGTH, self._paddle_normals)
         _draw_arrows(surface, self._paddle_normals)
 
+    def draw_powerup(self, surface: pygame.Surface, centre: tuple[float, float]) -> None:
+        """Where the puck takes the power-up: its centre within the two radii added together."""
+        pygame.draw.circle(surface, HITBOX_COLOUR, centre, POWERUP_RADIUS + PUCK_RADIUS, LINE_WIDTH)
+
     def draw_puck(self, surface: pygame.Surface, x: float, y: float, vx: float, vy: float) -> None:
         """The puck's outline and an arrow to where it will be in VELOCITY_SECONDS."""
         pygame.draw.circle(surface, HITBOX_COLOUR, (x, y), PUCK_RADIUS, LINE_WIDTH)
@@ -116,6 +121,7 @@ class HockeyDebugView:
 - O último argumento do `pygame.draw.polygon` e do `pygame.draw.circle`, a largura, faz o pygame desenhar só o contorno em vez de pintar por dentro.
 - `draw_static` desenha o hull a amarelo e cada parte a verde, com as normais. Duas partes encostadas têm uma aresta em comum: é o corte da decomposição, que se vê a verde.
 - `draw_paddle` recebe os cantos que o `renderer.py` acabou de calcular para desenhar o taco, por isso o contorno coincide com o taco desenhado, interpolado. Calcula as normais nesses cantos.
+- `draw_powerup` desenha um anel à volta do power-up, com o raio do power-up mais o do disco: se o centro do disco entrar no anel, apanha-o (`simulation.md`). O power-up não é um corpo da física, por isso a sua "hitbox" é esta distância.
 - `draw_puck` desenha o contorno do disco e uma seta até onde ele estará daqui a 0,1 s, se nada lhe tocar (posição + velocidade × tempo, a 1.ª lei de Newton). A velocidade vem do `State` do tick atual.
 - Quem decide quando chamar estas funções é o `renderer.py`, só com o `debug` ligado.
 

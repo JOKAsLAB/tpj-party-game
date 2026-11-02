@@ -2,8 +2,9 @@
 
 import pygame
 
-from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Colour
-from party.minigames.hockey.simulation import PADDLE_SHAPE, PUCK_RADIUS, WALLS
+from party.minigames.hockey.data import Colour
+from party.minigames.hockey.obstacles import ARENA_OBSTACLES
+from party.minigames.hockey.simulation import PADDLE_SHAPE, POWERUP_RADIUS, PUCK_RADIUS, WALLS
 from party.physics.body import Compound, Polygon
 from party.physics.outline import Arrow, Corner, edge_normals, place
 
@@ -59,6 +60,10 @@ class HockeyDebugView:
         pygame.draw.polygon(surface, HITBOX_COLOUR, corners, LINE_WIDTH)
         edge_normals(corners, NORMAL_LENGTH, self._paddle_normals)
         _draw_arrows(surface, self._paddle_normals)
+
+    def draw_powerup(self, surface: pygame.Surface, centre: tuple[float, float]) -> None:
+        """Where the puck takes the power-up: its centre within the two radii added together."""
+        pygame.draw.circle(surface, HITBOX_COLOUR, centre, POWERUP_RADIUS + PUCK_RADIUS, LINE_WIDTH)
 
     def draw_puck(self, surface: pygame.Surface, x: float, y: float, vx: float, vy: float) -> None:
         """The puck's outline and an arrow to where it will be in VELOCITY_SECONDS."""

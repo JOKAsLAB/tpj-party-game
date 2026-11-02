@@ -4,8 +4,18 @@ import math
 from collections.abc import Sequence
 
 from party.core.commands import PlayerIntent
-from party.minigames.hockey.state import HockeyEvent, HockeyState, PaddleState, PuckState
+from party.minigames.hockey.state import (
+    NO_POWERUP,
+    NO_POWERUP_STATE,
+    HockeyEvent,
+    HockeyState,
+    PaddleState,
+    PowerUpState,
+    PuckState,
+)
+from party.minigames.hockey.bytecode import run
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
+from party.minigames.hockey.powerups import POWERUPS, PowerUpSchedule
 from party.physics.body import Body, Circle, Polygon
 from party.physics.world import Contact, PhysicsWorld
 
@@ -24,6 +34,7 @@ PADDLE_MASS: float = 10.0  # much heavier than the puck: the puck bounces off it
 PUCK_RESTITUTION: float = 0.9  # a hit keeps 90% of the closing speed; walls and paddles keep it all
 PUCK_FRICTION: float = 20.0  # world units per second per second: ice, so a hard hit slides for long
 WALL_THICKNESS: float = 100.0  # far more than the puck moves in a tick, so it cannot pass through
+POWERUP_RADIUS: float = 14.0  # world units; the puck takes a power-up when their circles overlap
 
 
 def _rectangle(width: float, height: float) -> Polygon:
@@ -62,7 +73,7 @@ class Paddle:
     """Update Method (P4 pp.25-26): every tick the simulation calls `update` on each paddle, which
     turns its player's intent into motion; the physics then moves the body."""
 
-    __slots__ = ("body", "_min_x", "_max_x", "_min_y", "_max_y")
+    __slots__ = ("body", "_min_x", "_max_x", "_min_y", "_max_y", "_speed_scale", "_boost_left")
 
     def __init__(self, x: float, min_x: float, max_x: float) -> None:
         self.body: Body = Body(PADDLE_SHAPE, x, ARENA_HEIGHT / 2, mass=PADDLE_MASS)
@@ -70,14 +81,27 @@ class Paddle:
         self._max_x: float = max_x - PADDLE_REACH
         self._min_y: float = PADDLE_REACH
         self._max_y: float = ARENA_HEIGHT - PADDLE_REACH
+        self._speed_scale: float = 1.0  # a power-up may change it for a while
+        self._boost_left: float = 0.0  # seconds
+
+    def boost(self, scale: float, seconds: float) -> None:
+        """Multiply the paddle's speed by `scale` for `seconds`; a power-up's program asks for it."""
+        if not (math.isfinite(scale) and scale >= 0 and math.isfinite(seconds) and seconds >= 0):
+            raise ValueError(f"a boost needs finite, non-negative scale and seconds, got {scale}, {seconds}")
+        self._speed_scale, self._boost_left = scale, seconds
 
     def update(self, intent: PlayerIntent, dt: float) -> None:
         body = self.body
         stick = math.hypot(intent.move_x, intent.move_y)
-        speed = PADDLE_SPEED / stick if stick > 1.0 else PADDLE_SPEED  # a diagonal is no faster
+        top_speed = PADDLE_SPEED * self._speed_scale
+        speed = top_speed / stick if stick > 1.0 else top_speed  # a diagonal is no faster
         body.vx = intent.move_x * speed
         body.vy = intent.move_y * speed
         body.angle = math.remainder(body.angle + intent.turn * PADDLE_TURN_SPEED * dt, math.tau)
+        if self._boost_left > 0.0:
+            self._boost_left -= dt
+            if self._boost_left <= 0.0:
+                self._speed_scale = 1.0
 
     def confine(self) -> None:
         """Keep the paddle in its own half, whatever its angle; against an edge it stops."""
@@ -99,9 +123,12 @@ class HockeySimulation:
     and the puck slides and bounces off them, the walls and the obstacles from obstacles.json;
     goals and score come with the hockey rules."""
 
-    __slots__ = ("_world", "_puck", "_paddles", "_score")
+    __slots__ = (
+        "_world", "_puck", "_paddles", "_score",
+        "_powerups", "_powerup", "_powerup_wait", "_next_spot", "_next_kind", "_hitter",
+    )
 
-    def __init__(self) -> None:
+    def __init__(self, powerups: PowerUpSchedule = POWERUPS) -> None:
         half = ARENA_WIDTH / 2
         self._world: PhysicsWorld = PhysicsWorld()
         self._puck: Body = Body(
@@ -113,6 +140,12 @@ class HockeySimulation:
             Paddle(ARENA_WIDTH - PADDLE_START_INSET, half, ARENA_WIDTH),
         )
         self._score: tuple[int, int] = (0, 0)
+        self._powerups: PowerUpSchedule = powerups
+        self._powerup: PowerUpState = NO_POWERUP_STATE
+        self._powerup_wait: float = powerups.every_seconds
+        self._next_spot: int = 0
+        self._next_kind: int = 0
+        self._hitter: int | None = None  # the seat whose paddle last hit the puck
         self._world.add(self._puck)
         for paddle in self._paddles:
             self._world.add(paddle.body)
@@ -136,6 +169,7 @@ class HockeySimulation:
         events = self._puck_hits(self._world.step(dt))
         for paddle in self._paddles:
             paddle.confine()
+        events |= self._update_powerup(dt)
         return self._snapshot(tick, events)
 
     def _puck_hits(self, contacts: Sequence[Contact]) -> HockeyEvent:
@@ -146,8 +180,38 @@ class HockeySimulation:
         for contact in contacts:
             if contact.a is puck or contact.b is puck:
                 other = contact.b if contact.a is puck else contact.a
-                events |= HockeyEvent.PUCK_HIT_WALL if other.is_static else HockeyEvent.PUCK_HIT_PADDLE
+                if other.is_static:
+                    events |= HockeyEvent.PUCK_HIT_WALL
+                    continue
+                events |= HockeyEvent.PUCK_HIT_PADDLE
+                for seat, paddle in enumerate(self._paddles):
+                    if other is paddle.body:
+                        self._hitter = seat
         return events
+
+    def _update_powerup(self, dt: float) -> HockeyEvent:
+        """One power-up at a time. It appears `every_seconds` after the last one was taken, at the
+        next spot and with the next kind, in turn, so both PCs and the tests see the same. The
+        puck takes it when they overlap, once somebody has hit the puck, and its program runs on
+        the stack VM (Bytecode, P4 p.27)."""
+        powerup = self._powerup
+        if powerup.kind == NO_POWERUP:
+            self._powerup_wait -= dt
+            if self._powerup_wait <= 0.0:
+                schedule = self._powerups
+                x, y = schedule.spots[self._next_spot]
+                self._powerup = PowerUpState(self._next_kind + 1, x, y)
+                self._next_spot = (self._next_spot + 1) % len(schedule.spots)
+                self._next_kind = (self._next_kind + 1) % len(schedule.kinds)
+            return HockeyEvent(0)
+        puck, hitter = self._puck, self._hitter
+        reach = PUCK_RADIUS + POWERUP_RADIUS
+        if hitter is None or math.hypot(puck.x - powerup.x, puck.y - powerup.y) >= reach:
+            return HockeyEvent(0)
+        run(self._powerups.kinds[powerup.kind - 1].code, _Effects(puck, self._paddles, hitter))
+        self._powerup = NO_POWERUP_STATE
+        self._powerup_wait = self._powerups.every_seconds
+        return HockeyEvent.POWERUP_TAKEN
 
     def _snapshot(self, tick: int, events: HockeyEvent) -> HockeyState:
         puck = self._puck
@@ -158,4 +222,37 @@ class HockeySimulation:
             PuckState(puck.x, puck.y, puck.vx, puck.vy),
             (left.snapshot(), right.snapshot()),
             self._score,
+            self._powerup,
         )
+
+
+class _Effects:
+    """The game side of a power-up's program (`PowerUpTarget` in bytecode.py): the puck's velocity
+    and the paddles' speed, and who hit the puck last. Made only when a power-up is taken."""
+
+    __slots__ = ("_puck", "_paddles", "_hitter")
+
+    def __init__(self, puck: Body, paddles: tuple[Paddle, Paddle], hitter: int) -> None:
+        self._puck: Body = puck
+        self._paddles: tuple[Paddle, Paddle] = paddles
+        self._hitter: int = hitter
+
+    def puck_vx(self) -> float:
+        return self._puck.vx
+
+    def puck_vy(self) -> float:
+        return self._puck.vy
+
+    def set_puck_velocity(self, vx: float, vy: float) -> None:
+        self._puck.vx, self._puck.vy = vx, vy
+
+    def hitter(self) -> int:
+        return self._hitter
+
+    def rival(self) -> int:
+        return PLAYERS - 1 - self._hitter
+
+    def set_paddle_speed(self, player: int, scale: float, seconds: float) -> None:
+        if not 0 <= player < PLAYERS:
+            raise ValueError(f"player must be in [0, {PLAYERS - 1}], got {player}")
+        self._paddles[player].boost(scale, seconds)

@@ -161,8 +161,8 @@ class State[E: IntFlag](ABC):
         return cls._from_body(tick, events, cls.BODY.unpack_from(data, _HEADER.size))
 ```
 
-- **Tamanho fixo por minijogo:** o cabeçalho mais o corpo (49 bytes no hóquei). Não é preciso um campo com o tamanho, e um pacote com o tamanho errado rejeita-se logo, antes de ler um byte.
-- **Binário e não texto:** a P8 p.20 recomenda protocolos binários, por serem menores e se fragmentarem menos. Em JSON, o mesmo estado do hóquei tem 169 bytes, contra 49 (medido; `../../../p08_rede.md`), e teria de ser interpretado a cada pacote.
+- **Tamanho fixo por minijogo:** o cabeçalho mais o corpo (58 bytes no hóquei). Não é preciso um campo com o tamanho, e um pacote com o tamanho errado rejeita-se logo, antes de ler um byte.
+- **Binário e não texto:** a P8 p.20 recomenda protocolos binários, por serem menores e se fragmentarem menos. Em JSON, o mesmo estado do hóquei tem 212 bytes, contra 58 (medido; `../../../p08_rede.md`), e teria de ser interpretado a cada pacote.
 - **`unpack` é um `classmethod`:** chama-se na classe (`HockeyState.unpack(dados)`), porque ainda não há objeto: é ele que o vai criar ([bases: classmethod](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Quem chama já sabe que minijogo se está a jogar (escolheu-se no lobby), e o id no cabeçalho confirma-o.
 - `unpack_from(data, _HEADER.size)` lê o corpo a partir do byte 7, sem copiar os bytes.
 - O `_from_body` cria o estado, e o `__post_init__` valida-o. **Um estado que chega pela rede passa pela mesma validação que um feito no anfitrião.**

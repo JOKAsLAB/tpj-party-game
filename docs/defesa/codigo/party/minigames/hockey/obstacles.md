@@ -52,20 +52,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from party.minigames.hockey.data import Colour, colour, field
 from party.physics.body import MAX_RESTITUTION, MIN_RESTITUTION, Compound, Point, Polygon
 from party.physics.concave import convex_parts, make_compound
 
 OBSTACLES_FILE: Path = Path(__file__).with_name("obstacles.json")
-COLOUR_CHANNELS: int = 3  # red, green, blue
-COLOUR_MAX: int = 255
-
-Colour = tuple[int, int, int]
 ```
 
 - `Path(__file__).with_name("obstacles.json")` é o ficheiro com esse nome na mesma pasta deste módulo. Assim encontra-se o ficheiro seja qual for a pasta de onde se corre o jogo.
 - `Any` é o tipo "qualquer coisa": o que vem do JSON só se sabe o que é depois de verificado ([bases: Variáveis e type hints](../../../../bases.md#variáveis-e-type-hints)).
 - Os limites da restituição vêm do `body.py`, para a validação ser a mesma.
-- `Colour` passa a estar aqui, e o desenho e o debug importam-no daqui.
+- `Colour`, `colour` e `field` vêm do `data.py` (`data.md`): o tipo das cores e as verificações que os dois leitores de dados partilham, o dos obstáculos e o dos power-ups.
 
 ### `ObstacleType`: o tipo
 
@@ -118,13 +115,13 @@ def load_obstacles(text: str) -> tuple[Obstacle, ...]:
     missing field, a colour out of range, an outline that crosses itself) raises ValueError while
     loading, not a strange hit in the middle of a match."""
     data = json.loads(text)
-    kinds = {name: _kind(name, fields) for name, fields in _field(data, "types").items()}
+    kinds = {name: _kind(name, fields) for name, fields in field(data, "types").items()}
     obstacles: list[Obstacle] = []
-    for placed in _field(data, "arena"):
-        name = _field(placed, "type")
+    for placed in field(data, "arena"):
+        name = field(placed, "type")
         if name not in kinds:
             raise ValueError(f"unknown obstacle type {name!r}")
-        x, y, angle = (float(_field(placed, key)) for key in ("x", "y", "angle"))
+        x, y, angle = (float(field(placed, key)) for key in ("x", "y", "angle"))
         obstacles.append(Obstacle(kinds[name], x, y, angle))
     return tuple(obstacles)
 ```
@@ -142,7 +139,7 @@ def load_obstacles(text: str) -> tuple[Obstacle, ...]:
 ```python
 def _kind(name: str, fields: dict[str, Any]) -> ObstacleType:
     """One kind: a convex outline is a Polygon, a concave one a Compound of hull and parts."""
-    outline = tuple((float(x), float(y)) for x, y in _field(fields, "outline"))
+    outline = tuple((float(x), float(y)) for x, y in field(fields, "outline"))
     parts = convex_parts(outline)
     shape: Polygon | Compound = Polygon(parts[0]) if len(parts) == 1 else make_compound(outline)
 ```
@@ -152,38 +149,26 @@ def _kind(name: str, fields: dict[str, Any]) -> ObstacleType:
 - O `convex_parts` também recusa um contorno que se cruza a si próprio ou sem área.
 
 ```python
-    restitution = float(_field(fields, "restitution"))
+    restitution = float(field(fields, "restitution"))
     if not MIN_RESTITUTION <= restitution <= MAX_RESTITUTION:
         raise ValueError(
             f"{name}: restitution must be in [{MIN_RESTITUTION}, {MAX_RESTITUTION}], got {restitution}"
         )
-    colour = tuple(int(channel) for channel in _field(fields, "colour"))
-    if len(colour) != COLOUR_CHANNELS or not all(0 <= channel <= COLOUR_MAX for channel in colour):
-        raise ValueError(
-            f"{name}: colour must be {COLOUR_CHANNELS} numbers in [0, {COLOUR_MAX}], got {colour}"
-        )
-    return ObstacleType(name, outline, shape, restitution, (colour[0], colour[1], colour[2]))
+    return ObstacleType(name, outline, shape, restitution, colour(name, field(fields, "colour")))
 ```
 
 - A restituição tem de estar entre 0 e 1, como no `Body`. Verifica-se aqui para o erro dizer qual é o tipo errado.
-- A cor tem de ser três números de 0 a 255 (vermelho, verde, azul).
-- No fim, o tuplo da cor escreve-se com os três elementos à mão, para o verificador de tipos saber que são exatamente três.
+- A cor tem de ser três números de 0 a 255 (vermelho, verde, azul): verifica-a o `colour`, do `data.py`, que diz o nome do tipo na mensagem de erro.
 
-### `_field` e `ARENA_OBSTACLES`
+### `ARENA_OBSTACLES`: a pista, lida uma vez
 
-**Problema:** um campo em falta no ficheiro deve dar uma mensagem clara; e a pista lê-se uma vez.
+**Problema:** a pista lê-se uma vez, e todos os que precisam dela leem a mesma.
 
 ```python
-def _field(fields: dict[str, Any], key: str) -> Any:
-    if key not in fields:
-        raise ValueError(f"missing field {key!r}")
-    return fields[key]
-
-
 ARENA_OBSTACLES: tuple[Obstacle, ...] = load_obstacles(OBSTACLES_FILE.read_text(encoding="utf-8"))
 ```
 
-- Sem o `_field`, um campo em falta dava `KeyError`, com uma mensagem menos clara e um tipo de erro diferente dos outros.
+- Um campo em falta no ficheiro dá `ValueError` com o nome do campo, pelo `field` do `data.py`. Esta função começou aqui, como `_field`, e passou para o `data.py` quando os power-ups precisaram dela (ADR 0018).
 - `ARENA_OBSTACLES` lê o ficheiro quando o módulo é carregado, uma vez por execução. A simulação, o desenho e o debug leem todos esta mesma pista. Em rede, os dois PCs leem o mesmo ficheiro, por isso os obstáculos não precisam de viajar no `State`.
 
 ## Números

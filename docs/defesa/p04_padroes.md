@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009) a Event Queue (fila do teclado, ADR 0010) e o Type Object (obstáculos do hóquei, ADR 0017).
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009) a Event Queue (fila do teclado, ADR 0010), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018) e o Bytecode (efeitos dos power-ups, ADR 0018).
 
 ## Command (pp.3–7)
 
@@ -317,13 +317,13 @@ assert pack[0].breed is pack[1].breed   # o mesmo tipo, partilhado
 - `party/minigames/hockey/simulation.py`: um corpo por obstáculo, com a forma e a restituição do tipo e a posição e o ângulo do obstáculo. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
 
 ```python
-    kinds = {name: _kind(name, fields) for name, fields in _field(data, "types").items()}
+    kinds = {name: _kind(name, fields) for name, fields in field(data, "types").items()}
     obstacles: list[Obstacle] = []
-    for placed in _field(data, "arena"):
-        name = _field(placed, "type")
+    for placed in field(data, "arena"):
+        name = field(placed, "type")
         if name not in kinds:
             raise ValueError(f"unknown obstacle type {name!r}")
-        x, y, angle = (float(_field(placed, key)) for key in ("x", "y", "angle"))
+        x, y, angle = (float(field(placed, key)) for key in ("x", "y", "angle"))
         obstacles.append(Obstacle(kinds[name], x, y, angle))
 ```
 
@@ -334,7 +334,7 @@ assert pack[0].breed is pack[1].breed   # o mesmo tipo, partilhado
 - **Type Object, e não uma subclasse por obstáculo** (ADR 0017): um obstáculo novo é uma entrada no JSON, sem código.
 - **A forma descobre-se do contorno**: convexo dá `Polygon`, côncavo dá `Compound` (P6 pp.10–12). Quem escreve o ficheiro não precisa de saber.
 - **Validação ao carregar**: um erro no ficheiro dá `ValueError` com a mensagem certa, não um choque estranho a meio do jogo.
-- **Os power-ups** também vão ser Type Object, com o efeito em bytecode (P4 p.27); entram na tarefa seguinte.
+- **Os power-ups** também são Type Object (`PowerUpType`, em `powerups.json`), com uma diferença: o power-up no gelo aponta para o seu tipo por um número, e não pelo objeto, porque vai no estado pela rede, num byte (ADR 0018). O efeito de cada tipo é Bytecode (tópico seguinte).
 
 ### O que dizer na defesa
 
@@ -346,3 +346,71 @@ assert pack[0].breed is pack[1].breed   # o mesmo tipo, partilhado
 1. **Qual é a diferença entre o Type Object e uma subclasse por tipo?** Com subclasses, cada tipo novo é código novo. Com o Type Object, cada tipo é uma instância, e pode vir de dados.
 2. **O que guarda o tipo e o que guarda o objeto?** O tipo guarda o que todos partilham (forma, restituição, cor); o objeto guarda o que é só seu (posição, ângulo) e uma referência para o tipo.
 3. **Como provam a partilha?** Um teste confirma com `assertIs` que as duas barras têm o mesmo objeto tipo.
+
+## Bytecode (p.27)
+
+### O conceito
+
+O slide diz três coisas: "Data > Code", transformar comportamentos de código em dados, e criar uma máquina virtual (VM) que interpreta e executa esse bytecode (P4 p.27).
+
+A ideia: em vez de escrever cada comportamento (o efeito de um feitiço, de um power-up) como código, escreve-se como uma lista de instruções simples, guardada em dados. Uma pequena máquina, escrita uma vez, lê as instruções e executa-as. Um comportamento novo é uma lista nova, sem tocar no código.
+
+A maneira mais simples de fazer essa máquina é com uma **pilha**, como uma calculadora de bolso das antigas: cada instrução tira do topo os números de que precisa e põe lá o resultado. Fora dos slides: a VM de pilha vem do capítulo "Bytecode" do livro que a P4 segue (Nystrom, *Game Programming Patterns*).
+
+Um exemplo pequeno, fora do nosso código (testado):
+
+```python
+def run(code: list[object]) -> list[float]:
+    stack: list[float] = []
+    position = 0
+    while position < len(code):
+        op = code[position]
+        position += 1
+        if op == "PUSH":
+            stack.append(float(code[position]))  # o número vem a seguir à instrução
+            position += 1
+        elif op == "MUL":
+            right, left = stack.pop(), stack.pop()
+            stack.append(left * right)
+    return stack
+
+print(run(["PUSH", 100, "PUSH", 1.5, "MUL"]))   # [150.0]
+```
+
+### Onde está no nosso código
+
+- `party/minigames/hockey/bytecode.py`: as 8 instruções (`Op`), o montador (`assemble`), que traduz os nomes para números e verifica a pilha, e a VM (`run`). Explicação linha a linha em [`codigo/party/minigames/hockey/bytecode.md`](codigo/party/minigames/hockey/bytecode.md).
+- `party/minigames/hockey/powerups.json`: o programa de cada power-up, em dados. Explicação em [`codigo/party/minigames/hockey/powerups.md`](codigo/party/minigames/hockey/powerups.md).
+- `party/minigames/hockey/simulation.py`: o `_update_powerup` corre o programa quando o disco apanha o power-up, e o `_Effects` é a única porta da VM para o jogo. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+O efeito do `boost`, no JSON:
+
+```json
+"program": ["PUCK_VX", ["PUSH", 1.5], "MUL", "PUCK_VY", ["PUSH", 1.5], "MUL", "SET_PUCK_VELOCITY"]
+```
+
+- Lê a velocidade x do disco, multiplica por 1,5; o mesmo com a y; e escreve as duas de volta. A VM executa isto sem saber o que é um `boost`.
+
+### Porquê assim, e o que ficou de fora
+
+- **Bytecode, e não uma função Python por power-up** (ADR 0018): um power-up novo é uma entrada no JSON.
+- **Verificação ao carregar:** o montador conta a pilha e recusa um programa que tiraria de uma pilha vazia ou deixaria valores. A VM nunca falha a meio do jogo por um programa mal escrito.
+- **Uma porta estreita para o jogo:** o programa só lê e muda o que o `PowerUpTarget` deixa (a velocidade do disco e dos tacos). É a ideia das "operações dadas", a mesma do Subclass Sandbox (p.28).
+- **Só 8 instruções:** as que os quatro power-ups usam. Sem saltos nem condições: os efeitos não precisam, e cada instrução a mais era código sem uso.
+- **Ficou de fora uma linguagem de texto** com o seu parser: dava trabalho sem acrescentar matéria. Os programas escrevem-se como listas JSON.
+
+### Números
+
+Os quatro programas têm entre 4 e 7 instruções e correm só quando o disco apanha um power-up, de 6 em 6 segundos no máximo; não pesam no tick. Com os power-ups, o tick do hóquei passou de ~111 para ~117 µs, sobretudo pelo calendário e pela distância testada em cada tick.
+
+### O que dizer na defesa
+
+- "Os efeitos dos power-ups são Bytecode (P4 p.27): programas em dados, numa lista JSON, corridos por uma VM de pilha com 8 instruções. Um power-up novo é dados, não código."
+- "O montador conta a pilha ao carregar e recusa programas que iam partir; a VM só chega ao jogo pelas operações do `PowerUpTarget`."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é o padrão Bytecode?** Pôr comportamento em dados e ter uma máquina virtual que o interpreta (P4 p.27).
+2. **Porque uma VM de pilha?** Cada instrução tira o que precisa do topo e põe o resultado; não há variáveis nem registos. É a forma mais simples de VM.
+3. **Como impedem um programa de partir o jogo?** O montador conta a pilha e recusa-o ao carregar; e o programa só pode usar as operações do `PowerUpTarget`.
+4. **Qual é a diferença entre o Bytecode e o Type Object nos power-ups?** O Type Object diz que tipos há e o que cada um partilha (cor e programa); o Bytecode é a forma do programa e a máquina que o corre.
