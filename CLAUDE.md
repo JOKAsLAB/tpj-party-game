@@ -7,11 +7,11 @@
 ## Enquadramento
 
 - Cadeira: Tópicos de Programação para Jogos (TPJ), Mestrado em Desenvolvimento de Jogos Digitais, Universidade de Aveiro, 2026/27. O projeto vale 50% da nota; os outros 50% são um teste escrito.
-- Grupo: dois alunos, com os nomes no `README.md`. O trabalho divide-se por tarefas, sem as atribuir a ninguém. Os commits ficam com o nome de quem os fez.
+- Grupo: dois alunos, com os nomes no `README.md`. O trabalho divide-se em duas frentes paralelas, com os donos e as regras dos contratos no `docs/ROADMAP.md` (ADR 0011): a frente A tem o motor, a rede e a Pinta a arena; a frente B, a física, o hóquei e a petanca. Os commits ficam com o nome de quem os fez.
 - Entrega: 21 dez 2026.
 - Defesa: oral. Os dois explicam o projeto todo: os tópicos da matéria e as decisões, não a sintaxe.
 - Regime de IA: vibe coding. O docente pediu em aula que o código seja escrito por IA (não há registo escrito disto). O Claude escreve o código; os alunos têm de o perceber e defender.
-- A arte não é avaliada (dito em aula). O esforço vai para o código e para a matéria.
+- A arte não é avaliada (dito em aula). O esforço vai para o código e para a matéria: desenha-se por código a partir das formas da física, e as imagens em PNG geradas por script são extra, só no M4.
 
 ## Identidade
 
@@ -31,7 +31,7 @@
 ## Mapa
 
 - `party/`: o código do jogo. `core/` tem os comandos, os controladores e o formato do estado; `physics/`, a física; `minigames/`, um pacote por minijogo.
-- `tests/`: os testes, um ficheiro por área (comandos, estado, física, loop).
+- `tests/`: os testes, um ficheiro por módulo (`test_<módulo>.py`; os do hóquei com o prefixo `test_hockey_`).
 - `tools/`: ferramentas de medição, fora do jogo (`python -m tools.measure_tick`).
 - `docs/design.md`: o jogo, os três minijogos, o motor, a rede e onde entra cada tópico da matéria, com as páginas dos slides.
 - `docs/ROADMAP.md`: marcos, datas e tarefas.
@@ -60,7 +60,7 @@
 
 ## Fluxo de trabalho
 
-- Antes de começar: `git pull` e ver no `docs/ROADMAP.md` o que falta.
+- Antes de começar: `git pull` e ver no `docs/ROADMAP.md` o que falta na tua frente. Fora da tua frente e nos contratos, segue as regras do roadmap.
 - Uma tarefa por branch (`feat/…`, `fix/…`, `docs/…`) e PR para `main`, lido pelos dois antes do merge. A `main` corre sempre.
 - Commits em Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`, `test:`, `docs:`).
 - A descrição do PR diz o que muda, porquê e que tópicos da matéria cobre.
