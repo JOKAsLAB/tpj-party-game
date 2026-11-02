@@ -38,7 +38,7 @@ power-ups no gelo. Ganha quem marcar primeiro 5 golos.
 | P4 p.27, Bytecode | cada power-up é um programa pequeno em dados, corrido por uma VM de pilha |
 | P4 pp.30–31, Type Object | tipos de obstáculo e de power-up definidos em JSON |
 | P5 e P10, FSM e NPC | IA com Defender, Atacar e Recuperar; prevê a trajetória do disco simulando a física para a frente |
-| P5 pp.14–15, Moore/Mealy | o sprite da IA depende só do estado (Moore); o som sai na transição (Mealy) |
+| P5 pp.14–15, Moore/Mealy | o alvo do taco da IA depende só do estado (Moore); o comando depende do estado e de onde está o taco (Mealy). Com a arte e o som (M4), também o sprite pelo estado e o som na transição (ADR 0019) |
 
 É o primeiro minijogo: obriga a montar o motor, e a matéria (P4 a P6) é a das próximas aulas.
 

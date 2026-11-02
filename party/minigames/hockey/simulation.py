@@ -69,6 +69,25 @@ def _walls() -> tuple[Wall, ...]:
 WALLS: tuple[Wall, ...] = _walls()  # for the physics and the debug view
 
 
+def new_puck(x: float, y: float) -> Body:
+    """A puck with the match's mass, bounce and ice friction. The AI's look ahead makes one too."""
+    return Body(
+        Circle(PUCK_RADIUS), x, y, mass=PUCK_MASS, restitution=PUCK_RESTITUTION, friction=PUCK_FRICTION,
+    )
+
+
+def add_arena(world: PhysicsWorld) -> None:
+    """The walls and the obstacles, as static bodies. The AI's look ahead adds the same arena."""
+    for shape, x, y in WALLS:
+        world.add(Body(shape, x, y, is_static=True))
+    for obstacle in ARENA_OBSTACLES:
+        kind = obstacle.kind
+        world.add(Body(
+            kind.shape, obstacle.x, obstacle.y, angle=obstacle.angle,
+            is_static=True, restitution=kind.restitution,
+        ))
+
+
 class Paddle:
     """Update Method (P4 pp.25-26): every tick the simulation calls `update` on each paddle, which
     turns its player's intent into motion; the physics then moves the body."""
@@ -131,10 +150,7 @@ class HockeySimulation:
     def __init__(self, powerups: PowerUpSchedule = POWERUPS) -> None:
         half = ARENA_WIDTH / 2
         self._world: PhysicsWorld = PhysicsWorld()
-        self._puck: Body = Body(
-            Circle(PUCK_RADIUS), half, ARENA_HEIGHT / 2,
-            mass=PUCK_MASS, restitution=PUCK_RESTITUTION, friction=PUCK_FRICTION,
-        )
+        self._puck: Body = new_puck(half, ARENA_HEIGHT / 2)
         self._paddles: tuple[Paddle, Paddle] = (
             Paddle(PADDLE_START_INSET, 0.0, half),
             Paddle(ARENA_WIDTH - PADDLE_START_INSET, half, ARENA_WIDTH),
@@ -149,14 +165,7 @@ class HockeySimulation:
         self._world.add(self._puck)
         for paddle in self._paddles:
             self._world.add(paddle.body)
-        for shape, x, y in WALLS:
-            self._world.add(Body(shape, x, y, is_static=True))
-        for obstacle in ARENA_OBSTACLES:
-            kind = obstacle.kind
-            self._world.add(Body(
-                kind.shape, obstacle.x, obstacle.y, angle=obstacle.angle,
-                is_static=True, restitution=kind.restitution,
-            ))
+        add_arena(self._world)
 
     def initial_state(self) -> HockeyState:
         return self._snapshot(0, HockeyEvent(0))
