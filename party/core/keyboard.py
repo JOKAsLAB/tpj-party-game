@@ -10,6 +10,8 @@ from party.core.commands import Aim, Charge, Command, Move, Neutral, Release
 from party.core.state import State
 
 QUIT_KEY: int = pygame.K_ESCAPE  # kept by the game itself (app.py leaves on it), never an action's
+DEBUG_KEY: int = pygame.K_F3  # kept by the game too: app.py switches the debug drawing with it
+RESERVED_KEYS: tuple[int, ...] = (QUIT_KEY, DEBUG_KEY)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,8 +31,8 @@ class KeyBindings:
         keys = astuple(self)
         if len(set(keys)) != len(keys):
             raise ValueError(f"each action needs its own key, got {keys}")
-        if QUIT_KEY in keys:
-            raise ValueError("the quit key leaves the game, so no action may take it")
+        if any(key in RESERVED_KEYS for key in keys):
+            raise ValueError(f"keys {RESERVED_KEYS} are kept by the game, so no action may take them")
 
 
 DEFAULT_BINDINGS: KeyBindings = KeyBindings()

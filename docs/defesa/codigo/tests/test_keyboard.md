@@ -145,15 +145,16 @@ class KeyBindingsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             KeyBindings(charge=pygame.K_w)
 
-    def test_the_quit_key_is_refused(self) -> None:
-        with self.assertRaises(ValueError):
-            KeyBindings(charge=QUIT_KEY)
+    def test_the_keys_the_game_keeps_are_refused(self) -> None:
+        for name, key in {"quit": QUIT_KEY, "debug": DEBUG_KEY}.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                KeyBindings(charge=key)
 ```
 
 - Com as setas, o Enter e a vírgula e o ponto, os comandos são os mesmos. O A deixa de fazer alguma coisa.
 - O `Charge` vem antes do `Move`, embora a seta tenha sido premida antes do Enter: no `poll`, a fila sai primeiro e os eixos depois. Para a intenção, a ordem entre um `Charge` e um `Move` não importa, porque escrevem campos diferentes.
 - A mesma tecla em duas ações é recusada quando o mapa se cria, e não a meio do jogo.
-- O Esc (`QUIT_KEY`) também é recusado, porque a `app.py` sai do jogo com ele antes de o teclado o ver.
+- O Esc (`QUIT_KEY`) e o F3 (`DEBUG_KEY`) também são recusados, porque a `app.py` trata deles (sair e o modo de debug) antes de o teclado os ver. O `subTest` dá um nome a cada caso.
 
 ## Matéria usada
 
