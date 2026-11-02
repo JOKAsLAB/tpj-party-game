@@ -1,0 +1,84 @@
+# `tests/test_hockey_debug.py`
+
+**Em resumo:** estes testes desenham um frame do hóquei numa imagem fora do ecrã, com e sem o modo de debug, e olham para a cor de pixels escolhidos: o elástico do L, o corte entre as suas partes e uma seta do taco têm de aparecer com o debug ligado e não aparecer com ele desligado.
+
+Os testes de `party/minigames/hockey/debug.py`, através do `HockeyRenderer`. Comando: `python -m unittest tests.test_hockey_debug`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 3 testes. Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
+
+## O código, bloco a bloco
+
+### Constantes: onde olhar
+
+**Problema:** os pixels a verificar saem das medidas do hóquei, para o teste continuar certo se as medidas mudarem.
+
+```python
+NEAR: int = 1  # pixels around a point where a one pixel line may land
+L_HULL_MIDDLE: tuple[int, int] = (  # the middle of the hull's slanted edge, over the L's inner corner
+    round(L_X + (L_THICKNESS + L_WIDTH) / 2), round(L_Y + (L_HEIGHT - L_THICKNESS) / 2),
+)
+L_CUT_POINT: tuple[int, int] = (round(L_X + L_THICKNESS), round(L_Y + L_HEIGHT - L_THICKNESS / 2))
+PADDLE_NORMAL_POINT: tuple[int, int] = (  # halfway along the arrow off the right edge of the left paddle
+    round(PADDLE_START_INSET + PADDLE_THICKNESS / 2 + NORMAL_LENGTH / 2), round(ARENA_HEIGHT / 2),
+)
+```
+
+- `L_HULL_MIDDLE` é o meio do lado inclinado do hull, a reta que tapa o canto de dentro do L: de (L_X + 20, L_Y) a (L_X + 80, L_Y + 100).
+- `L_CUT_POINT` fica no corte entre a barra e o pé, a meio da altura do pé.
+- `PADDLE_NORMAL_POINT` fica a meio da seta que sai do lado direito do taco esquerdo, na posição inicial.
+- Uma linha de 1 pixel pode cair um pixel ao lado do ponto calculado, por arredondamento. Por isso procura-se a cor num quadrado de 3 × 3 pixels (`NEAR`).
+
+### Auxiliares: desenhar e procurar uma cor
+
+**Problema:** desenhar um frame sem janela e saber se uma cor aparece perto de um ponto.
+
+```python
+def _frame(debug: bool) -> pygame.Surface:
+    surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
+    renderer = HockeyRenderer()
+    renderer.debug = debug
+    state = HockeySimulation().initial_state()
+    renderer.draw(surface, state, state, 1.0)
+    return surface
+
+
+def _colour_near(surface: pygame.Surface, point: tuple[int, int], colour: tuple[int, int, int]) -> bool:
+    x, y = point
+    return any(
+        tuple(surface.get_at((x + dx, y + dy)))[:3] == colour
+        for dx in range(-NEAR, NEAR + 1)
+        for dy in range(-NEAR, NEAR + 1)
+    )
+```
+
+- `_frame` desenha o estado inicial do hóquei numa superfície do tamanho da pista, com o debug ligado ou desligado. O mesmo estado como anterior e atual, com `alpha` 1, dá um frame sem interpolação.
+- `_colour_near` lê os pixels à volta do ponto (`get_at` devolve a cor com transparência; o `[:3]` fica com o vermelho, o verde e o azul) e diz se algum tem a cor pedida.
+
+### Os testes
+
+**Problema:** confirmar que o debug mostra o hull, o corte e as normais, e que sem ele nada disso aparece.
+
+```python
+    def test_the_hull_of_the_l_shows_only_in_debug_mode(self) -> None:
+        self.assertTrue(_colour_near(_frame(True), L_HULL_MIDDLE, HULL_COLOUR))
+        self.assertFalse(_colour_near(_frame(False), L_HULL_MIDDLE, HULL_COLOUR))
+
+    def test_the_cut_between_the_two_parts_of_the_l_shows_only_in_debug_mode(self) -> None:
+        self.assertTrue(_colour_near(_frame(True), L_CUT_POINT, HITBOX_COLOUR))
+        self.assertFalse(_colour_near(_frame(False), L_CUT_POINT, HITBOX_COLOUR))
+
+    def test_the_edge_normals_of_a_paddle_show_only_in_debug_mode(self) -> None:
+        self.assertTrue(_colour_near(_frame(True), PADDLE_NORMAL_POINT, NORMAL_COLOUR))
+        self.assertFalse(_colour_near(_frame(False), PADDLE_NORMAL_POINT, NORMAL_COLOUR))
+```
+
+- Cada teste tem as duas metades: com o debug, a cor está lá; sem ele, não. A segunda metade garante que o teste não passa por a cor existir no jogo por outra razão.
+- O corte entre as partes é o mais interessante: sem debug, o L pinta-se de uma vez, pelo contorno, e o corte não se vê. Com debug, cada parte da decomposição tem o seu contorno, e o corte aparece.
+
+## O que dizer na defesa
+
+- "O desenho de debug testa-se desenhando numa imagem na memória e lendo pixels: o hull, o corte do L e as normais aparecem só com o debug ligado."
+
+## Perguntas que o docente pode fazer
+
+1. **Como se testa um desenho?** Desenha-se numa superfície fora do ecrã e verifica-se a cor de pixels escolhidos a partir das medidas do jogo.
+2. **Porque procuram num quadrado de 3 × 3 e não num pixel só?** Uma linha de 1 pixel pode cair ao lado do ponto calculado, por arredondamento.
+3. **Porque é que cada teste também desenha sem debug?** Para provar que a cor vem do debug, e não de outra coisa que já estivesse naquele sítio.

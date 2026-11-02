@@ -70,41 +70,48 @@ PADDLE_SHAPE: Polygon = _rectangle(PADDLE_THICKNESS, PADDLE_LENGTH)  # standing 
 
 ### `_walls`: as paredes
 
-**Problema:** o disco tem de ressaltar nas bordas da pista, também nos cantos, com a mesma física dos tacos.
+**Problema:** o disco tem de ressaltar nas bordas da pista, também nos cantos, com a mesma física dos tacos; e o modo de debug tem de as poder desenhar.
 
 ```python
-def _walls() -> tuple[Body, ...]:
+StaticPiece = tuple[Polygon | Compound, float, float]  # a shape that never moves, and where its body sits
+
+
+def _walls() -> tuple[StaticPiece, ...]:
     """Four static rectangles just outside the arena, overlapping at the corners. For now they
     close the arena all round; the goals come with the hockey rules."""
     half = WALL_THICKNESS / 2
     across = _rectangle(ARENA_WIDTH + 2 * WALL_THICKNESS, WALL_THICKNESS)
     along = _rectangle(WALL_THICKNESS, ARENA_HEIGHT + 2 * WALL_THICKNESS)
     return (
-        Body(across, ARENA_WIDTH / 2, -half, is_static=True),
-        Body(across, ARENA_WIDTH / 2, ARENA_HEIGHT + half, is_static=True),
-        Body(along, -half, ARENA_HEIGHT / 2, is_static=True),
-        Body(along, ARENA_WIDTH + half, ARENA_HEIGHT / 2, is_static=True),
+        (across, ARENA_WIDTH / 2, -half),
+        (across, ARENA_WIDTH / 2, ARENA_HEIGHT + half),
+        (along, -half, ARENA_HEIGHT / 2),
+        (along, ARENA_WIDTH + half, ARENA_HEIGHT / 2),
     )
 ```
 
+- Uma **peça fixa** (`StaticPiece`) é uma forma e o sítio onde fica o seu corpo. A função devolve as peças, e não corpos: os corpos fazem-se em cada partida (abaixo), e o modo de debug lê as mesmas peças para as desenhar (`debug.md`).
+
 - Quatro retângulos estáticos, colados por fora às bordas da pista: em cima, em baixo, à esquerda e à direita. A face de dentro de cada um coincide com a borda (o centro está a meia espessura para fora).
 - São mais compridos do que a pista e sobrepõem-se nos cantos, para não haver frestas. Duas paredes sobrepostas não chocam, porque são estáticas (`world.md`).
-- `is_static=True`: não se mexem e têm massa inversa 0. O disco ressalta nelas com o mesmo impulso com que ressalta nos tacos, sem código à parte.
+- Os corpos são estáticos (`is_static=True`): não se mexem e têm massa inversa 0. O disco ressalta nelas com o mesmo impulso com que ressalta nos tacos, sem código à parte.
 - Duas formas partilhadas (`across` para cima e baixo, `along` para os lados), como a do taco.
 - Por agora a pista está fechada. As balizas serão aberturas nas paredes da esquerda e da direita, na tarefa das regras do hóquei.
 - A alternativa era prender o disco à pista com um `min(max(...))`, como o `confine` do taco. Ficou de lado porque o disco não teria um choque a sério (sem normal, sem restituição, sem evento) e os cantos ficavam mal tratados (ADR 0013).
 
-### `L_SHAPE`: a forma do L
+### `L_SHAPE` e `STATIC_PIECES`: a forma do L e todas as peças fixas
 
-**Problema:** o L é côncavo, e a física só testa choques com formas convexas; a forma tem de se calcular uma vez, não em cada partida nem em cada tick.
+**Problema:** o L é côncavo, e a física só testa choques com formas convexas; a forma tem de se calcular uma vez, não em cada partida nem em cada tick. E a física e o modo de debug têm de ver as mesmas peças fixas.
 
 ```python
 L_SHAPE: Compound = make_compound(L_OUTLINE)  # worked out once, when the module loads
+STATIC_PIECES: tuple[StaticPiece, ...] = (*_walls(), (L_SHAPE, L_X, L_Y))  # for the physics and the debug view
 ```
 
 - O `make_compound` (`concave.md`) calcula o hull do L pelo quickhull (P6 p.11) e corta-o em dois retângulos (decomposição convexa, P6 p.12), e junta tudo num `Compound` (`body.md`).
 - Corre quando o módulo é carregado, uma vez por execução do jogo. O `Compound` é imutável, por isso pode ser partilhado por todas as partidas.
 - Ao nível do módulo fica só a forma, e não o corpo. Um `Body` é mutável: um corpo partilhado seria estado global, como um Singleton, que a regra do `CLAUDE.md` proíbe. O corpo cria-se em cada partida, no `HockeySimulation` (abaixo).
+- `STATIC_PIECES` junta as quatro paredes e o L numa só lista, pública. A simulação faz um corpo por peça; o modo de debug desenha-as (`debug.md`). Assim não há duas listas que se possam desencontrar.
 
 ### `Paddle`: o Update Method ao nível dos objetos
 
@@ -201,14 +208,13 @@ class HockeySimulation:
         self._world.add(self._puck)
         for paddle in self._paddles:
             self._world.add(paddle.body)
-        for wall in _walls():
-            self._world.add(wall)
-        self._world.add(Body(L_SHAPE, L_X, L_Y, is_static=True))
+        for shape, x, y in STATIC_PIECES:
+            self._world.add(Body(shape, x, y, is_static=True))
 ```
 
 - Cumpre o contrato `Simulation[HockeyState]` do `loop.py` sem herdar dele: tem `initial_state` e `update` com os tipos certos, e o pyright confirma-o quando os testes o passam ao `GameLoop`.
 - O disco começa parado ao centro, com a sua massa, restituição e atrito. O primeiro taco começa a 100 da parede esquerda, na metade esquerda; o segundo a 100 da direita, na metade direita.
-- As paredes e o L entram no mundo como qualquer outro corpo. A simulação não os guarda: só a física precisa deles. O L é estático, como as paredes, e o disco ressalta nele com o mesmo impulso.
+- As paredes e o L entram no mundo como qualquer outro corpo, um corpo estático por peça fixa. A simulação não os guarda: só a física precisa deles. O L é estático, como as paredes, e o disco ressalta nele com o mesmo impulso.
 - O marcador é um tuplo: imutável, e o mesmo objeto vai para todos os estados até alguém marcar.
 - Com o taco direito, o disco ao centro só se alcança com o taco rodado na horizontal: em pé, a margem da metade (`PADDLE_REACH`) deixa-o a 21 do disco. O saque, quando entrar, resolve isto.
 

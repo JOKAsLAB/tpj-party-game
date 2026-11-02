@@ -47,21 +47,25 @@ def _rectangle(width: float, height: float) -> Polygon:
 PADDLE_SHAPE: Polygon = _rectangle(PADDLE_THICKNESS, PADDLE_LENGTH)  # standing up; shared by both
 
 
-def _walls() -> tuple[Body, ...]:
+StaticPiece = tuple[Polygon | Compound, float, float]  # a shape that never moves, and where its body sits
+
+
+def _walls() -> tuple[StaticPiece, ...]:
     """Four static rectangles just outside the arena, overlapping at the corners. For now they
     close the arena all round; the goals come with the hockey rules."""
     half = WALL_THICKNESS / 2
     across = _rectangle(ARENA_WIDTH + 2 * WALL_THICKNESS, WALL_THICKNESS)
     along = _rectangle(WALL_THICKNESS, ARENA_HEIGHT + 2 * WALL_THICKNESS)
     return (
-        Body(across, ARENA_WIDTH / 2, -half, is_static=True),
-        Body(across, ARENA_WIDTH / 2, ARENA_HEIGHT + half, is_static=True),
-        Body(along, -half, ARENA_HEIGHT / 2, is_static=True),
-        Body(along, ARENA_WIDTH + half, ARENA_HEIGHT / 2, is_static=True),
+        (across, ARENA_WIDTH / 2, -half),
+        (across, ARENA_WIDTH / 2, ARENA_HEIGHT + half),
+        (along, -half, ARENA_HEIGHT / 2),
+        (along, ARENA_WIDTH + half, ARENA_HEIGHT / 2),
     )
 
 
 L_SHAPE: Compound = make_compound(L_OUTLINE)  # worked out once, when the module loads
+STATIC_PIECES: tuple[StaticPiece, ...] = (*_walls(), (L_SHAPE, L_X, L_Y))  # for the physics and the debug view
 
 
 class Paddle:
@@ -122,9 +126,8 @@ class HockeySimulation:
         self._world.add(self._puck)
         for paddle in self._paddles:
             self._world.add(paddle.body)
-        for wall in _walls():
-            self._world.add(wall)
-        self._world.add(Body(L_SHAPE, L_X, L_Y, is_static=True))
+        for shape, x, y in STATIC_PIECES:
+            self._world.add(Body(shape, x, y, is_static=True))
 
     def initial_state(self) -> HockeyState:
         return self._snapshot(0, HockeyEvent(0))
