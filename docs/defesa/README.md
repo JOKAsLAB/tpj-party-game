@@ -1,18 +1,71 @@
-# Defesa
+# Defesa: comece aqui
 
-A matéria de TPJ explicada tal como está no nosso código. É daqui que se estuda para a defesa oral, onde os dois explicam o projeto todo.
+**Em resumo:** esta pasta explica o projeto inteiro, e a matéria de TPJ tal como está no nosso código, para quem programa pouco. É daqui que se estuda para a defesa oral, onde os dois explicam tudo. Este ficheiro é a porta de entrada: o projeto em poucos minutos, o caminho de um tick, a ordem de leitura e o mapa de tudo o resto.
 
-Cada aula tem um ficheiro, criado quando entra o primeiro código (ou a secção do README) dessa aula. Para cada tópico:
+## O projeto em poucos minutos
 
-1. O conceito, explicado de raiz, com a página do slide.
-2. Onde está no nosso código (ficheiro, classe, função), com um excerto das linhas que importam.
-3. Porquê assim, e a alternativa que ficou de fora.
-4. Números, quando há medições.
-5. Perguntas que o júri pode fazer, com resposta.
+- **O que é:** um party game 2D para dois jogadores, com três minijogos de arena vista de cima: hóquei, Pinta a arena e petanca. Escolhe-se o minijogo e o modo (contra a IA ou em rede, entre dois PCs), joga-se, e no fim há revanche ou sair (`docs/design.md`).
+- **Para que serve, na cadeira:** cada minijogo carrega tópicos diferentes da matéria, sem repetir. O hóquei monta o motor e a física, a Pinta leva ECS, A* e geração procedural, a petanca leva GJK, MINIMAX e MCTS. As listas por aula, abaixo, dizem onde está cada tópico.
+- **Onde está:** hoje joga-se o hóquei contra uma IA simples, só com tacos; a física (o disco a mexer e a bater) é a próxima tarefa. O que falta está no `docs/ROADMAP.md`.
+- **Como está dividido:** em duas frentes. A frente A tem o motor (`party/app.py` e `party/core/`), a rede e a Pinta; a frente B tem a física (`party/physics/`), o hóquei e a petanca (ADR 0011). Na defesa, cada um explica também a frente do outro.
 
-O ficheiro atualiza-se no mesmo PR que muda o código. Uma caixa marcada abaixo quer dizer que o tópico já está explicado. O mapa do código, abaixo, diz o que faz cada módulo e que tópicos cobre.
+## O caminho de um tick
 
-Além dos ficheiros por aula, a pasta `codigo/` explica cada ficheiro de código quase linha a linha, no mesmo caminho do código, com a matéria e as perguntas que o docente pode fazer. Os dois lados apontam um para o outro.
+Tudo no jogo acontece num ciclo que se repete 60 vezes por segundo (`TICK_RATE`), mais os frames desenhados até 120 vezes por segundo (`MAX_FPS`). Seguir um tick do princípio ao fim é a melhor forma de perceber como as peças encaixam:
+
+```text
+ tecla premida
+     │   o pygame põe-na na sua fila de eventos
+     ▼
+ KeyboardController          party/core/keyboard.py      (Command, Event Queue; P4)
+     │   transforma a tecla num comando: Move(tick, x=-1, y=0)
+     ▼
+ Command.execute(intent)     party/core/commands.py      (Command; P4)
+     │   o comando escreve o que o jogador quer na PlayerIntent
+     ▼
+ GameLoop                    party/core/loop.py          (Game Loop, Update Method; P4)
+     │   no passo fixo, chama simulation.update(tick, intenções, dt)
+     ▼
+ HockeySimulation            party/minigames/hockey/simulation.py
+     │   aplica as regras (e, a seguir, a física) e devolve um HockeyState novo
+     ▼
+ HockeyState (imutável)      party/minigames/hockey/state.py   (Double Buffer; P4)
+     │   a fotografia do tick, que três partes leem sem a mudar:
+     ├──► HockeyRenderer     desenha entre os dois últimos estados (interpolação)
+     ├──► HockeyAI           decide o próximo comando da IA, como se fosse um jogador
+     └──► rede (M2)          state.pack() → bytes → o outro PC
+```
+
+A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão os mesmos comandos. É por isso que o minijogo não sabe quem está a jogar, e é a ideia mais importante do motor (`codigo/party/core/controller.md`).
+
+## Ordem de leitura
+
+1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
+2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
+3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `keyboard` → `interpolation` → hóquei (`state`, `simulation`, `ai`, `renderer`) → `app` → `__main__`; depois a física (`body`, `world`), os testes e `tools/measure_tick`.
+5. [`p08_rede.md`](p08_rede.md) e os outros ficheiros por aula, à medida que forem existindo.
+
+## Como estudar para a defesa
+
+- Cada tópico acaba com **"O que dizer na defesa"**: lê-o em voz alta até o conseguires dizer sem olhar.
+- Cada ficheiro acaba com **perguntas que o docente pode fazer**: tapa a resposta e responde primeiro.
+- Nas simulações da defesa, cada um explica a frente do outro.
+
+## Como esta pasta está organizada
+
+- **Por aula** (`p04_padroes.md`, `p08_rede.md`…): um ficheiro por aula, criado quando entra o primeiro código dessa aula. Para cada tópico: o conceito de raiz com a página do slide, onde está no código, porquê assim e a alternativa, números, "O que dizer na defesa" e perguntas com resposta. Uma caixa marcada nas listas abaixo quer dizer que o tópico já está explicado.
+- **Por ficheiro de código** (`codigo/`): um `.md` para cada `.py`, no mesmo caminho, explicado bloco a bloco, quase linha a linha.
+- Os dois lados apontam um para o outro, e tudo se atualiza no mesmo PR que muda o código.
+
+Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-11-02), por lotes:
+
+- [X] `bases.md` e este ficheiro
+- [X] Contratos: `codigo/party/core/commands.md`, `controller.md`, `state.md`, `loop.md`
+- [ ] Resto do motor: `keyboard.md`, `interpolation.md`, `app.md`, `__main__.md`
+- [ ] Hóquei e física: `codigo/party/minigames/hockey/*.md`, `codigo/party/physics/*.md`
+- [ ] Testes e medição: `codigo/tests/*.md`, `codigo/tools/measure_tick.md`
+- [ ] Por aula: `p04_padroes.md`, `p08_rede.md`; e o README do protótipo de rede
 
 ## Mapa do código
 

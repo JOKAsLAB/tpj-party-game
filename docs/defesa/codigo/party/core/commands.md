@@ -1,12 +1,27 @@
 # `party/core/commands.py`
 
-Os comandos dos jogadores. O teclado, a IA e a rede produzem os mesmos objetos (`Move`, `Aim`, `Charge`, `Release`), e o minijogo nunca sabe de onde vieram. É o padrão Command da P4 (pp.3–7), e a razão de ser está no ADR 0008.
+**Em resumo:** quando um jogador quer fazer alguma coisa (andar, rodar o taco, carregar um lançamento), esse desejo vira um pequeno objeto chamado **comando**. O teclado, a IA e a rede produzem exatamente os mesmos comandos, por isso o jogo nunca precisa de saber quem está a jogar. Este ficheiro define os comandos e a forma de os mandar pela rede em bytes.
 
-O caminho de um comando: um controlador cria-o (`party/core/controller.py`), o minijogo chama `execute`, e o comando escreve na `PlayerIntent` do jogador. No tick seguinte, o minijogo lê a intenção e decide o que o taco faz. Em rede, pelo meio, o comando passa a bytes com `pack` e volta a objeto com `unpack_command`.
+## A ideia, sem código
+
+Pensa num restaurante. O cliente pode pedir ao balcão, por telefone ou por uma app; em todos os casos o pedido acaba num papel igual, que vai para a cozinha. A cozinha só lê papéis: não quer saber de onde vieram.
+
+Aqui, o papel é o **comando** (`Move`, `Aim`, `Charge`, `Release`, `Neutral`). Quem escreve o papel é um **controlador**: o teclado, a IA ou a rede (`controller.md`). A cozinha é o **minijogo**, que lê os pedidos e decide o que acontece.
+
+Na matéria, é o padrão **Command** (P4 pp.3–7): transformar um pedido num objeto. A razão de o usarmos está no ADR 0008.
+
+## O caminho de um comando
+
+1. Um controlador cria o comando, por exemplo `Move(tick=812, x=-1.0, y=0.0)`: "no tick 812, quero ir para a esquerda".
+2. O minijogo chama `comando.execute(intenção)`. O comando escreve o que o jogador quer na `PlayerIntent` (a intenção) desse jogador.
+3. No passo seguinte da simulação, o minijogo lê a intenção e decide o que o taco faz: a que velocidade anda, se bate numa parede.
+4. Em rede (M2), pelo meio: o comando passa a bytes com `pack`, viaja, e do outro lado volta a ser objeto com `unpack_command`.
 
 ## O código, bloco a bloco
 
 ### Importações
+
+**Problema:** o ficheiro precisa de ferramentas do Python e de uma verificação que já existe noutro ficheiro.
 
 ```python
 import struct
@@ -17,13 +32,15 @@ from typing import ClassVar
 from party.core.state import check_tick
 ```
 
-- `struct` passa números para bytes num formato fixo, para o protocolo binário da P8 p.20.
-- `check_tick` vem do estado, porque o tick é o mesmo nos comandos e nos estados: um inteiro de 0 a 2³² − 1, que viaja em 4 bytes (ver `state.md`).
-- `ABC` e `abstractmethod` fazem do `Command` uma classe abstrata: não se cria um `Command` sozinho, só um `Move`, um `Aim`, etc.
-- `dataclass` escreve o `__init__`, o `__eq__` e o `__repr__` a partir dos campos; `astuple` dá os valores dos campos por ordem.
-- `ClassVar` marca um atributo que é da classe e não de cada objeto (ver `Command`).
+- `struct` transforma números em bytes num formato fixo, para os mandar pela rede ([bases: Bytes e struct](../../../bases.md#bytes-e-struct)). É o protocolo binário da P8 p.20.
+- `ABC` e `abstractmethod` servem para fazer um molde incompleto: não se cria um `Command` "genérico", só um `Move`, um `Aim`, etc. ([bases: Herança e classes abstratas](../../../bases.md#herança-e-classes-abstratas)).
+- `dataclass` escreve sozinho o código de criar, comparar e mostrar objetos; `astuple` dá os valores dos campos por ordem ([bases: Dataclasses](../../../bases.md#dataclasses)).
+- `ClassVar` marca um valor que é da classe e não de cada objeto ([bases: ClassVar](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)).
+- `check_tick` vem do estado porque o tick é o mesmo nos comandos e nos estados: um número de 0 a 2³² − 1, que viaja em 4 bytes (`state.md`).
 
 ### Constantes
+
+**Problema:** o teclado, a IA e a rede têm de dizer "quanto" o jogador quer andar na mesma escala, e todos os comandos precisam de um cabeçalho igual para a rede.
 
 ```python
 AXIS_MIN: float = -1.0
@@ -32,11 +49,18 @@ AXIS_MAX: float = 1.0
 _HEADER: struct.Struct = struct.Struct("!BI")  # type id, tick; network byte order
 ```
 
-- Os eixos vão de -1 a 1: -1 é "tudo para um lado", 0 é parado, 1 é "tudo para o outro". O comando diz só a vontade; a velocidade em píxeis por segundo é do minijogo. Assim, afinar o jogo mexe num sítio só, e a IA e o teclado falam a mesma língua.
-- `_HEADER` é o cabeçalho de todos os comandos: `!` é a ordem de bytes da rede (big-endian), sem bytes de enchimento; `B` é um inteiro sem sinal de 1 byte (o tipo do comando, até 255 tipos); `I` é um inteiro sem sinal de 4 bytes (o tick). São 5 bytes. O protótipo de rede usa a mesma ordem (`!I`). A ordem dos bytes e os códigos do `struct` estão fora dos slides.
-- Um `_` à frente quer dizer "interno a este módulo": quem está de fora usa `pack` e `unpack_command`, não o cabeçalho.
+- **Os eixos vão de -1 a 1.** Pensa num joystick: -1 é "todo para um lado", 0 é parado, 1 é "todo para o outro". O comando diz só a vontade; quantos píxeis por segundo isso dá é decidido pelo minijogo. Assim, para afinar a velocidade mexe-se num sítio só, e a IA e o teclado falam a mesma língua.
+- **`_HEADER` é o cabeçalho de todos os comandos**, como o envelope de uma carta: antes do conteúdo, diz que tipo de comando é e para que tick.
+  - `!`: a ordem dos bytes da rede (big-endian: o byte mais importante primeiro), sem bytes de enchimento. Os dois PCs têm de combinar a ordem; o protótipo de rede usa a mesma (`!I`).
+  - `B`: um número de 1 byte, de 0 a 255: o tipo do comando. Dá para 255 tipos.
+  - `I`: um número de 4 bytes: o tick.
+  - Total: 5 bytes.
+  - A ordem dos bytes e os códigos do `struct` não vêm dos slides ([bases: Bytes e struct](../../../bases.md#bytes-e-struct)).
+- O `_` no início de `_HEADER` quer dizer "interno a este ficheiro": quem está de fora usa `pack` e `unpack_command`, e nunca toca no cabeçalho.
 
 ### `PlayerIntent`: o que o jogador quer
+
+**Problema:** o comando tem de deixar o desejo do jogador num sítio onde o minijogo o vá ler, sem o comando saber nada de tacos, velocidades ou colisões.
 
 ```python
 @dataclass(slots=True)
@@ -64,15 +88,21 @@ class PlayerIntent:
         self.released = False
 ```
 
-- É o recetor dos comandos. No slide (P4 p.6), o comando recebe o ator e mexe nele diretamente; aqui recebe a intenção do jogador. A diferença conta: o comando não sabe o que é um taco, uma velocidade máxima ou uma colisão. Isso fica no minijogo, que lê a intenção no passo fixo. O preço é que os comandos e o minijogo partilham esta estrutura: um escreve, o outro lê. Pelas definições da P3 p.9 é common coupling ("multiple modules share a common data structure"), e não data coupling, que seria passar dados sem conhecer a estrutura. Fica contido: são cinco campos, no mesmo ficheiro dos comandos, e sabe-se quem escreve e quem lê.
-- `slots=True` faz a classe guardar os campos numa estrutura fixa, em vez de um dicionário por objeto: gasta menos memória, lê mais depressa e rejeita atributos com o nome mal escrito (`intent.mvoe_x = 1` dá erro). Está fora dos slides.
-- Não é `frozen`, ao contrário dos comandos: a intenção muda a cada comando, de propósito.
-- Há dois tipos de campo. `move_x`, `move_y`, `turn` e `charging` são estados: valem até outro comando os mudar (a tecla continua premida). `released` é um evento de um só tick: o disparo sai uma vez. Por isso o minijogo chama `clear_edges` depois de o ler; sem isso, o disparo repetia-se em todos os ticks.
-- A intenção neutra é a de uma `PlayerIntent()` acabada de criar, tudo a zero. O `reset` repõe-na no mesmo objeto, sem criar outro: o minijogo guarda uma referência à intenção de cada jogador, e um objeto novo deixava essa referência a apontar para o antigo. Quem chama o `reset` é o comando `Neutral` (mais abaixo).
+- **O que é:** um quadro branco por jogador. Os comandos escrevem no quadro ("quero ir para a esquerda", "estou a carregar"); o minijogo lê o quadro a cada tick e decide.
+- **Na matéria:** é o **recetor** do comando. No slide (P4 p.6), o comando recebe o ator (o boneco) e mexe nele diretamente. Aqui recebe a intenção. A diferença conta: o comando não sabe o que é um taco, uma velocidade máxima ou uma colisão. Isso fica no minijogo, que lê a intenção no passo fixo.
+- **O preço:** os comandos e o minijogo partilham esta estrutura: um escreve, o outro lê. Pelas definições da P3 p.9, isto é **common coupling** (acoplamento comum: "multiple modules share a common data structure"), e não **data coupling** (passar só dados, sem conhecer a estrutura). Fica contido: são cinco campos, no mesmo ficheiro dos comandos, e sabe-se quem escreve e quem lê.
+- **`slots=True`:** os campos ficam numa estrutura fixa. Gasta menos memória, lê mais depressa e dá erro se alguém escrever um nome errado (`intent.mvoe_x = 1`) ([bases: Dataclasses](../../../bases.md#dataclasses)). Não vem dos slides.
+- **Não é `frozen` (imutável)**, ao contrário dos comandos: a intenção muda a cada comando, de propósito.
+- **Há dois tipos de campo:**
+  - `move_x`, `move_y`, `turn` e `charging` são **estados**: valem até outro comando os mudar, como uma tecla que continua premida.
+  - `released` é um **evento de um só tick**: o lançamento sai uma vez. Por isso o minijogo chama `clear_edges` depois de o ler; sem isso, o lançamento repetia-se em todos os ticks seguintes.
+- **A intenção neutra** é a de uma `PlayerIntent()` acabada de criar: tudo a zero. O `reset` repõe-na **no mesmo objeto**, sem criar outro. Porquê: o minijogo guarda uma referência à intenção de cada jogador; um objeto novo deixava essa referência a apontar para o antigo. Quem chama o `reset` é o comando `Neutral` (mais abaixo).
 - O teste `test_neutral_drops_everything_without_a_shot` compara a intenção depois do `reset` com uma `PlayerIntent()` nova. Se alguém acrescentar um campo e se esquecer do `reset`, o teste falha.
-- A ordem conta. Um `Release` seguido de um `Charge` no mesmo tick deixa `released` e `charging` ligados: o disparo sai e começa logo outra carga, que é o que o jogador fez.
+- **A ordem conta.** Um `Release` seguido de um `Charge` no mesmo tick deixa `released` e `charging` ligados: o lançamento sai e começa logo outra carga, que é o que o jogador fez.
 
 ### `_check_axis`: validar um eixo
+
+**Problema:** os comandos também chegam pela rede, e pela rede pode chegar lixo. Um eixo de 50 punha o taco a voar.
 
 ```python
 def _check_axis(name: str, value: float) -> None:
@@ -80,10 +110,12 @@ def _check_axis(name: str, value: float) -> None:
         raise ValueError(f"{name} must be in [{AXIS_MIN}, {AXIS_MAX}], got {value}")
 ```
 
-- Os comandos também chegam pela rede, por isso não se confia nos valores. Um eixo de 50 punha o taco a voar.
-- O `not (a <= v <= b)` apanha também o NaN ("not a number"): qualquer comparação com NaN dá `False`, por isso o `not` dá `True` e o comando é rejeitado. Escrito como `v < a or v > b`, o NaN passava. Está fora dos slides.
+- Se o valor não estiver entre -1 e 1, lança um erro (`ValueError`) e o comando não chega a existir ([bases: Erros](../../../bases.md#erros-raise-try-e-with)).
+- **Pormenor que importa:** escrito como `not (a <= v <= b)`, apanha também o **NaN** ("not a number", o resultado de contas sem sentido). Qualquer comparação com NaN dá `False`, por isso o `not` dá `True` e o comando é rejeitado. Escrito como `v < a or v > b`, o NaN passava ([bases: NaN](../../../bases.md#números-especiais-nan-infinito-e-float32)). Não vem dos slides.
 
-### `Command`: a base
+### `Command`: o molde de todos os comandos
+
+**Problema:** os cinco comandos têm de ter a mesma forma (todos levam o tick, todos se validam, todos se mandam pela rede da mesma maneira), para quem os recebe os tratar todos igual.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -111,16 +143,20 @@ class Command(ABC):
         return _HEADER.pack(self.TYPE_ID, self.tick) + self.PAYLOAD.pack(*astuple(self)[1:])
 ```
 
-- Command, P4 pp.3–7: um pedido feito objeto. Na versão ingénua (p.4), o código das teclas chama as ações diretamente, e a IA e a rede teriam de imitar teclas. Com o pedido feito objeto, quem o cria (teclado, IA, rede) separa-se de quem o executa (o minijogo).
-- `frozen=True`: depois de criado, um comando não muda. É um facto ("no tick 812, o jogador quis ir para a esquerda"): pode guardar-se numa fila ou mandar-se pela rede sem medo de alguém o alterar pelo caminho (a fila e o log de pedidos do explicador da P4, secção 1.5). Um replay teria um cuidado: pela rede os eixos passam a `float32`, por isso grava-se o comando já descodificado.
-- `__post_init__` corre logo depois do `__init__` que a dataclass escreveu. Verifica o tick (tem de caber nos 4 bytes) e chama `_validate`, onde cada comando verifica os seus campos. Assim, um comando inválido nem chega a existir, quer seja criado no anfitrião quer chegue pela rede.
-- `_validate` tem um corpo vazio (só a docstring): o `Charge` e o `Release` não têm campos para verificar e ficam com este. A verificação do tick fica num sítio só, e as subclasses não precisam de chamar `super()`.
-- `tick` é o único campo comum: diz para que tick é o comando. No M2 serve para o anfitrião descartar comandos repetidos ou atrasados e para prever o taco do jogador que não é anfitrião.
-- `TYPE_ID` e `PAYLOAD` são `ClassVar`: pertencem à classe (todos os `Move` têm o tipo 1), por isso não são campos, não entram no `__init__` e não aparecem no `astuple`.
-- `execute` é abstrato: cada comando diz o que faz. Esta é a única herança do ficheiro, um nível, para dar a todos o mesmo `pack` e a mesma interface; não é uma árvore de classes.
-- `pack`: o cabeçalho e depois os campos a seguir ao tick. `astuple(self)` dá `(tick, x, y)` num `Move`, e o `[1:]` tira o tick, que já foi no cabeçalho. O `*` espalha os valores como argumentos do `PAYLOAD.pack`.
+- **O padrão Command (P4 pp.3–7): um pedido feito objeto.** Na versão ingénua do slide (p.4), o código das teclas chama as ações diretamente ("se carregou no A, anda para a esquerda"). Assim, a IA e a rede teriam de fingir que carregam em teclas. Com o pedido feito objeto, quem o cria (teclado, IA, rede) fica separado de quem o executa (o minijogo).
+- **`frozen=True` (imutável):** depois de criado, um comando não muda. É um facto: "no tick 812, o jogador quis ir para a esquerda". Pode ficar numa fila ou ir pela rede sem medo de alguém o alterar pelo caminho (a fila e o registo de pedidos do explicador da P4, secção 1.5). Um replay teria um cuidado: pela rede, os eixos passam a `float32` (com menos casas decimais), por isso gravava-se o comando já descodificado.
+- **`__post_init__`** corre logo depois de o objeto ser criado ([bases: Dataclasses](../../../bases.md#dataclasses)). Verifica o tick (tem de caber em 4 bytes) e chama `_validate`, onde cada comando verifica os seus campos. Assim, um comando inválido nem chega a existir, quer seja criado aqui quer chegue pela rede.
+- **`_validate`** tem um corpo vazio (só a docstring). O `Charge` e o `Release` não têm campos para verificar e ficam com este. A verificação do tick fica num sítio só, e as subclasses não precisam de chamar `super()`: a mãe chama a filha, e não ao contrário.
+- **`tick`** é o único campo comum: diz para que tick é o comando. No M2 serve para o anfitrião deitar fora comandos repetidos ou atrasados e para prever o taco do jogador que não é anfitrião.
+- **`TYPE_ID` e `PAYLOAD` são `ClassVar`:** pertencem à classe (todos os `Move` têm o tipo 1). Por isso não são campos: não entram na criação do objeto nem no `astuple`.
+  - `TYPE_ID`: o número que identifica o tipo de comando na rede.
+  - `PAYLOAD`: o formato dos campos que vêm depois do cabeçalho.
+- **`execute` é abstrato:** cada comando diz o que faz. Esta é a única herança do ficheiro, de um nível só, para dar a todos o mesmo `pack` e a mesma interface; não é uma árvore de classes.
+- **`pack` passa o comando a bytes:** primeiro o cabeçalho, depois os campos a seguir ao tick. Num `Move`, `astuple(self)` dá `(tick, x, y)`; o `[1:]` tira o tick, que já foi no cabeçalho; o `*` espalha os valores como argumentos ([bases: Funções](../../../bases.md#funções)).
 
 ### `Move` e `Aim`: os eixos
+
+**Problema:** andar precisa de duas direções (horizontal e vertical); rodar o taco precisa de uma.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -142,12 +178,15 @@ class Move(Command):
         intent.move_y = self.y
 ```
 
-- `Move` leva dois `float` de 4 bytes (`f`): 5 + 8 = 13 bytes por comando. O `float32` guarda cerca de 7 algarismos: 0.1 chega ao outro lado como 0.100000001 (teste `test_axes_cross_the_network_as_float32`). Para o jogo não se nota.
-- `_validate` verifica os dois eixos: um `Move` fora de [-1, 1] nem chega a existir.
-- `execute` escreve na intenção e não faz mais nada. É o comando parametrizado da P4 p.6, com a intenção no lugar do ator.
-- `Aim` é igual, com um só eixo, `turn` (9 bytes): -1 roda o taco à velocidade máxima para um lado, 1 para o outro. A velocidade de rotação é do minijogo.
+- **`Move`** leva dois números com vírgula de 4 bytes cada (`f`): 5 + 8 = **13 bytes** por comando.
+- **`float32`** guarda cerca de 7 algarismos certos: 0.1 chega ao outro lado como 0.100000001 (teste `test_axes_cross_the_network_as_float32`). No jogo, não se nota ([bases: float32](../../../bases.md#números-especiais-nan-infinito-e-float32)).
+- **`_validate`** verifica os dois eixos: um `Move` fora de [-1, 1] nem chega a existir.
+- **`execute`** escreve na intenção e não faz mais nada. É o **comando parametrizado** da P4 p.6, com a intenção no lugar do ator.
+- **`Aim`** é igual, com um só eixo, `turn` (5 + 4 = **9 bytes**): -1 roda o taco à velocidade máxima para um lado, 1 para o outro. A velocidade de rotação é decidida pelo minijogo.
 
-### `Charge` e `Release`: o disparo
+### `Charge` e `Release`: carregar e lançar
+
+**Problema:** na Pinta e na petanca, a força do lançamento cresce enquanto a tecla está premida. São precisos dois pedidos: "começa a carregar" e "larga".
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -173,11 +212,13 @@ class Release(Command):
         intent.released = True
 ```
 
-- Servem à Pinta e à petanca (carregar a força enquanto a tecla está premida, `design.md`). Ficam já aqui para os três minijogos usarem os mesmos comandos.
-- Não têm campos além do tick: `struct.Struct("!")` tem tamanho 0, e o comando inteiro são os 5 bytes do cabeçalho.
-- O `Release` desliga a carga e liga o `released`, o evento de um tick que o `clear_edges` apaga.
+- Ficam já aqui para os três minijogos usarem os mesmos comandos (`design.md`), mesmo que o hóquei ainda não os use.
+- Não têm campos além do tick: `struct.Struct("!")` tem tamanho 0, e o comando inteiro são os **5 bytes** do cabeçalho.
+- O `Release` desliga a carga e liga o `released`, o evento de um tick que o `clear_edges` apaga depois de o minijogo o ler.
 
 ### `Neutral`: largar tudo
+
+**Problema:** quando a janela perde o foco (alt-tab), o jogo pausa e ninguém consulta os controladores. O que estava premido quando a pausa começou não pode continuar premido no regresso, senão o jogador ficava a andar ou a carregar sozinho.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -192,23 +233,29 @@ class Neutral(Command):
         intent.reset()
 ```
 
-- O problema: quando a janela perde o foco (alt-tab), o jogo pausa e ninguém consulta os controladores. O que estava premido quando a pausa começou não pode continuar premido no regresso, ou o jogador ficava a andar ou a carregar sozinho. O `Neutral` faz a intenção recomeçar limpa, faça o sistema o que fizer às teclas largadas fora da janela.
-- A solução: o controlador local, ao ver a perda de foco ou a pausa, manda um `Neutral`. O `execute` repõe a intenção neutra, e a carga cai sem disparar (`released` fica `False`): largar o jogo não é um lançamento.
-- Porque é um comando e não uma troca feita pelo game loop: por ser comando, viaja pela rede como os outros (5 bytes). No M2, se o convidado fizer alt-tab, o anfitrião recebe o `Neutral` e o taco dele para. Se fosse o loop a trocar a intenção, o anfitrião só sabia do seu próprio foco (ADR 0009).
+- **A solução:** o controlador local, quando vê a perda de foco ou a pausa, manda um `Neutral`. O `execute` repõe a intenção neutra. A intenção recomeça limpa, faça o sistema o que fizer às teclas largadas fora da janela.
+- **A carga cai sem lançar** (`released` fica `False`): sair do jogo não é um lançamento.
+- **Porque é um comando, e não uma limpeza feita pelo game loop:** por ser comando, viaja pela rede como os outros (5 bytes). No M2, se o convidado fizer alt-tab, o anfitrião recebe o `Neutral` e o taco dele para. Se fosse o loop a limpar a intenção, o anfitrião só sabia do seu próprio foco (ADR 0009).
 - Não tem campos, como o `Charge` e o `Release`.
 
 ### `COMMAND_TYPES` e `_BY_TYPE_ID`: do número à classe
+
+**Problema:** quando chegam bytes pela rede, o primeiro byte diz o tipo (1, 2, 3…), e é preciso saber que classe criar a partir desse número.
 
 ```python
 COMMAND_TYPES: tuple[type[Command], ...] = (Move, Aim, Charge, Release, Neutral)
 _BY_TYPE_ID: dict[int, type[Command]] = {command.TYPE_ID: command for command in COMMAND_TYPES}
 ```
 
-- Ao receber bytes, o primeiro byte diz o tipo e o dicionário dá a classe, numa só procura. É uma tabela, como o dicionário de comandos mapeados da P4 p.5, em vez de uma cadeia de `if type_id == 1 ... elif ...`.
+- `COMMAND_TYPES` é a lista de todos os tipos de comando.
+- `_BY_TYPE_ID` é um dicionário, como uma lista telefónica: dado o número, dá a classe numa só procura (`{1: Move, 2: Aim, …}`). É feito numa linha a partir da lista ([bases: Funções](../../../bases.md#funções)).
+- **Na matéria:** é a tabela de comandos mapeados da P4 p.5, em vez de uma cadeia de `if type_id == 1 … elif …`.
 - Um comando novo é uma classe nova e uma entrada no tuplo; o resto do código não muda.
 - Se dois comandos tivessem o mesmo `TYPE_ID`, o dicionário guardava só o último, sem aviso. O teste `test_type_ids_are_unique` apanha esse erro.
 
 ### `unpack_command`: dos bytes ao comando
+
+**Problema:** do outro lado da rede chegam bytes, possivelmente vários comandos seguidos no mesmo pacote, e possivelmente lixo. É preciso voltar a ter objetos, sem nunca aceitar lixo em silêncio.
 
 ```python
 def unpack_command(data: bytes, offset: int = 0) -> tuple[Command, int]:
@@ -228,9 +275,15 @@ def unpack_command(data: bytes, offset: int = 0) -> tuple[Command, int]:
     return command_type(tick, *command_type.PAYLOAD.unpack_from(data, payload_offset)), end
 ```
 
-- Lê um comando a partir de `offset` e devolve-o com o sítio onde acaba. Assim, um datagrama com vários comandos seguidos lê-se num ciclo (o teste `test_commands_read_back_to_back` faz isso), sem campo de tamanho: cada tipo tem tamanho fixo, e o tipo diz o tamanho.
-- Quatro verificações, cada uma com `ValueError`: offset negativo (em Python, um índice negativo conta a partir do fim, e o ciclo de leitura podia nunca avançar), cabeçalho incompleto, tipo desconhecido, dados incompletos. Num tipo desconhecido não se pode saltar só aquele comando, porque não se sabe o tamanho dele; rejeita-se tudo, e quem chama decide (deitar fora o datagrama). Nunca se ignora em silêncio.
-- `unpack_from` lê sem copiar o resto dos bytes. A última linha cria o comando com o tick e os campos, e o `__post_init__` valida-os outra vez: um `Move` com um eixo de 50 que chegue pela rede também é rejeitado.
+- **O que faz:** lê um comando a partir da posição `offset` e devolve-o, junto com a posição onde ele acaba.
+- **Porque devolve onde acaba:** assim, um pacote com vários comandos seguidos lê-se num ciclo: lê um, avança, lê o próximo (o teste `test_commands_read_back_to_back` faz isso). Não é preciso um campo com o tamanho: cada tipo tem tamanho fixo, e o tipo diz o tamanho.
+- **Quatro verificações**, cada uma com `ValueError`:
+  1. Posição negativa. Em Python, um índice negativo conta a partir do fim, e o ciclo de leitura podia nunca avançar.
+  2. Cabeçalho incompleto (o pacote acaba antes dos 5 bytes).
+  3. Tipo desconhecido. Aqui não se pode saltar só aquele comando, porque não se sabe quanto ocupa; rejeita-se tudo, e quem chama decide (deitar fora o pacote). Nunca se ignora em silêncio.
+  4. Campos incompletos.
+- `unpack_from` lê a partir da posição sem copiar o resto dos bytes.
+- A última linha cria o comando com o tick e os campos, e o `__post_init__` valida-os outra vez. Um `Move` com um eixo de 50 que chegue pela rede também é rejeitado.
 
 ## Matéria usada
 
@@ -243,7 +296,13 @@ def unpack_command(data: bytes, offset: int = 0) -> tuple[Command, int]:
 | Acoplamento comum (common coupling) | P3 p.9 | o comando e o minijogo partilham a `PlayerIntent` |
 | Protocolo binário | P8 p.20 | `pack`, `unpack_command`, `_HEADER` |
 
-Fora dos slides: dataclasses, `slots`, `frozen`, `ClassVar`, a ordem dos bytes (`!`), os códigos do `struct` e o caso do NaN.
+Fora dos slides: dataclasses, `slots`, `frozen`, `ClassVar`, a ordem dos bytes (`!`), os códigos do `struct` e o caso do NaN. Tudo explicado em `bases.md`.
+
+## O que dizer na defesa
+
+- **Command:** "O teclado, a IA e a rede transformam o que o jogador quer em objetos comando, todos iguais. O minijogo só executa comandos e nunca sabe de onde vieram. É o Command da P4: separa quem pede de quem executa."
+- **Intenção em vez do ator:** "O comando não mexe no taco, como no slide: escreve numa intenção, e o minijogo decide a física no passo fixo. O preço é common coupling entre os comandos e o minijogo, contido numa estrutura de cinco campos."
+- **Rede:** "Cada comando passa a bytes com `struct`: 5 de cabeçalho, com o tipo e o tick, mais os campos. Do outro lado, o tipo diz a classe e o tamanho, e tudo o que não for válido é rejeitado com erro."
 
 ## Perguntas que o docente pode fazer
 
@@ -257,4 +316,4 @@ Fora dos slides: dataclasses, `slots`, `frozen`, `ClassVar`, a ordem dos bytes (
 8. **Porque é que os eixos vão de -1 a 1 e não em píxeis por segundo?** Para afinar as velocidades num só sítio, o minijogo. A IA e o teclado dizem a mesma coisa ("tudo para a esquerda") sem conhecerem os números.
 9. **Onde está o desfazer da P4 p.7?** Ainda não está. Entra na petanca, onde desfazer o último lançamento contra a IA é um comando com `undo`.
 10. **Isto não é herança, quando a regra é composição?** É um nível só, para dar a todos os comandos a mesma interface e o mesmo `pack`. O próprio padrão do slide é uma classe base `Command` com subclasses.
-11. **E se o jogador fizer alt-tab a meio de uma carga?** O controlador local manda um `Neutral`, que repõe a intenção neutra: a carga cai sem disparar e não fica presa à espera de um `Release` que nunca vem. É um comando para viajar pela rede: no M2, o anfitrião fica a saber que o convidado largou o jogo (ADR 0009).
+11. **E se o jogador fizer alt-tab a meio de uma carga?** O controlador local manda um `Neutral`, que repõe a intenção neutra: a carga cai sem lançar e não fica presa à espera de um `Release` que nunca vem. É um comando para viajar pela rede: no M2, o anfitrião fica a saber que o convidado largou o jogo (ADR 0009).
