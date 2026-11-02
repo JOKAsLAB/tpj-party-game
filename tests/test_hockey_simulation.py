@@ -10,13 +10,17 @@ from party.minigames.hockey.simulation import (
     PADDLE_SPEED,
     PADDLE_START_INSET,
     PADDLE_TURN_SPEED,
+    PUCK_RADIUS,
     HockeySimulation,
 )
-from party.minigames.hockey.state import HockeyState
+from party.minigames.hockey.state import HockeyEvent, HockeyState
 
 DT: float = 1 / TICK_RATE
 QUARTER_SECOND_TICKS: int = TICK_RATE // 4
 LONG_PUSH_TICKS: int = TICK_RATE * 5  # far longer than crossing the arena takes
+TURN_ACROSS_TICKS: int = round(math.pi / 2 / PADDLE_TURN_SPEED * TICK_RATE)  # a quarter turn
+PUSH_TICKS: int = TICK_RATE  # a second: the paddle reaches the middle in well under that
+EDGE_TOLERANCE: float = 1e-6  # world units; rounding after the overlap is undone
 
 
 def _run(
@@ -27,6 +31,17 @@ def _run(
     for tick in range(1, ticks + 1):
         state = simulation.update(tick, intents, DT)
     return state
+
+
+def _hit_the_puck(test: unittest.TestCase, simulation: HockeySimulation) -> tuple[int, HockeyState]:
+    """Turn the left paddle a quarter turn, so it lies across, then push it at the puck, which it
+    can only reach lying across. Returns the tick of the first hit and the state it made."""
+    turn, push, idle = PlayerIntent(turn=1.0), PlayerIntent(move_x=1.0), PlayerIntent()
+    for tick in range(1, TURN_ACROSS_TICKS + PUSH_TICKS + 1):
+        state = simulation.update(tick, (turn if tick <= TURN_ACROSS_TICKS else push, idle), DT)
+        if HockeyEvent.PUCK_HIT_PADDLE in state.events:
+            return tick, state
+    test.fail("the paddle never reached the puck")
 
 
 class IdleController:
@@ -82,6 +97,23 @@ class HockeySimulationTest(unittest.TestCase):
         self.assertAlmostEqual(state.paddles[0].angle, PADDLE_TURN_SPEED / 4, places=6)
         state = _run(HockeySimulation(), LONG_PUSH_TICKS, PlayerIntent(turn=1.0))
         self.assertLessEqual(abs(state.paddles[0].angle), math.pi)
+
+    def test_a_paddle_turned_across_hits_the_puck_away(self) -> None:
+        _, state = _hit_the_puck(self, HockeySimulation())
+        self.assertGreater(state.puck.vx, 0.0)
+
+    def test_the_puck_bounces_off_the_walls_and_stays_in_the_arena(self) -> None:
+        simulation = HockeySimulation()
+        hit_tick, _ = _hit_the_puck(self, simulation)
+        intents = (PlayerIntent(), PlayerIntent(move_y=1.0))  # the right paddle steps out of the way
+        events = HockeyEvent(0)
+        for tick in range(hit_tick + 1, hit_tick + LONG_PUSH_TICKS):
+            state = simulation.update(tick, intents, DT)
+            events |= state.events
+            puck = state.puck
+            self.assertTrue(PUCK_RADIUS - EDGE_TOLERANCE <= puck.x <= ARENA_WIDTH - PUCK_RADIUS + EDGE_TOLERANCE)
+            self.assertTrue(PUCK_RADIUS - EDGE_TOLERANCE <= puck.y <= ARENA_HEIGHT - PUCK_RADIUS + EDGE_TOLERANCE)
+        self.assertIn(HockeyEvent.PUCK_HIT_WALL, events)
 
     def test_wrong_number_of_intents_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

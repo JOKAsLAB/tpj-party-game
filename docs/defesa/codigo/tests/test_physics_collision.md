@@ -1,0 +1,147 @@
+# `tests/test_physics_collision.py`
+
+**Em resumo:** estes testes põem peças em sítios escolhidos de propósito (uma moeda encostada a uma face, a um canto, já dentro de um quadrado; dois quadrados rodados quase a tocar) e confirmam que a narrow phase responde certo: se se tocam, em que direção os separar e quanto. Os valores esperados fazem-se à mão, com geometria simples.
+
+Os testes de `party/physics/collision.py`. Comando: `python -m unittest tests.test_physics_collision`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 12 testes: 7 no `CirclePolygonTest` (círculo contra polígono) e 5 no `PolygonPolygonTest` (SAT). O círculo contra círculo já está testado no mundo (`test_physics_api.md`).
+
+## O código, bloco a bloco
+
+### Constantes e auxiliares
+
+**Problema:** todos os testes usam o mesmo círculo e o mesmo quadrado, rodado ou não; com nomes, os números esperados leem-se como geometria.
+
+```python
+RADIUS: float = 1.0
+HALF: float = 1.0  # half the side of the test square
+SQUARE: Polygon = Polygon(((-HALF, -HALF), (HALF, -HALF), (HALF, HALF), (-HALF, HALF)))
+SQUARE_OTHER_WAY: Polygon = Polygon(tuple(reversed(SQUARE.points)))
+DIAMOND_ANGLE: float = math.pi / 4  # the square turned so that its corners point along the axes
+SQRT_HALF: float = math.sqrt(0.5)
+
+
+def _circle(x: float, y: float) -> Body:
+    return Body(Circle(RADIUS), x, y)
+
+
+def _square(x: float, y: float, angle: float = 0.0, shape: Polygon = SQUARE) -> Body:
+    return Body(shape, x, y, angle=angle)
+```
+
+- Um círculo de raio 1 e um quadrado de lado 2, centrado no corpo.
+- `SQUARE_OTHER_WAY` tem os mesmos cantos pela ordem inversa. O `Polygon` aceita os dois sentidos, e a normal "para fora" depende do sentido (`_winding`, em `collision.md`), por isso há testes com os dois.
+- Rodado 45° (`DIAMOND_ANGLE`), o quadrado fica um losango, com os cantos sobre os eixos, a √2 do centro.
+- `SQRT_HALF` (≈ 0,707) é a componente de uma seta diagonal de comprimento 1: (0,707; 0,707).
+
+### `HitTestCase`: comparar um resultado
+
+**Problema:** cada teste compara três números (normal x, normal y, profundidade), e um resultado `None` tem de dar uma mensagem clara, não um erro estranho.
+
+```python
+class HitTestCase(unittest.TestCase):
+    def assertHit(self, hit: Hit | None, normal_x: float, normal_y: float, depth: float) -> None:
+        if hit is None:
+            self.fail("expected the bodies to overlap")
+        self.assertAlmostEqual(hit[0], normal_x)
+        self.assertAlmostEqual(hit[1], normal_y)
+        self.assertAlmostEqual(hit[2], depth)
+```
+
+- As duas classes de testes herdam esta, para partilhar o `assertHit` ([bases: Herança e classes abstratas](../../bases.md#herança-e-classes-abstratas)). Não tem testes próprios.
+- O `self.fail` para o teste com a mensagem; depois dele, o verificador de tipos sabe que `hit` não é `None`.
+- `assertAlmostEqual`, porque há senos, cossenos e raízes pelo meio.
+
+### Círculo contra polígono
+
+**Problema:** confirmar os três casos do teste (face, canto, centro dentro), a convenção da normal, a rotação e a fronteira do "só encostado".
+
+```python
+    def test_circle_against_a_face_is_pushed_straight_out(self) -> None:
+        self.assertHit(collide(_square(0.0, 0.0), _circle(1.5, 0.0)), 1.0, 0.0, 0.5)
+
+    def test_the_normal_goes_from_the_first_body_to_the_second(self) -> None:
+        self.assertHit(collide(_circle(1.5, 0.0), _square(0.0, 0.0)), -1.0, 0.0, 0.5)
+
+    def test_circle_against_a_corner_is_pushed_away_from_the_corner(self) -> None:
+        hit = collide(_square(0.0, 0.0), _circle(1.5, 1.5))
+        self.assertHit(hit, SQRT_HALF, SQRT_HALF, RADIUS - math.hypot(0.5, 0.5))
+
+    def test_circle_near_a_corner_but_not_touching_it_misses(self) -> None:
+        self.assertIsNone(collide(_square(0.0, 0.0), _circle(1.8, 1.8)))
+```
+
+- **Face:** a face direita do quadrado está em x = 1 e o centro do círculo em x = 1,5. O ponto mais perto é (1, 0), a 0,5; a sobreposição é 1 − 0,5 = 0,5, e a normal aponta a direito para fora, (1, 0).
+- **Ordem trocada:** o mesmo par com o círculo primeiro. A normal vira, (−1, 0), porque vai sempre do primeiro corpo para o segundo; a profundidade fica.
+- **Canto:** o centro em (1,5; 1,5) fica na diagonal do canto (1, 1). A normal sai do canto na diagonal, e a sobreposição é o raio menos a distância ao canto, √(0,5² + 0,5²) ≈ 0,707.
+- **Quase no canto:** em (1,8; 1,8), a distância ao canto é ≈ 1,13, mais do que o raio. Não há choque, embora o quadrado à volta do círculo (de 0,8 a 2,8) se sobreponha ao quadrado. Um teste só com caixas diria que sim; este teste mostra que o canto é tratado como redondo.
+
+```python
+    def test_circle_that_only_touches_or_is_apart_misses(self) -> None:
+        for x in (HALF + RADIUS, HALF + RADIUS + 1.0):
+            with self.subTest(x=x):
+                self.assertIsNone(collide(_square(0.0, 0.0), _circle(x, 0.0)))
+
+    def test_centre_inside_is_pushed_out_through_the_nearest_face(self) -> None:
+        for shape in (SQUARE, SQUARE_OTHER_WAY):
+            with self.subTest(points=shape.points):
+                hit = collide(_square(0.0, 0.0, shape=shape), _circle(0.6, 0.0))
+                self.assertHit(hit, 1.0, 0.0, RADIUS + HALF - 0.6)
+
+    def test_the_polygon_turns_with_its_body(self) -> None:
+        corner = HALF * math.sqrt(2)  # a diamond's corner, on the x axis
+        hit = collide(_square(0.0, 0.0, DIAMOND_ANGLE), _circle(2.2, 0.0))
+        self.assertHit(hit, 1.0, 0.0, RADIUS - (2.2 - corner))
+```
+
+- **Encostado ou longe:** à distância exata de um raio da face, ou mais, não há choque.
+- **Centro dentro:** em (0,6; 0), dentro do quadrado. A face mais perto é a direita, a 0,4; o círculo sai por ela, e a profundidade é o raio mais essa distância, 1,4. Testa-se com os cantos nos dois sentidos: com o sentido mal tratado, a normal sairia para dentro, (−1, 0).
+- **Rotação:** o losango tem um canto em (√2, 0) ≈ (1,414; 0). O círculo em (2,2; 0) está a 0,786 desse canto e sobrepõe-se 0,214, com a normal ao longo do eixo x. Sem rodar o centro para o referencial do polígono, o teste via um quadrado direito, com a face em x = 1, e não havia choque.
+
+### O SAT
+
+**Problema:** confirmar que o SAT encontra o eixo de menor sobreposição, que deteta folgas que as caixas não veem, que funciona com peças rodadas e que a normal aponta de `a` para `b`.
+
+```python
+    def test_overlapping_squares_part_along_the_axis_of_least_overlap(self) -> None:
+        self.assertHit(collide(_square(0.0, 0.0), _square(1.5, 0.2)), 1.0, 0.0, 0.5)
+
+    def test_squares_apart_on_one_axis_miss(self) -> None:
+        self.assertIsNone(collide(_square(0.0, 0.0), _square(2.5, 0.0)))
+
+    def test_a_diagonal_gap_is_found_even_when_the_boxes_around_them_overlap(self) -> None:
+        self.assertIsNone(collide(_square(0.0, 0.0, DIAMOND_ANGLE), _square(1.9, 1.9)))
+```
+
+- **Menor sobreposição:** o segundo quadrado está deslocado (1,5; 0,2). Em x sobrepõem-se 0,5, em y 1,8. O mais curto é separá-los em x: normal (1, 0), profundidade 0,5. É o exemplo do `p06_fisica.md`.
+- **Separados:** a 2,5 de distância em x, há folga nesse eixo.
+- **Folga na diagonal:** o losango e um quadrado direito em (1,9; 1,9). As caixas à volta dos dois sobrepõem-se (o losango vai até 1,414 em x e y; o quadrado começa em 0,9). Mas o canto do quadrado, (0,9; 0,9), está para lá da face do losango: no eixo diagonal, a sombra do quadrado começa em 1,27 e a do losango acaba em 1. O SAT encontra essa folga numa das normais do losango. É o caso que mostra porque o SAT testa os eixos de **ambos** os polígonos.
+
+```python
+    def test_a_corner_into_a_turned_face_parts_along_that_face_normal(self) -> None:
+        corner_along_normal = (0.4 + 0.4) * SQRT_HALF  # the square's nearest corner is (0.4, 0.4)
+        hit = collide(_square(0.0, 0.0, DIAMOND_ANGLE), _square(1.4, 1.4))
+        self.assertHit(hit, SQRT_HALF, SQRT_HALF, HALF - corner_along_normal)
+
+    def test_swapping_the_bodies_flips_the_normal_and_keeps_the_depth(self) -> None:
+        a = _square(0.0, 0.0, 0.3)
+        b = _square(1.2, 0.9, -0.7, SQUARE_OTHER_WAY)
+        forward = collide(a, b)
+        if forward is None:
+            self.fail("expected the bodies to overlap")
+        self.assertHit(collide(b, a), -forward[0], -forward[1], forward[2])
+        self.assertGreater((b.x - a.x) * forward[0] + (b.y - a.y) * forward[1], 0.0)
+```
+
+- **Canto contra face rodada:** o mesmo quadrado mais perto, em (1,4; 1,4). O canto (0,4; 0,4) entra pela face do losango. No eixo dessa face, a sombra do canto está a (0,4 + 0,4) × 0,707 ≈ 0,566 do centro, e a face do losango a 1 (metade do lado): sobreposição 0,434. Nos outros eixos a sobreposição é maior, por isso a normal é a da face, na diagonal.
+- **Ordem trocada:** dois quadrados rodados por ângulos diferentes, um com os cantos ao contrário. Trocar a ordem tem de virar a normal e manter a profundidade. A última linha confirma que a normal aponta mesmo de `a` para `b`: o produto escalar com o vetor de `a` para `b` é positivo.
+
+## O que dizer na defesa
+
+- "Os testes da narrow phase usam posições escolhidas para cada caso do algoritmo: face, canto, centro dentro, peça rodada e a fronteira do só encostado. Os valores esperados fazem-se à mão."
+- "Há um teste em que as caixas à volta das peças se sobrepõem mas há uma folga na diagonal: é aí que se vê que o SAT faz mais do que um teste de caixas."
+
+## Perguntas que o docente pode fazer
+
+1. **Como sabem que a normal está certa e não só a resposta sim/não?** Cada teste compara a normal e a profundidade com valores feitos à mão, e há testes que trocam a ordem dos corpos e confirmam que a normal vira.
+2. **Porque testam os cantos nos dois sentidos?** Porque a normal "para fora" de uma aresta depende do sentido em que os cantos estão escritos. Com o sentido errado, o círculo dentro do quadrado era empurrado para dentro.
+3. **Que caso mostra que o SAT é preciso?** O losango e o quadrado com as caixas sobrepostas e uma folga na diagonal. Só o eixo da face do losango os separa.
+4. **Porque é que o círculo contra círculo não está aqui?** Porque já estava testado no mundo, desde a tarefa dos impulsos, e continua (`test_physics_api.md`).

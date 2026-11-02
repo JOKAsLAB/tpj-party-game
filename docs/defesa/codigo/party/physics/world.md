@@ -1,6 +1,6 @@
 # `party/physics/world.py`
 
-**Em resumo:** o mundo da física guarda todas as peças (os corpos) e faz o tempo andar, um bocadinho de cada vez. Em cada passo, trava as peças que deslizam, move-as, vê quais se estão a tocar e fá-las ressaltar umas nas outras, como bolas de bilhar. Por agora só sabe tratar choques entre círculos; os choques com polígonos (tacos, paredes) chegam com a tarefa do SAT.
+**Em resumo:** o mundo da física guarda todas as peças (os corpos) e faz o tempo andar, um bocadinho de cada vez. Em cada passo, trava as peças que deslizam, move-as, vê quais se estão a tocar e fá-las ressaltar umas nas outras, como bolas de bilhar. Quem diz se dois corpos se tocam é a narrow phase, em `collision.py`; o mundo decide a ordem das coisas e responde aos choques.
 
 ## A ideia, sem código
 
@@ -19,7 +19,7 @@ O `step` faz exatamente estes quatro pontos. Na matéria, o ponto 1 e o 4 vêm d
  step(dt)
    │ 1. atrito: a velocidade de cada corpo desce friction × dt     _apply_friction
    │ 2. movimento: posição += velocidade × dt                       (Euler semi-implícito)
-   │ 3. procura de choques: todos os pares, círculo contra círculo  _find_contacts, _circle_contact
+   │ 3. procura de choques: todos os pares, pela narrow phase        _find_contacts → collide
    │ 4. resposta: impulso nas velocidades, e separar as posições    _resolve
    ▼
  devolve a lista de contactos deste passo (o hóquei vai usá-la para o som e os golos)
@@ -27,24 +27,22 @@ O `step` faz exatamente estes quatro pontos. Na matéria, o ponto 1 e o 4 vêm d
 
 ## O código, bloco a bloco
 
-### Importações e constante
+### Importações
 
-**Problema:** o mundo precisa de contas, de tipos e das formas dos corpos; e precisa de saber para onde empurrar dois círculos que estão exatamente no mesmo sítio.
+**Problema:** o mundo precisa de contas, de tipos, dos corpos e do teste que diz se dois corpos se tocam.
 
 ```python
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from party.physics.body import Body, Circle
-
-SAME_CENTRE_NORMAL: tuple[float, float] = (1.0, 0.0)  # any unit vector will do when the centres meet
+from party.physics.body import Body
+from party.physics.collision import collide
 ```
 
-- `math`, para o `isfinite`, o `hypot` (comprimento de um vetor) e o `sqrt` (raiz quadrada).
+- `math`, para o `isfinite` e o `hypot` (comprimento de um vetor).
 - `Sequence` é "algo que se lê por índice e se percorre", sem prometer que se pode alterar. É o tipo que o mundo devolve, para quem está de fora não mexer na lista por dentro ([bases: Variáveis e type hints](../../../bases.md#variáveis-e-type-hints)).
-- `Circle` entra porque a procura de choques precisa de saber se os dois corpos são círculos.
-- `SAME_CENTRE_NORMAL`: se dois círculos estiverem com o centro no mesmo ponto, não há uma direção "de um para o outro". Qualquer direção serve para os separar; escolhe-se a do eixo x. Sem isto, a conta dividia por zero.
+- `collide` é a narrow phase (`collision.md`): recebe dois corpos e diz se se tocam, com a normal e a profundidade.
 
 ### `Contact`: dois corpos a tocar
 
@@ -149,7 +147,7 @@ class PhysicsWorld:
 ```python
     def _find_contacts(self) -> None:
         """Test every pair once: O(n²) (P6 p.4). Hockey and petanca have about ten bodies, so no
-        broad phase yet. Only circle pairs for now; circles against polygons come with SAT."""
+        broad phase yet; the narrow phase (`collide`) checks each pair."""
         contacts = self._contacts
         contacts.clear()
         bodies = self._bodies
@@ -160,17 +158,16 @@ class PhysicsWorld:
                 b = bodies[j]
                 if a.is_static and b.is_static:
                     continue
-                if isinstance(a.shape, Circle) and isinstance(b.shape, Circle):
-                    contact = _circle_contact(a, a.shape.radius, b, b.shape.radius)
-                    if contact is not None:
-                        contacts.append(contact)
+                hit = collide(a, b)
+                if hit is not None:
+                    contacts.append(Contact(a, b, *hit))
 ```
 
 - Os dois ciclos percorrem todos os pares: o `j` começa em `i + 1`, por isso cada par aparece uma vez (o par (1, 2) entra, o (2, 1) não) e nenhum corpo se testa consigo próprio.
 - Com n corpos são n × (n − 1) ÷ 2 pares: 10 corpos dão 45 pares, 1000 dão quase meio milhão. Este crescimento é o **O(n²)** da P6 p.4. Com os cerca de dez corpos do hóquei e da petanca, chega. A **broad phase** (P6 pp.5–8), que corta os pares que não podem tocar-se antes de os testar, faz falta na Pinta, com centenas de gotas (frente A, M3).
 - Usa-se `range` e índices, e não `bodies[i + 1:]`, porque a fatia criava uma lista nova em cada volta do ciclo.
 - Dois corpos estáticos nunca colidem: duas paredes encostadas não se empurram. Isto também garante que o `_resolve` nunca divide por zero (abaixo).
-- `isinstance` pergunta "é um círculo?" ([bases: Herança e classes abstratas](../../../bases.md#herança-e-classes-abstratas)). Depois desta pergunta, o verificador de tipos sabe que `a.shape` tem `radius`. Os pares com polígonos ainda se saltam: entram na tarefa do SAT, que acrescenta aqui os testes círculo-polígono e polígono-polígono.
+- O `collide` escolhe o teste pelo par de formas (círculo-círculo, círculo-polígono ou SAT) e devolve a normal e a profundidade, ou `None`. O mundo junta-lhes os dois corpos e faz o `Contact`. O `*hit` desempacota os três números como argumentos ([bases: Funções](../../../bases.md#funções)).
 
 ### `_apply_friction`: o atrito
 
@@ -195,35 +192,6 @@ def _apply_friction(body: Body, dt: float) -> None:
 - `math.hypot(vx, vy)` é o comprimento da velocidade, a rapidez, pelo teorema de Pitágoras.
 - `scale` é a fração da velocidade que fica. Multiplicar `vx` e `vy` pelo mesmo número muda a rapidez sem mudar a direção: o atrito trava, não desvia.
 - O `max(..., 0.0)`: se a travagem deste passo for maior do que a velocidade que resta, o corpo para em 0, em vez de ficar com velocidade negativa e andar para trás. Assim um corpo para mesmo, num tempo finito, e a petanca vai saber quando todas as bolas pararam.
-
-### `_circle_contact`: dois círculos tocam-se?
-
-**Problema:** saber, para dois círculos, se se sobrepõem e, se sim, em que direção e quanto.
-
-```python
-def _circle_contact(a: Body, a_radius: float, b: Body, b_radius: float) -> Contact | None:
-    """Narrow phase for two circles (P6 p.9): they overlap when their centres are closer than
-    the sum of the radii. Squared distances first, so pairs far apart need no square root."""
-    dx = b.x - a.x
-    dy = b.y - a.y
-    reach = a_radius + b_radius
-    distance_squared = dx * dx + dy * dy
-    if distance_squared >= reach * reach:
-        return None
-    distance = math.sqrt(distance_squared)
-    if distance == 0.0:
-        normal_x, normal_y = SAME_CENTRE_NORMAL
-    else:
-        normal_x, normal_y = dx / distance, dy / distance
-    return Contact(a, b, normal_x, normal_y, reach - distance)
-```
-
-- Dois círculos tocam-se quando a distância entre os centros é menor do que a soma dos raios (`reach`). Duas moedas de raio 1 sobrepõem-se se os centros estiverem a menos de 2.
-- Compara-se o quadrado da distância com o quadrado da soma dos raios. Dá o mesmo resultado e poupa a raiz quadrada, que é a conta mais cara, em todos os pares que não se tocam, que são quase todos.
-- Exatamente encostados (distância igual à soma) não conta como choque: não há sobreposição para desfazer.
-- A normal é o vetor de `a` para `b` dividido pelo seu comprimento, para ficar com comprimento 1. Se os centros coincidem, usa-se `SAME_CENTRE_NORMAL`.
-- A profundidade é quanto falta para estarem só encostados: soma dos raios menos distância.
-- Devolve `None` quando não há choque ([bases: Funções](../../../bases.md#funções)).
 
 ### `_resolve`: o impulso
 
@@ -276,7 +244,7 @@ def _resolve(contact: Contact) -> None:
 
 ## Números
 
-Medido com `python -m tools.measure_tick` a 2026-11-02, no PC do António (Python 3.14.7, pygame-ce 2.5.8). O hóquei ainda não tem pares de círculos, por isso o custo extra é o do ciclo de pares e do atrito.
+Medido com `python -m tools.measure_tick` a 2026-11-02, no PC do António (Python 3.14.7, pygame-ce 2.5.8). Na tarefa dos impulsos, o hóquei ainda não tinha pares de círculos, e o custo extra foi o do ciclo de pares e do atrito. Com o SAT e as paredes, o tick passou a 71–72 µs; esse custo é da narrow phase e está explicado em `collision.md`.
 
 | Medida | Antes | Depois |
 |---|---|---|
@@ -294,7 +262,7 @@ Os 4,4 µs do README foram medidos noutro PC; comparam-se só números do mesmo 
 | 2.ª lei de Newton, F = m·a | P6 p.2 | impulso × `inverse_mass` |
 | 3.ª lei de Newton, ação e reação | P6 p.2 | o mesmo impulso, com sinais opostos |
 | Todos os pares, O(n²) | P6 p.4 | `_find_contacts` |
-| Narrow phase | P6 p.9 | `_circle_contact`, `Contact` |
+| Narrow phase (o teste está em `collision.md`) | P6 p.9 | `collide` em `_find_contacts`, `Contact` |
 | Deteção contínua precisa de dt fixo | P6 pp.17–18 | razão do passo fixo |
 
 Fora dos slides: o Euler semi-implícito, o atrito de Coulomb, a fórmula do impulso com restituição, a separação pela profundidade, `Sequence`, `__slots__`.
@@ -311,7 +279,7 @@ Fora dos slides: o Euler semi-implícito, o atrito de Coulomb, a fórmula do imp
 2. **O que é o Euler semi-implícito, e porque não o explícito?** Muda primeiro a velocidade e depois anda com a velocidade nova. O explícito anda com a velocidade antiga; com forças que puxam para um ponto, como uma mola, ganha energia aos poucos e fica instável. Os dois estão fora dos slides.
 3. **Onde estão as leis de Newton?** A 1.ª no movimento sem atrito: a velocidade mantém-se. A 2.ª no impulso a dividir pela massa. A 3.ª no mesmo impulso aplicado com sinais opostos aos dois corpos.
 4. **Como sabem que o choque está certo?** Os testes verificam que o momento linear se conserva com qualquer massa e restituição, que a energia se conserva com restituição 1, que bolas iguais trocam de velocidade num choque frontal, e que uma parede não se mexe.
-5. **Porque comparar distâncias ao quadrado?** Dá o mesmo resultado e poupa a raiz quadrada nos pares que não se tocam, que são quase todos.
+5. **Onde se decide se dois corpos se tocam?** Na narrow phase, em `collision.py`. O mundo só percorre os pares, chama o `collide` e responde aos choques.
 6. **Porque é que não há impulso quando já se estão a afastar?** Porque o choque já foi resolvido. Outro impulso puxava-os um para o outro e ficavam a vibrar ou colados.
 7. **Para que serve separar as posições, se o impulso já muda as velocidades?** As velocidades só afastam os corpos nos passos seguintes; neste passo continuam um dentro do outro. A separação pela profundidade desfaz isso já.
 8. **O que acontece com 1000 corpos?** Quase meio milhão de pares por passo. Aí faz falta uma broad phase, com AABB e uma grelha (P6 pp.5–8), como vai ter a Pinta.

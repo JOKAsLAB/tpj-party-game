@@ -1,6 +1,6 @@
 # P6 e ficha, física e colisões, no nosso código
 
-**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os choques entre círculos (ADR 0012).
+**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), e a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013).
 
 Os slides são os da P6, "Physics Engine", de Diogo Gomes (19 páginas). A P6 dá as leis de Newton e a deteção de colisões; a forma de **responder** a um choque (o impulso, a restituição, o atrito) não está nos slides, e diz-se em cada sítio.
 
@@ -102,3 +102,142 @@ Medido com `python -m tools.measure_tick` a 2026-11-02, no mesmo PC antes e depo
 4. **Como provam que o choque está certo?** Com testes que verificam o momento linear para várias massas e restituições, a energia num choque elástico, e que duas bolas iguais trocam de velocidade num choque de frente.
 5. **Porque é que o corpo trava antes de andar?** É o Euler semi-implícito: anda com a velocidade já atualizada. É mais estável do que o Euler explícito e fica certo para a gravidade do voo em arco.
 6. **E com mil corpos?** Testar todos os pares é O(n²), quase meio milhão de pares. Aí entra a broad phase, com AABB e uma grelha (P6 pp.5–8), como na Pinta.
+
+## Narrow phase: os pares que se tocam mesmo (p.9)
+
+### O conceito
+
+Para saber que peças chocam, a P6 divide o trabalho em duas fases (pp.4–5):
+
+- A **broad phase** (fase larga) descarta depressa os pares que não podem estar a tocar-se, por exemplo com caixas à volta de cada peça (AABB, pp.6–8). É como procurar alguém numa cidade: primeiro escolhe-se o bairro.
+- A **narrow phase** (fase fina, p.9) pega nos pares que sobram e confirma se se tocam mesmo. Para cada choque, calcula os dados que a resposta precisa: a **normal**, a direção em que separar os dois, e a **profundidade**, quanto se sobrepõem.
+
+Cada par de formas tem o seu teste:
+
+- **Círculo com círculo:** tocam-se se a distância entre os centros for menor do que a soma dos raios.
+- **Círculo com polígono convexo:** procura-se o ponto do polígono mais perto do centro do círculo. Se estiver a menos de um raio, tocam-se, e a normal vai desse ponto para o centro.
+- **Polígono com polígono:** o SAT, no tópico seguinte.
+
+Um exemplo pequeno, fora do nosso código (testado): o ponto de um segmento mais perto de um ponto, que é o coração do teste círculo-polígono.
+
+```python
+def closest_on_segment(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> tuple[float, float]:
+    ex, ey = bx - ax, by - ay
+    t = ((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey)  # 0 em a, 1 em b
+    t = min(max(t, 0.0), 1.0)                                    # fica dentro do segmento
+    return ax + t * ex, ay + t * ey
+
+print(closest_on_segment(1, 5, 0, 0, 4, 0))   # (1.0, 0.0): por cima do segmento, cai a direito
+print(closest_on_segment(-3, 2, 0, 0, 4, 0))  # (0.0, 0.0): antes do início, fica o canto a
+```
+
+### Onde está no nosso código
+
+- `party/physics/collision.py`: o `collide(a, b)` escolhe o teste pelo par de formas e devolve a normal (de `a` para `b`) e a profundidade, ou `None`. Explicação em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
+- `party/physics/world.py`: o `_find_contacts` percorre todos os pares, chama o `collide` e junta os corpos num `Contact`. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
+- `party/minigames/hockey/simulation.py`: as quatro paredes são retângulos estáticos, e o hóquei lê os contactos para saber se o disco bateu num taco ou numa parede (os eventos do tick). Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+O teste círculo-polígono trabalha "do ponto de vista do polígono": roda o centro do círculo, uma vez, em vez de rodar os cantos.
+
+```python
+    cos, sin = math.cos(body.angle), math.sin(body.angle)
+    dx, dy = circle.x - body.x, circle.y - body.y
+    centre_x, centre_y = dx * cos + dy * sin, dy * cos - dx * sin
+```
+
+- Depois procura, aresta a aresta, o ponto mais perto (como no exemplo) e a aresta mais perto, para o caso de o centro já estar dentro. No fim, a normal roda de volta para o mundo.
+
+### Porquê assim, e o que ficou de fora
+
+- **Um módulo só para a narrow phase** (ADR 0013). O mundo não sabe de formas; o `collide` não sabe de impulsos. O GJK da petanca entra no mesmo módulo.
+- **No referencial do polígono**, e não com os cantos rodados para o mundo, que criava uma lista de cantos por par e por tick.
+- **Sem broad phase.** Com 7 corpos no hóquei são 15 pares por tick; a broad phase faz falta na Pinta (frente A).
+- **Paredes como corpos**, e não uma regra que prende o disco à arena: o mesmo impulso serve para paredes e tacos, e as balizas serão aberturas entre retângulos.
+
+### Números
+
+| Medida | Só círculos | Com SAT e paredes |
+|---|---|---|
+| Tick do hóquei, o mais rápido de 5 × 10 000 | 9,7 µs | 71 a 72 µs |
+| Parte do frame a 60 FPS | 0,06% | 0,43% |
+| Velocidade do disco depois de um taco a 400 | — | 690,9 por segundo, a da fórmula (1 + 0,9) × 400 × 10/11 |
+
+### O que dizer na defesa
+
+- "A narrow phase confirma se um par se toca mesmo e calcula a normal e a profundidade, que são o que o impulso precisa (P6 p.9). Escolhemos o teste pelo par de formas."
+- "Para o disco contra um taco, procuramos o ponto do retângulo mais perto do centro do disco; se estiver a menos de um raio, há choque."
+- "Ainda não há broad phase porque o hóquei tem 7 corpos; está medido, e entra na Pinta."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre broad e narrow phase?** A broad descarta depressa os pares que não podem tocar-se; a narrow confirma os que sobram e calcula o contacto (P6 pp.4–9).
+2. **O que é a normal do contacto?** A direção em que os dois corpos se separam, de `a` para `b`, com comprimento 1. O impulso aplica-se nessa direção.
+3. **E se o centro do disco já estiver dentro do taco?** Sai pela aresta mais perto, e a profundidade é o raio mais a distância do centro a essa aresta.
+4. **Porque não têm broad phase?** Porque com 7 corpos são 15 pares, e o tick inteiro gasta 0,43% do frame. Está medido.
+
+## SAT: o teorema do eixo separador (pp.13–15)
+
+### O conceito
+
+Dois polígonos convexos **não** se tocam se e só se houver uma direção em que as suas sombras não se sobrepõem (P6 p.13). Imagina uma lanterna a projetar duas peças de cartão numa parede: se houver uma posição da lanterna em que as sombras ficam separadas, há uma folga entre as peças, e elas não se tocam (p.14).
+
+Há infinitas direções, mas para polígonos basta experimentar as **normais das arestas** de cada um, as setas perpendiculares a cada lado que apontam para fora (p.15). Dois retângulos dão no máximo 8 eixos.
+
+Para calcular a sombra de um polígono num eixo, faz-se a **projeção** de cada canto (o produto escalar com o eixo) e fica-se com o mínimo e o máximo. Duas sombras [a₁, a₂] e [b₁, b₂] sobrepõem-se min(a₂, b₂) − max(a₁, b₁).
+
+Fora dos slides: quando nenhum eixo separa, o eixo com a **menor sobreposição** é a direção mais curta para os separar. É a normal do contacto, e essa sobreposição é a profundidade.
+
+Um exemplo pequeno, fora do nosso código (testado): dois quadrados sem rotação, de lado 2.
+
+```python
+def shadow(corners: list[tuple[float, float]], ax: float, ay: float) -> tuple[float, float]:
+    values = [x * ax + y * ay for x, y in corners]
+    return min(values), max(values)
+
+a = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+b = [(0.5, -0.8), (2.5, -0.8), (2.5, 1.2), (0.5, 1.2)]   # o mesmo quadrado, deslocado (1.5, 0.2)
+for axis in ((1, 0), (0, 1)):
+    (a1, a2), (b1, b2) = shadow(a, *axis), shadow(b, *axis)
+    print(axis, min(a2, b2) - max(a1, b1))
+# (1, 0) 0.5  -> sobrepõem-se 0,5 em x
+# (0, 1) 1.8  -> e 1,8 em y: separam-se por x, que é o mais curto
+```
+
+### Onde está no nosso código
+
+- `party/physics/collision.py`, no `_polygon_polygon`, com o `_least_overlap` (os eixos de um dos polígonos) e o `_project` (a sombra). Explicação linha a linha em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
+
+```python
+    on_a = _least_overlap(a, a_polygon, a_cos, a_sin, b, b_polygon, b_cos, b_sin)
+    if on_a is None:
+        return None
+    on_b = _least_overlap(b, b_polygon, b_cos, b_sin, a, a_polygon, a_cos, a_sin)
+    if on_b is None:
+        return None
+    normal_x, normal_y, depth = on_a if on_a[2] <= on_b[2] else on_b
+```
+
+- Primeiro os eixos de `a`, depois os de `b`. Mal um eixo separe as sombras, a resposta é "não se tocam".
+- Se nenhum separa, fica o eixo de menor sobreposição, e o sentido acerta-se pelas sombras, para a normal apontar de `a` para `b`.
+
+No hóquei, o SAT corre entre os tacos e as paredes, que são todos retângulos. Com as barras rodadas a meio da pista (tarefa dos obstáculos em JSON), passa a correr também entre os tacos e as barras.
+
+### Porquê assim, e o que ficou de fora
+
+- **SAT e não GJK no hóquei.** O GJK (p.16) calcula distâncias entre convexos e fica para a petanca, para se comparar com o SAT com medições (`design.md`).
+- **Só convexos.** Com côncavos, o SAT dá respostas erradas; o `Polygon` recusa-os, e o L decompõe-se em dois retângulos (pp.10–12).
+- **O eixo rodado para o polígono**, e não os cantos para o mundo: uma rotação por eixo, sem listas novas.
+- **Sentido da normal pelas sombras**, e não pelas posições dos corpos, para servir peças cuja origem não está dentro delas, como as partes do L.
+
+### O que dizer na defesa
+
+- "O SAT diz que dois convexos não se tocam se houver um eixo em que as projeções não se sobrepõem. Para polígonos, basta testar as normais das arestas dos dois (P6 pp.13–15)."
+- "Se nenhum eixo os separa, usamos o de menor sobreposição como normal e essa sobreposição como profundidade, o que já não vem dos slides."
+- "O SAT só serve para convexos; por isso o `Polygon` recusa côncavos e o L entra como dois retângulos."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque é que basta testar as normais das arestas?** Para dois polígonos convexos, se houver um eixo separador, uma das normais das arestas também separa (P6 p.15).
+2. **Como sabem que funciona com peças rodadas?** Há um teste em que as caixas à volta das duas peças se sobrepõem, mas uma folga na diagonal as separa, e o SAT encontra essa folga no eixo da peça rodada.
+3. **Porque é que a normal tem de apontar de `a` para `b`?** Porque o impulso empurra `a` para um lado e `b` para o outro ao longo dela. Ao contrário, os corpos colavam-se em vez de se afastarem.
+4. **Qual é a diferença para o GJK?** O SAT diz se se sobrepõem e quanto; o GJK calcula a distância entre dois convexos e os pontos mais próximos (P6 p.16). Comparam-se na petanca.

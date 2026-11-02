@@ -208,6 +208,16 @@ class CollisionTest(unittest.TestCase):
             with self.subTest(gap=gap):
                 self.assertEqual(len(_world(_ball(0.0), _ball(gap)).step(STEP)), 0)
 
+    def test_a_ball_bounces_off_a_static_polygon_wall(self) -> None:
+        ball = _ball(0.95, vx=10.0)
+        wall = Body(Polygon(((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))), 3.0, 0.0, is_static=True)
+        contacts = _world(ball, wall).step(STEP)
+        self.assertEqual(len(contacts), 1)
+        self.assertAlmostEqual(contacts[0].normal_x, 1.0)
+        self.assertAlmostEqual(ball.vx, -10.0)
+        self.assertAlmostEqual(ball.x, 2.0 - RADIUS)
+        self.assertEqual((wall.x, wall.y), (3.0, 0.0))
+
     def test_static_bodies_never_collide_with_each_other(self) -> None:
         contacts = _world(_ball(0.0, is_static=True), _ball(1.0, is_static=True)).step(STEP)
         self.assertEqual(len(contacts), 0)

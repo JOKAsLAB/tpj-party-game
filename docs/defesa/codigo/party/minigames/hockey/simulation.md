@@ -1,6 +1,8 @@
 # `party/minigames/hockey/simulation.py`
 
-As regras do hóquei por cima da física: é o que o game loop corre em cada tick. Por agora é a versão mínima que o loop precisava para correr: os tacos andam e rodam conforme as intenções e não saem da sua metade, e o disco espera ao centro. Os choques (narrow phase, SAT, deteção contínua), os golos e o marcador entram nas tarefas da física e do hóquei. Quando entrar o `Minigame` com Subclass Sandbox, esta classe passa a ser uma subclasse dele.
+**Em resumo:** este ficheiro é o hóquei propriamente dito. Monta a pista (o disco, os dois tacos e as quatro paredes) e, em cada tick, faz os tacos obedecer aos jogadores, deixa a física mover tudo e anota se o disco bateu num taco ou numa parede. Os golos e o marcador ainda não existem: são a tarefa das regras do hóquei.
+
+As regras do hóquei por cima da física: é o que o game loop corre em cada tick. Os tacos andam e rodam conforme as intenções e não saem da sua metade; o disco desliza no gelo e ressalta nos tacos e nas paredes (narrow phase e SAT, ADR 0013). A deteção contínua, os golos e o marcador entram nas tarefas seguintes. Quando entrar o `Minigame` com Subclass Sandbox, esta classe passa a ser uma subclasse dele.
 
 ## O código, bloco a bloco
 
@@ -17,6 +19,11 @@ PADDLE_SPEED: float = 400.0  # world units per second at full stick
 PADDLE_TURN_SPEED: float = math.pi  # radians per second at full turn: half a turn
 PADDLE_START_INSET: float = 100.0  # distance from each paddle's back wall at the start
 PLAYERS: int = 2
+PUCK_MASS: float = 1.0
+PADDLE_MASS: float = 10.0  # much heavier than the puck: the puck bounces off it as off a moving wall
+PUCK_RESTITUTION: float = 0.9  # a hit keeps 90% of the closing speed; walls and paddles keep it all
+PUCK_FRICTION: float = 20.0  # world units per second per second: ice, so a hard hit slides for long
+WALL_THICKNESS: float = 100.0  # far more than the puck moves in a tick, so it cannot pass through
 ```
 
 - Sem números mágicos (regra do `CLAUDE.md`): todas as medidas e velocidades têm nome e estão no topo, num só sítio para afinar. As velocidades estão aqui e não nos comandos, como decidiu o ADR 0008: o comando diz "tudo para a direita" (eixo 1) e o minijogo decide quanto isso vale.
@@ -24,21 +31,58 @@ PLAYERS: int = 2
 - A arena divide-se ao meio: a metade esquerda é do primeiro jogador e a direita do segundo, como no hóquei de mesa.
 - `PADDLE_REACH` é a distância do centro do taco a um canto: metade da diagonal do retângulo, pelo teorema de Pitágoras (`math.hypot`). Seja qual for o ângulo, nenhum ponto do taco fica mais longe do centro do que isto. É a margem que o taco guarda das bordas.
 - `PADDLE_TURN_SPEED` é π radianos por segundo: com o eixo de rodar no máximo, o taco dá meia volta num segundo.
+- **Massas.** O taco pesa 10 vezes o disco. No impulso (`world.md`), o mais leve muda mais de velocidade, por isso o disco ressalta no taco quase como numa parede que se mexe, e o taco quase não se desvia. Um taco a 400 manda o disco a (1 + 0,9) × 400 × 10/11 = 690,9 por segundo (medido).
+- **Restituição** 0,9: cada choque do disco guarda 90% da velocidade de aproximação. As paredes e os tacos ficam com o valor por omissão, 1, e num choque vale a menor das duas (ADR 0012), por isso manda a do disco.
+- **Atrito** 20: o disco perde 20 de velocidade por segundo. A 690, desliza mais de meio minuto antes de parar: é gelo.
+- **Paredes com 100 de espessura**: o disco anda no máximo 11,5 por tick, por isso não há tick em que salte uma parede. Atravessar coisas finas a alta velocidade (tunneling) é a tarefa da deteção contínua (P6 pp.17–18).
 
-### `PADDLE_SHAPE`: a forma do taco
+### `_rectangle` e `PADDLE_SHAPE`: a forma do taco
+
+**Problema:** o taco e as paredes são retângulos, e escrever os quatro cantos à mão em cada sítio repetia código.
 
 ```python
-_HALF_THICKNESS: float = PADDLE_THICKNESS / 2
-_HALF_LENGTH: float = PADDLE_LENGTH / 2
-PADDLE_SHAPE: Polygon = Polygon((  # a rectangle standing up, centred on the body; shared by both
-    (-_HALF_THICKNESS, -_HALF_LENGTH), (_HALF_THICKNESS, -_HALF_LENGTH),
-    (_HALF_THICKNESS, _HALF_LENGTH), (-_HALF_THICKNESS, _HALF_LENGTH),
-))
+def _rectangle(width: float, height: float) -> Polygon:
+    """A rectangle centred on its body."""
+    half_width, half_height = width / 2, height / 2
+    return Polygon((
+        (-half_width, -half_height), (half_width, -half_height),
+        (half_width, half_height), (-half_width, half_height),
+    ))
+
+
+PADDLE_SHAPE: Polygon = _rectangle(PADDLE_THICKNESS, PADDLE_LENGTH)  # standing up; shared by both
 ```
 
-- O taco é um retângulo em pé (16 de largura, 80 de altura), com o centro no centro do corpo. Os pontos estão em coordenadas do corpo: a rotação e a posição aplicam-se depois.
+- `_rectangle` faz um retângulo com o centro no centro do corpo. Os pontos estão em coordenadas do corpo: a rotação e a posição aplicam-se depois.
+- O taco é um retângulo em pé (16 de largura, 80 de altura).
 - O `Polygon` valida que a forma é convexa (ver `body.md`), porque o SAT só funciona com formas convexas (P6 pp.10, 13).
 - Há uma só forma, partilhada pelos dois tacos e pelo desenho. Como o `Polygon` é imutável, partilhá-la é seguro. É a ideia do Flyweight (P4 pp.8–11): o que é igual em vários objetos guarda-se uma vez. O Flyweight "a sério" do projeto é a grelha da Pinta (M3); aqui é só uma forma partilhada.
+
+### `_walls`: as paredes
+
+**Problema:** o disco tem de ressaltar nas bordas da pista, também nos cantos, com a mesma física dos tacos.
+
+```python
+def _walls() -> tuple[Body, ...]:
+    """Four static rectangles just outside the arena, overlapping at the corners. For now they
+    close the arena all round; the goals come with the hockey rules."""
+    half = WALL_THICKNESS / 2
+    across = _rectangle(ARENA_WIDTH + 2 * WALL_THICKNESS, WALL_THICKNESS)
+    along = _rectangle(WALL_THICKNESS, ARENA_HEIGHT + 2 * WALL_THICKNESS)
+    return (
+        Body(across, ARENA_WIDTH / 2, -half, is_static=True),
+        Body(across, ARENA_WIDTH / 2, ARENA_HEIGHT + half, is_static=True),
+        Body(along, -half, ARENA_HEIGHT / 2, is_static=True),
+        Body(along, ARENA_WIDTH + half, ARENA_HEIGHT / 2, is_static=True),
+    )
+```
+
+- Quatro retângulos estáticos, colados por fora às bordas da pista: em cima, em baixo, à esquerda e à direita. A face de dentro de cada um coincide com a borda (o centro está a meia espessura para fora).
+- São mais compridos do que a pista e sobrepõem-se nos cantos, para não haver frestas. Duas paredes sobrepostas não chocam, porque são estáticas (`world.md`).
+- `is_static=True`: não se mexem e têm massa inversa 0. O disco ressalta nelas com o mesmo impulso com que ressalta nos tacos, sem código à parte.
+- Duas formas partilhadas (`across` para cima e baixo, `along` para os lados), como a do taco.
+- Por agora a pista está fechada. As balizas serão aberturas nas paredes da esquerda e da direita, na tarefa das regras do hóquei.
+- A alternativa era prender o disco à pista com um `min(max(...))`, como o `confine` do taco. Ficou de lado porque o disco não teria um choque a sério (sem normal, sem restituição, sem evento) e os cantos ficavam mal tratados (ADR 0013).
 
 ### `Paddle`: o Update Method ao nível dos objetos
 
@@ -50,7 +94,7 @@ class Paddle:
     __slots__ = ("body", "_min_x", "_max_x", "_min_y", "_max_y")
 
     def __init__(self, x: float, min_x: float, max_x: float) -> None:
-        self.body: Body = Body(PADDLE_SHAPE, x, ARENA_HEIGHT / 2)
+        self.body: Body = Body(PADDLE_SHAPE, x, ARENA_HEIGHT / 2, mass=PADDLE_MASS)
         self._min_x: float = min_x + PADDLE_REACH
         self._max_x: float = max_x - PADDLE_REACH
         self._min_y: float = PADDLE_REACH
@@ -59,6 +103,7 @@ class Paddle:
 
 - Cada taco tem um corpo da física e os limites onde o seu centro pode estar. Quem o cria diz em que metade está (`min_x`, `max_x`). Os limites já descontam a margem `PADDLE_REACH`, por isso não se recalculam a cada tick.
 - O taco tem um corpo, não é um corpo: composição, não herança. A física continua a mexer em `Body`s e não sabe o que é um taco.
+- O corpo do taco não é estático: tem massa (`PADDLE_MASS`) e velocidade, porque o impulso do choque precisa da velocidade do taco para saber com que força bate no disco. Um choque desvia-o um pouco, mas o `update` do tick seguinte volta a pôr a velocidade que o jogador pede.
 
 ### `update`: da intenção ao movimento
 
@@ -95,9 +140,9 @@ class Paddle:
 ```
 
 - Corre depois da física: se o passo levou o taco para lá do limite, volta ao limite. O `min(max(…))` prende um valor a um intervalo ("clamp").
-- Encostado a uma borda, o taco fica com velocidade 0 nesse eixo. Isto conta para a física dos choques: quando houver impulsos, um taco encostado à parede não pode "empurrar" o disco com uma velocidade que não tem.
+- Encostado a uma borda, o taco fica com velocidade 0 nesse eixo. Isto conta para a física dos choques: um taco encostado à parede não pode "empurrar" o disco com uma velocidade que não tem.
 - Porque prender depois do passo e não limitar a velocidade antes? Porque prender a posição é exato: o taco fica no limite, sem erro de arredondamento. Limitar a velocidade para "chegar mesmo ao limite" deixava o taco 0,0000001 para lá dele.
-- É uma regra do jogo, não uma colisão: a linha do meio não é uma parede física, e o disco atravessa-a.
+- É uma regra do jogo, não uma colisão: a linha do meio não é uma parede física, e o disco atravessa-a. As paredes da pista também não seguram o taco: o `PADDLE_REACH` mantém-no longe delas.
 
 ### `snapshot`
 
@@ -113,15 +158,19 @@ class Paddle:
 
 ```python
 class HockeySimulation:
-    """The hockey minigame as the game loop sees it (`Simulation[HockeyState]`). For now the
-    paddles move and the puck waits in the centre; collisions come with the physics task."""
+    """The hockey minigame as the game loop sees it (`Simulation[HockeyState]`). The paddles move,
+    and the puck slides and bounces off them and off the walls; goals and score come with the
+    hockey rules."""
 
     __slots__ = ("_world", "_puck", "_paddles", "_score")
 
     def __init__(self) -> None:
         half = ARENA_WIDTH / 2
         self._world: PhysicsWorld = PhysicsWorld()
-        self._puck: Body = Body(Circle(PUCK_RADIUS), half, ARENA_HEIGHT / 2)
+        self._puck: Body = Body(
+            Circle(PUCK_RADIUS), half, ARENA_HEIGHT / 2,
+            mass=PUCK_MASS, restitution=PUCK_RESTITUTION, friction=PUCK_FRICTION,
+        )
         self._paddles: tuple[Paddle, Paddle] = (
             Paddle(PADDLE_START_INSET, 0.0, half),
             Paddle(ARENA_WIDTH - PADDLE_START_INSET, half, ARENA_WIDTH),
@@ -130,11 +179,15 @@ class HockeySimulation:
         self._world.add(self._puck)
         for paddle in self._paddles:
             self._world.add(paddle.body)
+        for wall in _walls():
+            self._world.add(wall)
 ```
 
 - Cumpre o contrato `Simulation[HockeyState]` do `loop.py` sem herdar dele: tem `initial_state` e `update` com os tipos certos, e o pyright confirma-o quando os testes o passam ao `GameLoop`.
-- O disco começa ao centro. O primeiro taco começa a 100 da parede esquerda, na metade esquerda; o segundo a 100 da direita, na metade direita.
+- O disco começa parado ao centro, com a sua massa, restituição e atrito. O primeiro taco começa a 100 da parede esquerda, na metade esquerda; o segundo a 100 da direita, na metade direita.
+- As paredes entram no mundo como qualquer outro corpo. A simulação não as guarda: só a física precisa delas.
 - O marcador é um tuplo: imutável, e o mesmo objeto vai para todos os estados até alguém marcar.
+- Com o taco direito, o disco ao centro só se alcança com o taco rodado na horizontal: em pé, a margem da metade (`PADDLE_REACH`) deixa-o a 21 do disco. O saque, quando entrar, resolve isto.
 
 ### `update`: um tick do hóquei
 
@@ -144,15 +197,37 @@ class HockeySimulation:
             raise ValueError(f"hockey takes {PLAYERS} intents, got {len(intents)}")
         for paddle, intent in zip(self._paddles, intents):
             paddle.update(intent, dt)
-        self._world.step(dt)
+        events = self._puck_hits(self._world.step(dt))
         for paddle in self._paddles:
             paddle.confine()
-        return self._snapshot(tick, HockeyEvent(0))
+        return self._snapshot(tick, events)
 ```
 
-- A ordem de um tick: (1) cada taco transforma a intenção em velocidade (Update Method); (2) a física move tudo com o `dt` fixo; (3) aplica-se a regra da metade; (4) tira-se a fotografia.
+- A ordem de um tick: (1) cada taco transforma a intenção em velocidade (Update Method); (2) a física move tudo com o `dt` fixo e resolve os choques; (3) lê-se o que o disco tocou; (4) aplica-se a regra da metade; (5) tira-se a fotografia.
 - O hóquei é para dois. Com outro número de intenções, o `zip` cortava em silêncio a mais curta e um taco ficava sem jogador; por isso é erro, e diz-se.
-- Ainda não há eventos (`HockeyEvent(0)`): o golo e os choques chegam com a física.
+
+### `_puck_hits`: o que o disco tocou
+
+**Problema:** o som e, mais tarde, a IA precisam de saber se o disco bateu num taco ou numa parede neste tick; a física só dá uma lista de pares de corpos.
+
+```python
+    def _puck_hits(self, contacts: Sequence[Contact]) -> HockeyEvent:
+        """What the puck hit this tick, from the physics contacts: the only static bodies are
+        walls, and the only other moving bodies are paddles."""
+        events = HockeyEvent(0)
+        puck = self._puck
+        for contact in contacts:
+            if contact.a is puck or contact.b is puck:
+                other = contact.b if contact.a is puck else contact.a
+                events |= HockeyEvent.PUCK_HIT_WALL if other.is_static else HockeyEvent.PUCK_HIT_PADDLE
+        return events
+```
+
+- Percorre os contactos do passo (`world.md`). Os que não envolvem o disco (um taco rodado a roçar uma parede) ignoram-se.
+- O `is` compara a identidade: é mesmo este corpo, e não outro com os mesmos valores (`body.md`, `eq=False`).
+- Na pista só há três tipos de corpo: o disco, os tacos (que se mexem) e as paredes (estáticas). Por isso o outro corpo de um contacto com o disco é uma parede se for estático, e um taco se não for.
+- Os eventos são bits (`HockeyEvent` é um `IntFlag`, `state.md`): o `|=` liga o bit sem apagar os outros, e dois choques no mesmo tick dão um só som de cada tipo ([bases: Enum, IntEnum e IntFlag](../../../../bases.md#enum-intenum-e-intflag)). É o evento que sai na transição, a ideia de Mealy (P5), que o som e a rede vão usar.
+- O `GOAL` continua por ligar: chega com as balizas.
 
 ### `initial_state` e `_snapshot`
 
@@ -183,16 +258,27 @@ class HockeySimulation:
 | Double Buffer | P4 p.23 | o mundo muda durante o tick; o `_snapshot` é a cópia imutável que se lê |
 | Game Loop (o passo fixo é fora dos slides, ver `loop.md`) | P4 p.24 | `update(tick, intents, dt)` com o `dt` do loop |
 | Primeira lei de Newton | P6 p.2 | velocidade constante entre comandos; a física move |
-| Formas convexas para o SAT | P6 pp.10, 13 | `PADDLE_SHAPE` é um `Polygon` convexo |
+| Formas convexas para o SAT | P6 pp.10, 13 | `PADDLE_SHAPE` e as paredes são `Polygon` convexos |
+| Narrow phase e SAT (em `collision.md`) | P6 pp.9, 13–15 | o disco ressalta nos tacos e nas paredes |
+| 2.ª lei de Newton, massas | P6 p.2 | `PADDLE_MASS` 10 vezes `PUCK_MASS` |
+| Mealy: o evento sai na transição | P5 | `_puck_hits` liga os bits do choque |
 | Flyweight (a ideia) | P4 pp.8–11 | uma só `PADDLE_SHAPE` para os dois tacos e o desenho |
 
-Fora dos slides: o clamp, o `math.remainder`, a margem pela metade da diagonal, Euler para o ângulo.
+Fora dos slides: o clamp, o `math.remainder`, a margem pela metade da diagonal, Euler para o ângulo, a restituição e o atrito do disco (ADR 0012).
+
+## O que dizer na defesa
+
+- "O hóquei monta os corpos e deixa a física trabalhar: os tacos mudam a velocidade (Update Method), a física move e resolve os choques, e o hóquei só lê os contactos para os eventos."
+- "As paredes são retângulos estáticos, com massa inversa 0, por isso o disco ressalta nelas com o mesmo impulso dos tacos. O taco pesa 10 vezes o disco, e o disco sai a 691 por segundo de um taco a 400."
+- "Os choques viram bits de evento no estado do tick, para o som e a rede; é a saída na transição, de Mealy."
 
 ## Perguntas que o docente pode fazer
 
 1. **Onde está o Update Method?** Em dois níveis: o loop chama o `update` do minijogo uma vez por tick, e o minijogo chama o `update` de cada taco. Nenhum dos dois sabe o que o outro faz por dentro.
-2. **Porque é que o taco muda a velocidade e não a posição?** Para a física ser a única a mover corpos. Quando entrarem os choques, a física precisa da velocidade do taco para calcular o impulso no disco.
+2. **Porque é que o taco muda a velocidade e não a posição?** Para a física ser a única a mover corpos, e porque o impulso precisa da velocidade do taco para saber com que força bate no disco.
 3. **Como é que o taco não sai da metade, se roda?** O centro guarda uma margem igual à distância do centro ao canto, a maior que um ponto do retângulo pode ter em qualquer ângulo.
 4. **Porque é que o ângulo fica em [-π, π]?** Para não crescer sem fim. Pela rede o ângulo vai em `float32`, que perde precisão em números grandes.
 5. **Porque é que o taco encostado à borda fica com velocidade 0?** Porque não se está a mexer. Com a velocidade do comando, um taco parado contra a parede daria ao disco um impulso que não existe.
-6. **Isto já é o hóquei?** Não: é o mínimo para o game loop ter o que correr. Faltam os choques, os golos e a IA, que são tarefas seguintes do M1.
+6. **Isto já é o hóquei?** Quase: o disco já ressalta nos tacos e nas paredes. Faltam as balizas, os golos, o marcador e a IA com FSM, que são tarefas seguintes do M1.
+7. **Porque é que as paredes têm 100 de espessura?** Para o disco, que anda no máximo 11,5 por tick, nunca saltar uma parede de um tick para o outro. Para coisas finas, como as barras, entra a deteção contínua.
+8. **Como sabe o hóquei se o disco bateu num taco ou numa parede?** Pelos contactos que a física devolve: se o outro corpo é estático, é uma parede; senão, é um taco.

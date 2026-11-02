@@ -1,6 +1,8 @@
 # `tests/test_hockey_simulation.py`
 
-Os testes de `party/minigames/hockey/simulation.py`: posição inicial, velocidade, regra da metade, rotação, número de intenções e um segundo de jogo dentro do `GameLoop`. Correm sem pygame.
+**Em resumo:** estes testes jogam o hóquei sem janela: dão ordens aos tacos e verificam onde as peças vão parar. Confirmam que os tacos andam à velocidade certa e não saem da sua metade, que um taco bate no disco e que o disco ressalta nas paredes sem sair da pista.
+
+Os testes de `party/minigames/hockey/simulation.py`: posição inicial, velocidade, regra da metade, rotação, choques do disco, número de intenções e um segundo de jogo dentro do `GameLoop`. Correm sem pygame.
 
 ## O código, bloco a bloco
 
@@ -10,6 +12,9 @@ Os testes de `party/minigames/hockey/simulation.py`: posição inicial, velocida
 DT: float = 1 / TICK_RATE
 QUARTER_SECOND_TICKS: int = TICK_RATE // 4
 LONG_PUSH_TICKS: int = TICK_RATE * 5  # far longer than crossing the arena takes
+TURN_ACROSS_TICKS: int = round(math.pi / 2 / PADDLE_TURN_SPEED * TICK_RATE)  # a quarter turn
+PUSH_TICKS: int = TICK_RATE  # a second: the paddle reaches the middle in well under that
+EDGE_TOLERANCE: float = 1e-6  # world units; rounding after the overlap is undone
 
 
 def _run(
@@ -22,6 +27,17 @@ def _run(
     return state
 
 
+def _hit_the_puck(test: unittest.TestCase, simulation: HockeySimulation) -> tuple[int, HockeyState]:
+    """Turn the left paddle a quarter turn, so it lies across, then push it at the puck, which it
+    can only reach lying across. Returns the tick of the first hit and the state it made."""
+    turn, push, idle = PlayerIntent(turn=1.0), PlayerIntent(move_x=1.0), PlayerIntent()
+    for tick in range(1, TURN_ACROSS_TICKS + PUSH_TICKS + 1):
+        state = simulation.update(tick, (turn if tick <= TURN_ACROSS_TICKS else push, idle), DT)
+        if HockeyEvent.PUCK_HIT_PADDLE in state.events:
+            return tick, state
+    test.fail("the paddle never reached the puck")
+
+
 class IdleController:
     def poll(self, tick: int, state: HockeyState) -> list[Command]:
         return []
@@ -29,6 +45,8 @@ class IdleController:
 
 - `_run` faz o papel do loop, sem acumulador: corre N ticks com as mesmas intenções e devolve o último estado. Os testes da simulação não dependem do loop.
 - 15 ticks são um quarto de segundo; 300 ticks (5 s) chegam para qualquer taco atravessar a arena e ficar encostado.
+- `TURN_ACROSS_TICKS` é o número de ticks de um quarto de volta com o eixo de rodar no máximo: (π/2) ÷ π × 60 = 30. `PUSH_TICKS` é um segundo, bem mais do que o taco leva até ao meio. `EDGE_TOLERANCE` é a folga para os arredondamentos quando se verifica que o disco está dentro da pista.
+- `_hit_the_puck` roda o taco esquerdo um quarto de volta, para ficar deitado, e empurra-o para a direita até bater no disco. Deitado é a única maneira de chegar ao disco ao centro: em pé, a margem da metade deixa-o a 21 dele (`simulation.md`). Devolve o tick do primeiro choque e o estado desse tick; se o choque nunca acontecer, o teste falha com uma mensagem clara (`test.fail`).
 - O `IdleController` serve para o último teste, que corre a simulação dentro do `GameLoop` verdadeiro.
 
 ### Arranque e velocidade
@@ -102,6 +120,33 @@ class IdleController:
 - Um quarto de segundo a rodar no máximo dá um quarto da velocidade de rotação (π/4, 45°).
 - 5 s a rodar dão duas voltas e meia, mas o ângulo continua em [-π, π]: o `math.remainder` não o deixa crescer.
 
+### Os choques do disco
+
+**Problema:** confirmar, no jogo inteiro e não só na física, que o taco bate no disco e que as paredes o seguram, com os eventos certos.
+
+```python
+    def test_a_paddle_turned_across_hits_the_puck_away(self) -> None:
+        _, state = _hit_the_puck(self, HockeySimulation())
+        self.assertGreater(state.puck.vx, 0.0)
+
+    def test_the_puck_bounces_off_the_walls_and_stays_in_the_arena(self) -> None:
+        simulation = HockeySimulation()
+        hit_tick, _ = _hit_the_puck(self, simulation)
+        intents = (PlayerIntent(), PlayerIntent(move_y=1.0))  # the right paddle steps out of the way
+        events = HockeyEvent(0)
+        for tick in range(hit_tick + 1, hit_tick + LONG_PUSH_TICKS):
+            state = simulation.update(tick, intents, DT)
+            events |= state.events
+            puck = state.puck
+            self.assertTrue(PUCK_RADIUS - EDGE_TOLERANCE <= puck.x <= ARENA_WIDTH - PUCK_RADIUS + EDGE_TOLERANCE)
+            self.assertTrue(PUCK_RADIUS - EDGE_TOLERANCE <= puck.y <= ARENA_HEIGHT - PUCK_RADIUS + EDGE_TOLERANCE)
+        self.assertIn(HockeyEvent.PUCK_HIT_WALL, events)
+```
+
+- **O taco bate:** no tick do choque há o evento `PUCK_HIT_PADDLE`, e o disco já vai para a direita. Medido à parte: sai a 690,9 por segundo, o valor da fórmula do impulso.
+- **As paredes seguram:** depois do choque, joga-se 5 s. Em todos os ticks, o centro do disco fica a pelo menos um raio das bordas, e algures há o evento `PUCK_HIT_WALL`.
+- O taco da direita sai do caminho (`move_y=1.0`). **A primeira versão do teste não fazia isto e falhava**: o disco andava em linha reta entre os dois tacos, ambos à altura do centro, e nunca chegava a uma parede. A física estava certa; o teste é que não provocava o que queria verificar.
+
 ### Erros e integração
 
 ```python
@@ -119,8 +164,14 @@ class IdleController:
 - Uma só intenção para um jogo de dois dá `ValueError`, em vez de um taco ficar sem jogador.
 - O último teste junta as peças: a simulação verdadeira dentro do `GameLoop` verdadeiro. Um segundo de frames a 60 Hz dá 60 ticks. É também aqui que o pyright verifica que o `HockeySimulation` cumpre o contrato `Simulation[HockeyState]`.
 
+## O que dizer na defesa
+
+- "A simulação do hóquei testa-se sem janela: dão-se intenções e lê-se o estado. Os choques testam-se jogando: roda-se o taco, bate-se no disco e verifica-se o evento e a velocidade."
+- "Durante 5 s de jogo, em todos os ticks, o disco fica dentro da pista: as paredes funcionam com o mesmo impulso dos tacos."
+
 ## Perguntas que o docente pode fazer
 
 1. **Como é que testam a física do taco sem janela?** A simulação é Python puro: dá-se-lhe intenções e lê-se o estado. Não há pygame em nenhum destes testes.
 2. **Porque é que umas comparações são exatas e outras aproximadas?** As posições no limite são exatas porque o `confine` escreve o valor do limite. As que resultam de somar velocidades em vários ticks acumulam arredondamento, e comparam-se com tolerância.
-3. **Que erro tiveram nestes testes?** Um teste dependia de um efeito secundário do `initial_state()` e passava por acaso. Foi reescrito para comparar dois ticks seguidos.
+3. **Que erro tiveram nestes testes?** Um teste dependia de um efeito secundário do `initial_state()` e passava por acaso. Foi reescrito para comparar dois ticks seguidos. Outro, o das paredes, nunca chegava a uma parede, porque o disco fazia pingue-pongue entre os tacos; passou a tirar um taco do caminho.
+4. **Como testam os choques no jogo, se o disco começa parado?** Joga-se como um jogador: roda-se o taco, empurra-se contra o disco e espera-se pelo evento do choque.

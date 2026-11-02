@@ -4,9 +4,8 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from party.physics.body import Body, Circle
-
-SAME_CENTRE_NORMAL: tuple[float, float] = (1.0, 0.0)  # any unit vector will do when the centres meet
+from party.physics.body import Body
+from party.physics.collision import collide
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +61,7 @@ class PhysicsWorld:
 
     def _find_contacts(self) -> None:
         """Test every pair once: O(n²) (P6 p.4). Hockey and petanca have about ten bodies, so no
-        broad phase yet. Only circle pairs for now; circles against polygons come with SAT."""
+        broad phase yet; the narrow phase (`collide`) checks each pair."""
         contacts = self._contacts
         contacts.clear()
         bodies = self._bodies
@@ -73,10 +72,9 @@ class PhysicsWorld:
                 b = bodies[j]
                 if a.is_static and b.is_static:
                     continue
-                if isinstance(a.shape, Circle) and isinstance(b.shape, Circle):
-                    contact = _circle_contact(a, a.shape.radius, b, b.shape.radius)
-                    if contact is not None:
-                        contacts.append(contact)
+                hit = collide(a, b)
+                if hit is not None:
+                    contacts.append(Contact(a, b, *hit))
 
 
 def _apply_friction(body: Body, dt: float) -> None:
@@ -90,23 +88,6 @@ def _apply_friction(body: Body, dt: float) -> None:
     scale = max(speed - body.friction * dt, 0.0) / speed
     body.vx *= scale
     body.vy *= scale
-
-
-def _circle_contact(a: Body, a_radius: float, b: Body, b_radius: float) -> Contact | None:
-    """Narrow phase for two circles (P6 p.9): they overlap when their centres are closer than
-    the sum of the radii. Squared distances first, so pairs far apart need no square root."""
-    dx = b.x - a.x
-    dy = b.y - a.y
-    reach = a_radius + b_radius
-    distance_squared = dx * dx + dy * dy
-    if distance_squared >= reach * reach:
-        return None
-    distance = math.sqrt(distance_squared)
-    if distance == 0.0:
-        normal_x, normal_y = SAME_CENTRE_NORMAL
-    else:
-        normal_x, normal_y = dx / distance, dy / distance
-    return Contact(a, b, normal_x, normal_y, reach - distance)
 
 
 def _resolve(contact: Contact) -> None:

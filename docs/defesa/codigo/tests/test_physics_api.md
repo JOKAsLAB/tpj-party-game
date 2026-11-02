@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes são pequenos programas que confirmam, sozinhos, que a física faz o que deve: que as formas erradas são recusadas, que os corpos não aceitam valores absurdos, que o atrito trava como deve e que as bolas ressaltam como na vida real. Correm em milésimos de segundo e sem janela, por isso correm antes de cada PR.
 
-Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 25 testes: `ShapeTest` valida as formas, `BodyTest` os corpos, `WorldTest` o mundo, `FrictionTest` o atrito e `CollisionTest` os choques.
+Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 26 testes: `ShapeTest` valida as formas, `BodyTest` os corpos, `WorldTest` o mundo, `FrictionTest` o atrito e `CollisionTest` os choques.
 
 ## O código, bloco a bloco
 
@@ -277,6 +277,16 @@ class FrictionTest(unittest.TestCase):
             with self.subTest(gap=gap):
                 self.assertEqual(len(_world(_ball(0.0), _ball(gap)).step(STEP)), 0)
 
+    def test_a_ball_bounces_off_a_static_polygon_wall(self) -> None:
+        ball = _ball(0.95, vx=10.0)
+        wall = Body(Polygon(((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))), 3.0, 0.0, is_static=True)
+        contacts = _world(ball, wall).step(STEP)
+        self.assertEqual(len(contacts), 1)
+        self.assertAlmostEqual(contacts[0].normal_x, 1.0)
+        self.assertAlmostEqual(ball.vx, -10.0)
+        self.assertAlmostEqual(ball.x, 2.0 - RADIUS)
+        self.assertEqual((wall.x, wall.y), (3.0, 0.0))
+
     def test_static_bodies_never_collide_with_each_other(self) -> None:
         contacts = _world(_ball(0.0, is_static=True), _ball(1.0, is_static=True)).step(STEP)
         self.assertEqual(len(contacts), 0)
@@ -285,6 +295,7 @@ class FrictionTest(unittest.TestCase):
 - **O contacto devolvido**: `b` está em (0,6; 0,8), a distância 1 de `a`. A normal é esse vetor, que já tem comprimento 1, e a sobreposição é 2 − 1 = 1. Verifica a convenção do `Contact`: a normal vai de `a` para `b`. O hóquei vai usar estes contactos para os sons e os eventos.
 - **Mesmo sítio**: dois centros iguais não têm direção entre eles; o código usa `SAME_CENTRE_NORMAL` e separa-os. Sem isso, dividia por zero e as posições ficavam NaN. `math.dist` é a distância entre dois pontos.
 - **Encostadas ou longe**: à distância exata da soma dos raios, ou mais, não há choque.
+- **Parede polígono** (tarefa do SAT): uma bola contra um quadrado estático com a face esquerda em x = 2. O mundo usa a narrow phase de `collision.py`, e o resultado é o de qualquer parede: a bola ressalta com a mesma rapidez, fica só encostada (centro a um raio da face) e a parede não se mexe. Os casos do círculo contra polígono testam-se um a um em `test_physics_collision.md`; aqui confirma-se que o mundo os usa.
 - **Estáticos**: duas paredes sobrepostas não geram contactos.
 
 ## O que não se testou, e porquê
