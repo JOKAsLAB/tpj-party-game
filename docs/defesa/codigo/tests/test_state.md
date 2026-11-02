@@ -1,6 +1,6 @@
 # `tests/test_state.py`
 
-Os testes do formato do estado, com o hóquei como exemplo (`party/core/state.py` e `party/minigames/hockey/state.py`). Comando: `python -m unittest tests.test_state`, na raiz e com o `.venv` ativo. São 10 testes.
+Os testes do formato do estado, com o hóquei como exemplo (`party/core/state.py` e `party/minigames/hockey/state.py`). Comando: `python -m unittest tests.test_state`, na raiz e com o `.venv` ativo. São 11 testes.
 
 ## O código, bloco a bloco
 
@@ -12,20 +12,23 @@ import struct
 import unittest
 
 from party.minigames.hockey.state import (
+    POWERUP_KIND_MAX,
     SCORE_MAX,
     HockeyEvent,
     HockeyState,
     PaddleState,
+    PowerUpState,
     PuckState,
 )
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
-HOCKEY_STATE_BYTES: int = 49  # 7 of header and 42 of body; changing the format changes this
+HOCKEY_STATE_BYTES: int = 58  # 7 of header and 51 of body; changing the format changes this
 PUCK_X_OFFSET: int = 7  # first float after the header
 
 
 def _state(
-    events: HockeyEvent = HockeyEvent(0), puck_x: float = 400.0, score: tuple[int, int] = (3, 4)
+    events: HockeyEvent = HockeyEvent(0), puck_x: float = 400.0, score: tuple[int, int] = (3, 4),
+    powerup_kind: int = 2,
 ) -> HockeyState:
     """Every number different, so that two swapped fields give a different state."""
     return HockeyState(
@@ -34,10 +37,12 @@ def _state(
         puck=PuckState(puck_x, 300.25, -12.5, 6.0),
         paddles=(PaddleState(100.0, 250.5, 0.5), PaddleState(700.0, 350.75, -1.5)),
         score=score,
+        powerup=PowerUpState(powerup_kind, 200.5, 150.25),
     )
 ```
 
 - `MAX_UDP_PAYLOAD`: o maior datagrama UDP que não se fragmenta numa rede Ethernet. Os 1500 bytes do MTU (P8 p.7), menos 20 do cabeçalho IP (p.6) e 8 do UDP (p.12). Fica no teste porque só o teste o usa; a rede (M2) terá a sua.
+- O estado de exemplo tem também um power-up (tipo 2, em (200,5; 150,25)), para o teste de ida e volta apanhar um engano na ordem dos seus campos.
 - `HOCKEY_STATE_BYTES` fixa o tamanho do formato. Se alguém mudar o `BODY`, o teste falha e obriga a decidir de propósito (e a atualizar os números da defesa).
 - `PUCK_X_OFFSET`: o `x` do disco começa no byte 7, logo a seguir ao cabeçalho. Serve para estragar esse número de propósito.
 - `_state` faz um estado de exemplo com todos os números diferentes, para uma troca de campos se notar. Na primeira versão os dois tacos tinham `y = 300`, e trocar o `left.y` com o `right.y` passava despercebido. Os valores são exatos em `float32` (250.5, -12.5…), para a comparação poder ser exata. Os parâmetros deixam cada teste mudar só o que lhe interessa.
@@ -46,7 +51,7 @@ def _state(
 
 ```python
     def test_survives_pack_and_unpack(self) -> None:
-        state = _state(HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_WALL)
+        state = _state(HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_WALL | HockeyEvent.POWERUP_TAKEN)
         self.assertEqual(HockeyState.unpack(state.pack()), state)
 
     def test_floats_keep_float32_precision(self) -> None:
@@ -80,7 +85,7 @@ def _state(
         self.assertLess(len(packed), MAX_UDP_PAYLOAD)
 ```
 
-- O tamanho tem de ser o conhecido (49 bytes), tanto o real como o anunciado, e caber num datagrama sem fragmentar. Quando os power-ups entrarem no estado, este teste obriga a atualizar o número e avisa se o formato crescer demais.
+- O tamanho tem de ser o conhecido (58 bytes), tanto o real como o anunciado, e caber num datagrama sem fragmentar. **Este teste falhou quando os power-ups entraram no estado** (58 em vez de 49), como devia: obrigou a atualizar o número, e com ele os da defesa (ADR 0018).
 
 ### Erros
 
@@ -109,6 +114,11 @@ def _state(
             with self.subTest(score=score), self.assertRaises(ValueError):
                 _state(score=score)
 
+    def test_power_up_kind_outside_one_byte_is_rejected(self) -> None:
+        for kind in (-1, POWERUP_KIND_MAX + 1):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                _state(powerup_kind=kind)
+
     def test_unknown_event_bit_is_rejected(self) -> None:
         unknown = HockeyEvent(HockeyState.EVENT_BITS + 1)  # IntFlag keeps bits it does not name
         with self.assertRaises(ValueError):
@@ -120,6 +130,7 @@ def _state(
                 self.assertTrue(HockeyState.EVENT_BITS & event)
 ```
 
+- **Tipo de power-up fora de um byte**: −1 e 256 dão erro ao criar o estado, no anfitrião, e não só ao empacotar.
 - **Tamanho errado**: um byte a menos e um a mais.
 - **Outro minijogo**: muda o primeiro byte (o id do minijogo) para 99. O `bytearray` é uma cópia dos bytes que se pode alterar.
 - **NaN e infinito**: o `struct.pack_into` escreve um `float32` estragado por cima do `x` do disco, como faria um pacote corrompido. Os três valores têm de dar `ValueError` ao chegar.

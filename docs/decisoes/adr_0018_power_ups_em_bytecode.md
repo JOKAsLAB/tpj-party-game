@@ -1,0 +1,11 @@
+# ADR 0018: power-ups como tipos em JSON, com o efeito em bytecode numa VM de pilha
+
+Data: 2026-11-02. Quem decidiu: @AntoniovonHafe, por confirmar pelo grupo no PR (muda o formato do `HockeyState` que vai pela rede).
+
+Contexto: a segunda metade da tarefa "Hóquei: obstáculos e power-ups em JSON (Type Object) e power-ups em bytecode" (P4 pp.27, 30–31). Os power-ups são o 4.º corte da lista do roadmap, por isso o desenho é o mais pequeno que mostra os dois padrões a funcionar.
+
+Opções do efeito: (a) uma função Python por power-up; (b) um programa em dados, corrido por uma VM de pilha (Bytecode); (c) uma linguagem de texto com parser. De onde e quando aparecem: (d) ao acaso; (e) por ordem fixa, de tempos a tempos.
+
+Decisão: (b) e (e). Cada tipo (`PowerUpType`, Type Object) tem cor e programa, em `powerups.json`. O programa escreve-se com nomes (`["PUCK_VX", ["PUSH", 1.5], "MUL", ...]`) e monta-se ao carregar em bytecode (números), contando a pilha: um programa que tire de uma pilha vazia ou deixe valores fica recusado logo. A VM tem 8 instruções: `PUSH`, `MUL`, três que leem (`PUCK_VX`, `PUCK_VY`, `HITTER`/`RIVAL`) e duas que mudam (`SET_PUCK_VELOCITY`, `SET_PADDLE_SPEED`), e só chega ao jogo por elas (`PowerUpTarget`). Há quatro: `boost` e `brake` (o disco ×1,5 e ×0,5), `quick` (o taco de quem bateu por último ×1,5 durante 5 s) e `freeze` (o do adversário ×0,25 durante 3 s). Aparece um de cada vez, 6 s depois de o anterior ser apanhado, nos sítios e com os tipos por ordem, e só se apanha depois de alguém bater no disco, porque o efeito precisa de um dono. A (a) era código, não dados; a (c) exigia um parser sem ganho de matéria. A (d) tornava os testes instáveis e obrigava a mandar o acaso pela rede.
+
+Consequências: o `HockeyState` ganha o power-up (um byte de tipo, 0 se não houver, e a posição) e o evento `POWERUP_TAKEN`: o estado passa de 49 para 58 bytes, 86 no datagrama. O campo tem valor por omissão, por isso os testes da frente A que constroem estados não mudam. A leitura dos JSON passa a um módulo partilhado (`hockey/data.py`). Medido: o tick passou de ~111 para ~117 µs, e a memória temporária de 648 para 664 bytes. O `boost` chega a pôr o disco a 1900 por segundo, e a deteção contínua aguenta-o.

@@ -1,6 +1,6 @@
 # `party/minigames/hockey/simulation.py`
 
-**Em resumo:** este ficheiro é o hóquei propriamente dito. Monta a pista (o disco, os dois tacos, as quatro paredes e os obstáculos do ficheiro `obstacles.json`) e, em cada tick, faz os tacos obedecer aos jogadores, deixa a física mover tudo e anota se o disco bateu num taco ou numa parede. Os golos e o marcador ainda não existem: são a tarefa das regras do hóquei.
+**Em resumo:** este ficheiro é o hóquei propriamente dito. Monta a pista (o disco, os dois tacos, as quatro paredes e os obstáculos do ficheiro `obstacles.json`), põe power-ups no gelo de tempos a tempos e, em cada tick, faz os tacos obedecer aos jogadores, deixa a física mover tudo e anota se o disco bateu num taco ou numa parede. Os golos e o marcador ainda não existem: são a tarefa das regras do hóquei.
 
 As regras do hóquei por cima da física: é o que o game loop corre em cada tick. Os tacos andam e rodam conforme as intenções e não saem da sua metade; o disco desliza no gelo e ressalta nos tacos, nas paredes e nos obstáculos (narrow phase e SAT, ADR 0013; peça em L, ADR 0014; obstáculos em JSON, ADR 0017). Um disco muito rápido não atravessa nada, graças à deteção contínua da física (ADR 0015). Os golos e o marcador entram nas tarefas seguintes. Quando entrar o `Minigame` com Subclass Sandbox, esta classe passa a ser uma subclasse dele.
 
@@ -24,6 +24,7 @@ PADDLE_MASS: float = 10.0  # much heavier than the puck: the puck bounces off it
 PUCK_RESTITUTION: float = 0.9  # a hit keeps 90% of the closing speed; walls and paddles keep it all
 PUCK_FRICTION: float = 20.0  # world units per second per second: ice, so a hard hit slides for long
 WALL_THICKNESS: float = 100.0  # far more than the puck moves in a tick, so it cannot pass through
+POWERUP_RADIUS: float = 14.0  # world units; the puck takes a power-up when their circles overlap
 ```
 
 - Sem números mágicos (regra do `CLAUDE.md`): todas as medidas e velocidades têm nome e estão no topo, num só sítio para afinar. As velocidades estão aqui e não nos comandos, como decidiu o ADR 0008: o comando diz "tudo para a direita" (eixo 1) e o minijogo decide quanto isso vale.
@@ -35,6 +36,7 @@ WALL_THICKNESS: float = 100.0  # far more than the puck moves in a tick, so it c
 - **Restituição** 0,9: cada choque do disco guarda 90% da velocidade de aproximação. As paredes e os tacos ficam com o valor por omissão, 1, e num choque vale a menor das duas (ADR 0012), por isso manda a do disco.
 - **Atrito** 20: o disco perde 20 de velocidade por segundo. A 690, desliza mais de meio minuto antes de parar: é gelo.
 - **Paredes com 100 de espessura**: o disco anda no máximo 11,5 por tick, por isso não há tick em que salte uma parede. Para coisas finas, como as barras do `obstacles.json`, há a deteção contínua da física (P6 pp.17–18, `world.md`), que para o disco no instante do choque.
+- `POWERUP_RADIUS` é o raio de um power-up no gelo. O disco apanha-o quando os dois círculos se sobrepõem: centros a menos de 12 + 14 = 26.
 - Os obstáculos (o L e as barras) já não estão aqui: vêm do `obstacles.json`, pelo `obstacles.py` (Type Object, P4 pp.30–31; `obstacles.md`).
 
 ### `_rectangle` e `PADDLE_SHAPE`: a forma do taco
@@ -100,7 +102,7 @@ class Paddle:
     """Update Method (P4 pp.25-26): every tick the simulation calls `update` on each paddle, which
     turns its player's intent into motion; the physics then moves the body."""
 
-    __slots__ = ("body", "_min_x", "_max_x", "_min_y", "_max_y")
+    __slots__ = ("body", "_min_x", "_max_x", "_min_y", "_max_y", "_speed_scale", "_boost_left")
 
     def __init__(self, x: float, min_x: float, max_x: float) -> None:
         self.body: Body = Body(PADDLE_SHAPE, x, ARENA_HEIGHT / 2, mass=PADDLE_MASS)
@@ -108,11 +110,29 @@ class Paddle:
         self._max_x: float = max_x - PADDLE_REACH
         self._min_y: float = PADDLE_REACH
         self._max_y: float = ARENA_HEIGHT - PADDLE_REACH
+        self._speed_scale: float = 1.0  # a power-up may change it for a while
+        self._boost_left: float = 0.0  # seconds
 ```
 
 - Cada taco tem um corpo da física e os limites onde o seu centro pode estar. Quem o cria diz em que metade está (`min_x`, `max_x`). Os limites já descontam a margem `PADDLE_REACH`, por isso não se recalculam a cada tick.
 - O taco tem um corpo, não é um corpo: composição, não herança. A física continua a mexer em `Body`s e não sabe o que é um taco.
+- `_speed_scale` multiplica a velocidade do taco; `_boost_left` é quanto tempo isso ainda dura. Normalmente, 1 e 0: velocidade normal.
 - O corpo do taco não é estático: tem massa (`PADDLE_MASS`) e velocidade, porque o impulso do choque precisa da velocidade do taco para saber com que força bate no disco. Um choque desvia-o um pouco, mas o `update` do tick seguinte volta a pôr a velocidade que o jogador pede.
+
+### `boost`: mais rápido ou mais lento, por um tempo
+
+**Problema:** os power-ups `quick` e `freeze` mudam a velocidade de um taco durante uns segundos, e o taco tem de voltar sozinho ao normal.
+
+```python
+    def boost(self, scale: float, seconds: float) -> None:
+        """Multiply the paddle's speed by `scale` for `seconds`; a power-up's program asks for it."""
+        if not (math.isfinite(scale) and scale >= 0 and math.isfinite(seconds) and seconds >= 0):
+            raise ValueError(f"a boost needs finite, non-negative scale and seconds, got {scale}, {seconds}")
+        self._speed_scale, self._boost_left = scale, seconds
+```
+
+- Guarda a escala e o tempo. Um segundo `boost` substitui o primeiro, em vez de se somar.
+- Uma escala negativa trocava as direções do taco, e infinito ou NaN estragavam a física; os valores vêm de um programa do JSON, por isso verificam-se.
 
 ### `update`: da intenção ao movimento
 
@@ -120,10 +140,15 @@ class Paddle:
     def update(self, intent: PlayerIntent, dt: float) -> None:
         body = self.body
         stick = math.hypot(intent.move_x, intent.move_y)
-        speed = PADDLE_SPEED / stick if stick > 1.0 else PADDLE_SPEED  # a diagonal is no faster
+        top_speed = PADDLE_SPEED * self._speed_scale
+        speed = top_speed / stick if stick > 1.0 else top_speed  # a diagonal is no faster
         body.vx = intent.move_x * speed
         body.vy = intent.move_y * speed
         body.angle = math.remainder(body.angle + intent.turn * PADDLE_TURN_SPEED * dt, math.tau)
+        if self._boost_left > 0.0:
+            self._boost_left -= dt
+            if self._boost_left <= 0.0:
+                self._speed_scale = 1.0
 ```
 
 - É o Update Method da P4 p.25: cada objeto simula um tick do seu comportamento. O taco lê a intenção do seu jogador e muda a velocidade do corpo. Quem muda a posição é a física, no `PhysicsWorld.step`, que corre a seguir.
@@ -132,6 +157,7 @@ class Paddle:
 - O `Move` aceita os dois eixos em [-1, 1] e deixa ao minijogo decidir a velocidade, por isso a correção é do `Paddle`, não do comando.
 - O `Body` não tem velocidade angular, por isso o ângulo muda aqui: ângulo += rodar × velocidade de rotação × dt. É o mesmo Euler que a física usa para a posição.
 - O `math.remainder(…, tau)` mantém o ângulo em [-π, π]. Sem isso, um jogador a rodar sempre para o mesmo lado fazia o ângulo crescer sem fim, e o `float32` em que o ângulo viaja pela rede (ADR 0008) perdia precisão com números grandes.
+- A velocidade máxima é a de sempre vezes a escala do `boost`. No fim, o tempo do `boost` desce `dt`; quando acaba, a escala volta a 1.
 - O `body = self.body` guarda o atributo numa variável local: em Python, ler uma variável local é mais barato do que ler um atributo, e o `update` corre 120 vezes por segundo (2 tacos × 60). O ganho é pequeno, e não foi medido à parte.
 
 ### `confine`: a regra da metade
@@ -168,12 +194,15 @@ class Paddle:
 ```python
 class HockeySimulation:
     """The hockey minigame as the game loop sees it (`Simulation[HockeyState]`). The paddles move,
-    and the puck slides and bounces off them, the walls and the L; goals and score come with the
-    hockey rules."""
+    and the puck slides and bounces off them, the walls and the obstacles from obstacles.json;
+    goals and score come with the hockey rules."""
 
-    __slots__ = ("_world", "_puck", "_paddles", "_score")
+    __slots__ = (
+        "_world", "_puck", "_paddles", "_score",
+        "_powerups", "_powerup", "_powerup_wait", "_next_spot", "_next_kind", "_hitter",
+    )
 
-    def __init__(self) -> None:
+    def __init__(self, powerups: PowerUpSchedule = POWERUPS) -> None:
         half = ARENA_WIDTH / 2
         self._world: PhysicsWorld = PhysicsWorld()
         self._puck: Body = Body(
@@ -185,6 +214,12 @@ class HockeySimulation:
             Paddle(ARENA_WIDTH - PADDLE_START_INSET, half, ARENA_WIDTH),
         )
         self._score: tuple[int, int] = (0, 0)
+        self._powerups: PowerUpSchedule = powerups
+        self._powerup: PowerUpState = NO_POWERUP_STATE
+        self._powerup_wait: float = powerups.every_seconds
+        self._next_spot: int = 0
+        self._next_kind: int = 0
+        self._hitter: int | None = None  # the seat whose paddle last hit the puck
         self._world.add(self._puck)
         for paddle in self._paddles:
             self._world.add(paddle.body)
@@ -204,6 +239,8 @@ class HockeySimulation:
 - Cada obstáculo dá um corpo com a forma e a restituição do seu tipo e com a posição e o ângulo que tem na pista: é aqui que o Type Object (`obstacles.md`) chega à física. As barras, com restituição 0,6, tiram velocidade ao disco; o L devolve-a toda.
 - A forma e o tipo partilham-se; o corpo faz-se em cada partida. Um `Body` é mutável, e um corpo partilhado entre partidas seria estado global, como um Singleton, que a regra do `CLAUDE.md` proíbe.
 - O marcador é um tuplo: imutável, e o mesmo objeto vai para todos os estados até alguém marcar.
+- `powerups` é o calendário dos power-ups (`powerups.md`). Por omissão, o do `powerups.json`; os testes passam um feito à mão, por exemplo com um só sítio no caminho do disco. O gelo começa vazio, e o primeiro power-up aparece ao fim de `every_seconds`. `_next_spot` e `_next_kind` dizem qual é o próximo sítio e o próximo tipo.
+- `_hitter` é o lugar (0 ou 1) do último taco que bateu no disco. Começa em `None`: ninguém bateu ainda.
 - Com o taco direito, o disco ao centro só se alcança com o taco rodado na horizontal: em pé, a margem da metade (`PADDLE_REACH`) deixa-o a 21 do disco. O saque, quando entrar, resolve isto.
 
 ### `update`: um tick do hóquei
@@ -217,10 +254,11 @@ class HockeySimulation:
         events = self._puck_hits(self._world.step(dt))
         for paddle in self._paddles:
             paddle.confine()
+        events |= self._update_powerup(dt)
         return self._snapshot(tick, events)
 ```
 
-- A ordem de um tick: (1) cada taco transforma a intenção em velocidade (Update Method); (2) a física move tudo com o `dt` fixo e resolve os choques; (3) lê-se o que o disco tocou; (4) aplica-se a regra da metade; (5) tira-se a fotografia.
+- A ordem de um tick: (1) cada taco transforma a intenção em velocidade (Update Method); (2) a física move tudo com o `dt` fixo e resolve os choques; (3) lê-se o que o disco tocou; (4) aplica-se a regra da metade; (5) os power-ups aparecem ou são apanhados; (6) tira-se a fotografia.
 - O hóquei é para dois. Com outro número de intenções, o `zip` cortava em silêncio a mais curta e um taco ficava sem jogador; por isso é erro, e diz-se.
 
 ### `_puck_hits`: o que o disco tocou
@@ -236,7 +274,13 @@ class HockeySimulation:
         for contact in contacts:
             if contact.a is puck or contact.b is puck:
                 other = contact.b if contact.a is puck else contact.a
-                events |= HockeyEvent.PUCK_HIT_WALL if other.is_static else HockeyEvent.PUCK_HIT_PADDLE
+                if other.is_static:
+                    events |= HockeyEvent.PUCK_HIT_WALL
+                    continue
+                events |= HockeyEvent.PUCK_HIT_PADDLE
+                for seat, paddle in enumerate(self._paddles):
+                    if other is paddle.body:
+                        self._hitter = seat
         return events
 ```
 
@@ -244,7 +288,49 @@ class HockeySimulation:
 - O `is` compara a identidade: é mesmo este corpo, e não outro com os mesmos valores (`body.md`, `eq=False`).
 - Na pista só há três tipos de corpo: o disco, os tacos (que se mexem) e os corpos estáticos (as paredes e os obstáculos). Por isso o outro corpo de um contacto com o disco é uma parede se for estático, e um taco se não for. Bater num obstáculo conta como bater numa parede: o som é o mesmo.
 - Os eventos são bits (`HockeyEvent` é um `IntFlag`, `state.md`): o `|=` liga o bit sem apagar os outros, e dois choques no mesmo tick dão um só som de cada tipo ([bases: Enum, IntEnum e IntFlag](../../../../bases.md#enum-intenum-e-intflag)). É o evento que sai na transição, a ideia de Mealy (P5), que o som e a rede vão usar.
+- Num choque com um taco, guarda-se de que lugar é esse taco (`_hitter`): é o dono do próximo power-up. O `enumerate` dá o lugar (0, 1) e o taco ao mesmo tempo.
 - O `GOAL` continua por ligar: chega com as balizas.
+
+### `_update_powerup`: aparecer e apanhar
+
+**Problema:** pôr um power-up no gelo de tempos a tempos, sempre da mesma maneira nos dois PCs, e correr o seu efeito quando o disco o apanha.
+
+```python
+    def _update_powerup(self, dt: float) -> HockeyEvent:
+        """One power-up at a time. It appears `every_seconds` after the last one was taken, at the
+        next spot and with the next kind, in turn, so both PCs and the tests see the same. The
+        puck takes it when they overlap, once somebody has hit the puck, and its program runs on
+        the stack VM (Bytecode, P4 p.27)."""
+        powerup = self._powerup
+        if powerup.kind == NO_POWERUP:
+            self._powerup_wait -= dt
+            if self._powerup_wait <= 0.0:
+                schedule = self._powerups
+                x, y = schedule.spots[self._next_spot]
+                self._powerup = PowerUpState(self._next_kind + 1, x, y)
+                self._next_spot = (self._next_spot + 1) % len(schedule.spots)
+                self._next_kind = (self._next_kind + 1) % len(schedule.kinds)
+            return HockeyEvent(0)
+```
+
+- **Gelo vazio:** desconta-se o tempo. Quando chega a zero, aparece o power-up do próximo tipo no próximo sítio. O tipo no estado é o índice mais 1, porque o 0 quer dizer "nenhum".
+- Os sítios e os tipos andam em roda, pela ordem do ficheiro: o `%` (resto da divisão) volta ao primeiro depois do último. Não há acaso, por isso o jogo é igual em todas as execuções e nos testes, e o outro PC não precisa de saber de nenhum acaso do anfitrião (ADR 0018).
+
+```python
+        puck, hitter = self._puck, self._hitter
+        reach = PUCK_RADIUS + POWERUP_RADIUS
+        if hitter is None or math.hypot(puck.x - powerup.x, puck.y - powerup.y) >= reach:
+            return HockeyEvent(0)
+        run(self._powerups.kinds[powerup.kind - 1].code, _Effects(puck, self._paddles, hitter))
+        self._powerup = NO_POWERUP_STATE
+        self._powerup_wait = self._powerups.every_seconds
+        return HockeyEvent.POWERUP_TAKEN
+```
+
+- **Há um power-up:** o disco apanha-o se os dois círculos se sobrepõem (centros a menos da soma dos raios) e se alguém já bateu no disco. Sem ninguém ter batido, o efeito não teria dono, e o disco passa por cima.
+- O power-up não é um corpo da física: o disco atravessa-o sem ressaltar. Por isso basta comparar distâncias, em vez de o pôr no mundo.
+- O efeito é o programa do tipo, corrido pela VM (`bytecode.md`) sobre um `_Effects` (abaixo). Depois, o gelo fica vazio e a espera recomeça. O evento `POWERUP_TAKEN` vai no estado, para o som.
+
 
 ### `initial_state` e `_snapshot`
 
@@ -261,11 +347,55 @@ class HockeySimulation:
             PuckState(puck.x, puck.y, puck.vx, puck.vy),
             (left.snapshot(), right.snapshot()),
             self._score,
+            self._powerup,
         )
 ```
 
 - O `_snapshot` copia os corpos vivos para um `HockeyState` imutável. É o "buffer da frente" do Double Buffer: o mundo da física é o de trás, que muda durante o tick.
+- O power-up vai na fotografia tal como está: já é imutável (`PowerUpState`), e o mesmo objeto serve vários estados.
 - Limitação conhecida: o `initial_state` fotografa o mundo no momento em que é chamado. O loop só o chama uma vez, antes do primeiro tick, como diz o contrato; chamado mais tarde, daria tick 0 com as posições de agora. A reorganização em `Minigame` (Subclass Sandbox) trata disto.
+
+### `_Effects`: o que um power-up pode mudar
+
+**Problema:** a VM só fala com o jogo pelas operações do `PowerUpTarget` (`bytecode.md`); alguém tem de as fazer, com o disco, os tacos e quem bateu por último.
+
+```python
+class _Effects:
+    """The game side of a power-up's program (`PowerUpTarget` in bytecode.py): the puck's velocity
+    and the paddles' speed, and who hit the puck last. Made only when a power-up is taken."""
+
+    __slots__ = ("_puck", "_paddles", "_hitter")
+
+    def __init__(self, puck: Body, paddles: tuple[Paddle, Paddle], hitter: int) -> None:
+        self._puck: Body = puck
+        self._paddles: tuple[Paddle, Paddle] = paddles
+        self._hitter: int = hitter
+
+    def puck_vx(self) -> float:
+        return self._puck.vx
+
+    def puck_vy(self) -> float:
+        return self._puck.vy
+
+    def set_puck_velocity(self, vx: float, vy: float) -> None:
+        self._puck.vx, self._puck.vy = vx, vy
+
+    def hitter(self) -> int:
+        return self._hitter
+
+    def rival(self) -> int:
+        return PLAYERS - 1 - self._hitter
+
+    def set_paddle_speed(self, player: int, scale: float, seconds: float) -> None:
+        if not 0 <= player < PLAYERS:
+            raise ValueError(f"player must be in [0, {PLAYERS - 1}], got {player}")
+        self._paddles[player].boost(scale, seconds)
+```
+
+- Cumpre o `PowerUpTarget` sem herdar dele (é um `Protocol`). É uma classe à parte, e não métodos da `HockeySimulation`, para a simulação não mostrar ao game loop operações que só os power-ups usam.
+- O adversário é o outro lugar: com dois jogadores, 1 − quem bateu.
+- Um programa poderia pedir um jogador que não existe (por exemplo `PUSH 5` antes de `SET_PADDLE_SPEED`), e isso é erro. Os programas do jogo correm todos num teste (`test_every_power_up_in_the_game_file_runs_in_a_match`), por isso um erro destes aparece nos testes.
+- Cria-se um `_Effects` por power-up apanhado, que é raro, e não em cada tick.
 
 ## Matéria usada
 
@@ -277,7 +407,8 @@ class HockeySimulation:
 | Primeira lei de Newton | P6 p.2 | velocidade constante entre comandos; a física move |
 | Formas convexas para o SAT | P6 pp.10, 13 | `PADDLE_SHAPE` e as paredes são `Polygon` convexos |
 | Narrow phase e SAT (em `collision.md`) | P6 pp.9, 13–15 | o disco ressalta nos tacos e nas paredes |
-| Type Object (em `obstacles.md`) | P4 pp.30–31 | um corpo por obstáculo, com a forma e a restituição do tipo |
+| Type Object (em `obstacles.md` e `powerups.md`) | P4 pp.30–31 | um corpo por obstáculo; o power-up no gelo aponta para o seu tipo |
+| Bytecode (em `bytecode.md`) | P4 p.27 | `_update_powerup` corre o programa do tipo; `_Effects` é a porta para o jogo |
 | 2.ª lei de Newton, massas | P6 p.2 | `PADDLE_MASS` 10 vezes `PUCK_MASS` |
 | Mealy: o evento sai na transição | P5 | `_puck_hits` liga os bits do choque |
 | Flyweight (a ideia) | P4 pp.8–11 | uma só `PADDLE_SHAPE` para os dois tacos e o desenho |
@@ -301,3 +432,5 @@ Fora dos slides: o clamp, o `math.remainder`, a margem pela metade da diagonal, 
 7. **Porque é que as paredes têm 100 de espessura?** Para o disco nunca saltar uma parede de um tick para o outro, mesmo sem deteção contínua. Para coisas finas, como as barras, a deteção contínua da física para o disco no instante do choque.
 8. **Como sabe o hóquei se o disco bateu num taco ou numa parede?** Pelos contactos que a física devolve: se o outro corpo é estático, é uma parede (ou o L); senão, é um taco.
 9. **Onde estão os obstáculos?** No `obstacles.json`, lido pelo `obstacles.py` quando o jogo arranca (Type Object). A simulação só faz um corpo por obstáculo, com a forma e a restituição do tipo e a posição e o ângulo da pista.
+10. **Como funcionam os power-ups na partida?** Aparece um de cada vez, por ordem fixa de sítios e tipos, 6 s depois do anterior. O disco apanha-o ao passar por cima, se alguém já lhe bateu, e o programa do tipo corre na VM sobre o `_Effects`, que só deixa mudar a velocidade do disco e dos tacos.
+11. **Porque é que o power-up não é um corpo da física?** Porque não se ressalta nele: o disco passa por cima. Comparar a distância entre os dois centros chega.

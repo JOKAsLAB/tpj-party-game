@@ -43,7 +43,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `keyboard` → `interpolation` → hóquei (`state`, `obstacles`, `simulation`, `ai`, `renderer`, `debug`) → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes e `tools/measure_tick`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes e `tools/measure_tick`.
 5. [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -82,8 +82,11 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/ai.py` | IA do hóquei como controlador: guarda a baliza, à altura do disco | Command (P4), IA num adversário (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado; o L, que não se mexe; liga o modo de debug | Double Buffer (P4) |
 | `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco | hull, decomposição, SAT (P6) |
+| `party/minigames/hockey/data.py` | o que os ficheiros JSON do hóquei partilham: campos obrigatórios e cores | — |
 | `party/minigames/hockey/obstacles.py` | tipos de obstáculo e pista, lidos de `obstacles.json` | Type Object (P4) |
-| `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes, obstáculos, choques do disco, fotografia do tick | Update Method (P4), Mealy (P5) |
+| `party/minigames/hockey/bytecode.py` | VM de pilha e montador dos efeitos dos power-ups | Bytecode (P4) |
+| `party/minigames/hockey/powerups.py` | tipos de power-up e calendário, lidos de `powerups.json` | Type Object, Bytecode (P4) |
+| `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes, obstáculos, choques do disco, power-ups, fotografia do tick | Update Method, Bytecode (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição e atrito | Newton, convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, pares e impulsos | Game Loop (P4); Newton, deteção contínua (P6) |
@@ -114,8 +117,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [ ] Event Queue: mensagens da rede num `queue.Queue` (em parte: a fila do teclado está explicada; falta a da rede)
 - [ ] Service Locator: áudio e rede, com `NullAudio` nos testes
 - [ ] Singleton: não se usa, e o ficheiro explica porquê
-- [ ] Type Object: obstáculos e power-ups do hóquei em JSON (em parte: os obstáculos estão explicados; faltam os power-ups)
-- [ ] Bytecode: power-ups do hóquei numa VM de pilha
+- [X] Type Object: obstáculos e power-ups do hóquei em JSON
+- [X] Bytecode: power-ups do hóquei numa VM de pilha
 - [ ] Flyweight: grelha do chão da Pinta
 - [ ] Prototype: tipos de disparo da Pinta
 

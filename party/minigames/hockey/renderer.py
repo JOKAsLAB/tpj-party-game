@@ -3,10 +3,18 @@
 import pygame
 
 from party.core.interpolation import lerp, lerp_angle
+from party.minigames.hockey.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
-from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Colour
-from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, PADDLE_SHAPE, PUCK_RADIUS
-from party.minigames.hockey.state import HockeyState, PaddleState
+from party.minigames.hockey.obstacles import ARENA_OBSTACLES
+from party.minigames.hockey.powerups import POWERUPS
+from party.minigames.hockey.simulation import (
+    ARENA_HEIGHT,
+    ARENA_WIDTH,
+    PADDLE_SHAPE,
+    POWERUP_RADIUS,
+    PUCK_RADIUS,
+)
+from party.minigames.hockey.state import NO_POWERUP, HockeyState, PaddleState
 from party.physics.outline import Corner, place
 
 
@@ -45,6 +53,12 @@ class HockeyRenderer:
             pygame.draw.polygon(surface, colour, outline)
         if self.debug:
             self._debug_view.draw_static(surface)
+        powerup = current.powerup
+        if powerup.kind != NO_POWERUP:
+            centre = (powerup.x, powerup.y)
+            pygame.draw.circle(surface, POWERUPS.kinds[powerup.kind - 1].colour, centre, POWERUP_RADIUS)
+            if self.debug:
+                self._debug_view.draw_powerup(surface, centre)
         puck_x = lerp(previous.puck.x, current.puck.x, alpha)
         puck_y = lerp(previous.puck.y, current.puck.y, alpha)
         pygame.draw.circle(surface, PUCK_COLOUR, (puck_x, puck_y), PUCK_RADIUS)

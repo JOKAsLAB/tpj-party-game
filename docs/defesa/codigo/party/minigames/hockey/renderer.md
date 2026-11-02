@@ -10,10 +10,18 @@ O desenho do hóquei em pygame. Lê os dois últimos estados do game loop e dese
 import pygame
 
 from party.core.interpolation import lerp, lerp_angle
+from party.minigames.hockey.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
-from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Colour
-from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, PADDLE_SHAPE, PUCK_RADIUS
-from party.minigames.hockey.state import HockeyState, PaddleState
+from party.minigames.hockey.obstacles import ARENA_OBSTACLES
+from party.minigames.hockey.powerups import POWERUPS
+from party.minigames.hockey.simulation import (
+    ARENA_HEIGHT,
+    ARENA_WIDTH,
+    PADDLE_SHAPE,
+    POWERUP_RADIUS,
+    PUCK_RADIUS,
+)
+from party.minigames.hockey.state import NO_POWERUP, HockeyState, PaddleState
 from party.physics.outline import Corner, place
 
 BACKGROUND: Colour = (20, 24, 32)
@@ -26,7 +34,7 @@ PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
 - É um dos dois ficheiros do hóquei que importam o pygame; o outro é o `debug.py`, que desenha o modo de debug. As regras e a física não o conhecem.
 - `place` vem de `physics/outline.py` (`outline.md`): põe os cantos de uma forma no mundo, rodados. `Corner` é o tipo de cada canto, uma lista `[x, y]`.
 - As medidas vêm da simulação (`ARENA_WIDTH`, `PUCK_RADIUS`, `PADDLE_SHAPE`) e os obstáculos do `obstacles.py` (`ARENA_OBSTACLES`, com o contorno, a cor, a posição e o ângulo de cada um): o que se desenha é exatamente o que a física usa, como pede o `design.md` ("o que se vê é a hitbox").
-- `Colour` é um nome para o tipo "três inteiros RGB", só para os tipos se lerem melhor. Vem do `obstacles.py`, onde as cores dos tipos de obstáculo também o usam.
+- `Colour` é um nome para o tipo "três inteiros RGB", só para os tipos se lerem melhor. Vem do `data.py`, onde se validam as cores dos ficheiros de dados (`data.md`).
 - Cada jogador tem uma cor (vermelho e azul), a mesma em tudo o que é dele (`design.md`, paleta). Os obstáculos, que não são de ninguém, são cinzentos.
 
 ### `HockeyRenderer` e os cantos reutilizados
@@ -71,6 +79,12 @@ class HockeyRenderer:
             pygame.draw.polygon(surface, colour, outline)
         if self.debug:
             self._debug_view.draw_static(surface)
+        powerup = current.powerup
+        if powerup.kind != NO_POWERUP:
+            centre = (powerup.x, powerup.y)
+            pygame.draw.circle(surface, POWERUPS.kinds[powerup.kind - 1].colour, centre, POWERUP_RADIUS)
+            if self.debug:
+                self._debug_view.draw_powerup(surface, centre)
         puck_x = lerp(previous.puck.x, current.puck.x, alpha)
         puck_y = lerp(previous.puck.y, current.puck.y, alpha)
         pygame.draw.circle(surface, PUCK_COLOUR, (puck_x, puck_y), PUCK_RADIUS)
@@ -81,7 +95,8 @@ class HockeyRenderer:
 ```
 
 - O desenho recebe a superfície onde desenhar, os dois estados e o `alpha`, e não sabe nada do loop. Isto deixa medi-lo numa superfície fora do ecrã (ver `tools/measure_tick.md`).
-- Primeiro apaga o frame anterior pintando o fundo, depois desenha a linha do meio, os obstáculos, o disco e os tacos.
+- Primeiro apaga o frame anterior pintando o fundo, depois desenha a linha do meio, os obstáculos, o power-up, o disco e os tacos.
+- O power-up desenha-se se houver um no estado atual, com a cor do seu tipo: o tipo k é o elemento k − 1 dos tipos do `powerups.json` (`powerups.md`). Não se interpola, porque não se mexe. No outro PC desenha-se igual, porque o tipo e a posição vêm no estado.
 - Cada obstáculo desenha-se pelo contorno, de uma vez, com a cor do seu tipo: o `pygame.draw.polygon` aceita formas côncavas, como o L. O que se vê é a união das partes da física, ou seja, a hitbox.
 - Com o `debug` ligado, cada peça ganha por cima o seu desenho de debug: as peças fixas logo a seguir aos obstáculos (com o hull e o corte entre as partes do L), o disco com a seta da velocidade, e cada taco logo a seguir a ser desenhado (abaixo). Com ele desligado, é só uma pergunta por peça, que não custa nada que se meça.
 - A posição do disco é a interpolação entre o tick anterior e o atual: com `alpha` 0,25, o disco aparece a um quarto do caminho. É isto que deixa o movimento suave a qualquer ritmo de desenho (até 120 FPS, o limite da `app.py`), com a simulação a 60 (ver `loop.md`). Sem vsync pode haver tearing; o vsync fica por decidir.
