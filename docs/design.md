@@ -38,7 +38,7 @@ power-ups no gelo. Ganha quem marcar primeiro 5 golos.
 | P4 p.27, Bytecode | cada power-up é um programa pequeno em dados, corrido por uma VM de pilha |
 | P4 pp.30–31, Type Object | tipos de obstáculo e de power-up definidos em JSON |
 | P5 e P10, FSM e NPC | IA com Defender, Atacar e Recuperar; prevê a trajetória do disco simulando a física para a frente |
-| P5 p.8, Moore/Mealy | o sprite da IA depende só do estado (Moore); o som sai na transição (Mealy) |
+| P5 pp.14–15, Moore/Mealy | o sprite da IA depende só do estado (Moore); o som sai na transição (Mealy) |
 
 É o primeiro minijogo: obriga a montar o motor, e a matéria (P4 a P6) é a das próximas aulas.
 
@@ -98,7 +98,8 @@ apresenta-o como extensão.
 ## Aspeto
 
 A arte não é avaliada e o esforço vai para o código (ADR 0003). O que colide desenha-se por código, a
-partir das formas da física; o que não colide pode ser imagem.
+partir das formas da física; o que não colide pode ser imagem. Desde 2026-11-02 as imagens são PNG
+gerados por script e ficam para o M4, como extra (estado do ADR 0003); a tabela abaixo muda quando a arte começar.
 
 | O quê | Como | Matéria ou razão |
 |---|---|---|
