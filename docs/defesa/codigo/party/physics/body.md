@@ -1,10 +1,20 @@
 # `party/physics/body.py`
 
-Os corpos e as formas da física: círculos (disco, bolas) e polígonos convexos (tacos, barras, pedras). É Python puro, sem pygame, para se testar e para a IA poder simular sem desenhar. Por agora os corpos só têm o que o movimento precisa; o atrito e os impulsos entram na tarefa seguinte do roadmap.
+**Em resumo:** este ficheiro diz o que é uma "coisa física" no jogo: o disco, os tacos, as bolas, as paredes. Cada uma tem uma forma (um círculo ou um polígono), uma posição, uma velocidade, um peso, e agora também o quanto salta num choque e o quanto trava a deslizar. É Python puro, sem pygame, para se testar e para a IA poder simular sem desenhar.
+
+## A ideia, sem código
+
+Pensa numa mesa de matraquilhos vista de cima. Para saber o que acontece a seguir, basta saber de cada peça: que forma tem, onde está, para onde vai e a que velocidade, quanto pesa, se é de borracha (salta) ou de barro (não salta), e se está a deslizar em gelo ou em terra.
+
+Aqui, a forma é um `Circle` ou um `Polygon`, e o resto está num `Body` (corpo). As formas nunca mudam; o corpo muda a cada passo da física (`world.md`).
+
+Na matéria, é a base das leis de Newton (P6 p.2): a massa diz quanto um empurrão muda a velocidade de um corpo.
 
 ## O código, bloco a bloco
 
 ### Importações e constantes
+
+**Problema:** o ficheiro precisa de contas (`math`), de dataclasses, e de tolerâncias e limites com nome, em vez de números soltos no meio do código.
 
 ```python
 import math
@@ -15,13 +25,18 @@ Point = tuple[float, float]
 MIN_POLYGON_POINTS: int = 3
 MIN_EDGE_LENGTH: float = 1e-6  # world units; a shorter edge has no reliable direction
 COLLINEAR_SINE: float = 1e-9  # a corner straighter than this counts as collinear
+MIN_RESTITUTION: float = 0.0  # the bodies stop together, like clay
+MAX_RESTITUTION: float = 1.0  # they part as fast as they met, like an ideal ball
 ```
 
-- `Point` é só um nome para "par de floats", para os tipos se lerem melhor.
+- `Point` é só um nome para "par de floats", para os tipos se lerem melhor ([bases: Variáveis e type hints](../../../bases.md#variáveis-e-type-hints)).
 - Um polígono precisa de pelo menos 3 pontos; com 2 é um segmento.
 - As duas tolerâncias servem a verificação de convexidade (abaixo). Com floats, "exatamente zero" quase nunca acontece: dois pontos a 1e-13 um do outro não são iguais, mas a aresta entre eles não tem direção que se aproveite. Uma milionésima de píxel (`MIN_EDGE_LENGTH`) é muito menos do que qualquer forma do jogo. `COLLINEAR_SINE` é o seno do ângulo de viragem abaixo do qual um canto conta como reto; não depende do tamanho do polígono.
+- `MIN_RESTITUTION` e `MAX_RESTITUTION` são os limites da **restituição**, explicada no `Body` (abaixo): 0 é barro, 1 é uma bola ideal.
 
 ### `Circle`
+
+**Problema:** o disco e as bolas são redondos, e um círculo descreve-se só pelo raio.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -33,10 +48,12 @@ class Circle:
             raise ValueError(f"radius must be positive, got {self.radius}")
 ```
 
-- A forma é imutável: um disco não muda de tamanho a meio do jogo. O que muda (posição, velocidade) está no `Body`.
-- O `not r > 0` rejeita 0, negativos e NaN (qualquer comparação com NaN dá `False`).
+- `frozen=True`: a forma é imutável, um disco não muda de tamanho a meio do jogo ([bases: Dataclasses](../../../bases.md#dataclasses)). O que muda (posição, velocidade) está no `Body`.
+- O `not r > 0` rejeita 0, negativos e NaN, porque qualquer comparação com NaN dá `False` ([bases: Números especiais](../../../bases.md#números-especiais-nan-infinito-e-float32)).
 
 ### `_is_strictly_convex`: o polígono é convexo?
+
+**Problema:** o teste de colisão entre polígonos (SAT) só funciona com formas sem "reentrâncias", por isso um polígono mal escrito tem de ser recusado logo ao criar.
 
 ```python
 def _is_strictly_convex(points: tuple[Point, ...]) -> bool:
@@ -65,15 +82,17 @@ def _is_strictly_convex(points: tuple[Point, ...]) -> bool:
     return math.isclose(abs(total_turn), math.tau)
 ```
 
-- Uma forma é convexa se o segmento entre dois pontos dela fica sempre dentro (P6 p.10). Para um polígono, o teste prático é este: a andar pelas arestas, vira-se sempre para o mesmo lado.
-- Para cada canto (`a` → `b` → `c`), o produto vetorial (`cross`) da aresta `ab` com a aresta `bc` diz para que lado se vira: positivo para um lado, negativo para o outro, 0 se `a`, `b` e `c` estão em linha. O `% count` fecha o polígono: depois do último ponto vem o primeiro.
+- Uma forma é **convexa** quando o segmento entre dois pontos dela fica sempre dentro dela; uma bola de futebol é convexa, uma banana não (P6 p.10). Para um polígono, o teste prático é este: a andar pelas arestas, vira-se sempre para o mesmo lado.
+- Para cada canto (`a` → `b` → `c`), o **produto vetorial** (`cross`) da aresta `ab` com a aresta `bc` diz para que lado se vira: positivo para um lado, negativo para o outro, 0 se `a`, `b` e `c` estão em linha. O `% count` fecha o polígono: depois do último ponto vem o primeiro.
 - Uma aresta mais curta do que `MIN_EDGE_LENGTH` é rejeitada (`math.hypot` dá o comprimento): é um ponto repetido, ou quase, e no SAT a normal dessa aresta seria ruído.
 - Três pontos em linha, ou quase, também são rejeitados. O produto vetorial é |ab| × |bc| × sen(ângulo da viragem); dividido pelos dois comprimentos, fica o seno. Se for menor do que `COLLINEAR_SINE`, o canto é reto. Com `cross == 0` exato, um ponto desviado 1e-12 passava; os testes "almost collinear" e "almost repeated" apanham os dois casos.
-- Se algum canto vira para o lado contrário, a forma é côncava (como o L, que se decompõe antes, P6 p.12).
-- A última verificação apanha as estrelas. Num pentagrama, todos os cantos viram para o mesmo lado, mas a volta dá duas voltas completas em vez de uma. O `atan2(cross, dot)` é o ângulo de cada viragem, com sinal; somados, dão 2π (`math.tau`) num polígono convexo e 4π na estrela. Verificado à parte com a estrela do teste: todos os cantos com o mesmo sinal, e 2,0 voltas.
+- Se algum canto vira para o lado contrário, a forma é **côncava** (como o L, que se decompõe antes, P6 p.12).
+- A última verificação apanha as estrelas. Num pentagrama, todos os cantos viram para o mesmo lado, mas a volta dá duas voltas completas em vez de uma. O `atan2(cross, dot)` é o ângulo de cada viragem, com sinal; somados, dão 2π (`math.tau`) num polígono convexo e 4π na estrela.
 - O produto vetorial vem da geometria dos slides (normais das arestas, P6 pp.13–15). A soma das viragens está fora dos slides.
 
 ### `Polygon`
+
+**Problema:** os tacos, as barras e as pedras são polígonos, e têm de ser convexos para o SAT.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -91,25 +110,31 @@ class Polygon:
 ```
 
 - Os pontos estão em coordenadas do corpo, à volta da sua origem; o `Body` diz onde está e para onde roda.
-- Só aceita convexos porque o SAT só funciona com convexos (P6 p.13). O L entra como dois retângulos (decomposição, P6 p.12).
+- Só aceita convexos porque o SAT só funciona com convexos (P6 p.13). O L entra como dois retângulos (**decomposição convexa**, P6 p.12).
 - Aceita os pontos nos dois sentidos (horário e anti-horário). O SAT, quando entrar, acerta o sentido das normais.
 - Validar aqui serve sobretudo os obstáculos do JSON (Type Object): um polígono mal escrito no ficheiro dá erro ao carregar, e não colisões estranhas a meio do jogo.
 
 ### `Shape`
 
+**Problema:** um corpo tem uma forma, e só há dois tipos de forma.
+
 ```python
 Shape = Circle | Polygon
 ```
 
-- Um corpo tem um círculo ou um polígono, e o verificador de tipos sabe que são só estes dois. A narrow phase vai escolher o teste pelo par de formas (círculo-círculo, círculo-polígono, polígono-polígono).
+- Um corpo tem um círculo ou um polígono, e o verificador de tipos sabe que são só estes dois. A narrow phase escolhe o teste de colisão pelo par de formas (círculo-círculo na tarefa dos impulsos; círculo-polígono e polígono-polígono na tarefa do SAT).
 
 ### `Body`: o corpo
+
+**Problema:** guardar tudo o que a física precisa de saber de uma peça, e recusar valores sem sentido logo ao criar.
 
 ```python
 @dataclass(slots=True, eq=False)
 class Body:
     """A rigid body. Mutable on purpose: the physics changes it in place every step instead of
-    making a new one. eq=False makes two bodies with the same values still two bodies."""
+    making a new one. eq=False makes two bodies with the same values still two bodies.
+    `restitution` is how bouncy a hit is, from 0 to 1 (ADR 0012). `friction` is the speed the
+    body loses each second while it slides, in world units per second per second."""
 
     shape: Shape
     x: float
@@ -119,28 +144,70 @@ class Body:
     angle: float = 0.0
     mass: float = 1.0
     is_static: bool = False
+    restitution: float = MAX_RESTITUTION
+    friction: float = 0.0
+```
 
+- Ao contrário das formas e do estado, o corpo é **mutável**. A física muda-o a cada passo; criar um corpo novo por passo seria criar objetos em cada frame, que a regra do `CLAUDE.md` proíbe nos caminhos quentes. O `State` imutável faz-se a partir dos corpos, uma vez por tick.
+- `slots=True`: menos memória e acesso mais rápido aos campos, que a física lê muitas vezes por passo.
+- `eq=False` é importante. Por omissão, uma dataclass compara os valores, e dois discos parados no mesmo sítio seriam "iguais"; o `remove` do mundo podia tirar o errado. Com `eq=False`, compara-se a identidade: cada corpo é ele próprio.
+- `x`, `y` são a posição; `vx`, `vy` a velocidade, em unidades do mundo por segundo; `angle` a rotação, em radianos.
+- `mass` é a **massa**, o "peso" do corpo: quanto mais pesado, menos um choque lhe muda a velocidade (2.ª lei de Newton, P6 p.2).
+- `is_static` marca as paredes e as barras, que não se mexem.
+- `restitution` é a **restituição**: quanto o choque "devolve". Com uma bola de borracha que bate numa parede a 10, sai a quase 10 (restituição perto de 1). Com uma bola de barro, fica colada (restituição 0). Num choque entre dois corpos vale a menor das duas (ADR 0012). Fora dos slides.
+- `friction` é o **atrito**: quanto o corpo trava enquanto desliza, em velocidade perdida por segundo. Com 50, um disco a 200 para em 4 segundos. No gelo é perto de 0; na terra da petanca é grande. É o atrito de Coulomb dos livros de física, uma travagem constante; os slides não o trazem (ADR 0012).
+- Os dois campos novos estão no fim, com valores por omissão que não mudam nada (choques perfeitos, sem atrito). Assim, o `Body(forma, x, y)` que o hóquei já usa continua a funcionar.
+
+**Problema:** um corpo com massa 0 ou restituição 3 faria a física dar números absurdos; é melhor recusá-lo ao criar.
+
+```python
     def __post_init__(self) -> None:
         if not self.mass > 0:
             raise ValueError(f"mass must be positive, got {self.mass}")
+        if not MIN_RESTITUTION <= self.restitution <= MAX_RESTITUTION:
+            raise ValueError(
+                f"restitution must be in [{MIN_RESTITUTION}, {MAX_RESTITUTION}], got {self.restitution}"
+            )
+        if not (math.isfinite(self.friction) and self.friction >= 0):
+            raise ValueError(f"friction must be finite and not negative, got {self.friction}")
 ```
 
-- Ao contrário das formas e do estado, o corpo é mutável. A física muda-o a cada passo; criar um corpo novo por passo seria criar objetos em cada frame, que a regra do `CLAUDE.md` proíbe nos caminhos quentes. O `State` imutável faz-se a partir dos corpos, uma vez por tick.
-- `slots=True`: menos memória e acesso mais rápido aos campos, que a física lê muitas vezes por passo.
-- `eq=False` é importante. Por omissão, uma dataclass compara os valores, e dois discos parados no mesmo sítio seriam "iguais"; o `remove` do mundo podia tirar o errado. Com `eq=False`, compara-se a identidade: cada corpo é ele próprio. O teste `test_remove_takes_that_body_even_if_another_looks_the_same` verifica isso.
-- `is_static` marca as paredes e as barras, que não se mexem. Nos impulsos, um corpo estático porta-se como se tivesse massa infinita.
-- A massa conta nos impulsos (P6 p.2, leis de Newton: massas diferentes no choque taco-disco). Tem de ser positiva.
+- A massa tem de ser positiva: com 0, dividir por ela dava infinito.
+- A restituição fica entre 0 e 1. Acima de 1, cada choque criava energia do nada e o disco acelerava sozinho. A comparação dupla também rejeita NaN.
+- O atrito não pode ser negativo (empurrava em vez de travar) nem infinito. O `math.isfinite` rejeita infinito e NaN.
+
+### `inverse_mass`: 1 a dividir pela massa
+
+**Problema:** o choque usa sempre "1 ÷ massa", e as paredes têm de se portar como se fossem infinitamente pesadas, sem casos especiais.
+
+```python
+    @property
+    def inverse_mass(self) -> float:
+        """1 / mass, which is what an impulse needs (P6 p.2: a = F / m). A static body gives 0:
+        no impulse moves it, as if its mass were infinite."""
+        return 0.0 if self.is_static else 1.0 / self.mass
+```
+
+- É uma `property`: lê-se como um campo, `corpo.inverse_mass`, sem parênteses ([bases: ClassVar, classmethod, property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)).
+- Da 2.ª lei, F = m·a, sai a = F ÷ m = F × (1 ÷ m). Um empurrão muda a velocidade de um corpo na proporção de 1 ÷ massa.
+- Uma parede tem `inverse_mass` 0: qualquer empurrão vezes 0 dá 0, e a parede não se mexe. A fórmula do choque (`world.md`) serve assim para bola contra bola e para bola contra parede, sem um `if` para cada caso.
 
 ## Matéria usada
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Leis de Newton, massa | P6 p.2 | `Body.mass`, `is_static` |
+| Leis de Newton, massa | P6 p.2 | `Body.mass`, `inverse_mass`, `is_static` |
 | Convexo e côncavo | P6 p.10 | `_is_strictly_convex`, `Polygon` |
-| Decomposição convexa | P6 p.12 | o L entra como dois `Polygon` (tarefa seguinte) |
+| Decomposição convexa | P6 p.12 | o L entra como dois `Polygon` (tarefa da peça em L) |
 | SAT só em convexos | P6 p.13 | `Polygon` rejeita côncavos |
 
-Fora dos slides: dataclasses com `slots` e `eq=False`, o `atan2` e a soma das viragens, o caso do NaN.
+Fora dos slides: restituição e atrito de Coulomb (ADR 0012), dataclasses com `slots` e `eq=False`, o `atan2` e a soma das viragens, o caso do NaN.
+
+## O que dizer na defesa
+
+- "O `Body` é o corpo rígido da física: forma, posição, velocidade, massa, restituição e atrito. É mutável porque a física o atualiza no lugar a cada passo, sem criar objetos; o que os outros leem é o `State`, imutável."
+- "A massa entra pela 2.ª lei de Newton: o choque usa o inverso da massa, e as paredes têm inverso 0, como uma massa infinita. Assim o mesmo impulso serve para bola contra bola e bola contra parede."
+- "Os polígonos têm de ser convexos porque o SAT só é válido para convexos; o L decompõe-se em dois retângulos."
 
 ## Perguntas que o docente pode fazer
 
@@ -149,4 +216,6 @@ Fora dos slides: dataclasses com `slots` e `eq=False`, o `atan2` e a soma das vi
 3. **Porque não basta ver o sinal?** Uma estrela vira sempre para o mesmo lado e não é convexa: dá duas voltas. A soma dos ângulos das viragens apanha-a.
 4. **Porque é que o corpo é mutável e o estado não?** O corpo é o mundo a ser atualizado, e muda a cada passo sem criar objetos. O estado é a fotografia que os outros leem, e não pode mudar debaixo deles.
 5. **Porque `eq=False`?** Para comparar corpos pela identidade. Dois corpos com os mesmos valores continuam a ser dois corpos, e o `remove` tira o que se pediu.
-6. **Para que serve `is_static`?** Paredes e barras não se mexem nem recebem impulsos; no choque contam como massa infinita.
+6. **Para que serve `inverse_mass`, e porque dá 0 nas paredes?** O impulso muda a velocidade em impulso × (1 ÷ massa). Uma parede com 0 nunca se mexe, como se fosse infinitamente pesada, e a fórmula não precisa de casos especiais.
+7. **Porque é que a restituição não pode passar de 1?** Porque cada choque devolveria mais velocidade do que recebeu: criava energia, e o disco acelerava sozinho.
+8. **Porque atrito constante e não um fator que multiplica a velocidade?** Com a travagem constante, o corpo para mesmo, num tempo finito; com o fator, a velocidade nunca chega a 0, e a petanca precisa de saber quando todas as bolas pararam (ADR 0012).

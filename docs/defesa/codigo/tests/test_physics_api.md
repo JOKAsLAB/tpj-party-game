@@ -1,6 +1,8 @@
 # `tests/test_physics_api.py`
 
-Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo. São 8 testes: `ShapeTest` valida as formas e `WorldTest` o mundo.
+**Em resumo:** estes testes são pequenos programas que confirmam, sozinhos, que a física faz o que deve: que as formas erradas são recusadas, que os corpos não aceitam valores absurdos e que o mundo os move como deve. Correm em milésimos de segundo e sem janela, por isso correm antes de cada PR.
+
+Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 11 testes: `ShapeTest` valida as formas, `BodyTest` os corpos e `WorldTest` o mundo.
 
 ## O código, bloco a bloco
 
@@ -57,6 +59,31 @@ SQUARE: tuple[tuple[float, float], ...] = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (
   - **estrela**: um pentagrama, com os cinco pontos de um pentágono ligados de dois em dois. Todos os cantos viram para o mesmo lado, por isso só a soma das viragens (duas voltas) o rejeita. Confirmou-se à parte que é mesmo essa verificação que o apanha.
 - O dicionário dá um nome a cada caso, e o `subTest(name)` mostra esse nome se falhar.
 
+### Os corpos
+
+**Problema:** a restituição, o atrito e a massa inversa entram no choque; um valor absurdo daria choques que criam energia ou paredes que se mexem.
+
+```python
+class BodyTest(unittest.TestCase):
+    def test_restitution_outside_zero_to_one_is_rejected(self) -> None:
+        for restitution in (-0.1, 1.1, math.nan):
+            with self.subTest(restitution=restitution), self.assertRaises(ValueError):
+                Body(Circle(1.0), 0.0, 0.0, restitution=restitution)
+
+    def test_negative_or_not_finite_friction_is_rejected(self) -> None:
+        for friction in (-1.0, math.inf, math.nan):
+            with self.subTest(friction=friction), self.assertRaises(ValueError):
+                Body(Circle(1.0), 0.0, 0.0, friction=friction)
+
+    def test_inverse_mass_is_one_over_mass_and_zero_when_static(self) -> None:
+        self.assertEqual(Body(Circle(1.0), 0.0, 0.0, mass=4.0).inverse_mass, 0.25)
+        self.assertEqual(Body(Circle(1.0), 0.0, 0.0, mass=4.0, is_static=True).inverse_mass, 0.0)
+```
+
+- **Restituição**: um valor logo abaixo de 0, um logo acima de 1 e NaN. Os dois primeiros testam as fronteiras; o NaN, porque qualquer comparação com ele dá `False` e passaria numa verificação mal escrita.
+- **Atrito**: negativo (empurraria em vez de travar), infinito e NaN.
+- **Massa inversa**: com massa 4, dá 1 ÷ 4 = 0,25. O mesmo corpo marcado como estático dá 0, seja qual for a massa: é assim que as paredes não se mexem no choque. 0,25 escreve-se exato em binário, por isso aqui `assertEqual` chega.
+
 ### O mundo
 
 ```python
@@ -100,6 +127,11 @@ SQUARE: tuple[tuple[float, float], ...] = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (
 ## O que não se testou, e porquê
 
 O plano tinha um teste de "nenhum objeto novo por passo", com `tracemalloc`. Ficou de fora: em CPython, cada conta com floats (`body.x += body.vx * dt`) cria um objeto `float` novo, que é libertado logo. O teste mediria fugas de memória, não alocações, e o nome prometeria uma coisa que não verifica. Na física, o desenho evita criar objetos nossos por passo (corpos mutáveis, lista de contactos reutilizada). Fora da física há objetos por tick que o ADR 0008 aceita (o `State`, os comandos, a lista do `poll`); nada disto está medido, e mede-se com o profiler quando o game loop existir.
+
+## O que dizer na defesa
+
+- "Os testes da física correm sem pygame e sem janela, porque a física é Python puro. Cobrem cada maneira de uma forma ou de um corpo serem inválidos, e o movimento do mundo."
+- "Nos números testamos as fronteiras e o NaN, porque uma comparação com NaN dá sempre falso e deixaria passar um valor estragado."
 
 ## Perguntas que o docente pode fazer
 
