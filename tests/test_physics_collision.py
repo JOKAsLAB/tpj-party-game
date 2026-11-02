@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from party.physics.body import Body, Circle, Polygon
+from party.physics.body import Body, Circle, Compound, Polygon
 from party.physics.collision import Hit, collide
 
 RADIUS: float = 1.0
@@ -10,6 +10,14 @@ SQUARE: Polygon = Polygon(((-HALF, -HALF), (HALF, -HALF), (HALF, HALF), (-HALF, 
 SQUARE_OTHER_WAY: Polygon = Polygon(tuple(reversed(SQUARE.points)))
 DIAMOND_ANGLE: float = math.pi / 4  # the square turned so that its corners point along the axes
 SQRT_HALF: float = math.sqrt(0.5)
+L_PIECE: Compound = Compound(  # an upright bar 1 wide and 3 tall, with a foot 2 long to its right
+    hull=Polygon(((0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (1.0, 3.0), (0.0, 3.0))),
+    parts=(
+        Polygon(((0.0, 0.0), (1.0, 0.0), (1.0, 3.0), (0.0, 3.0))),
+        Polygon(((1.0, 0.0), (3.0, 0.0), (3.0, 1.0), (1.0, 1.0))),
+    ),
+)
+SMALL_RADIUS: float = 0.2
 
 
 def _circle(x: float, y: float) -> Body:
@@ -83,6 +91,34 @@ class PolygonPolygonTest(HitTestCase):
             self.fail("expected the bodies to overlap")
         self.assertHit(collide(b, a), -forward[0], -forward[1], forward[2])
         self.assertGreater((b.x - a.x) * forward[0] + (b.y - a.y) * forward[1], 0.0)
+
+
+class CompoundTest(HitTestCase):
+    def test_a_circle_inside_the_hull_but_in_the_notch_misses(self) -> None:
+        notch = Body(Circle(SMALL_RADIUS), 1.9, 1.9)  # above the foot, right of the bar, under the hull
+        self.assertIsNone(collide(Body(L_PIECE, 0.0, 0.0), notch))
+
+    def test_a_circle_on_one_part_is_pushed_out_of_that_part(self) -> None:
+        on_the_foot = Body(Circle(SMALL_RADIUS), 2.0, 1.15)
+        self.assertHit(collide(Body(L_PIECE, 0.0, 0.0), on_the_foot), 0.0, 1.0, SMALL_RADIUS - 0.15)
+
+    def test_in_the_inner_corner_the_deepest_part_decides(self) -> None:
+        corner = Body(Circle(SMALL_RADIUS), 1.12, 1.1)  # 0.12 from the bar, 0.1 above the foot
+        self.assertHit(collide(Body(L_PIECE, 0.0, 0.0), corner), 0.0, 1.0, SMALL_RADIUS - 0.1)
+
+    def test_a_circle_far_from_the_hull_misses(self) -> None:
+        self.assertIsNone(collide(Body(L_PIECE, 0.0, 0.0), Body(Circle(SMALL_RADIUS), 5.0, 5.0)))
+
+    def test_the_parts_move_and_turn_with_the_body(self) -> None:
+        turned = Body(L_PIECE, 10.0, 0.0, angle=math.pi / 2)  # the foot now points up, along y
+        above_the_foot_end = Body(Circle(SMALL_RADIUS), 9.5, 3.15)
+        self.assertHit(collide(turned, above_the_foot_end), 0.0, 1.0, SMALL_RADIUS - 0.15)
+
+    def test_a_polygon_on_the_foot_and_the_order_flips_the_normal(self) -> None:
+        box = _square(2.0, 1.4)  # its bottom face is at y = 0.4, 0.6 into the foot
+        piece = Body(L_PIECE, 0.0, 0.0)
+        self.assertHit(collide(piece, box), 0.0, 1.0, 0.6)
+        self.assertHit(collide(box, piece), 0.0, -1.0, 0.6)
 
 
 if __name__ == "__main__":

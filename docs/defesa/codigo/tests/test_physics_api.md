@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes são pequenos programas que confirmam, sozinhos, que a física faz o que deve: que as formas erradas são recusadas, que os corpos não aceitam valores absurdos, que o atrito trava como deve e que as bolas ressaltam como na vida real. Correm em milésimos de segundo e sem janela, por isso correm antes de cada PR.
 
-Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 26 testes: `ShapeTest` valida as formas, `BodyTest` os corpos, `WorldTest` o mundo, `FrictionTest` o atrito e `CollisionTest` os choques.
+Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 28 testes: `ShapeTest` valida as formas, `CompoundTest` as formas compostas, `BodyTest` os corpos, `WorldTest` o mundo, `FrictionTest` o atrito e `CollisionTest` os choques.
 
 ## O código, bloco a bloco
 
@@ -93,6 +93,30 @@ def _kinetic_energy(*bodies: Body) -> float:
   - **quase repetido**: um ponto a 1e-13 do anterior, uma aresta mais curta do que `MIN_EDGE_LENGTH`;
   - **estrela**: um pentagrama, com os cinco pontos de um pentágono ligados de dois em dois. Todos os cantos viram para o mesmo lado, por isso só a soma das viragens (duas voltas) o rejeita. Confirmou-se à parte que é mesmo essa verificação que o apanha.
 - O dicionário dá um nome a cada caso, e o `subTest(name)` mostra esse nome se falhar.
+
+### As formas compostas
+
+**Problema:** uma forma composta só serve se o hull tapar todas as partes, e se tiver mesmo mais do que uma parte.
+
+```python
+class CompoundTest(unittest.TestCase):
+    def test_parts_inside_the_hull_are_accepted(self) -> None:
+        left = Polygon(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)))
+        right = Polygon(((1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0)))
+        Compound(Polygon(((0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0))), (left, right))
+
+    def test_one_part_or_a_part_outside_the_hull_is_rejected(self) -> None:
+        hull = Polygon(SQUARE)
+        inside = Polygon(((0.0, 0.0), (0.5, 0.0), (0.5, 0.5)))
+        outside = Polygon(((0.5, 0.5), (2.0, 0.5), (2.0, 2.0)))
+        for name, parts in {"one part": (inside,), "part outside": (inside, outside)}.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                Compound(hull, parts)
+```
+
+- **Aceita:** dois quadrados lado a lado, dentro de um retângulo que é o seu hull. Os cantos das partes ficam em cima das arestas do hull, e isso conta como dentro. (Esta forma até é convexa; aqui só se testa a validação.)
+- **Recusa uma só parte:** uma forma com uma parte é convexa e devia ser um `Polygon`.
+- **Recusa uma parte fora:** o triângulo `outside` sai do quadrado de lado 1 até (2, 2). O teste rápido pelo hull deixaria escapar os choques com essa parte.
 
 ### Os corpos
 
