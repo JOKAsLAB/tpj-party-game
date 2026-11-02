@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009) e a Event Queue (fila do teclado, ADR 0010).
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009) a Event Queue (fila do teclado, ADR 0010) e o Type Object (obstáculos do hóquei, ADR 0017).
 
 ## Command (pp.3–7)
 
@@ -281,3 +281,68 @@ O `press` é quem envia: põe o pedido na fila e volta. O `poll` é quem process
 2. **Que problema resolve?** O input chega quando o jogador carrega, e o jogo aplica-o ao seu ritmo. Sem a fila, os toques no espaço mais curtos do que um tick perdiam-se.
 3. **Porque não usam uma fila thread-safe (`queue.Queue`)?** Porque aqui só há uma thread: quem põe e quem tira são o mesmo ciclo do jogo. A `queue.Queue` entra com a rede, que corre noutra thread.
 4. **E um toque rápido no W também espera na fila?** Não. Os eixos são estado e não passam pela fila, por isso um toque mais curto do que um tick não mexe o taco. É de propósito, e há um teste a fixá-lo (`test_a_movement_tap_between_two_ticks_moves_nothing`).
+
+## Type Object (pp.30–31)
+
+### O conceito
+
+Num jogo há muitas coisas do mesmo "tipo" que só diferem em poucos dados: dois obstáculos iguais em sítios diferentes, dez inimigos da mesma raça. A maneira ingénua é uma subclasse por tipo (`class LPiece(Obstacle)`, `class Bar(Obstacle)`), o que obriga a escrever código para cada tipo novo.
+
+O **Type Object** troca isso por dados (P4 p.30): uma **classe de tipo**, em que cada instância é um tipo lógico diferente, e uma **classe de objeto com tipo**, em que cada objeto guarda uma referência para o tipo que o descreve. O que é igual em todos os objetos de um tipo guarda-se uma vez, no tipo; o objeto só guarda o que é seu. Um tipo novo é uma instância nova, e pode vir de um ficheiro.
+
+Um exemplo pequeno, fora do nosso código (testado):
+
+```python
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Breed:            # a classe de tipo
+    name: str
+    health: int
+
+@dataclass
+class Monster:          # o objeto com tipo
+    breed: Breed
+    x: float
+
+troll = Breed("troll", 50)
+pack = [Monster(troll, 1.0), Monster(troll, 5.0)]
+assert pack[0].breed is pack[1].breed   # o mesmo tipo, partilhado
+```
+
+### Onde está no nosso código
+
+- `party/minigames/hockey/obstacles.py`: o `ObstacleType` (a classe de tipo: contorno, forma, restituição, cor) e o `Obstacle` (o objeto com tipo: o tipo, a posição, o ângulo). Explicação linha a linha em [`codigo/party/minigames/hockey/obstacles.md`](codigo/party/minigames/hockey/obstacles.md).
+- `party/minigames/hockey/obstacles.json`: os tipos (o L e a barra) e a pista (um L e duas barras rodadas), em dados.
+- `party/minigames/hockey/simulation.py`: um corpo por obstáculo, com a forma e a restituição do tipo e a posição e o ângulo do obstáculo. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+```python
+    kinds = {name: _kind(name, fields) for name, fields in _field(data, "types").items()}
+    obstacles: list[Obstacle] = []
+    for placed in _field(data, "arena"):
+        name = _field(placed, "type")
+        if name not in kinds:
+            raise ValueError(f"unknown obstacle type {name!r}")
+        x, y, angle = (float(_field(placed, key)) for key in ("x", "y", "angle"))
+        obstacles.append(Obstacle(kinds[name], x, y, angle))
+```
+
+- Primeiro lêem-se os tipos, um objeto por tipo. Depois cada obstáculo da pista vai buscar o seu tipo ao dicionário: as duas barras ficam com o mesmo objeto `ObstacleType`.
+
+### Porquê assim, e o que ficou de fora
+
+- **Type Object, e não uma subclasse por obstáculo** (ADR 0017): um obstáculo novo é uma entrada no JSON, sem código.
+- **A forma descobre-se do contorno**: convexo dá `Polygon`, côncavo dá `Compound` (P6 pp.10–12). Quem escreve o ficheiro não precisa de saber.
+- **Validação ao carregar**: um erro no ficheiro dá `ValueError` com a mensagem certa, não um choque estranho a meio do jogo.
+- **Os power-ups** também vão ser Type Object, com o efeito em bytecode (P4 p.27); entram na tarefa seguinte.
+
+### O que dizer na defesa
+
+- "Os obstáculos do hóquei usam Type Object: o `ObstacleType` é a classe de tipo, com a forma, a restituição e a cor, e cada `Obstacle` aponta para o seu tipo e só guarda a posição e o ângulo (P4 p.30)."
+- "Os tipos e a pista estão num JSON. Pôr um obstáculo novo é escrever dados, não código, e um erro no ficheiro é apanhado ao carregar."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre o Type Object e uma subclasse por tipo?** Com subclasses, cada tipo novo é código novo. Com o Type Object, cada tipo é uma instância, e pode vir de dados.
+2. **O que guarda o tipo e o que guarda o objeto?** O tipo guarda o que todos partilham (forma, restituição, cor); o objeto guarda o que é só seu (posição, ângulo) e uma referência para o tipo.
+3. **Como provam a partilha?** Um teste confirma com `assertIs` que as duas barras têm o mesmo objeto tipo.

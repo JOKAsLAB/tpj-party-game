@@ -15,7 +15,7 @@ Pensa no raio-X de um aeroporto: a mala é a mesma, mas vê-se o que está lá d
 
 ![modo de debug](debug_frame.png)
 
-Na imagem: o taco vermelho, deitado, acabou de bater no disco, que vai para a direita (a seta azul-clara). No L vêem-se o hull amarelo e o corte verde entre a barra e o pé. As setas magenta nas bordas do ecrã são as normais das faces de dentro das paredes.
+Na imagem: o taco vermelho, deitado, acabou de bater no disco, que vai para a direita (a seta azul-clara). No L vêem-se o hull amarelo e o corte verde entre a barra e o pé. Em baixo, as duas barras rodadas, com as normais rodadas com elas. As setas magenta nas bordas do ecrã são as normais das faces de dentro das paredes.
 
 ## O código, bloco a bloco
 
@@ -26,11 +26,10 @@ Na imagem: o taco vermelho, deitado, acabou de bater no disco, que vai para a di
 ```python
 import pygame
 
-from party.minigames.hockey.simulation import PADDLE_SHAPE, PUCK_RADIUS, STATIC_PIECES
+from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Colour
+from party.minigames.hockey.simulation import PADDLE_SHAPE, PUCK_RADIUS, WALLS
 from party.physics.body import Compound, Polygon
 from party.physics.outline import Arrow, Corner, edge_normals, place
-
-Colour = tuple[int, int, int]
 
 HITBOX_COLOUR: Colour = (90, 255, 140)
 HULL_COLOUR: Colour = (255, 210, 60)
@@ -42,7 +41,7 @@ VELOCITY_SECONDS: float = 0.1  # the velocity arrow ends where the puck will be 
 ```
 
 - É dos poucos ficheiros que importam o pygame: só desenha. As contas (rodar cantos, calcular normais) vêm de `physics/outline.py`, em Python puro (`outline.md`).
-- As formas vêm da simulação: a do taco, o raio do disco e as peças fixas (`STATIC_PIECES`, as paredes e o L, em `simulation.md`). É por isso que o que se vê é exatamente o que choca.
+- As formas vêm da simulação (a do taco, o raio do disco e as paredes, `WALLS`, em `simulation.md`) e do `obstacles.py` (os obstáculos, `ARENA_OBSTACLES`, em `obstacles.md`). É por isso que o que se vê é exatamente o que choca.
 - Cores vivas, que não existem no resto do jogo, para não se confundir o debug com o jogo.
 
 ### `HockeyDebugView`: preparar o que não se mexe
@@ -62,22 +61,25 @@ class HockeyDebugView:
         self._outlines: list[list[Corner]] = []
         self._hulls: list[list[Corner]] = []
         self._normals: list[list[Arrow]] = []
-        for shape, x, y in STATIC_PIECES:
+        for wall, x, y in WALLS:
+            self._add_static(wall, x, y, 0.0)
+        for obstacle in ARENA_OBSTACLES:
+            shape, x, y, angle = obstacle.kind.shape, obstacle.x, obstacle.y, obstacle.angle
             if isinstance(shape, Compound):
-                self._hulls.append(_placed(shape.hull, x, y))
+                self._hulls.append(_placed(shape.hull, x, y, angle))
                 for part in shape.parts:
-                    self._add_static(part, x, y)
+                    self._add_static(part, x, y, angle)
             else:
-                self._add_static(shape, x, y)
+                self._add_static(shape, x, y, angle)
         self._paddle_normals: list[Arrow] = _arrows(len(PADDLE_SHAPE.points))  # reused every frame
 ```
 
-- Percorre as peças fixas uma vez, ao criar. Um `Compound` (o L) dá o hull, guardado à parte, e uma entrada por parte convexa; um `Polygon` (uma parede) dá uma entrada.
+- Percorre as peças fixas uma vez, ao criar: primeiro as paredes, que não estão rodadas, e depois os obstáculos, cada um com o seu ângulo. Um `Compound` (o L) dá o hull, guardado à parte, e uma entrada por parte convexa; um `Polygon` (uma parede, uma barra) dá uma entrada.
 - `_paddle_normals` é a lista das setas do taco, criada uma vez e reescrita a cada frame, porque os tacos mexem-se.
 
 ```python
-    def _add_static(self, polygon: Polygon, x: float, y: float) -> None:
-        outline = _placed(polygon, x, y)
+    def _add_static(self, polygon: Polygon, x: float, y: float, angle: float) -> None:
+        outline = _placed(polygon, x, y, angle)
         normals = _arrows(len(outline))
         edge_normals(outline, NORMAL_LENGTH, normals)
         self._outlines.append(outline)
@@ -122,9 +124,9 @@ class HockeyDebugView:
 **Problema:** três pequenas tarefas que se repetem: pôr um polígono fixo no mundo, criar listas de setas, e desenhá-las.
 
 ```python
-def _placed(polygon: Polygon, x: float, y: float) -> list[Corner]:
+def _placed(polygon: Polygon, x: float, y: float, angle: float) -> list[Corner]:
     corners = [[0.0, 0.0] for _ in polygon.points]
-    place(polygon.points, x, y, 0.0, corners)
+    place(polygon.points, x, y, angle, corners)
     return corners
 
 
@@ -137,7 +139,7 @@ def _draw_arrows(surface: pygame.Surface, arrows: list[Arrow]) -> None:
         pygame.draw.line(surface, NORMAL_COLOUR, (from_x, from_y), (to_x, to_y), LINE_WIDTH)
 ```
 
-- `_placed` cria a lista de cantos e põe-nos no mundo, sem rotação: as peças fixas não estão rodadas. Só corre ao criar a vista.
+- `_placed` cria a lista de cantos e põe-nos no mundo, rodados pelo ângulo da peça (as barras estão rodadas, as paredes não). Só corre ao criar a vista.
 - `_arrows` cria uma lista de setas a zero, para ser preenchida.
 - `_draw_arrows` desenha cada seta como uma linha.
 
@@ -165,5 +167,5 @@ Fora dos slides: desenhar só o contorno com a largura do pygame; preparar uma v
 
 1. **O que mostra o modo de debug?** As hitboxes, o hull do L e o corte entre as partes, as normais das arestas e a velocidade do disco.
 2. **Porque não mostra as normais dos choques?** O desenho só lê o `State` (ADR 0008), e o `State` não traz os contactos. Pô-los lá mandava-os pela rede só por causa de uma ferramenta de desenvolvimento (ADR 0016).
-3. **Como sabem que o que se vê é o que choca?** As formas desenhadas são as mesmas que a física usa: o `PADDLE_SHAPE`, o raio do disco e as `STATIC_PIECES` da simulação.
+3. **Como sabem que o que se vê é o que choca?** As formas desenhadas são as mesmas que a física usa: o `PADDLE_SHAPE`, o raio do disco e as `WALLS` da simulação e os `ARENA_OBSTACLES` do `obstacles.py`.
 4. **Quanto custa?** Desligado, nada que se meça; ligado, cerca de 70 µs por frame.

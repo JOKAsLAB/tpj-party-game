@@ -4,25 +4,16 @@ import pygame
 
 from party.core.interpolation import lerp, lerp_angle
 from party.minigames.hockey.debug import HockeyDebugView
-from party.minigames.hockey.simulation import (
-    ARENA_HEIGHT,
-    ARENA_WIDTH,
-    L_OUTLINE,
-    L_X,
-    L_Y,
-    PADDLE_SHAPE,
-    PUCK_RADIUS,
-)
+from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Colour
+from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, PADDLE_SHAPE, PUCK_RADIUS
 from party.minigames.hockey.state import HockeyState, PaddleState
 from party.physics.outline import Corner, place
 
-Colour = tuple[int, int, int]
 
 BACKGROUND: Colour = (20, 24, 32)
 CENTRE_LINE: Colour = (90, 100, 120)
 CENTRE_LINE_WIDTH: int = 2
 PUCK_COLOUR: Colour = (235, 235, 235)
-OBSTACLE_COLOUR: Colour = (120, 130, 150)
 PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
 
 
@@ -32,12 +23,16 @@ class HockeyRenderer:
     unit is one pixel; the paddles are drawn from the physics shape, so what you see is the hitbox.
     With `debug` on, the debug view draws the physics on top."""
 
-    __slots__ = ("debug", "_corners", "_l_outline", "_debug_view")
+    __slots__ = ("debug", "_corners", "_obstacles", "_debug_view")
 
     def __init__(self) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
         self._corners: list[Corner] = [[0.0, 0.0] for _ in PADDLE_SHAPE.points]  # reused
-        self._l_outline: list[tuple[float, float]] = [(L_X + x, L_Y + y) for x, y in L_OUTLINE]  # never moves
+        self._obstacles: list[tuple[Colour, list[Corner]]] = []  # they never move: placed once
+        for obstacle in ARENA_OBSTACLES:
+            outline = [[0.0, 0.0] for _ in obstacle.kind.outline]
+            place(obstacle.kind.outline, obstacle.x, obstacle.y, obstacle.angle, outline)
+            self._obstacles.append((obstacle.kind.colour, outline))
         self._debug_view: HockeyDebugView = HockeyDebugView()
 
     def draw(
@@ -46,7 +41,8 @@ class HockeyRenderer:
         surface.fill(BACKGROUND)
         centre_x = ARENA_WIDTH / 2
         pygame.draw.line(surface, CENTRE_LINE, (centre_x, 0), (centre_x, ARENA_HEIGHT), CENTRE_LINE_WIDTH)
-        pygame.draw.polygon(surface, OBSTACLE_COLOUR, self._l_outline)
+        for colour, outline in self._obstacles:
+            pygame.draw.polygon(surface, colour, outline)
         if self.debug:
             self._debug_view.draw_static(surface)
         puck_x = lerp(previous.puck.x, current.puck.x, alpha)

@@ -124,7 +124,7 @@ def make_compound(outline: Sequence[Point]) -> Compound:
 
 - Calcula o hull e as partes e junta-os num `Compound` (`body.md`). Cada um passa pelo `Polygon`, que confirma que é convexo.
 - Um contorno convexo dá uma só parte, e o `Compound` recusa-o: devia ser um `Polygon` simples.
-- É a única função que o hóquei chama (`simulation.md`).
+- O hóquei usa-a através do leitor de obstáculos (`obstacles.md`), que também usa o `convex_parts` para saber se um contorno do JSON é convexo.
 
 ### `_cross` e `_turn`: para que lado se vira
 
