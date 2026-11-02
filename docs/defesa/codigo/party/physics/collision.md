@@ -1,6 +1,6 @@
 # `party/physics/collision.py`
 
-**Em resumo:** este ficheiro responde a uma pergunta, para cada par de peças: "estas duas estão a tocar-se?". Se estão, diz também em que direção as separar e quanto estão sobrepostas. Sabe tratar os três casos do jogo: círculo com círculo (bolas), círculo com polígono (o disco contra um taco ou uma parede) e polígono com polígono (taco contra barra), este com o SAT.
+**Em resumo:** este ficheiro responde a uma pergunta, para cada par de peças: "estas duas estão a tocar-se?". Se estão, diz também em que direção as separar e quanto estão sobrepostas. Sabe tratar os três casos do jogo: círculo com círculo (bolas), círculo com polígono (o disco contra um taco ou uma parede) e polígono com polígono (taco contra barra), este com o SAT. Uma peça côncava, como o L, testa-se pelas suas partes convexas, depois de um teste rápido pelo hull.
 
 ## A ideia, sem código
 
@@ -36,13 +36,22 @@ SAME_CENTRE_NORMAL: tuple[float, float] = (1.0, 0.0)  # any unit vector will do 
 
 ### `collide`: que teste usar?
 
-**Problema:** há três tipos de par (círculo-círculo, círculo-polígono, polígono-polígono), e o mundo não deve ter de saber qual é qual.
+**Problema:** há vários tipos de par (círculo-círculo, círculo-polígono, polígono-polígono, e qualquer um com uma peça composta), e o mundo não deve ter de saber qual é qual.
 
 ```python
 def collide(a: Body, b: Body) -> Hit | None:
     """Narrow phase (P6 p.9): picks the test by the pair of shapes. The normal always goes from
     `a` to `b`, whatever the order of the shapes."""
-    a_shape, b_shape = a.shape, b.shape
+    return _shapes(a, a.shape, b, b.shape)
+
+
+def _shapes(a: Body, a_shape: Shape, b: Body, b_shape: Shape) -> Hit | None:
+    """The test for this pair of shapes. The shapes come apart from the bodies so that each part
+    of a compound can stand in for the whole, at the compound's position and angle."""
+    if isinstance(a_shape, Compound):
+        return _compound(a, a_shape, b, b_shape)
+    if isinstance(b_shape, Compound):
+        return _reversed(_compound(b, b_shape, a, a_shape))
     if isinstance(a_shape, Circle):
         if isinstance(b_shape, Circle):
             return _circle_circle(a, a_shape.radius, b, b_shape.radius)
@@ -53,9 +62,34 @@ def collide(a: Body, b: Body) -> Hit | None:
 ```
 
 - É a única função pública do ficheiro: as outras começam por `_`, que em Python quer dizer "só para uso interno" ([bases: Módulos e imports](../../../bases.md#módulos-e-imports)).
-- `isinstance` pergunta "é um círculo?". Como a forma só pode ser `Circle` ou `Polygon` (`Shape`, em `body.md`), quando não é círculo é polígono, e o verificador de tipos sabe isso. Não há um quarto caso esquecido.
+- O `collide` só passa as formas ao `_shapes`. A forma vai separada do corpo porque, numa peça composta, cada parte tem de ser testada como se fosse a forma do corpo, na posição e no ângulo dele, sem criar um corpo novo por parte.
+- `isinstance` pergunta "é uma forma composta?" e "é um círculo?". Primeiro tratam-se as compostas (`_compound`, abaixo), em qualquer dos lados. Depois, como a forma só pode ser `Circle` ou `Polygon` (`Shape`, em `body.md`), quando não é círculo é polígono, e o verificador de tipos sabe isso. Não há um caso esquecido.
 - O teste círculo-polígono está escrito numa só ordem: o polígono primeiro, com a normal do polígono para o círculo. Se o círculo vier primeiro, troca-se a ordem e vira-se a normal com `_reversed`. Assim a convenção "de `a` para `b`" vale sempre.
 - Devolve `None` quando não se tocam ([bases: Funções](../../../bases.md#funções)).
+
+### `_compound`: uma peça côncava
+
+**Problema:** testar uma peça côncava, como o L, contra qualquer outra forma, sem fazer sempre o trabalho de todas as partes.
+
+```python
+def _compound(body: Body, compound: Compound, other: Body, other_shape: Shape) -> Hit | None:
+    """A concave shape against anything: the hull first, as the quick test (P6 p.11); only if it
+    hits, each convex part, as the exact test (P6 p.12). Of the parts that touch, the deepest
+    gives the normal and the depth."""
+    if _shapes(body, compound.hull, other, other_shape) is None:
+        return None
+    deepest: Hit | None = None
+    for part in compound.parts:
+        hit = _shapes(body, part, other, other_shape)
+        if hit is not None and (deepest is None or hit[2] > deepest[2]):
+            deepest = hit
+    return deepest
+```
+
+- **Teste rápido pelo hull** (P6 p.11): o hull é convexo, por isso testa-se com os testes de sempre. Se não toca, nenhuma parte toca, e fica um teste em vez de um por parte. É o caso mais comum: o disco passa quase sempre longe do L.
+- **Teste exato pelas partes** (P6 p.12): se o hull toca, testa-se cada parte convexa. Um disco no "canto de dentro" do L toca o hull mas pode não tocar nenhuma parte; aí a resposta é "não se tocam" (teste `test_a_circle_inside_the_hull_but_in_the_notch_misses`).
+- Se tocar em mais do que uma parte, por exemplo no canto de dentro, fica a de maior profundidade. É uma aproximação: o choque resolve-se pela parte onde o disco entrou mais, e no passo seguinte, se ainda tocar a outra, resolve-se essa.
+- O `_shapes` chama-se a si próprio com cada parte. Se a outra forma também for composta, o mesmo `_shapes` trata dela: duas peças compostas testam-se parte contra parte, sem código à parte.
 
 ### `_reversed`: virar a normal
 
@@ -324,6 +358,8 @@ O perfil (`cProfile`, no mesmo comando) mostra o tempo quase todo no `_polygon_c
 | Tópico | Slides | No código |
 |---|---|---|
 | Narrow phase: confirmar e calcular o contacto | P6 p.9 | `collide`, que devolve normal e profundidade |
+| Convex hull como teste rápido | P6 p.11 | `_compound` testa o hull primeiro |
+| Decomposição convexa | P6 p.12 | `_compound` testa cada parte convexa |
 | Formas convexas | P6 p.10 | o "dentro" do `_polygon_circle` só vale para convexos |
 | SAT: há um eixo que separa as sombras | P6 pp.13–14 | `_polygon_polygon`, `_least_overlap` |
 | Normais das arestas como eixos, a apontar para fora | P6 p.15 | `_winding`, as normais em `_least_overlap` |
@@ -346,3 +382,4 @@ Fora dos slides: o ponto mais perto num segmento, a menor sobreposição como no
 6. **Porque não rodam os cantos para o mundo?** Porque criava uma lista de cantos por par e por tick. Rodar só o centro, ou só o eixo, dá o mesmo resultado com uma rotação.
 7. **Onde está a broad phase?** Ainda não há: testam-se todos os pares, porque o hóquei tem 7 corpos. A broad phase com AABB e grelha entra na Pinta, com centenas de gotas (P6 pp.5–8).
 8. **Quanto custa?** O tick do hóquei passou de 9,7 para 72 µs, 0,43% de um frame. Está medido, e não se otimizou por não ser preciso.
+9. **Como testam o L, se é côncavo?** Primeiro o hull, que é convexo; se não toca, acabou. Se toca, cada parte convexa, e fica a mais funda.

@@ -2,7 +2,7 @@
 
 import math
 
-from party.physics.body import Body, Circle, Point, Polygon
+from party.physics.body import Body, Circle, Compound, Point, Polygon, Shape
 
 Hit = tuple[float, float, float]  # normal x, normal y (a unit vector from a to b), depth
 
@@ -12,7 +12,16 @@ SAME_CENTRE_NORMAL: tuple[float, float] = (1.0, 0.0)  # any unit vector will do 
 def collide(a: Body, b: Body) -> Hit | None:
     """Narrow phase (P6 p.9): picks the test by the pair of shapes. The normal always goes from
     `a` to `b`, whatever the order of the shapes."""
-    a_shape, b_shape = a.shape, b.shape
+    return _shapes(a, a.shape, b, b.shape)
+
+
+def _shapes(a: Body, a_shape: Shape, b: Body, b_shape: Shape) -> Hit | None:
+    """The test for this pair of shapes. The shapes come apart from the bodies so that each part
+    of a compound can stand in for the whole, at the compound's position and angle."""
+    if isinstance(a_shape, Compound):
+        return _compound(a, a_shape, b, b_shape)
+    if isinstance(b_shape, Compound):
+        return _reversed(_compound(b, b_shape, a, a_shape))
     if isinstance(a_shape, Circle):
         if isinstance(b_shape, Circle):
             return _circle_circle(a, a_shape.radius, b, b_shape.radius)
@@ -20,6 +29,20 @@ def collide(a: Body, b: Body) -> Hit | None:
     if isinstance(b_shape, Circle):
         return _polygon_circle(a, a_shape, b, b_shape.radius)
     return _polygon_polygon(a, a_shape, b, b_shape)
+
+
+def _compound(body: Body, compound: Compound, other: Body, other_shape: Shape) -> Hit | None:
+    """A concave shape against anything: the hull first, as the quick test (P6 p.11); only if it
+    hits, each convex part, as the exact test (P6 p.12). Of the parts that touch, the deepest
+    gives the normal and the depth."""
+    if _shapes(body, compound.hull, other, other_shape) is None:
+        return None
+    deepest: Hit | None = None
+    for part in compound.parts:
+        hit = _shapes(body, part, other, other_shape)
+        if hit is not None and (deepest is None or hit[2] > deepest[2]):
+            deepest = hit
+    return deepest
 
 
 def _reversed(hit: Hit | None) -> Hit | None:

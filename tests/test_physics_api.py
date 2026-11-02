@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from party.physics.body import Body, Circle, Polygon
+from party.physics.body import Body, Circle, Compound, Polygon
 from party.physics.world import PhysicsWorld
 
 STEP: float = 1 / 60
@@ -55,6 +55,21 @@ class ShapeTest(unittest.TestCase):
             Circle(0.0)
         with self.assertRaises(ValueError):
             Body(Circle(1.0), 0.0, 0.0, mass=0.0)
+
+
+class CompoundTest(unittest.TestCase):
+    def test_parts_inside_the_hull_are_accepted(self) -> None:
+        left = Polygon(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)))
+        right = Polygon(((1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0)))
+        Compound(Polygon(((0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0))), (left, right))
+
+    def test_one_part_or_a_part_outside_the_hull_is_rejected(self) -> None:
+        hull = Polygon(SQUARE)
+        inside = Polygon(((0.0, 0.0), (0.5, 0.0), (0.5, 0.5)))
+        outside = Polygon(((0.5, 0.5), (2.0, 0.5), (2.0, 2.0)))
+        for name, parts in {"one part": (inside,), "part outside": (inside, outside)}.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                Compound(hull, parts)
 
 
 class BodyTest(unittest.TestCase):

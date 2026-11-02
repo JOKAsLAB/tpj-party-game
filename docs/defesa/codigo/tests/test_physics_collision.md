@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes põem peças em sítios escolhidos de propósito (uma moeda encostada a uma face, a um canto, já dentro de um quadrado; dois quadrados rodados quase a tocar) e confirmam que a narrow phase responde certo: se se tocam, em que direção os separar e quanto. Os valores esperados fazem-se à mão, com geometria simples.
 
-Os testes de `party/physics/collision.py`. Comando: `python -m unittest tests.test_physics_collision`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 12 testes: 7 no `CirclePolygonTest` (círculo contra polígono) e 5 no `PolygonPolygonTest` (SAT). O círculo contra círculo já está testado no mundo (`test_physics_api.md`).
+Os testes de `party/physics/collision.py`. Comando: `python -m unittest tests.test_physics_collision`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 18 testes: 7 no `CirclePolygonTest` (círculo contra polígono), 5 no `PolygonPolygonTest` (SAT) e 6 no `CompoundTest` (a peça em L). O círculo contra círculo já está testado no mundo (`test_physics_api.md`).
 
 ## O código, bloco a bloco
 
@@ -17,6 +17,14 @@ SQUARE: Polygon = Polygon(((-HALF, -HALF), (HALF, -HALF), (HALF, HALF), (-HALF, 
 SQUARE_OTHER_WAY: Polygon = Polygon(tuple(reversed(SQUARE.points)))
 DIAMOND_ANGLE: float = math.pi / 4  # the square turned so that its corners point along the axes
 SQRT_HALF: float = math.sqrt(0.5)
+L_PIECE: Compound = Compound(  # an upright bar 1 wide and 3 tall, with a foot 2 long to its right
+    hull=Polygon(((0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (1.0, 3.0), (0.0, 3.0))),
+    parts=(
+        Polygon(((0.0, 0.0), (1.0, 0.0), (1.0, 3.0), (0.0, 3.0))),
+        Polygon(((1.0, 0.0), (3.0, 0.0), (3.0, 1.0), (1.0, 1.0))),
+    ),
+)
+SMALL_RADIUS: float = 0.2
 
 
 def _circle(x: float, y: float) -> Body:
@@ -31,6 +39,7 @@ def _square(x: float, y: float, angle: float = 0.0, shape: Polygon = SQUARE) -> 
 - `SQUARE_OTHER_WAY` tem os mesmos cantos pela ordem inversa. O `Polygon` aceita os dois sentidos, e a normal "para fora" depende do sentido (`_winding`, em `collision.md`), por isso há testes com os dois.
 - Rodado 45° (`DIAMOND_ANGLE`), o quadrado fica um losango, com os cantos sobre os eixos, a √2 do centro.
 - `SQRT_HALF` (≈ 0,707) é a componente de uma seta diagonal de comprimento 1: (0,707; 0,707).
+- `L_PIECE` é um L escrito à mão: uma barra em pé (de x 0 a 1, y 0 a 3) e um pé para a direita (x 1 a 3, y 0 a 1). O hull é o pentágono que tapa o canto de dentro com a reta de (3, 1) a (1, 3). `SMALL_RADIUS` é o raio de um disco pequeno, que cabe nesse canto.
 
 ### `HitTestCase`: comparar um resultado
 
@@ -134,10 +143,54 @@ class HitTestCase(unittest.TestCase):
 - **Canto contra face rodada:** o mesmo quadrado mais perto, em (1,4; 1,4). O canto (0,4; 0,4) entra pela face do losango. No eixo dessa face, a sombra do canto está a (0,4 + 0,4) × 0,707 ≈ 0,566 do centro, e a face do losango a 1 (metade do lado): sobreposição 0,434. Nos outros eixos a sobreposição é maior, por isso a normal é a da face, na diagonal.
 - **Ordem trocada:** dois quadrados rodados por ângulos diferentes, um com os cantos ao contrário. Trocar a ordem tem de virar a normal e manter a profundidade. A última linha confirma que a normal aponta mesmo de `a` para `b`: o produto escalar com o vetor de `a` para `b` é positivo.
 
+### A peça em L
+
+**Problema:** confirmar que uma peça côncava se testa pelas partes, que o hull é só o teste rápido, e que as partes andam e rodam com o corpo.
+
+```python
+class CompoundTest(HitTestCase):
+    def test_a_circle_inside_the_hull_but_in_the_notch_misses(self) -> None:
+        notch = Body(Circle(SMALL_RADIUS), 1.9, 1.9)  # above the foot, right of the bar, under the hull
+        self.assertIsNone(collide(Body(L_PIECE, 0.0, 0.0), notch))
+
+    def test_a_circle_on_one_part_is_pushed_out_of_that_part(self) -> None:
+        on_the_foot = Body(Circle(SMALL_RADIUS), 2.0, 1.15)
+        self.assertHit(collide(Body(L_PIECE, 0.0, 0.0), on_the_foot), 0.0, 1.0, SMALL_RADIUS - 0.15)
+
+    def test_in_the_inner_corner_the_deepest_part_decides(self) -> None:
+        corner = Body(Circle(SMALL_RADIUS), 1.12, 1.1)  # 0.12 from the bar, 0.1 above the foot
+        self.assertHit(collide(Body(L_PIECE, 0.0, 0.0), corner), 0.0, 1.0, SMALL_RADIUS - 0.1)
+```
+
+- **No canto de dentro, sem tocar:** o disco em (1,9; 1,9) está dentro do hull (1,9 + 1,9 = 3,8, abaixo da reta x + y = 4) mas a 0,9 da barra e a 0,9 do pé. O hull toca, as partes não: a resposta é "não se tocam". É o teste que mostra que o hull é só um filtro e que a resposta exata vem das partes.
+- **Em cima do pé:** a 0,15 da face de cima do pé, sobrepõe-se 0,05, com a normal para cima.
+- **No canto de dentro, a tocar as duas partes:** a 0,12 da barra (sobreposição 0,08) e a 0,1 do pé (sobreposição 0,1). Fica o pé, a mais funda, com a normal para cima.
+
+```python
+    def test_a_circle_far_from_the_hull_misses(self) -> None:
+        self.assertIsNone(collide(Body(L_PIECE, 0.0, 0.0), Body(Circle(SMALL_RADIUS), 5.0, 5.0)))
+
+    def test_the_parts_move_and_turn_with_the_body(self) -> None:
+        turned = Body(L_PIECE, 10.0, 0.0, angle=math.pi / 2)  # the foot now points up, along y
+        above_the_foot_end = Body(Circle(SMALL_RADIUS), 9.5, 3.15)
+        self.assertHit(collide(turned, above_the_foot_end), 0.0, 1.0, SMALL_RADIUS - 0.15)
+
+    def test_a_polygon_on_the_foot_and_the_order_flips_the_normal(self) -> None:
+        box = _square(2.0, 1.4)  # its bottom face is at y = 0.4, 0.6 into the foot
+        piece = Body(L_PIECE, 0.0, 0.0)
+        self.assertHit(collide(piece, box), 0.0, 1.0, 0.6)
+        self.assertHit(collide(box, piece), 0.0, -1.0, 0.6)
+```
+
+- **Longe:** o hull não toca, e nenhuma parte se chega a testar.
+- **Rodado e deslocado:** o L em (10, 0), rodado um quarto de volta. O pé passa a apontar para cima: ocupa x de 9 a 10 e y de 1 a 3. O disco a 0,15 acima da ponta do pé sobrepõe-se 0,05, com a normal para cima. As partes andam e rodam com o corpo, sem se criar nenhum corpo por parte.
+- **Contra um polígono:** um quadrado de lado 2 com a face de baixo 0,6 dentro do pé. É o SAT contra a parte. Com a ordem trocada, a normal vira e a profundidade fica.
+
 ## O que dizer na defesa
 
 - "Os testes da narrow phase usam posições escolhidas para cada caso do algoritmo: face, canto, centro dentro, peça rodada e a fronteira do só encostado. Os valores esperados fazem-se à mão."
 - "Há um teste em que as caixas à volta das peças se sobrepõem mas há uma folga na diagonal: é aí que se vê que o SAT faz mais do que um teste de caixas."
+- "Na peça em L há um disco dentro do hull que não toca nenhuma parte: mostra que o hull é só o teste rápido e que a resposta exata vem das partes."
 
 ## Perguntas que o docente pode fazer
 

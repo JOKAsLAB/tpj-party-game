@@ -1,6 +1,6 @@
 # `party/physics/body.py`
 
-**Em resumo:** este ficheiro diz o que é uma "coisa física" no jogo: o disco, os tacos, as bolas, as paredes. Cada uma tem uma forma (um círculo ou um polígono), uma posição, uma velocidade, um peso, e agora também o quanto salta num choque e o quanto trava a deslizar. É Python puro, sem pygame, para se testar e para a IA poder simular sem desenhar.
+**Em resumo:** este ficheiro diz o que é uma "coisa física" no jogo: o disco, os tacos, as bolas, as paredes. Cada uma tem uma forma (um círculo, um polígono, ou uma forma composta, como a peça em L), uma posição, uma velocidade, um peso, e agora também o quanto salta num choque e o quanto trava a deslizar. É Python puro, sem pygame, para se testar e para a IA poder simular sem desenhar.
 
 ## A ideia, sem código
 
@@ -23,6 +23,7 @@ from dataclasses import dataclass
 Point = tuple[float, float]
 
 MIN_POLYGON_POINTS: int = 3
+MIN_COMPOUND_PARTS: int = 2
 MIN_EDGE_LENGTH: float = 1e-6  # world units; a shorter edge has no reliable direction
 COLLINEAR_SINE: float = 1e-9  # a corner straighter than this counts as collinear
 MIN_RESTITUTION: float = 0.0  # the bodies stop together, like clay
@@ -31,6 +32,7 @@ MAX_RESTITUTION: float = 1.0  # they part as fast as they met, like an ideal bal
 
 - `Point` é só um nome para "par de floats", para os tipos se lerem melhor ([bases: Variáveis e type hints](../../../bases.md#variáveis-e-type-hints)).
 - Um polígono precisa de pelo menos 3 pontos; com 2 é um segmento.
+- Uma forma composta precisa de pelo menos 2 partes; com uma só, é um `Polygon`.
 - As duas tolerâncias servem a verificação de convexidade (abaixo). Com floats, "exatamente zero" quase nunca acontece: dois pontos a 1e-13 um do outro não são iguais, mas a aresta entre eles não tem direção que se aproveite. Uma milionésima de píxel (`MIN_EDGE_LENGTH`) é muito menos do que qualquer forma do jogo. `COLLINEAR_SINE` é o seno do ângulo de viragem abaixo do qual um canto conta como reto; não depende do tamanho do polígono.
 - `MIN_RESTITUTION` e `MAX_RESTITUTION` são os limites da **restituição**, explicada no `Body` (abaixo): 0 é barro, 1 é uma bola ideal.
 
@@ -114,15 +116,75 @@ class Polygon:
 - Aceita os pontos nos dois sentidos (horário e anti-horário). O SAT, quando entrar, acerta o sentido das normais.
 - Validar aqui serve sobretudo os obstáculos do JSON (Type Object): um polígono mal escrito no ficheiro dá erro ao carregar, e não colisões estranhas a meio do jogo.
 
-### `Shape`
+### `_covers`: um ponto está dentro de um convexo?
 
-**Problema:** um corpo tem uma forma, e só há dois tipos de forma.
+**Problema:** a forma composta tem de confirmar que as suas partes cabem dentro do hull; um ficheiro mal escrito daria um hull que não serve de teste rápido.
 
 ```python
-Shape = Circle | Polygon
+def _covers(outline: tuple[Point, ...], point: Point) -> bool:
+    """The point is inside the convex outline, or on an edge (closer than MIN_EDGE_LENGTH): its
+    signed distance to every edge line has the same sign."""
+    px, py = point
+    count = len(outline)
+    side_sign = 0
+    for i in range(count):
+        ax, ay = outline[i]
+        bx, by = outline[(i + 1) % count]
+        edge_x, edge_y = bx - ax, by - ay
+        side = (edge_x * (py - ay) - edge_y * (px - ax)) / math.hypot(edge_x, edge_y)
+        if abs(side) <= MIN_EDGE_LENGTH:
+            continue
+        sign = 1 if side > 0 else -1
+        if side_sign and sign != side_sign:
+            return False
+        side_sign = sign
+    return True
 ```
 
-- Um corpo tem um círculo ou um polígono, e o verificador de tipos sabe que são só estes dois. A narrow phase escolhe o teste de colisão pelo par de formas (círculo-círculo na tarefa dos impulsos; círculo-polígono e polígono-polígono na tarefa do SAT).
+- Num polígono convexo, um ponto está dentro se ficar do mesmo lado de todas as arestas. Pensa numa sala quadrada: estar lá dentro é estar do lado de dentro das quatro paredes ao mesmo tempo.
+- Para cada aresta, o produto vetorial da aresta com o vetor "canto → ponto", dividido pelo comprimento da aresta, é a distância do ponto à reta da aresta, com sinal (positivo de um lado, negativo do outro).
+- Um ponto em cima de uma aresta (distância quase 0) não conta para nenhum lado: os cantos das partes do L ficam mesmo em cima do hull, e têm de ser aceites.
+- Não importa o sentido em que os cantos foram escritos: só se exige que o sinal seja sempre o mesmo, qualquer que seja.
+
+### `Compound`: uma forma côncava
+
+**Problema:** o L é côncavo, e o SAT só funciona com convexos (P6 p.13). Tem de entrar na física como várias peças convexas, sem deixar de ser um corpo só.
+
+```python
+@dataclass(frozen=True, slots=True)
+class Compound:
+    """A concave shape, like the L: its convex parts (convex decomposition, P6 p.12) and their
+    convex hull (P6 p.11). The collision tries the hull first, which is cheap: whatever misses
+    the hull misses every part."""
+
+    hull: Polygon
+    parts: tuple[Polygon, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.parts) < MIN_COMPOUND_PARTS:
+            raise ValueError(
+                f"a compound needs {MIN_COMPOUND_PARTS} parts, got {len(self.parts)}; one convex part is a Polygon"
+            )
+        if not all(_covers(self.hull.points, point) for part in self.parts for point in part.points):
+            raise ValueError("every part must lie inside the hull")
+```
+
+- As **partes** são a **decomposição convexa** do L (P6 p.12): o L é a união de dois retângulos, cada um convexo, e o SAT trabalha com cada um. É como cortar uma peça de cartão em L em dois retângulos com uma tesoura.
+- O **hull**, ou **invólucro convexo**, é a menor forma convexa que contém a peça toda (P6 p.11). Pensa num elástico esticado à volta do L: fica com a forma do L, mas com o "canto de dentro" tapado por uma reta.
+- A colisão (`collision.md`) testa primeiro o hull. Se algo não toca o hull, não toca nenhuma parte, e acaba-se ali com um só teste. Se toca, testam-se as partes, que dão a resposta exata.
+- É imutável e partilhável, como o `Polygon`: um corpo dá-lhe a posição e o ângulo, e todas as partes rodam e andam juntas.
+- Valida duas coisas. Uma só parte é erro, porque então a forma é convexa e devia ser um `Polygon`. Um canto de uma parte fora do hull também é erro, porque o teste rápido deixaria escapar choques. O `all(... for ... for ...)` percorre todos os cantos de todas as partes ([bases: Funções](../../../bases.md#funções)).
+- Quem calcula o hull e as partes a partir do contorno do L é a tarefa da peça em L. Aqui só se guarda o resultado, e qualquer um se pode escrever à mão, como nos testes.
+
+### `Shape`
+
+**Problema:** um corpo tem uma forma, e há três tipos de forma.
+
+```python
+Shape = Circle | Polygon | Compound
+```
+
+- Um corpo tem um círculo, um polígono convexo ou uma forma composta, e o verificador de tipos sabe que são só estes três. A narrow phase escolhe o teste pelo par de formas, e trata a forma composta pelas suas partes (`collision.md`).
 
 ### `Body`: o corpo
 
@@ -198,16 +260,17 @@ class Body:
 |---|---|---|
 | Leis de Newton, massa | P6 p.2 | `Body.mass`, `inverse_mass`, `is_static` |
 | Convexo e côncavo | P6 p.10 | `_is_strictly_convex`, `Polygon` |
-| Decomposição convexa | P6 p.12 | o L entra como dois `Polygon` (tarefa da peça em L) |
+| Convex hull | P6 p.11 | `Compound.hull`, o teste rápido |
+| Decomposição convexa | P6 p.12 | `Compound.parts`, os `Polygon` convexos do L |
 | SAT só em convexos | P6 p.13 | `Polygon` rejeita côncavos |
 
-Fora dos slides: restituição e atrito de Coulomb (ADR 0012), dataclasses com `slots` e `eq=False`, o `atan2` e a soma das viragens, o caso do NaN.
+Fora dos slides: restituição e atrito de Coulomb (ADR 0012), o ponto dentro de um convexo pelos lados das arestas, dataclasses com `slots` e `eq=False`, o `atan2` e a soma das viragens, o caso do NaN.
 
 ## O que dizer na defesa
 
 - "O `Body` é o corpo rígido da física: forma, posição, velocidade, massa, restituição e atrito. É mutável porque a física o atualiza no lugar a cada passo, sem criar objetos; o que os outros leem é o `State`, imutável."
 - "A massa entra pela 2.ª lei de Newton: o choque usa o inverso da massa, e as paredes têm inverso 0, como uma massa infinita. Assim o mesmo impulso serve para bola contra bola e bola contra parede."
-- "Os polígonos têm de ser convexos porque o SAT só é válido para convexos; o L decompõe-se em dois retângulos."
+- "Os polígonos têm de ser convexos porque o SAT só é válido para convexos. O L é um `Compound`: as partes convexas da decomposição, para o teste exato, e o hull, para o teste rápido."
 
 ## Perguntas que o docente pode fazer
 
@@ -219,3 +282,5 @@ Fora dos slides: restituição e atrito de Coulomb (ADR 0012), dataclasses com `
 6. **Para que serve `inverse_mass`, e porque dá 0 nas paredes?** O impulso muda a velocidade em impulso × (1 ÷ massa). Uma parede com 0 nunca se mexe, como se fosse infinitamente pesada, e a fórmula não precisa de casos especiais.
 7. **Porque é que a restituição não pode passar de 1?** Porque cada choque devolveria mais velocidade do que recebeu: criava energia, e o disco acelerava sozinho.
 8. **Porque atrito constante e não um fator que multiplica a velocidade?** Com a travagem constante, o corpo para mesmo, num tempo finito; com o fator, a velocidade nunca chega a 0, e a petanca precisa de saber quando todas as bolas pararam (ADR 0012).
+9. **O que é o `Compound`, e porque tem o hull?** Uma forma côncava guardada como partes convexas, porque o SAT só serve para convexos, mais o hull, a menor forma convexa à volta. O hull testa-se primeiro: o que não lhe toca não toca nenhuma parte.
+10. **Porque é que o `Compound` recusa uma parte fora do hull?** Porque o teste rápido pelo hull deixaria escapar os choques com essa parte.
