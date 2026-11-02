@@ -5,7 +5,15 @@ import math
 import pygame
 
 from party.core.interpolation import lerp, lerp_angle
-from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, PADDLE_SHAPE, PUCK_RADIUS
+from party.minigames.hockey.simulation import (
+    ARENA_HEIGHT,
+    ARENA_WIDTH,
+    L_OUTLINE,
+    L_X,
+    L_Y,
+    PADDLE_SHAPE,
+    PUCK_RADIUS,
+)
 from party.minigames.hockey.state import HockeyState, PaddleState
 
 Colour = tuple[int, int, int]
@@ -14,6 +22,7 @@ BACKGROUND: Colour = (20, 24, 32)
 CENTRE_LINE: Colour = (90, 100, 120)
 CENTRE_LINE_WIDTH: int = 2
 PUCK_COLOUR: Colour = (235, 235, 235)
+OBSTACLE_COLOUR: Colour = (120, 130, 150)
 PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
 
 
@@ -22,10 +31,11 @@ class HockeyRenderer:
     is the previous tick, 1 the current one, so motion is smooth at any frame rate. One world
     unit is one pixel; the paddles are drawn from the physics shape, so what you see is the hitbox."""
 
-    __slots__ = ("_corners",)
+    __slots__ = ("_corners", "_l_outline")
 
     def __init__(self) -> None:
         self._corners: list[list[float]] = [[0.0, 0.0] for _ in PADDLE_SHAPE.points]  # reused
+        self._l_outline: list[tuple[float, float]] = [(L_X + x, L_Y + y) for x, y in L_OUTLINE]  # never moves
 
     def draw(
         self, surface: pygame.Surface, previous: HockeyState, current: HockeyState, alpha: float
@@ -33,6 +43,7 @@ class HockeyRenderer:
         surface.fill(BACKGROUND)
         centre_x = ARENA_WIDTH / 2
         pygame.draw.line(surface, CENTRE_LINE, (centre_x, 0), (centre_x, ARENA_HEIGHT), CENTRE_LINE_WIDTH)
+        pygame.draw.polygon(surface, OBSTACLE_COLOUR, self._l_outline)
         puck_x = lerp(previous.puck.x, current.puck.x, alpha)
         puck_y = lerp(previous.puck.y, current.puck.y, alpha)
         pygame.draw.circle(surface, PUCK_COLOUR, (puck_x, puck_y), PUCK_RADIUS)

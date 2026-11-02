@@ -1,6 +1,6 @@
 # P6 e ficha, física e colisões, no nosso código
 
-**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), e a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013).
+**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), e a peça em L, com o convex hull e a decomposição (ADR 0014).
 
 Os slides são os da P6, "Physics Engine", de Diogo Gomes (19 páginas). A P6 dá as leis de Newton e a deteção de colisões; a forma de **responder** a um choque (o impulso, a restituição, o atrito) não está nos slides, e diz-se em cada sítio.
 
@@ -241,3 +241,84 @@ No hóquei, o SAT corre entre os tacos e as paredes, que são todos retângulos.
 2. **Como sabem que funciona com peças rodadas?** Há um teste em que as caixas à volta das duas peças se sobrepõem, mas uma folga na diagonal as separa, e o SAT encontra essa folga no eixo da peça rodada.
 3. **Porque é que a normal tem de apontar de `a` para `b`?** Porque o impulso empurra `a` para um lado e `b` para o outro ao longo dela. Ao contrário, os corpos colavam-se em vez de se afastarem.
 4. **Qual é a diferença para o GJK?** O SAT diz se se sobrepõem e quanto; o GJK calcula a distância entre dois convexos e os pontos mais próximos (P6 p.16). Comparam-se na petanca.
+
+## Convexo e côncavo, convex hull e decomposição (pp.10–12)
+
+### O conceito
+
+- Uma forma é **convexa** quando o segmento entre dois pontos quaisquer dela fica todo lá dentro; é **côncava** quando há pelo menos um segmento que sai (P6 p.10). Uma bola de futebol é convexa; uma banana, ou um L, não.
+- O SAT só serve para formas convexas (p.13). Com uma côncava há duas ferramentas:
+  - O **invólucro convexo** (convex hull) é a menor forma convexa que contém a peça (p.11): um elástico esticado à volta dela. O slide recomenda o **quickhull**, com custo médio O(n log n).
+  - A **decomposição convexa** parte a forma côncava em pedaços convexos cuja união é exatamente a forma (p.12). O slide avisa que algumas formas precisam de muitos pedaços e cita o V-HACD, que aproxima malhas 3D.
+- No jogo, as duas trabalham juntas: o hull é um teste rápido (o que não toca o elástico não toca a peça) e as partes são o teste exato.
+
+Um exemplo pequeno, fora do nosso código (testado): o passo central do quickhull, o ponto mais afastado de uma reta.
+
+```python
+def farthest_right(start: tuple[float, float], end: tuple[float, float], points: list[tuple[float, float]]) -> tuple[float, float]:
+    (sx, sy), (ex, ey) = start, end
+    return max(points, key=lambda p: (p[0] - sx) * (ey - sy) - (p[1] - sy) * (ex - sx))
+
+points = [(1.0, -1.0), (2.0, -3.0), (3.0, -0.5), (2.0, 1.0)]
+print(farthest_right((0.0, 0.0), (4.0, 0.0), points))  # (2.0, -3.0): o de baixo mais afastado da reta
+```
+
+- Com a reta de (0, 0) a (4, 0), os pontos à direita de quem anda nela são os de baixo (y negativo). O mais afastado, (2, −3), está de certeza no hull.
+
+### Onde está no nosso código
+
+- `party/physics/body.py`: o `Compound`, uma forma com o hull e as partes, que valida que as partes cabem no hull. Explicação em [`codigo/party/physics/body.md`](codigo/party/physics/body.md).
+- `party/physics/concave.py`: o `convex_hull` (quickhull), o `convex_parts` (decomposição) e o `make_compound`, que junta os dois. Explicação linha a linha em [`codigo/party/physics/concave.md`](codigo/party/physics/concave.md).
+- `party/physics/collision.py`: o `_compound` testa o hull primeiro e as partes só se o hull tocar. Explicação em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
+- `party/minigames/hockey/simulation.py`: o L do hóquei, `L_SHAPE = make_compound(L_OUTLINE)`, calculado uma vez. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+A decomposição corta em cada canto de dentro, pelo prolongamento da aresta que lá chega:
+
+```python
+    while pending:
+        part = pending.pop()
+        corner = _inner_corner(part)
+        if corner is None:
+            parts.append(tuple(part))
+        else:
+            pending.extend(_tidy(piece) for piece in _cut(part, corner))
+```
+
+- Um pedaço sem canto de dentro está pronto. Um com canto de dentro corta-se, e os dois pedaços voltam para a lista. Cada corte tira um canto de dentro, por isso o L (um canto) dá dois retângulos.
+
+E a colisão usa o hull como filtro:
+
+```python
+    if _shapes(body, compound.hull, other, other_shape) is None:
+        return None
+```
+
+### Porquê assim, e o que ficou de fora
+
+- **Uma forma composta, e não um corpo por parte** (ADR 0014): o L é uma peça só, e o hull tem onde viver.
+- **Cortar nos cantos de dentro**, e não triangular e juntar triângulos (Hertel-Mehlhorn), que é mais geral mas dá mais pedaços; nem V-HACD, que é para 3D e aproximado.
+- **Calculado uma vez**, quando o módulo carrega: em cada tick só se usam o hull e as partes.
+
+### Números
+
+| Medida | Valor |
+|---|---|
+| Tick do hóquei, antes e depois do L, lado a lado | 73,8 → 83,7 µs (0,44% → 0,50% do frame) |
+| Disco longe do L: pelo hull / só pelas partes | 4,4 / 11,1 µs |
+| Disco no canto de dentro, sem tocar: pelo hull / só pelas partes | 50 / 35 µs |
+
+Longe do L, que é quase sempre, o hull poupa 60%. No canto de dentro custa um teste a mais.
+
+### O que dizer na defesa
+
+- "O L é côncavo e o SAT só serve para convexos. Decompomo-lo em dois retângulos, cortando no canto de dentro, e calculamos o hull com o quickhull, que a P6 p.11 recomenda."
+- "Na colisão, o hull é o teste rápido: o que não lhe toca não toca o L. Medimos: longe do L poupa 60%, no canto de dentro custa um teste a mais."
+- "Tudo isto calcula-se uma vez, quando o jogo arranca; em cada tick só se usam os resultados."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é o convex hull?** A menor forma convexa que contém a peça: um elástico esticado à volta dela (P6 p.11).
+2. **Como funciona o quickhull?** Os pontos extremos estão no hull; de cada lado da reta entre eles, o mais afastado também está e parte o problema em dois. Os pontos dentro dos triângulos deitam-se fora. Em média, O(n log n).
+3. **Como decompõem o L, e quantos pedaços dá?** Corta-se no canto de dentro, a direito, até à borda. Cada canto de dentro dá no máximo mais um pedaço: o L dá dois retângulos.
+4. **Para que serve o hull, se as partes já dão a resposta?** Para não testar as partes quando a peça está longe. É um só teste em vez de dois, e mede-se: 4,4 contra 11,1 µs.
+5. **E quando o hull toca mas a peça não?** No canto de dentro: o hull diz que talvez, as partes dizem que não. Há um teste exatamente para isso.
