@@ -1,4 +1,5 @@
-"""Narrow phase (P6 p.9): do two bodies overlap, and if so, along which normal and how deep."""
+"""Narrow phase (P6 p.9): do two bodies overlap, and if so, along which normal and how deep; and
+the time of impact of a fast circle (P6 pp.17-18): when, in this step, it will first touch."""
 
 import math
 
@@ -7,6 +8,9 @@ from party.physics.body import Body, Circle, Compound, Point, Polygon, Shape
 Hit = tuple[float, float, float]  # normal x, normal y (a unit vector from a to b), depth
 
 SAME_CENTRE_NORMAL: tuple[float, float] = (1.0, 0.0)  # any unit vector will do when the centres meet
+CONTACT_SKIN: float = 0.01  # how far a circle stopped at its time of impact is inside: a contact
+TOI_TOLERANCE: float = CONTACT_SKIN / 4  # how close to the skin the search must get
+MAX_TOI_ITERATIONS: int = 20  # a hit almost side on converges slowly; stopping early stays short of it
 
 
 def collide(a: Body, b: Body) -> Hit | None:
@@ -77,12 +81,21 @@ def _winding(points: tuple[Point, ...]) -> float:
 
 
 def _polygon_circle(body: Body, polygon: Polygon, circle: Body, radius: float) -> Hit | None:
-    """Circle against a convex polygon (P6 pp.9-10): the point of the polygon closest to the
-    centre gives the normal and the depth; a centre inside leaves through the nearest edge. It
-    works in the polygon's own frame: only the centre is turned, never the corners. The normal
-    goes from the polygon to the circle."""
+    """Circle against a convex polygon (P6 pp.9-10): they overlap when the centre is closer to the
+    polygon than the radius. The normal goes from the polygon to the circle."""
+    normal_x, normal_y, distance = _polygon_point(body, polygon, circle.x, circle.y)
+    if distance >= radius:
+        return None
+    return normal_x, normal_y, radius - distance
+
+
+def _polygon_point(body: Body, polygon: Polygon, x: float, y: float) -> Hit:
+    """How far the point (x, y) is from a convex polygon, signed (below 0 inside), and the unit
+    normal from the polygon to it. The closest point of the polygon gives both; a point inside
+    leaves through the nearest edge. It works in the polygon's own frame: only the point is
+    turned, never the corners."""
     cos, sin = math.cos(body.angle), math.sin(body.angle)
-    dx, dy = circle.x - body.x, circle.y - body.y
+    dx, dy = x - body.x, y - body.y
     centre_x, centre_y = dx * cos + dy * sin, dy * cos - dx * sin
     points = polygon.points
     count = len(points)
@@ -112,14 +125,11 @@ def _polygon_circle(body: Body, polygon: Polygon, circle: Body, radius: float) -
             closest_squared, closest_x, closest_y = squared, point_x, point_y
     if inside:
         normal_x, normal_y = edge_normal_x, edge_normal_y
-        depth = radius - nearest_edge_distance
+        distance = nearest_edge_distance
     else:
-        if closest_squared >= radius * radius:
-            return None
         distance = math.sqrt(closest_squared)
         normal_x, normal_y = (centre_x - closest_x) / distance, (centre_y - closest_y) / distance
-        depth = radius - distance
-    return normal_x * cos - normal_y * sin, normal_x * sin + normal_y * cos, depth
+    return normal_x * cos - normal_y * sin, normal_x * sin + normal_y * cos, distance
 
 
 def _polygon_polygon(a: Body, a_polygon: Polygon, b: Body, b_polygon: Polygon) -> Hit | None:
@@ -190,3 +200,61 @@ def _project(
             highest = shadow
     offset = body.x * axis_x + body.y * axis_y
     return offset + lowest, offset + highest
+
+
+def time_of_impact(circle: Body, radius: float, other: Body, dt: float) -> float | None:
+    """Continuous collision detection (P6 pp.17-18): the first moment in this step when the
+    distance between a moving circle and another body reaches zero, the smallest root of the
+    distance over time. The circle is measured a skin smaller, so at that moment the real one
+    overlaps by the skin and the discrete test sees the contact. None if they do not meet in this
+    step, if they move apart, or if they already overlap, which the discrete test handles."""
+    velocity_x, velocity_y = circle.vx - other.vx, circle.vy - other.vy
+    speed = math.hypot(velocity_x, velocity_y)
+    if speed == 0.0:
+        return None
+    return _impact(circle, radius - CONTACT_SKIN, velocity_x, velocity_y, speed, dt, other, other.shape)
+
+
+def _impact(
+    circle: Body, radius: float, velocity_x: float, velocity_y: float, speed: float, dt: float,
+    body: Body, shape: Shape,
+) -> float | None:
+    """The time of impact against one shape, by conservative advancement (not in the slides): the
+    distance cannot shrink faster than the relative speed, so moving on by distance / speed never
+    jumps the root. Against a convex shape the distance only falls and then rises, so once it
+    stops falling they will not meet. A compound is not convex, so each part is searched apart,
+    after the hull says whether any part is within reach in this step."""
+    if isinstance(shape, Compound):
+        if _circle_distance(circle.x, circle.y, radius, body, shape.hull) > speed * dt:
+            return None
+        earliest: float | None = None
+        for part in shape.parts:
+            impact = _impact(circle, radius, velocity_x, velocity_y, speed, dt, body, part)
+            if impact is not None and (earliest is None or impact < earliest):
+                earliest = impact
+        return earliest
+    distance = _circle_distance(circle.x, circle.y, radius, body, shape)
+    if distance <= TOI_TOLERANCE or distance > speed * dt:
+        return None
+    moment = 0.0
+    for _ in range(MAX_TOI_ITERATIONS):
+        moment += distance / speed
+        if moment >= dt:
+            return None
+        previous = distance
+        distance = _circle_distance(
+            circle.x + velocity_x * moment, circle.y + velocity_y * moment, radius, body, shape
+        )
+        if distance <= TOI_TOLERANCE:
+            break
+        if distance >= previous:
+            return None  # no longer getting closer, so they never will
+    return moment
+
+
+def _circle_distance(x: float, y: float, radius: float, body: Body, shape: Circle | Polygon) -> float:
+    """How far a circle at (x, y) is from a convex shape, at the body's position and angle: above
+    0 apart, below 0 overlapping."""
+    if isinstance(shape, Circle):
+        return math.hypot(x - body.x, y - body.y) - radius - shape.radius
+    return _polygon_point(body, shape, x, y)[2] - radius

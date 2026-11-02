@@ -1,6 +1,6 @@
 # `party/physics/collision.py`
 
-**Em resumo:** este ficheiro responde a uma pergunta, para cada par de peças: "estas duas estão a tocar-se?". Se estão, diz também em que direção as separar e quanto estão sobrepostas. Sabe tratar os três casos do jogo: círculo com círculo (bolas), círculo com polígono (o disco contra um taco ou uma parede) e polígono com polígono (taco contra barra), este com o SAT. Uma peça côncava, como o L, testa-se pelas suas partes convexas, depois de um teste rápido pelo hull.
+**Em resumo:** este ficheiro responde a uma pergunta, para cada par de peças: "estas duas estão a tocar-se?". Se estão, diz também em que direção as separar e quanto estão sobrepostas. Sabe tratar os três casos do jogo: círculo com círculo (bolas), círculo com polígono (o disco contra um taco ou uma parede) e polígono com polígono (taco contra barra), este com o SAT. Uma peça côncava, como o L, testa-se pelas suas partes convexas, depois de um teste rápido pelo hull. E responde a uma segunda pergunta, para o disco e as bolas quando vão muito depressa: "quando é que, neste passo, vão tocar pela primeira vez?" (o time of impact).
 
 ## A ideia, sem código
 
@@ -14,25 +14,31 @@ Quando se tocam, o ficheiro devolve a **normal**, a direção em que as separar,
 
 Na matéria, isto é a **narrow phase** (P6 p.9): a fase que confirma se os pares candidatos se tocam mesmo e calcula os dados do contacto.
 
+A segunda pergunta é a da **deteção contínua** (P6 pp.17–18). Pensa numa fotografia por segundo de uma bala: numa está antes da folha de papel, na seguinte já está depois, e nenhuma fotografia a mostra a tocar na folha. Testar só nas fotografias (deteção discreta) deixa as coisas rápidas atravessarem as finas, o **tunneling**. A deteção contínua procura o instante entre as fotografias em que a distância chega a zero: o **time of impact**.
+
 ## O código, bloco a bloco
 
-### Importações, tipo e constante
+### Importações, tipo e constantes
 
-**Problema:** as funções têm de devolver três números juntos, ou "nada" quando não há choque, e precisam de saber para onde empurrar dois círculos com o mesmo centro.
+**Problema:** as funções têm de devolver três números juntos, ou "nada" quando não há choque, precisam de saber para onde empurrar dois círculos com o mesmo centro, e a procura do time of impact precisa de saber quando parar.
 
 ```python
 import math
 
-from party.physics.body import Body, Circle, Point, Polygon
+from party.physics.body import Body, Circle, Compound, Point, Polygon, Shape
 
 Hit = tuple[float, float, float]  # normal x, normal y (a unit vector from a to b), depth
 
 SAME_CENTRE_NORMAL: tuple[float, float] = (1.0, 0.0)  # any unit vector will do when the centres meet
+CONTACT_SKIN: float = 0.01  # how far a circle stopped at its time of impact is inside: a contact
+TOI_TOLERANCE: float = CONTACT_SKIN / 4  # how close to the skin the search must get
+MAX_TOI_ITERATIONS: int = 20  # a hit almost side on converges slowly; stopping early stays short of it
 ```
 
 - `Hit` é só um nome para "três floats": x e y da normal, e a profundidade ([bases: Variáveis e type hints](../../../bases.md#variáveis-e-type-hints)). Devolver um tuplo, e não um `Contact`, deixa este ficheiro sem depender do mundo: o `world.py` é que junta os dois corpos e faz o `Contact`.
 - A normal tem comprimento 1 e aponta do primeiro corpo (`a`) para o segundo (`b`). É a convenção do `Contact` (`world.md`).
 - `SAME_CENTRE_NORMAL`: se dois círculos tiverem o centro no mesmo ponto, não há direção "de um para o outro". Qualquer direção serve para os separar; escolhe-se a do eixo x, em vez de dividir por zero.
+- As três últimas são do time of impact (abaixo). `CONTACT_SKIN` é a **pele**: o círculo parado no instante do choque fica 0,01 dentro do outro corpo, para a fase discreta ver o contacto. `TOI_TOLERANCE` diz quão perto disso a procura tem de chegar. `MAX_TOI_ITERATIONS` é o limite de voltas da procura.
 
 ### `collide`: que teste usar?
 
@@ -151,20 +157,39 @@ def _winding(points: tuple[Point, ...]) -> float:
 
 ### `_polygon_circle`: o disco contra um taco ou uma parede
 
-**Problema:** saber se um círculo toca um polígono rodado, e em que direção o empurrar para fora, sem passar os cantos do polígono para o mundo a cada tick.
+**Problema:** saber se um círculo toca um polígono rodado, e em que direção o empurrar para fora.
 
 ```python
 def _polygon_circle(body: Body, polygon: Polygon, circle: Body, radius: float) -> Hit | None:
-    """Circle against a convex polygon (P6 pp.9-10): the point of the polygon closest to the
-    centre gives the normal and the depth; a centre inside leaves through the nearest edge. It
-    works in the polygon's own frame: only the centre is turned, never the corners. The normal
-    goes from the polygon to the circle."""
+    """Circle against a convex polygon (P6 pp.9-10): they overlap when the centre is closer to the
+    polygon than the radius. The normal goes from the polygon to the circle."""
+    normal_x, normal_y, distance = _polygon_point(body, polygon, circle.x, circle.y)
+    if distance >= radius:
+        return None
+    return normal_x, normal_y, radius - distance
+```
+
+- O trabalho está no `_polygon_point` (abaixo), que diz a que distância o centro do círculo está do polígono e em que direção.
+- Se essa distância for igual ou maior do que o raio, não se tocam. Senão, a profundidade é o raio menos a distância, e a normal é a do ponto mais perto para o centro.
+- Até à tarefa da deteção contínua, estas contas estavam todas aqui. Passaram para o `_polygon_point` porque o time of impact precisa da mesma distância, mesmo quando os corpos ainda estão afastados.
+
+### `_polygon_point`: a distância de um ponto a um polígono
+
+**Problema:** saber a que distância um ponto está de um polígono rodado (com sinal: negativa lá dentro) e em que direção, sem passar os cantos do polígono para o mundo a cada tick.
+
+```python
+def _polygon_point(body: Body, polygon: Polygon, x: float, y: float) -> Hit:
+    """How far the point (x, y) is from a convex polygon, signed (below 0 inside), and the unit
+    normal from the polygon to it. The closest point of the polygon gives both; a point inside
+    leaves through the nearest edge. It works in the polygon's own frame: only the point is
+    turned, never the corners."""
     cos, sin = math.cos(body.angle), math.sin(body.angle)
-    dx, dy = circle.x - body.x, circle.y - body.y
+    dx, dy = x - body.x, y - body.y
     centre_x, centre_y = dx * cos + dy * sin, dy * cos - dx * sin
 ```
 
-- Os cantos do polígono estão em coordenadas do corpo, à volta da sua origem (`body.md`). Em vez de rodar os 4 cantos para o mundo, faz-se o contrário: põe-se o centro do círculo "do ponto de vista do polígono". Subtrai-se a posição do polígono e roda-se pelo ângulo ao contrário. É uma só rotação, e não se cria nenhuma lista de cantos.
+- Devolve três números, como um `Hit`: a normal e, em vez da profundidade, a distância com sinal.
+- Os cantos do polígono estão em coordenadas do corpo, à volta da sua origem (`body.md`). Em vez de rodar os 4 cantos para o mundo, faz-se o contrário: põe-se o ponto "do ponto de vista do polígono". Subtrai-se a posição do polígono e roda-se pelo ângulo ao contrário. É uma só rotação, e não se cria nenhuma lista de cantos.
 - Exemplo do dia a dia: para saber se um carro está dentro de um lugar de estacionamento inclinado, é mais fácil olhar a partir do lugar (endireitar o lugar na cabeça e ver onde fica o carro) do que endireitar o lugar no mapa.
 - A rotação de um ponto (x, y) por −θ é (x·cos θ + y·sen θ, y·cos θ − x·sen θ). Calculam-se o `cos` e o `sin` uma vez.
 
@@ -180,8 +205,8 @@ def _polygon_circle(body: Body, polygon: Polygon, circle: Body, radius: float) -
 ```
 
 - Duas procuras ao mesmo tempo, numa só volta às arestas:
-  - o **ponto do contorno mais perto** do centro (`closest_*`), para quando o centro está fora;
-  - a **aresta mais perto** do centro (`nearest_edge_*`), para quando o centro está dentro.
+  - o **ponto do contorno mais perto** do ponto (`closest_*`), para quando o ponto está fora;
+  - a **aresta mais perto** (`nearest_edge_*`), para quando o ponto está dentro.
 - Começam com infinito, para o primeiro valor encontrado ganhar sempre.
 
 ```python
@@ -201,9 +226,9 @@ def _polygon_circle(body: Body, polygon: Polygon, circle: Body, radius: float) -
 ```
 
 - Para cada aresta (de `a` para `b`; o `% count` liga o último canto ao primeiro), calcula-se a normal exterior, com comprimento 1.
-- O **produto escalar** do vetor "canto → centro" com a normal dá a distância do centro à reta da aresta, com sinal: positiva do lado de fora, negativa do lado de dentro.
-- Se for positiva para alguma aresta, o centro está fora do polígono. Num convexo, estar dentro é estar do lado de dentro de todas as arestas.
-- Guarda-se a aresta com a maior distância com sinal. Se o centro estiver dentro, as distâncias são todas negativas, e a maior é a da aresta mais perto: é por aí que o círculo sai.
+- O **produto escalar** do vetor "canto → ponto" com a normal dá a distância do ponto à reta da aresta, com sinal: positiva do lado de fora, negativa do lado de dentro.
+- Se for positiva para alguma aresta, o ponto está fora do polígono. Num convexo, estar dentro é estar do lado de dentro de todas as arestas.
+- Guarda-se a aresta com a maior distância com sinal. Se o ponto estiver dentro, as distâncias são todas negativas, e a maior é a da aresta mais perto: é por aí que se sai.
 
 ```python
         along = min(max((to_x * edge_x + to_y * edge_y) / length_squared, 0.0), 1.0)
@@ -213,24 +238,21 @@ def _polygon_circle(body: Body, polygon: Polygon, circle: Body, radius: float) -
             closest_squared, closest_x, closest_y = squared, point_x, point_y
 ```
 
-- O ponto da aresta mais perto do centro: projeta-se o centro na reta da aresta (`along` vai de 0 em `a` a 1 em `b`) e prende-se a [0, 1], para o ponto ficar no segmento e não na reta infinita. Se a projeção cair antes de `a` ou depois de `b`, o ponto mais perto é o canto.
-- De todas as arestas, fica o ponto mais perto. Comparam-se quadrados, para não tirar raízes.
+- O ponto da aresta mais perto: projeta-se o ponto na reta da aresta (`along` vai de 0 em `a` a 1 em `b`) e prende-se a [0, 1], para ficar no segmento e não na reta infinita. Se a projeção cair antes de `a` ou depois de `b`, o mais perto é o canto.
+- De todas as arestas, fica o ponto mais perto. Comparam-se quadrados, para não tirar raízes dentro do ciclo.
 
 ```python
     if inside:
         normal_x, normal_y = edge_normal_x, edge_normal_y
-        depth = radius - nearest_edge_distance
+        distance = nearest_edge_distance
     else:
-        if closest_squared >= radius * radius:
-            return None
         distance = math.sqrt(closest_squared)
         normal_x, normal_y = (centre_x - closest_x) / distance, (centre_y - closest_y) / distance
-        depth = radius - distance
-    return normal_x * cos - normal_y * sin, normal_x * sin + normal_y * cos, depth
+    return normal_x * cos - normal_y * sin, normal_x * sin + normal_y * cos, distance
 ```
 
-- **Centro dentro** (raro, mas acontece num choque muito rápido): sai pela aresta mais perto. A profundidade é o raio mais a distância do centro a essa aresta (a distância é negativa, por isso `radius − distância` soma).
-- **Centro fora**: se o ponto mais perto estiver a um raio ou mais, não há choque. Senão, a normal vai desse ponto para o centro, e a profundidade é o que falta para ficarem só encostados. Contra uma face, a normal é perpendicular à face; contra um canto, aponta do canto para o centro, na diagonal (teste `test_circle_against_a_corner_is_pushed_away_from_the_corner`).
+- **Ponto dentro** (raro, mas acontece num choque muito rápido): a distância é a da aresta mais perto, negativa, e a normal é a dessa aresta. No `_polygon_circle`, `radius − distância` soma, e a profundidade é o raio mais a distância à aresta.
+- **Ponto fora**: a distância é a do ponto mais perto, e a normal vai desse ponto para o ponto dado. Contra uma face, a normal é perpendicular à face; contra um canto, aponta do canto na diagonal (teste `test_circle_against_a_corner_is_pushed_away_from_the_corner`). Fora, a distância nunca é zero, porque o ponto está do lado de fora de pelo menos uma aresta.
 - A normal foi calculada do ponto de vista do polígono. No fim roda-se pelo ângulo do polígono, de volta ao mundo: (x·cos θ − y·sen θ, x·sen θ + y·cos θ).
 
 ### `_polygon_polygon`: o SAT
@@ -341,6 +363,111 @@ def _project(
 - A posição do corpo soma-se no fim, como uma só projeção (`offset`). Isto também se pode fazer porque a projeção é linear: projetar (posição + canto) é projetar a posição mais projetar o canto.
 - Usa-se `range(1, …)` com índices, e não `points[1:]`, porque a fatia criava um tuplo novo em cada chamada, e esta função corre muitas vezes por tick.
 
+### `time_of_impact`: quando é que um círculo rápido vai tocar
+
+**Problema:** um disco que anda num tick mais do que a espessura de uma parede atravessa-a sem que a fase discreta o veja. É preciso saber em que instante do passo ele toca, para o parar aí.
+
+```python
+def time_of_impact(circle: Body, radius: float, other: Body, dt: float) -> float | None:
+    """Continuous collision detection (P6 pp.17-18): the first moment in this step when the
+    distance between a moving circle and another body reaches zero, the smallest root of the
+    distance over time. The circle is measured a skin smaller, so at that moment the real one
+    overlaps by the skin and the discrete test sees the contact. None if they do not meet in this
+    step, if they move apart, or if they already overlap, which the discrete test handles."""
+    velocity_x, velocity_y = circle.vx - other.vx, circle.vy - other.vy
+    speed = math.hypot(velocity_x, velocity_y)
+    if speed == 0.0:
+        return None
+    return _impact(circle, radius - CONTACT_SKIN, velocity_x, velocity_y, speed, dt, other, other.shape)
+```
+
+- O **time of impact** é o instante em que a distância entre os dois corpos é zero (P6 p.18). Se a distância for uma função do tempo, é a sua menor raiz: o primeiro momento em que chega a zero.
+- Conta a **velocidade relativa**: a do círculo menos a do outro corpo. Ver o mundo "do ponto de vista do outro corpo" deixa-o parado, e só o círculo anda, em linha reta. Dois carros a 50 km/h um contra o outro aproximam-se como um a 100 contra um parado.
+- Sem velocidade relativa, não se aproximam, e não há choque.
+- O círculo procura-se com o raio uma pele mais pequeno (`radius − CONTACT_SKIN`). No instante encontrado, o círculo verdadeiro já entrou 0,01 no outro corpo, e a fase discreta (`collide`) vê o contacto e trata do impulso, como em qualquer choque. **A primeira versão somava a pele em vez de a tirar**: o disco parava 0,01 antes da parede, a fase discreta não via nada, e no passo seguinte acontecia o mesmo. O teste do mundo `test_a_ball_stopped_by_its_time_of_impact_ends_the_step_touching` apanhou o erro.
+
+### `_impact`: a procura por avanço conservador
+
+**Problema:** encontrar a menor raiz da distância ao longo do tempo sem saltar por cima dela, mesmo que a parede seja muito fina.
+
+```python
+def _impact(
+    circle: Body, radius: float, velocity_x: float, velocity_y: float, speed: float, dt: float,
+    body: Body, shape: Shape,
+) -> float | None:
+    """The time of impact against one shape, by conservative advancement (not in the slides): the
+    distance cannot shrink faster than the relative speed, so moving on by distance / speed never
+    jumps the root. Against a convex shape the distance only falls and then rises, so once it
+    stops falling they will not meet. A compound is not convex, so each part is searched apart,
+    after the hull says whether any part is within reach in this step."""
+```
+
+- A ideia, o **avanço conservador** (fora dos slides): se o círculo está a 5 de distância e anda a 100 por segundo, nos próximos 5 ÷ 100 = 0,05 s não pode tocar em nada, porque a distância não encolhe mais depressa do que a velocidade. Avança-se o tempo esses 0,05 s, mede-se outra vez a distância e repete-se. Cada salto fica sempre antes do choque, nunca depois. Como andar para uma parede às escuras dando passos do tamanho da distância que ainda falta: nunca se bate com força nela.
+
+```python
+    if isinstance(shape, Compound):
+        if _circle_distance(circle.x, circle.y, radius, body, shape.hull) > speed * dt:
+            return None
+        earliest: float | None = None
+        for part in shape.parts:
+            impact = _impact(circle, radius, velocity_x, velocity_y, speed, dt, body, part)
+            if impact is not None and (earliest is None or impact < earliest):
+                earliest = impact
+        return earliest
+```
+
+- Uma peça côncava procura-se parte a parte, e fica o choque mais cedo. Antes, o hull serve de teste rápido: se o círculo nem o hull alcança neste passo, não alcança nenhuma parte.
+- Porque não procurar a distância à peça inteira? Porque a regra de paragem (abaixo) só vale para formas convexas. **A primeira versão fazia isso, e falhava**: um círculo a cair ao lado da barra do L tinha a distância parada (a da barra) durante um bocado e depois descia (a do pé). A procura via "a distância deixou de descer" e desistia. O teste `test_a_concave_piece_is_met_at_its_parts_not_its_hull` apanhou o erro.
+
+```python
+    distance = _circle_distance(circle.x, circle.y, radius, body, shape)
+    if distance <= TOI_TOLERANCE or distance > speed * dt:
+        return None
+```
+
+- Antes de procurar: se já estão sobrepostos (distância quase zero ou negativa), a fase discreta trata deles. Se estão mais longe do que o círculo anda neste passo (velocidade × dt), não se tocam neste passo. Esta segunda verificação deixa de fora quase todos os pares.
+
+```python
+    moment = 0.0
+    for _ in range(MAX_TOI_ITERATIONS):
+        moment += distance / speed
+        if moment >= dt:
+            return None
+        previous = distance
+        distance = _circle_distance(
+            circle.x + velocity_x * moment, circle.y + velocity_y * moment, radius, body, shape
+        )
+        if distance <= TOI_TOLERANCE:
+            break
+        if distance >= previous:
+            return None  # no longer getting closer, so they never will
+    return moment
+```
+
+- O ciclo é o avanço conservador: salta distância ÷ velocidade no tempo, põe o círculo onde estará nesse instante (posição + velocidade × instante) e mede de novo.
+- Se o instante passar o fim do passo, não se tocam neste passo.
+- Se a distância chegar a quase zero, encontrou-se o time of impact. Num choque de frente, chega lá logo no primeiro salto, porque a distância encolhe exatamente à velocidade.
+- Se a distância deixar de descer, afastam-se ou passam ao lado. Contra uma forma convexa, a distância de um ponto que anda em linha reta só desce e depois sobe (é uma função convexa do tempo). Por isso, se deixou de descer, nunca mais desce, e não vão tocar. Isto também despacha logo o caso do disco que acabou de ressaltar e se afasta, encostado à parede.
+- Num choque quase de raspão, a distância desce devagar e a procura precisa de muitos saltos. Ao fim de `MAX_TOI_ITERATIONS`, devolve o instante a que chegou, que está sempre antes do choque. O círculo para um pouco cedo, mas nunca atravessa.
+
+### `_circle_distance`: a função distância
+
+**Problema:** o avanço conservador precisa de medir a distância de um círculo, num sítio qualquer, a uma forma convexa.
+
+```python
+def _circle_distance(x: float, y: float, radius: float, body: Body, shape: Circle | Polygon) -> float:
+    """How far a circle at (x, y) is from a convex shape, at the body's position and angle: above
+    0 apart, below 0 overlapping."""
+    if isinstance(shape, Circle):
+        return math.hypot(x - body.x, y - body.y) - radius - shape.radius
+    return _polygon_point(body, shape, x, y)[2] - radius
+```
+
+- É a "função da distância entre os dois corpos ao longo do tempo" da P6 p.18, medida num instante: o círculo vai em (x, y), e o outro corpo fica onde está, porque a velocidade já é a relativa.
+- Dois círculos: distância entre os centros, menos os dois raios.
+- Um polígono: a distância do centro ao polígono (`_polygon_point`, com sinal), menos o raio.
+- O tipo `Circle | Polygon` diz que aqui só entram formas convexas: as compostas foram partidas antes, no `_impact`.
+
 ## Números
 
 Medido com `python -m tools.measure_tick` a 2026-11-02, no PC do António. O hóquei passou a ter 7 corpos (disco, dois tacos, quatro paredes). Tirando os pares de paredes, são 15 pares por tick: 6 de círculo-polígono e 9 de polígono-polígono.
@@ -353,6 +480,14 @@ Medido com `python -m tools.measure_tick` a 2026-11-02, no PC do António. O hó
 
 O perfil (`cProfile`, no mesmo comando) mostra o tempo quase todo no `_polygon_circle`, no `_least_overlap` e no `_project`. Não se otimizou: 0,43% do frame não pede isso. Se a IA da petanca precisar, um teste rápido por círculos envolventes, antes do SAT, corta os pares afastados, e mede-se antes e depois (ADR 0013).
 
+Deteção contínua, medida a 2026-11-02 com o ramo anterior e este lado a lado (ADR 0015):
+
+| Medida | Sem deteção contínua | Com deteção contínua |
+|---|---|---|
+| Tick do hóquei no `measure_tick` (o disco quase parado) | 86,5 a 87,7 µs | 91,1 a 93,4 µs |
+| Tick do hóquei com o disco a voar a 690 por segundo (script à parte) | 97 µs | 110 µs (0,66% do frame) |
+| Memória temporária por tick | 648 bytes | 648 bytes |
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -363,14 +498,17 @@ O perfil (`cProfile`, no mesmo comando) mostra o tempo quase todo no `_polygon_c
 | Formas convexas | P6 p.10 | o "dentro" do `_polygon_circle` só vale para convexos |
 | SAT: há um eixo que separa as sombras | P6 pp.13–14 | `_polygon_polygon`, `_least_overlap` |
 | Normais das arestas como eixos, a apontar para fora | P6 p.15 | `_winding`, as normais em `_least_overlap` |
+| Tunneling e deteção contínua | P6 p.17 | `time_of_impact` |
+| Time of impact: a menor raiz da distância ao longo do tempo | P6 p.18 | `_impact`, `_circle_distance` |
 
-Fora dos slides: o ponto mais perto num segmento, a menor sobreposição como normal e profundidade, o sentido da normal pelas sombras, trabalhar no referencial do polígono, a rotação de um vetor por cos e sen.
+Fora dos slides: o avanço conservador e a regra de paragem pela convexidade da distância, a pele do contacto, o ponto mais perto num segmento, a menor sobreposição como normal e profundidade, o sentido da normal pelas sombras, trabalhar no referencial do polígono, a rotação de um vetor por cos e sen.
 
 ## O que dizer na defesa
 
 - "A narrow phase está toda em `collision.py`. O `collide` escolhe o teste pelo par de formas e devolve a normal, de `a` para `b`, e a profundidade. O mundo usa-as para o impulso e para separar os corpos."
 - "Para polígonos usamos o SAT: dois convexos não se tocam se houver um eixo em que as sombras não se sobrepõem, e basta testar as normais das arestas dos dois. O eixo de menor sobreposição é a normal do contacto."
 - "Trabalhamos no referencial do polígono: rodamos o centro do círculo ou o eixo, uma vez, em vez de rodar todos os cantos. Não se cria nenhuma lista por par."
+- "O time of impact é a menor raiz da distância ao longo do tempo (P6 p.18). Encontramo-lo por avanço conservador: como a distância não encolhe mais depressa do que a velocidade relativa, saltar distância a dividir pela velocidade nunca passa o choque."
 
 ## Perguntas que o docente pode fazer
 
@@ -383,3 +521,7 @@ Fora dos slides: o ponto mais perto num segmento, a menor sobreposição como no
 7. **Onde está a broad phase?** Ainda não há: testam-se todos os pares, porque o hóquei tem 7 corpos. A broad phase com AABB e grelha entra na Pinta, com centenas de gotas (P6 pp.5–8).
 8. **Quanto custa?** O tick do hóquei passou de 9,7 para 72 µs, 0,43% de um frame. Está medido, e não se otimizou por não ser preciso.
 9. **Como testam o L, se é côncavo?** Primeiro o hull, que é convexo; se não toca, acabou. Se toca, cada parte convexa, e fica a mais funda.
+10. **O que é o time of impact, e como o encontram?** O instante em que a distância entre os dois corpos chega a zero, a menor raiz dessa função (P6 p.18). Encontramo-lo por avanço conservador: salta-se no tempo a distância a dividir pela velocidade relativa, mede-se de novo, e repete-se até a distância ser quase zero.
+11. **Porque é que o avanço conservador nunca salta o choque?** Porque a distância não pode encolher mais depressa do que a velocidade relativa. Num salto de distância ÷ velocidade, no máximo chega-se ao choque, nunca se passa.
+12. **Porque não bisseção?** A bisseção precisa de saber que no fim do passo já há sobreposição. Com uma parede fina, no fim do passo o disco já passou para o outro lado e não há sobreposição nenhuma: é exatamente o caso do tunneling.
+13. **Porque procuram o L parte a parte?** Porque a regra "se a distância deixa de descer, não se tocam" só vale para formas convexas. No L, a distância pode ficar parada ao lado da barra e depois descer no pé. Tivemos esse erro, e um teste apanhou-o.

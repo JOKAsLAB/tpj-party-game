@@ -1,6 +1,6 @@
 # P6 e ficha, física e colisões, no nosso código
 
-**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), e a peça em L, com o convex hull e a decomposição (ADR 0014).
+**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), a peça em L, com o convex hull e a decomposição (ADR 0014), e a deteção contínua, que impede o disco de atravessar paredes finas (ADR 0015).
 
 Os slides são os da P6, "Physics Engine", de Diogo Gomes (19 páginas). A P6 dá as leis de Newton e a deteção de colisões; a forma de **responder** a um choque (o impulso, a restituição, o atrito) não está nos slides, e diz-se em cada sítio.
 
@@ -322,3 +322,83 @@ Longe do L, que é quase sempre, o hull poupa 60%. No canto de dentro custa um t
 3. **Como decompõem o L, e quantos pedaços dá?** Corta-se no canto de dentro, a direito, até à borda. Cada canto de dentro dá no máximo mais um pedaço: o L dá dois retângulos.
 4. **Para que serve o hull, se as partes já dão a resposta?** Para não testar as partes quando a peça está longe. É um só teste em vez de dois, e mede-se: 4,4 contra 11,1 µs.
 5. **E quando o hull toca mas a peça não?** No canto de dentro: o hull diz que talvez, as partes dizem que não. Há um teste exatamente para isso.
+
+## Deteção contínua e time of impact (pp.17–18)
+
+### O conceito
+
+- A física corre aos passos, 60 por segundo, e testa os choques só no fim de cada passo. É a **deteção discreta**: como fotografias tiradas a intervalos. O que acontece entre duas fotografias não se vê (p.17).
+- Uma coisa rápida contra uma coisa fina pode estar antes dela numa fotografia e depois dela na seguinte, sem nunca aparecer a tocar-lhe. Atravessa-a: é o **tunneling** (p.17).
+- A **deteção contínua** procura quando, entre os dois passos, os corpos se tocaram. Esse instante é o **time of impact**: o momento em que a distância entre os dois corpos é zero. Se a distância for uma função do tempo, é a sua menor raiz (p.18).
+- Fora dos slides: como encontrar essa raiz. Usamos o **avanço conservador**. A distância não pode encolher mais depressa do que a velocidade a que os dois se aproximam, por isso, se estão a 5 e se aproximam a 100 por segundo, durante 0,05 s é impossível tocarem-se. Salta-se esse tempo, mede-se de novo, e repete-se até a distância ser quase zero. Nenhum salto passa o choque.
+
+Um exemplo pequeno, fora do nosso código (testado): o avanço conservador para dois círculos.
+
+```python
+import math
+
+def time_of_impact(ax: float, ay: float, vx: float, vy: float, bx: float, by: float, reach: float) -> float:
+    speed = math.hypot(vx, vy)
+    moment = 0.0
+    for _ in range(20):
+        distance = math.hypot(ax + vx * moment - bx, ay + vy * moment - by) - reach
+        if distance < 1e-9:
+            break
+        moment += distance / speed
+    return moment
+
+print(time_of_impact(0, 0, 100, 0, 10, 0, 2))  # 0.08: tem 8 de folga a 100 por segundo
+print(time_of_impact(0, 0, 100, 0, 10, 1, 2))  # ~0.0827: de raspão, precisa de mais saltos
+```
+
+### Onde está no nosso código
+
+- `party/physics/collision.py`: o `time_of_impact`, o `_impact` (o avanço conservador) e o `_circle_distance` (a função distância). Explicação linha a linha em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
+- `party/physics/world.py`: o `_first_impact` decide quanto tempo cada corpo anda no passo. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
+
+O círculo rápido anda só até ao seu time of impact:
+
+```python
+        travel = self._travel
+        travel.clear()
+        for body in bodies:
+            travel.append(self._first_impact(body, dt))
+        for body, time in zip(bodies, travel):
+            if not body.is_static:
+                body.x += body.vx * time
+                body.y += body.vy * time
+```
+
+- Primeiro calcula-se, para cada corpo, quanto tempo anda; só depois se movem todos. Assim todos os time of impact se medem com os corpos nas posições do início do passo.
+- No instante do choque, o círculo fica 0,01 (a pele) dentro do outro corpo, e a fase discreta de sempre vê o contacto e faz o impulso.
+
+### Porquê assim, e o que ficou de fora
+
+- **Só para círculos rápidos** (ADR 0015): o disco e as bolas da petanca. Um círculo procura-se quando, em relação a outro corpo, anda mais de meio raio num passo. Os tacos andam 6,7 por tick e têm 16 de espessura: não atravessam nada.
+- **Avanço conservador, e não bisseção**: a bisseção precisa de saber que no fim do passo há sobreposição, e num tunneling não há, porque o disco já está do outro lado.
+- **Nem passos mais pequenos para o mundo todo**, que multiplicavam o custo de tudo para resolver um problema de poucos corpos.
+- **O resto do passo perde-se** para o círculo que bate. O Box2D divide o passo em pedaços; aqui, perder no máximo 1/60 s não se nota.
+- **O L procura-se parte a parte**, porque a regra de paragem ("se a distância deixa de descer, não se tocam") só vale para formas convexas.
+- **Limitação conhecida:** a rotação dos tacos muda o ângulo sem velocidade, por isso a física não a vê. Um taco a rodar contra o disco encostado à parede entala-o, e o disco pode sair até 2,5 da pista durante um tick. Já acontecia antes desta tarefa.
+
+### Números
+
+| Medida | Sem deteção contínua | Com deteção contínua |
+|---|---|---|
+| Uma bola a 100 por passo contra uma parede de 0,5 | atravessa | ressalta |
+| Tick do hóquei, disco quase parado | 86,5 a 87,7 µs | 91,1 a 93,4 µs |
+| Tick do hóquei, disco a voar a 690 por segundo | 97 µs | 110 µs (0,66% do frame) |
+
+### O que dizer na defesa
+
+- "Na deteção discreta, um disco rápido pode estar antes de uma parede fina num passo e depois dela no seguinte: é o tunneling (P6 p.17). A deteção contínua procura o time of impact, a menor raiz da distância ao longo do tempo (p.18)."
+- "Encontramos a raiz por avanço conservador: a distância não encolhe mais depressa do que a velocidade relativa, por isso saltar distância a dividir pela velocidade nunca passa o choque."
+- "O círculo anda só até ao time of impact e fica uma pele dentro do outro corpo; a fase discreta faz o resto. Só os círculos rápidos usam isto, e custa 13 µs por tick com o disco a voar."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é o tunneling?** Uma coisa rápida atravessar uma fina entre dois passos, sem que nenhum passo a mostre a tocar-lhe (P6 p.17).
+2. **O que é o time of impact?** O instante em que a distância entre os dois corpos é zero: a menor raiz da função distância ao longo do tempo (P6 p.18).
+3. **Como encontram essa raiz?** Por avanço conservador: salta-se no tempo a distância a dividir pela velocidade relativa, mede-se de novo, e repete-se. Nunca passa o choque, porque a distância não encolhe mais depressa do que a velocidade.
+4. **Porque só os círculos?** São as peças rápidas (o disco e as bolas). Os tacos andam menos num passo do que a sua espessura e não atravessam nada.
+5. **Como provam que funciona?** Um teste atira uma bola a 100 por passo contra uma parede de 0,5. Antes da tarefa, o teste falhava: a bola atravessava. Agora ressalta.

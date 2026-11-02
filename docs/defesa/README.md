@@ -84,8 +84,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes, choques do disco, fotografia do tick | Update Method (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição e atrito | Newton, convexo e côncavo, hull, decomposição (P6) |
-| `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento, pares e impulsos | Game Loop (P4); Newton (P6) |
-| `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas | narrow phase, SAT (P6) |
+| `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, pares e impulsos | Game Loop (P4); Newton, deteção contínua (P6) |
+| `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `tools/measure_tick.py` | medição do tick e do desenho: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 
@@ -132,7 +132,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] SAT: taco contra barras, ambos retângulos rodados
 - [X] Convexo e côncavo, convex hull e decomposição: a peça em L do hóquei
 - [ ] GJK: bola contra as pedras da petanca, comparado com o SAT
-- [ ] Deteção contínua e time of impact: o disco rápido que atravessaria uma barra
+- [X] Deteção contínua e time of impact: o disco rápido que atravessaria uma barra
 
 ## P7 Eventos: `p07_eventos.md`
 

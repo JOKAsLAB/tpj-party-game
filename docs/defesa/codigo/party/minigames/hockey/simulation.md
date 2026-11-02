@@ -2,7 +2,7 @@
 
 **Em resumo:** este ficheiro é o hóquei propriamente dito. Monta a pista (o disco, os dois tacos, as quatro paredes e a peça em L) e, em cada tick, faz os tacos obedecer aos jogadores, deixa a física mover tudo e anota se o disco bateu num taco ou numa parede. Os golos e o marcador ainda não existem: são a tarefa das regras do hóquei.
 
-As regras do hóquei por cima da física: é o que o game loop corre em cada tick. Os tacos andam e rodam conforme as intenções e não saem da sua metade; o disco desliza no gelo e ressalta nos tacos, nas paredes e no L (narrow phase e SAT, ADR 0013; peça em L, ADR 0014). A deteção contínua, os golos e o marcador entram nas tarefas seguintes. Quando entrar o `Minigame` com Subclass Sandbox, esta classe passa a ser uma subclasse dele.
+As regras do hóquei por cima da física: é o que o game loop corre em cada tick. Os tacos andam e rodam conforme as intenções e não saem da sua metade; o disco desliza no gelo e ressalta nos tacos, nas paredes e no L (narrow phase e SAT, ADR 0013; peça em L, ADR 0014). Um disco muito rápido não atravessa nada, graças à deteção contínua da física (ADR 0015). Os golos e o marcador entram nas tarefas seguintes. Quando entrar o `Minigame` com Subclass Sandbox, esta classe passa a ser uma subclasse dele.
 
 ## O código, bloco a bloco
 
@@ -43,7 +43,7 @@ L_OUTLINE: tuple[Point, ...] = (  # body coordinates, from the top left corner
 - **Massas.** O taco pesa 10 vezes o disco. No impulso (`world.md`), o mais leve muda mais de velocidade, por isso o disco ressalta no taco quase como numa parede que se mexe, e o taco quase não se desvia. Um taco a 400 manda o disco a (1 + 0,9) × 400 × 10/11 = 690,9 por segundo (medido).
 - **Restituição** 0,9: cada choque do disco guarda 90% da velocidade de aproximação. As paredes e os tacos ficam com o valor por omissão, 1, e num choque vale a menor das duas (ADR 0012), por isso manda a do disco.
 - **Atrito** 20: o disco perde 20 de velocidade por segundo. A 690, desliza mais de meio minuto antes de parar: é gelo.
-- **Paredes com 100 de espessura**: o disco anda no máximo 11,5 por tick, por isso não há tick em que salte uma parede. Atravessar coisas finas a alta velocidade (tunneling) é a tarefa da deteção contínua (P6 pp.17–18).
+- **Paredes com 100 de espessura**: o disco anda no máximo 11,5 por tick, por isso não há tick em que salte uma parede. Para coisas finas, como as barras que vêm com os obstáculos em JSON, há a deteção contínua da física (P6 pp.17–18, `world.md`), que para o disco no instante do choque.
 - **A peça em L**: uma barra em pé, com 20 de largura e 120 de altura, e um pé de 80 para a direita, em baixo. Fica a meio da pista, por cima da linha do meio (`L_X` é o canto de cima à esquerda) e bem acima do disco (`L_Y` = 60; o disco começa em y = 300). O contorno (`L_OUTLINE`) está em coordenadas do corpo, a partir do canto de cima à esquerda, com o y para baixo, como no ecrã. Por agora está em constantes; a tarefa dos obstáculos em JSON (Type Object, P4) passa-o para dados.
 
 ### `_rectangle` e `PADDLE_SHAPE`: a forma do taco
@@ -304,6 +304,6 @@ Fora dos slides: o clamp, o `math.remainder`, a margem pela metade da diagonal, 
 4. **Porque é que o ângulo fica em [-π, π]?** Para não crescer sem fim. Pela rede o ângulo vai em `float32`, que perde precisão em números grandes.
 5. **Porque é que o taco encostado à borda fica com velocidade 0?** Porque não se está a mexer. Com a velocidade do comando, um taco parado contra a parede daria ao disco um impulso que não existe.
 6. **Isto já é o hóquei?** Quase: o disco já ressalta nos tacos e nas paredes. Faltam as balizas, os golos, o marcador e a IA com FSM, que são tarefas seguintes do M1.
-7. **Porque é que as paredes têm 100 de espessura?** Para o disco, que anda no máximo 11,5 por tick, nunca saltar uma parede de um tick para o outro. Para coisas finas, como as barras, entra a deteção contínua.
+7. **Porque é que as paredes têm 100 de espessura?** Para o disco nunca saltar uma parede de um tick para o outro, mesmo sem deteção contínua. Para coisas finas, como as barras, a deteção contínua da física para o disco no instante do choque.
 8. **Como sabe o hóquei se o disco bateu num taco ou numa parede?** Pelos contactos que a física devolve: se o outro corpo é estático, é uma parede (ou o L); senão, é um taco.
 9. **Porque é que a forma do L está ao nível do módulo e o corpo não?** A forma é imutável e calcula-se uma vez. O corpo é mutável, e partilhá-lo entre partidas seria estado global; cria-se em cada partida.

@@ -1,24 +1,25 @@
 # `party/physics/world.py`
 
-**Em resumo:** o mundo da física guarda todas as peças (os corpos) e faz o tempo andar, um bocadinho de cada vez. Em cada passo, trava as peças que deslizam, move-as, vê quais se estão a tocar e fá-las ressaltar umas nas outras, como bolas de bilhar. Quem diz se dois corpos se tocam é a narrow phase, em `collision.py`; o mundo decide a ordem das coisas e responde aos choques.
+**Em resumo:** o mundo da física guarda todas as peças (os corpos) e faz o tempo andar, um bocadinho de cada vez. Em cada passo, trava as peças que deslizam, move-as, vê quais se estão a tocar e fá-las ressaltar umas nas outras, como bolas de bilhar. Quem diz se dois corpos se tocam é a narrow phase, em `collision.py`; o mundo decide a ordem das coisas e responde aos choques. Um disco muito rápido anda só até ao instante em que vai bater, para não atravessar uma parede fina entre duas imagens.
 
 ## A ideia, sem código
 
 Pensa numa mesa de bilhar filmada a 60 imagens por segundo. Entre uma imagem e a seguinte passam 1/60 s. Para desenhar a imagem seguinte, faz-se sempre o mesmo:
 
 1. Cada bola perde um pouco de velocidade com o atrito do pano.
-2. Cada bola anda o que a sua velocidade manda nesse 1/60 s.
+2. Cada bola anda o que a sua velocidade manda nesse 1/60 s. Se for tão rápida que, nesse tempo, passaria por cima de alguma coisa, anda só até lhe tocar.
 3. Procuram-se bolas que ficaram sobrepostas, ou seja, que se tocaram.
 4. Para cada par que se toca, as duas ressaltam e afastam-se até deixarem de estar sobrepostas.
 
-O `step` faz exatamente estes quatro pontos. Na matéria, o ponto 1 e o 4 vêm das leis de Newton (P6 p.2), o 3 é a narrow phase (P6 p.9), e a ideia de testar todos os pares, com o seu custo, é a da P6 p.4.
+O `step` faz exatamente estes quatro pontos. Na matéria, o ponto 1 e o 4 vêm das leis de Newton (P6 p.2), o "só até lhe tocar" do 2 é a deteção contínua (P6 pp.17–18), o 3 é a narrow phase (P6 p.9), e a ideia de testar todos os pares, com o seu custo, é a da P6 p.4.
 
 ## O caminho de um passo
 
 ```text
  step(dt)
    │ 1. atrito: a velocidade de cada corpo desce friction × dt     _apply_friction
-   │ 2. movimento: posição += velocidade × dt                       (Euler semi-implícito)
+   │ 2. movimento: posição += velocidade × tempo                    (Euler semi-implícito)
+   │    o tempo é dt, ou o time of impact de um círculo rápido     _first_impact → time_of_impact
    │ 3. procura de choques: todos os pares, pela narrow phase        _find_contacts → collide
    │ 4. resposta: impulso nas velocidades, e separar as posições    _resolve
    ▼
@@ -29,20 +30,24 @@ O `step` faz exatamente estes quatro pontos. Na matéria, o ponto 1 e o 4 vêm d
 
 ### Importações
 
-**Problema:** o mundo precisa de contas, de tipos, dos corpos e do teste que diz se dois corpos se tocam.
+**Problema:** o mundo precisa de contas, de tipos, dos corpos, do teste que diz se dois corpos se tocam e do que diz quando vão tocar.
 
 ```python
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from party.physics.body import Body
-from party.physics.collision import collide
+from party.physics.body import Body, Circle
+from party.physics.collision import collide, time_of_impact
+
+CONTINUOUS_TRAVEL: float = 0.5  # radii a circle may move in a step before it is checked for tunneling
 ```
 
 - `math`, para o `isfinite` e o `hypot` (comprimento de um vetor).
 - `Sequence` é "algo que se lê por índice e se percorre", sem prometer que se pode alterar. É o tipo que o mundo devolve, para quem está de fora não mexer na lista por dentro ([bases: Variáveis e type hints](../../../bases.md#variáveis-e-type-hints)).
 - `collide` é a narrow phase (`collision.md`): recebe dois corpos e diz se se tocam, com a normal e a profundidade.
+- `time_of_impact` é a deteção contínua (`collision.md`): diz em que instante do passo um círculo rápido vai tocar noutro corpo. `Circle` entra porque só os círculos a usam.
+- `CONTINUOUS_TRAVEL`: um círculo que, em relação a outro corpo, anda mais de meio raio num passo é procurado com a deteção contínua. Abaixo disso, a fase discreta chega: o círculo entra pouco no outro corpo e sai pelo lado certo.
 
 ### `Contact`: dois corpos a tocar
 
@@ -75,11 +80,12 @@ class PhysicsWorld:
     """The game loop calls `step` with a fixed dt (Game Loop, P4), so the result does not
     depend on the frame rate."""
 
-    __slots__ = ("_bodies", "_contacts")
+    __slots__ = ("_bodies", "_contacts", "_travel")
 
     def __init__(self) -> None:
         self._bodies: list[Body] = []
         self._contacts: list[Contact] = []
+        self._travel: list[float] = []  # how long each body moves this step; reused
 
     @property
     def bodies(self) -> Sequence[Body]:
@@ -87,8 +93,8 @@ class PhysicsWorld:
 ```
 
 - O mundo é dono da lista de corpos. Quem está de fora lê-a por `bodies`, que devolve a mesma lista sem copiar (ler a cada tick não cria objetos). Como o tipo é `Sequence`, o verificador de tipos não deixa chamar `append` nela. Para pôr e tirar corpos há o `add` e o `remove`.
-- `__slots__` escrito à mão, porque esta classe não é uma dataclass: só pode ter estes dois atributos ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
-- `_contacts` é criada uma vez e reutilizada em todos os passos, para não fazer uma lista nova a cada passo.
+- `__slots__` escrito à mão, porque esta classe não é uma dataclass: só pode ter estes três atributos ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
+- `_contacts` é criada uma vez e reutilizada em todos os passos, para não fazer uma lista nova a cada passo. O `_travel`, também: guarda quanto tempo cada corpo anda no passo (abaixo).
 
 ### `add` e `remove`
 
@@ -117,15 +123,23 @@ class PhysicsWorld:
 ```python
     def step(self, dt: float) -> Sequence[Contact]:
         """One step: friction changes the velocity, then the velocity moves the body (semi-implicit
-        Euler), then the hits are found and resolved. Returns this step's contacts in a list that
-        is reused on the next step: copy it to keep it."""
+        Euler), then the hits are found and resolved. A fast circle moves only up to its time of
+        impact, so it cannot pass through anything. Returns this step's contacts in a list that is
+        reused on the next step: copy it to keep it."""
         if not (math.isfinite(dt) and dt > 0):
             raise ValueError(f"dt must be positive and finite, got {dt}")
-        for body in self._bodies:
+        bodies = self._bodies
+        for body in bodies:
             if not body.is_static:
                 _apply_friction(body, dt)
-                body.x += body.vx * dt
-                body.y += body.vy * dt
+        travel = self._travel
+        travel.clear()
+        for body in bodies:
+            travel.append(self._first_impact(body, dt))
+        for body, time in zip(bodies, travel):
+            if not body.is_static:
+                body.x += body.vx * time
+                body.y += body.vy * time
         self._find_contacts()
         for contact in self._contacts:
             _resolve(contact)
@@ -135,10 +149,40 @@ class PhysicsWorld:
 - `dt` é a duração do passo, em segundos. O ciclo de jogo chama sempre com o mesmo valor (1/60 s), com um acumulador: é o Game Loop (P4 p.24) em passo fixo, técnica que o slide não traz e que o `loop.md` explica. Assim, o jogo dá o mesmo resultado a 30 ou a 144 FPS, e a deteção contínua (P6 pp.17–18) trabalha sempre com o mesmo intervalo.
 - `dt` 0, negativo, infinito ou NaN é erro. Andar para trás no tempo é sempre engano, e com `dt` infinito um corpo parado ficava com 0 × ∞ = NaN na posição.
 - Os corpos estáticos (paredes) saltam-se: não travam nem andam.
+- O passo tem agora três voltas aos corpos. Primeiro o atrito, em todos. Depois, para cada corpo, quanto tempo anda neste passo (`_first_impact`, abaixo): dt, ou menos, se for um círculo rápido que vai bater. Só no fim se move cada um pelo seu tempo.
+- Porque não mover logo cada corpo? Porque o time of impact de um corpo calcula-se com os outros nas posições do início do passo. Se um já se tivesse movido, o seguinte media-se contra ele no sítio errado.
 - Para os outros, primeiro muda a velocidade (atrito) e só depois a posição, com a velocidade já nova. Chama-se **Euler semi-implícito**. A versão simples (Euler explícito) usa a velocidade antiga para andar e só depois a muda. Com forças que puxam para um ponto (uma mola, uma órbita), o explícito ganha energia aos poucos e fica instável; o semi-implícito não. Com o atrito, a diferença quase não se vê, mas o método fica certo para quando entrar a gravidade do voo em arco. Os dois métodos estão fora dos slides. O teste `test_friction_slows_the_body_before_it_moves` verifica a ordem.
-- Sem atrito, o corpo anda velocidade × tempo e a velocidade não muda: é a primeira lei de Newton, a **inércia** (P6 p.2). Um disco no gelo continua a deslizar até alguma coisa o parar.
+- Sem atrito e sem choque à frente, o corpo anda velocidade × dt e a velocidade não muda: é a primeira lei de Newton, a **inércia** (P6 p.2). Um disco no gelo continua a deslizar até alguma coisa o parar.
 - Depois de todos se moverem, procuram-se os choques e resolvem-se um a um.
 - Devolve-se a lista de contactos. Por ser a mesma lista em todos os passos, quem a quiser guardar para lá do passo tem de a copiar, e a docstring diz isso.
+
+### `_first_impact`: quanto tempo anda cada corpo
+
+**Problema:** um disco que anda num passo mais do que a espessura de uma parede atravessa-a (tunneling, P6 p.17). Tem de andar só até ao instante em que vai tocar.
+
+```python
+    def _first_impact(self, body: Body, dt: float) -> float:
+        """How long `body` moves this step: all of dt, or only up to its first time of impact if
+        it is a circle that moves fast enough, against something, to pass through it (continuous
+        collision detection, P6 pp.17-18). Slower bodies are left to the discrete test."""
+        shape = body.shape
+        if body.is_static or not isinstance(shape, Circle):
+            return dt
+        reach = shape.radius * CONTINUOUS_TRAVEL
+        earliest = dt
+        for other in self._bodies:
+            if other is body or math.hypot(body.vx - other.vx, body.vy - other.vy) * dt <= reach:
+                continue
+            impact = time_of_impact(body, shape.radius, other, dt)
+            if impact is not None and impact < earliest:
+                earliest = impact
+        return earliest
+```
+
+- Só os círculos se procuram: o disco e as bolas da petanca são as peças rápidas. Os tacos andam 6,7 por tick e têm 16 de espessura, por isso nunca atravessam nada. Os corpos estáticos não andam.
+- Para cada outro corpo, a distância que o círculo anda **em relação a ele** neste passo é a velocidade relativa × dt. Se for menos de meio raio (`reach`), salta-se: a fase discreta trata disso. Esta conta barata deixa de fora quase todos os pares quando o disco vai devagar.
+- Para os outros, pede-se o time of impact (`collision.md`). Fica o mais cedo de todos: o disco para no primeiro corpo em que bate.
+- O resto do passo, depois do choque, perde-se para esse círculo: fica parado, encostado (uma pele, 0,01, dentro do outro corpo). A fase discreta vê o contacto e o impulso vira-lhe a velocidade, e no passo seguinte já anda para o outro lado. Perder parte de um passo (no máximo 1/60 s) não se nota. Os motores como o Box2D dividem o passo em pedaços para não perder esse tempo; aqui não fez falta (ADR 0015).
 
 ### `_find_contacts`: que pares se tocam?
 
@@ -244,7 +288,7 @@ def _resolve(contact: Contact) -> None:
 
 ## Números
 
-Medido com `python -m tools.measure_tick` a 2026-11-02, no PC do António (Python 3.14.7, pygame-ce 2.5.8). Na tarefa dos impulsos, o hóquei ainda não tinha pares de círculos, e o custo extra foi o do ciclo de pares e do atrito. Com o SAT e as paredes, o tick passou a 71–72 µs; esse custo é da narrow phase e está explicado em `collision.md`.
+Medido com `python -m tools.measure_tick` a 2026-11-02, no PC do António (Python 3.14.7, pygame-ce 2.5.8). Na tarefa dos impulsos, o hóquei ainda não tinha pares de círculos, e o custo extra foi o do ciclo de pares e do atrito. Com o SAT e as paredes, o tick passou a 71–72 µs; esse custo é da narrow phase e está explicado em `collision.md`. Com a deteção contínua, o tick com o disco a voar passou de 97 para 110 µs, medido lado a lado (`collision.md`, ADR 0015).
 
 | Medida | Antes | Depois |
 |---|---|---|
@@ -263,15 +307,16 @@ Os 4,4 µs do README foram medidos noutro PC; comparam-se só números do mesmo 
 | 3.ª lei de Newton, ação e reação | P6 p.2 | o mesmo impulso, com sinais opostos |
 | Todos os pares, O(n²) | P6 p.4 | `_find_contacts` |
 | Narrow phase (o teste está em `collision.md`) | P6 p.9 | `collide` em `_find_contacts`, `Contact` |
-| Deteção contínua precisa de dt fixo | P6 pp.17–18 | razão do passo fixo |
+| Deteção contínua e time of impact | P6 pp.17–18 | `_first_impact`, que para o círculo rápido no time of impact |
 
-Fora dos slides: o Euler semi-implícito, o atrito de Coulomb, a fórmula do impulso com restituição, a separação pela profundidade, `Sequence`, `__slots__`.
+Fora dos slides: o limiar de meio raio para a deteção contínua, perder o resto do passo depois do choque, o Euler semi-implícito, o atrito de Coulomb, a fórmula do impulso com restituição, a separação pela profundidade, `Sequence`, `__slots__`.
 
 ## O que dizer na defesa
 
 - "Cada passo da física faz quatro coisas: atrito, movimento com Euler semi-implícito, deteção dos choques e resposta por impulsos. A ordem é sempre a mesma e o dt é fixo, por isso o resultado não depende dos FPS."
 - "O impulso aplica a 2.ª e a 3.ª leis de Newton: os dois corpos levam o mesmo impulso em sentidos opostos, por isso o momento linear conserva-se, e cada um muda de velocidade na proporção de 1 ÷ massa. As paredes têm massa inversa 0."
 - "Testamos todos os pares, que é O(n²); com dez corpos chega. A broad phase entra na Pinta, onde há centenas de gotas."
+- "Um círculo rápido anda só até ao seu time of impact, para não atravessar paredes finas: é a deteção contínua da P6. Os mais lentos ficam com a fase discreta."
 
 ## Perguntas que o docente pode fazer
 
@@ -283,3 +328,5 @@ Fora dos slides: o Euler semi-implícito, o atrito de Coulomb, a fórmula do imp
 6. **Porque é que não há impulso quando já se estão a afastar?** Porque o choque já foi resolvido. Outro impulso puxava-os um para o outro e ficavam a vibrar ou colados.
 7. **Para que serve separar as posições, se o impulso já muda as velocidades?** As velocidades só afastam os corpos nos passos seguintes; neste passo continuam um dentro do outro. A separação pela profundidade desfaz isso já.
 8. **O que acontece com 1000 corpos?** Quase meio milhão de pares por passo. Aí faz falta uma broad phase, com AABB e uma grelha (P6 pp.5–8), como vai ter a Pinta.
+9. **Como evitam que o disco atravesse uma parede fina?** Com deteção contínua: um círculo que anda mais de meio raio num passo, em relação a outro corpo, só anda até ao time of impact. Há um teste com uma bola a 100 por passo contra uma parede de 0,5: sem isto atravessava, com isto ressalta.
+10. **O que acontece ao resto do passo, depois do choque?** Perde-se para esse círculo, que fica encostado até ao passo seguinte. No máximo é 1/60 s e não se nota; os motores grandes dividem o passo em pedaços para o aproveitar.

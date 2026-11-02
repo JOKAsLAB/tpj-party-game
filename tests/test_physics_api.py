@@ -8,6 +8,11 @@ STEP: float = 1 / 60
 SQUARE: tuple[tuple[float, float], ...] = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
 RADIUS: float = 1.0
 TOUCHING: float = 2 * RADIUS  # distance between the centres of two balls that just touch
+BULLET_SPEED: float = 6000.0  # world units per second: 100 per step, far more than the wall is thick
+THIN_WALL_HALF: float = 0.25
+THIN_WALL: tuple[tuple[float, float], ...] = (
+    (-THIN_WALL_HALF, -5.0), (THIN_WALL_HALF, -5.0), (THIN_WALL_HALF, 5.0), (-THIN_WALL_HALF, 5.0),
+)
 
 
 def _ball(
@@ -232,6 +237,22 @@ class CollisionTest(unittest.TestCase):
         self.assertAlmostEqual(ball.vx, -10.0)
         self.assertAlmostEqual(ball.x, 2.0 - RADIUS)
         self.assertEqual((wall.x, wall.y), (3.0, 0.0))
+
+    def test_a_fast_ball_bounces_off_a_wall_thinner_than_its_step(self) -> None:
+        ball = _ball(0.0, vx=BULLET_SPEED)
+        wall = Body(Polygon(THIN_WALL), 50.0, 0.0, is_static=True)
+        world = _world(ball, wall)
+        world.step(STEP)
+        world.step(STEP)
+        self.assertLess(ball.vx, 0.0)
+        self.assertLess(ball.x, 50.0)
+
+    def test_a_ball_stopped_by_its_time_of_impact_ends_the_step_touching(self) -> None:
+        ball = _ball(0.0, vx=BULLET_SPEED)
+        wall = Body(Polygon(THIN_WALL), 50.0, 0.0, is_static=True)
+        contacts = _world(ball, wall).step(STEP)
+        self.assertEqual(len(contacts), 1)
+        self.assertAlmostEqual(ball.x, 50.0 - THIN_WALL_HALF - RADIUS)
 
     def test_static_bodies_never_collide_with_each_other(self) -> None:
         contacts = _world(_ball(0.0, is_static=True), _ball(1.0, is_static=True)).step(STEP)

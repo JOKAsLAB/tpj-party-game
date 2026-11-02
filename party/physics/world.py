@@ -4,8 +4,10 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from party.physics.body import Body
-from party.physics.collision import collide
+from party.physics.body import Body, Circle
+from party.physics.collision import collide, time_of_impact
+
+CONTINUOUS_TRAVEL: float = 0.5  # radii a circle may move in a step before it is checked for tunneling
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,11 +25,12 @@ class PhysicsWorld:
     """The game loop calls `step` with a fixed dt (Game Loop, P4), so the result does not
     depend on the frame rate."""
 
-    __slots__ = ("_bodies", "_contacts")
+    __slots__ = ("_bodies", "_contacts", "_travel")
 
     def __init__(self) -> None:
         self._bodies: list[Body] = []
         self._contacts: list[Contact] = []
+        self._travel: list[float] = []  # how long each body moves this step; reused
 
     @property
     def bodies(self) -> Sequence[Body]:
@@ -45,19 +48,44 @@ class PhysicsWorld:
 
     def step(self, dt: float) -> Sequence[Contact]:
         """One step: friction changes the velocity, then the velocity moves the body (semi-implicit
-        Euler), then the hits are found and resolved. Returns this step's contacts in a list that
-        is reused on the next step: copy it to keep it."""
+        Euler), then the hits are found and resolved. A fast circle moves only up to its time of
+        impact, so it cannot pass through anything. Returns this step's contacts in a list that is
+        reused on the next step: copy it to keep it."""
         if not (math.isfinite(dt) and dt > 0):
             raise ValueError(f"dt must be positive and finite, got {dt}")
-        for body in self._bodies:
+        bodies = self._bodies
+        for body in bodies:
             if not body.is_static:
                 _apply_friction(body, dt)
-                body.x += body.vx * dt
-                body.y += body.vy * dt
+        travel = self._travel
+        travel.clear()
+        for body in bodies:
+            travel.append(self._first_impact(body, dt))
+        for body, time in zip(bodies, travel):
+            if not body.is_static:
+                body.x += body.vx * time
+                body.y += body.vy * time
         self._find_contacts()
         for contact in self._contacts:
             _resolve(contact)
         return self._contacts
+
+    def _first_impact(self, body: Body, dt: float) -> float:
+        """How long `body` moves this step: all of dt, or only up to its first time of impact if
+        it is a circle that moves fast enough, against something, to pass through it (continuous
+        collision detection, P6 pp.17-18). Slower bodies are left to the discrete test."""
+        shape = body.shape
+        if body.is_static or not isinstance(shape, Circle):
+            return dt
+        reach = shape.radius * CONTINUOUS_TRAVEL
+        earliest = dt
+        for other in self._bodies:
+            if other is body or math.hypot(body.vx - other.vx, body.vy - other.vy) * dt <= reach:
+                continue
+            impact = time_of_impact(body, shape.radius, other, dt)
+            if impact is not None and impact < earliest:
+                earliest = impact
+        return earliest
 
     def _find_contacts(self) -> None:
         """Test every pair once: O(n²) (P6 p.4). Hockey and petanca have about ten bodies, so no
