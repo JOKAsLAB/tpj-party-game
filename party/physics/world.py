@@ -4,7 +4,9 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from party.physics.body import Body
+from party.physics.body import Body, Circle
+
+SAME_CENTRE_NORMAL: tuple[float, float] = (1.0, 0.0)  # any unit vector will do when the centres meet
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,13 +45,89 @@ class PhysicsWorld:
         self._bodies.remove(body)
 
     def step(self, dt: float) -> Sequence[Contact]:
-        """Advance every moving body by its velocity. Returns this step's contacts in a list that
+        """One step: friction changes the velocity, then the velocity moves the body (semi-implicit
+        Euler), then the hits are found and resolved. Returns this step's contacts in a list that
         is reused on the next step: copy it to keep it."""
         if not (math.isfinite(dt) and dt > 0):
             raise ValueError(f"dt must be positive and finite, got {dt}")
         for body in self._bodies:
             if not body.is_static:
+                _apply_friction(body, dt)
                 body.x += body.vx * dt
                 body.y += body.vy * dt
-        self._contacts.clear()
+        self._find_contacts()
+        for contact in self._contacts:
+            _resolve(contact)
         return self._contacts
+
+    def _find_contacts(self) -> None:
+        """Test every pair once: O(n²) (P6 p.4). Hockey and petanca have about ten bodies, so no
+        broad phase yet. Only circle pairs for now; circles against polygons come with SAT."""
+        contacts = self._contacts
+        contacts.clear()
+        bodies = self._bodies
+        count = len(bodies)
+        for i in range(count):
+            a = bodies[i]
+            for j in range(i + 1, count):
+                b = bodies[j]
+                if a.is_static and b.is_static:
+                    continue
+                if isinstance(a.shape, Circle) and isinstance(b.shape, Circle):
+                    contact = _circle_contact(a, a.shape.radius, b, b.shape.radius)
+                    if contact is not None:
+                        contacts.append(contact)
+
+
+def _apply_friction(body: Body, dt: float) -> None:
+    """Sliding friction (ADR 0012; not in the slides): the speed drops by the same amount every
+    second, whatever it is, along the velocity, and stops at zero instead of turning back."""
+    if body.friction == 0.0:
+        return
+    speed = math.hypot(body.vx, body.vy)
+    if speed == 0.0:
+        return
+    scale = max(speed - body.friction * dt, 0.0) / speed
+    body.vx *= scale
+    body.vy *= scale
+
+
+def _circle_contact(a: Body, a_radius: float, b: Body, b_radius: float) -> Contact | None:
+    """Narrow phase for two circles (P6 p.9): they overlap when their centres are closer than
+    the sum of the radii. Squared distances first, so pairs far apart need no square root."""
+    dx = b.x - a.x
+    dy = b.y - a.y
+    reach = a_radius + b_radius
+    distance_squared = dx * dx + dy * dy
+    if distance_squared >= reach * reach:
+        return None
+    distance = math.sqrt(distance_squared)
+    if distance == 0.0:
+        normal_x, normal_y = SAME_CENTRE_NORMAL
+    else:
+        normal_x, normal_y = dx / distance, dy / distance
+    return Contact(a, b, normal_x, normal_y, reach - distance)
+
+
+def _resolve(contact: Contact) -> None:
+    """Impulse resolution (P6 p.2; the impulse formula is not in the slides). Both bodies get the
+    same impulse in opposite directions along the normal (third law), so the momentum is kept;
+    each changes speed by impulse / mass (second law), so the lighter one changes more. Then the
+    overlap is undone, shared in the same proportion."""
+    a, b = contact.a, contact.b
+    normal_x, normal_y = contact.normal_x, contact.normal_y
+    inverse_a, inverse_b = a.inverse_mass, b.inverse_mass
+    inverse_total = inverse_a + inverse_b  # never 0: two static bodies are never a contact
+    closing_speed = (b.vx - a.vx) * normal_x + (b.vy - a.vy) * normal_y
+    if closing_speed < 0.0:
+        restitution = min(a.restitution, b.restitution)
+        impulse = -(1.0 + restitution) * closing_speed / inverse_total
+        a.vx -= impulse * inverse_a * normal_x
+        a.vy -= impulse * inverse_a * normal_y
+        b.vx += impulse * inverse_b * normal_x
+        b.vy += impulse * inverse_b * normal_y
+    push = contact.depth / inverse_total
+    a.x -= push * inverse_a * normal_x
+    a.y -= push * inverse_a * normal_y
+    b.x += push * inverse_b * normal_x
+    b.y += push * inverse_b * normal_y

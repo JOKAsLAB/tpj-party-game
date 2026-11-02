@@ -1,8 +1,8 @@
 # `tests/test_physics_api.py`
 
-**Em resumo:** estes testes são pequenos programas que confirmam, sozinhos, que a física faz o que deve: que as formas erradas são recusadas, que os corpos não aceitam valores absurdos e que o mundo os move como deve. Correm em milésimos de segundo e sem janela, por isso correm antes de cada PR.
+**Em resumo:** estes testes são pequenos programas que confirmam, sozinhos, que a física faz o que deve: que as formas erradas são recusadas, que os corpos não aceitam valores absurdos, que o atrito trava como deve e que as bolas ressaltam como na vida real. Correm em milésimos de segundo e sem janela, por isso correm antes de cada PR.
 
-Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 11 testes: `ShapeTest` valida as formas, `BodyTest` os corpos e `WorldTest` o mundo.
+Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`). Comando: `python -m unittest tests.test_physics_api`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 25 testes: `ShapeTest` valida as formas, `BodyTest` os corpos, `WorldTest` o mundo, `FrictionTest` o atrito e `CollisionTest` os choques.
 
 ## O código, bloco a bloco
 
@@ -17,10 +17,45 @@ from party.physics.world import PhysicsWorld
 
 STEP: float = 1 / 60
 SQUARE: tuple[tuple[float, float], ...] = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+RADIUS: float = 1.0
+TOUCHING: float = 2 * RADIUS  # distance between the centres of two balls that just touch
 ```
 
 - `STEP` é o passo fixo de 60 por segundo, o mesmo que o jogo usa (o passo fixo é fora dos slides e está explicado no `loop.md`).
 - `SQUARE` é um quadrado de lado 1, o polígono convexo mais simples.
+- `RADIUS` é o raio das bolas dos testes de choque, e `TOUCHING` a distância entre os centros de duas bolas só encostadas: a soma dos raios.
+
+### Auxiliares
+
+**Problema:** os testes de choque criam muitas bolas e mundos, e medem o momento linear e a energia; escrever isso em cada teste esconderia o que o teste verifica.
+
+```python
+def _ball(
+    x: float, y: float = 0.0, vx: float = 0.0, vy: float = 0.0, *,
+    mass: float = 1.0, restitution: float = 1.0, is_static: bool = False,
+) -> Body:
+    return Body(Circle(RADIUS), x, y, vx, vy, mass=mass, restitution=restitution, is_static=is_static)
+
+
+def _world(*bodies: Body) -> PhysicsWorld:
+    world = PhysicsWorld()
+    for body in bodies:
+        world.add(body)
+    return world
+
+
+def _momentum(*bodies: Body) -> tuple[float, float]:
+    return sum(b.mass * b.vx for b in bodies), sum(b.mass * b.vy for b in bodies)
+
+
+def _kinetic_energy(*bodies: Body) -> float:
+    return sum(b.mass * (b.vx * b.vx + b.vy * b.vy) / 2 for b in bodies)
+```
+
+- `_ball` cria uma bola de raio 1. O `*` na lista de parâmetros obriga a escrever `mass=3.0` pelo nome, para se ler o que cada número é ([bases: Funções](../../bases.md#funções)).
+- `_world(*bodies)` aceita quantos corpos se quiser e mete-os num mundo novo.
+- `_momentum` é o **momento linear**, a "quantidade de movimento": massa × velocidade, somado para todos os corpos, em x e em y. Num choque entre dois corpos, sem nada de fora a empurrar, não muda: é a consequência da 3.ª lei de Newton (P6 p.2).
+- `_kinetic_energy` é a **energia cinética**, ½ × massa × rapidez². Num choque perfeitamente elástico (restituição 1) também não muda; com restituição menor, perde-se.
 
 ### Formas
 
@@ -124,6 +159,134 @@ class BodyTest(unittest.TestCase):
 - **Duplicados e estranhos** (`test_adding_twice_or_removing_a_stranger_is_rejected`): pôr o mesmo corpo duas vezes, ou tirar um que nunca entrou, dá `ValueError`.
 - **dt inválido** (`test_dt_that_is_not_positive_and_finite_is_rejected`): 0, negativo, infinito e NaN dão `ValueError`.
 
+### O atrito
+
+**Problema:** o atrito tem de travar sempre o mesmo por segundo, sem desviar o corpo, sem o fazer andar para trás, e antes de o corpo se mover (Euler semi-implícito).
+
+```python
+class FrictionTest(unittest.TestCase):
+    def test_friction_takes_the_same_speed_off_every_second_and_keeps_the_direction(self) -> None:
+        body = Body(Circle(RADIUS), 0.0, 0.0, vx=30.0, vy=40.0, friction=10.0)
+        world = _world(body)
+        for _ in range(60):
+            world.step(STEP)
+        self.assertAlmostEqual(body.vx, 24.0)
+        self.assertAlmostEqual(body.vy, 32.0)
+
+    def test_friction_slows_the_body_before_it_moves(self) -> None:
+        body = Body(Circle(RADIUS), 0.0, 0.0, vx=120.0, friction=60.0)
+        _world(body).step(STEP)
+        self.assertAlmostEqual(body.vx, 119.0)
+        self.assertAlmostEqual(body.x, 119.0 * STEP)
+
+    def test_friction_stops_the_body_instead_of_turning_it_back(self) -> None:
+        body = Body(Circle(RADIUS), 0.0, 0.0, vx=1.0, friction=100.0)
+        _world(body).step(STEP)
+        self.assertEqual((body.vx, body.vy), (0.0, 0.0))
+        self.assertEqual(body.x, 0.0)
+```
+
+- **Mesma travagem, mesma direção**: a velocidade (30, 40) tem rapidez 50. Com atrito 10, ao fim de um segundo (60 passos) a rapidez é 40, e a direção mantém-se: (24, 32), que é (30, 40) × 0,8.
+- **Antes de andar**: num passo de 1/60 s, o atrito 60 tira 1 à velocidade, que passa de 120 a 119. O corpo anda com a velocidade nova, 119 × 1/60. Com o Euler explícito andaria 120 × 1/60, e o teste falhava.
+- **Para, não volta para trás**: com velocidade 1 e atrito 100, a travagem do passo (100 ÷ 60 ≈ 1,67) é maior do que a velocidade. O corpo para em 0 e não anda nada; sem o `max(..., 0.0)` ficava a −0,67 e andava para trás. Aqui o `assertEqual` é exato, porque o 0 é escrito pelo código.
+
+### Os choques
+
+**Problema:** confirmar que o choque obedece às leis de Newton, que a restituição e as paredes funcionam, e que os corpos deixam de estar sobrepostos.
+
+```python
+    def test_equal_balls_swap_velocities_in_an_elastic_head_on_hit(self) -> None:
+        left, right = _ball(0.0, vx=10.0), _ball(1.9, vx=-10.0)
+        _world(left, right).step(STEP)
+        self.assertAlmostEqual(left.vx, -10.0)
+        self.assertAlmostEqual(right.vx, 10.0)
+
+    def test_momentum_is_kept_whatever_the_masses_and_restitution(self) -> None:
+        for restitution in (0.0, 0.5, 1.0):
+            with self.subTest(restitution=restitution):
+                light = _ball(0.0, vx=30.0, restitution=restitution)
+                heavy = _ball(1.5, 1.0, mass=3.0, restitution=restitution)
+                before = _momentum(light, heavy)
+                contacts = _world(light, heavy).step(STEP)
+                self.assertEqual(len(contacts), 1)
+                after = _momentum(light, heavy)
+                self.assertAlmostEqual(after[0], before[0])
+                self.assertAlmostEqual(after[1], before[1])
+
+    def test_an_elastic_hit_keeps_the_kinetic_energy(self) -> None:
+        light, heavy = _ball(0.0, vx=30.0), _ball(1.5, 1.0, mass=3.0)
+        before = _kinetic_energy(light, heavy)
+        _world(light, heavy).step(STEP)
+        self.assertAlmostEqual(_kinetic_energy(light, heavy), before)
+```
+
+- **Bolas iguais de frente**: duas bolas com a mesma massa, num choque elástico de frente, trocam de velocidade, como no bilhar ou no pêndulo de Newton. É o resultado conhecido que mostra que a fórmula está certa.
+- **Momento linear**: uma bola leve bate de lado (a outra está mais acima, em y = 1) numa três vezes mais pesada. A normal fica na diagonal, e verifica-se x e y. Repete-se para três restituições, porque o momento conserva-se sempre, mesmo quando se perde energia. O `assertEqual(len(contacts), 1)` garante que houve mesmo choque: sem ele, o teste passava com a física desligada.
+- **Energia**: com restituição 1, a energia cinética antes e depois é a mesma.
+
+```python
+    def test_a_hit_is_as_bouncy_as_the_less_bouncy_body(self) -> None:
+        rubber, clay = _ball(0.0, vx=10.0, restitution=1.0), _ball(1.9, restitution=0.0)
+        _world(rubber, clay).step(STEP)
+        self.assertAlmostEqual(rubber.vx, 5.0)
+        self.assertAlmostEqual(clay.vx, 5.0)
+
+    def test_a_ball_bounces_off_a_static_ball_which_stays(self) -> None:
+        ball, post = _ball(0.0, vx=10.0), _ball(1.9, is_static=True)
+        _world(ball, post).step(STEP)
+        self.assertAlmostEqual(ball.vx, -10.0)
+        self.assertEqual((post.x, post.y, post.vx, post.vy), (1.9, 0.0, 0.0, 0.0))
+
+    def test_the_overlap_is_undone_and_the_heavier_body_moves_less(self) -> None:
+        light, heavy = _ball(0.0), _ball(1.0, mass=3.0)
+        _world(light, heavy).step(STEP)
+        self.assertAlmostEqual(light.x, -0.75)
+        self.assertAlmostEqual(heavy.x, 1.25)
+        self.assertAlmostEqual(heavy.x - light.x, TOUCHING)
+
+    def test_bodies_already_moving_apart_get_no_impulse(self) -> None:
+        left, right = _ball(0.0, vx=-5.0), _ball(1.0, vx=5.0)
+        _world(left, right).step(STEP)
+        self.assertEqual((left.vx, right.vx), (-5.0, 5.0))
+```
+
+- **Borracha contra barro**: vale a menor restituição, 0. Com massas iguais, a bola a 10 e a parada seguem juntas a 5. O momento (10) reparte-se pelas duas.
+- **Poste estático**: a bola ressalta com a mesma rapidez (restituição 1), e o poste não muda de sítio nem de velocidade. É a massa inversa 0 a funcionar.
+- **Separação**: duas bolas paradas, sobrepostas 1. A soma das massas inversas é 1 + 1/3 = 4/3; a leve anda 1 ÷ (4/3) = 0,75, a pesada 0,25. Ficam só encostadas, à distância `TOUCHING`.
+- **Já a afastar-se**: sobrepostas mas a afastar-se, não levam impulso. As velocidades ficam exatamente iguais, só as posições se separam.
+
+```python
+    def test_step_returns_the_pair_with_the_normal_from_a_to_b_and_the_depth(self) -> None:
+        a, b = _ball(0.0), _ball(0.6, 0.8)
+        contacts = _world(a, b).step(STEP)
+        self.assertEqual(len(contacts), 1)
+        contact = contacts[0]
+        self.assertIs(contact.a, a)
+        self.assertIs(contact.b, b)
+        self.assertAlmostEqual(contact.normal_x, 0.6)
+        self.assertAlmostEqual(contact.normal_y, 0.8)
+        self.assertAlmostEqual(contact.depth, TOUCHING - 1.0)
+
+    def test_balls_on_the_same_spot_are_pushed_apart(self) -> None:
+        a, b = _ball(3.0, 4.0), _ball(3.0, 4.0)
+        _world(a, b).step(STEP)
+        self.assertAlmostEqual(math.dist((a.x, a.y), (b.x, b.y)), TOUCHING)
+
+    def test_balls_that_only_touch_or_are_apart_do_not_collide(self) -> None:
+        for gap in (TOUCHING, TOUCHING + 1.0):
+            with self.subTest(gap=gap):
+                self.assertEqual(len(_world(_ball(0.0), _ball(gap)).step(STEP)), 0)
+
+    def test_static_bodies_never_collide_with_each_other(self) -> None:
+        contacts = _world(_ball(0.0, is_static=True), _ball(1.0, is_static=True)).step(STEP)
+        self.assertEqual(len(contacts), 0)
+```
+
+- **O contacto devolvido**: `b` está em (0,6; 0,8), a distância 1 de `a`. A normal é esse vetor, que já tem comprimento 1, e a sobreposição é 2 − 1 = 1. Verifica a convenção do `Contact`: a normal vai de `a` para `b`. O hóquei vai usar estes contactos para os sons e os eventos.
+- **Mesmo sítio**: dois centros iguais não têm direção entre eles; o código usa `SAME_CENTRE_NORMAL` e separa-os. Sem isso, dividia por zero e as posições ficavam NaN. `math.dist` é a distância entre dois pontos.
+- **Encostadas ou longe**: à distância exata da soma dos raios, ou mais, não há choque.
+- **Estáticos**: duas paredes sobrepostas não geram contactos.
+
 ## O que não se testou, e porquê
 
 O plano tinha um teste de "nenhum objeto novo por passo", com `tracemalloc`. Ficou de fora: em CPython, cada conta com floats (`body.x += body.vx * dt`) cria um objeto `float` novo, que é libertado logo. O teste mediria fugas de memória, não alocações, e o nome prometeria uma coisa que não verifica. Na física, o desenho evita criar objetos nossos por passo (corpos mutáveis, lista de contactos reutilizada). Fora da física há objetos por tick que o ADR 0008 aceita (o `State`, os comandos, a lista do `poll`); nada disto está medido, e mede-se com o profiler quando o game loop existir.
@@ -132,9 +295,12 @@ O plano tinha um teste de "nenhum objeto novo por passo", com `tracemalloc`. Fic
 
 - "Os testes da física correm sem pygame e sem janela, porque a física é Python puro. Cobrem cada maneira de uma forma ou de um corpo serem inválidos, e o movimento do mundo."
 - "Nos números testamos as fronteiras e o NaN, porque uma comparação com NaN dá sempre falso e deixaria passar um valor estragado."
+- "Os choques testam-se pelas leis da física: o momento linear conserva-se com qualquer massa e restituição, a energia conserva-se num choque elástico, e bolas iguais trocam de velocidade."
 
 ## Perguntas que o docente pode fazer
 
 1. **Como sabem que a verificação de convexidade funciona?** Há um caso para cada maneira de falhar: poucos pontos, côncavo, colinear, quase colinear, ponto quase repetido e estrela. A estrela só cai na última verificação, e confirmou-se isso à parte.
 2. **Porque `assertAlmostEqual` e não `assertEqual` no movimento?** 1/60 não se escreve exato em binário; somado 60 vezes, deixa um erro na 14.ª casa.
 3. **Porque não testaram as alocações?** Porque em Python cada conta com floats aloca. O teste não provaria o que diz, e um teste que mente é pior do que nenhum.
+4. **Como sabem que o impulso está certo, e não só "parece bem"?** Pelas leis de conservação: o momento linear tem de ficar igual em qualquer choque, e a energia num choque elástico. São resultados da física, não do nosso código, por isso não se podem ajustar para o teste passar.
+5. **Porque é que o teste do momento verifica que houve um contacto?** Porque sem choque o momento também se conserva. Sem essa linha, o teste passava com a física desligada.

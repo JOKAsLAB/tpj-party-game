@@ -44,7 +44,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
 4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `keyboard` → `interpolation` → hóquei (`state`, `simulation`, `ai`, `renderer`) → `app` → `__main__`; depois a física (`body`, `world`), os testes e `tools/measure_tick`.
-5. [`p08_rede.md`](p08_rede.md) e os outros ficheiros por aula, à medida que forem existindo.
+5. [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
 
@@ -84,7 +84,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, fotografia do tick | Update Method (P4) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/physics/body.py` | corpos, círculos e polígonos convexos; massa, restituição e atrito | Newton, convexo e côncavo (P6) |
-| `party/physics/world.py` | mundo da física, passo fixo; o `Contact` que a narrow phase vai preencher | Game Loop (P4) |
+| `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento, choques entre círculos e impulsos | Game Loop (P4); Newton, narrow phase (P6) |
 | `tools/measure_tick.py` | medição do tick e do desenho: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 
 ## P2 História e hardware: `p02_hardware.md`
@@ -123,7 +123,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P6 e ficha, física e colisões: `p06_fisica.md`
 
-- [ ] Leis de Newton: disco, tacos e bolas (inércia, atrito, impulsos)
+- [X] Leis de Newton: disco, tacos e bolas (inércia, atrito, impulsos)
 - [ ] Balística e gravidade: voo em arco com sombra na Pinta e na petanca
 - [ ] Broad phase, AABB e grelha uniforme: gotas da Pinta, com medição antes e depois
 - [ ] Narrow phase: disco contra taco e barras
