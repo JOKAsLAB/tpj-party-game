@@ -33,6 +33,22 @@ class ShapeTest(unittest.TestCase):
             Body(Circle(1.0), 0.0, 0.0, mass=0.0)
 
 
+class BodyTest(unittest.TestCase):
+    def test_restitution_outside_zero_to_one_is_rejected(self) -> None:
+        for restitution in (-0.1, 1.1, math.nan):
+            with self.subTest(restitution=restitution), self.assertRaises(ValueError):
+                Body(Circle(1.0), 0.0, 0.0, restitution=restitution)
+
+    def test_negative_or_not_finite_friction_is_rejected(self) -> None:
+        for friction in (-1.0, math.inf, math.nan):
+            with self.subTest(friction=friction), self.assertRaises(ValueError):
+                Body(Circle(1.0), 0.0, 0.0, friction=friction)
+
+    def test_inverse_mass_is_one_over_mass_and_zero_when_static(self) -> None:
+        self.assertEqual(Body(Circle(1.0), 0.0, 0.0, mass=4.0).inverse_mass, 0.25)
+        self.assertEqual(Body(Circle(1.0), 0.0, 0.0, mass=4.0, is_static=True).inverse_mass, 0.0)
+
+
 class WorldTest(unittest.TestCase):
     def test_body_moves_by_velocity_times_dt(self) -> None:
         world = PhysicsWorld()

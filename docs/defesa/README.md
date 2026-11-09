@@ -83,7 +83,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado | Double Buffer (P4) |
 | `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, fotografia do tick | Update Method (P4) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
-| `party/physics/body.py` | corpos, círculos e polígonos convexos | Newton, convexo e côncavo (P6) |
+| `party/physics/body.py` | corpos, círculos e polígonos convexos; massa, restituição e atrito | Newton, convexo e côncavo (P6) |
 | `party/physics/world.py` | mundo da física, passo fixo; o `Contact` que a narrow phase vai preencher | Game Loop (P4) |
 | `tools/measure_tick.py` | medição do tick e do desenho: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 
