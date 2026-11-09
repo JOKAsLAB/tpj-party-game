@@ -2,7 +2,7 @@
 
 import pygame
 
-from party.core.interpolation import lerp, lerp_angle
+from party.core.interpolation import lerp
 from party.minigames.hockey.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
@@ -31,11 +31,10 @@ class HockeyRenderer:
     unit is one pixel; the paddles are drawn from the physics shape, so what you see is the hitbox.
     With `debug` on, the debug view draws the physics on top."""
 
-    __slots__ = ("debug", "_corners", "_obstacles", "_debug_view")
+    __slots__ = ("debug", "_obstacles", "_debug_view")
 
     def __init__(self) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
-        self._corners: list[Corner] = [[0.0, 0.0] for _ in PADDLE_SHAPE.points]  # reused
         self._obstacles: list[tuple[Colour, list[Corner]]] = []  # they never move: placed once
         for obstacle in ARENA_OBSTACLES:
             outline = [[0.0, 0.0] for _ in obstacle.kind.outline]
@@ -73,8 +72,6 @@ class HockeyRenderer:
     ) -> None:
         x = lerp(before.x, after.x, alpha)
         y = lerp(before.y, after.y, alpha)
-        angle = lerp_angle(before.angle, after.angle, alpha)
-        place(PADDLE_SHAPE.points, x, y, angle, self._corners)
-        pygame.draw.polygon(surface, colour, self._corners)
+        pygame.draw.circle(surface, colour, (x, y), PADDLE_SHAPE.radius)
         if self.debug:
-            self._debug_view.draw_paddle(surface, self._corners)
+            self._debug_view.draw_paddle(surface, x, y)

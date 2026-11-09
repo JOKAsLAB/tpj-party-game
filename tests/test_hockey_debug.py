@@ -2,14 +2,14 @@ import unittest
 
 import pygame
 
-from party.minigames.hockey.debug import HITBOX_COLOUR, HULL_COLOUR, NORMAL_COLOUR, NORMAL_LENGTH
+from party.minigames.hockey.debug import HITBOX_COLOUR, HULL_COLOUR
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Obstacle
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
+    PADDLE_RADIUS,
     PADDLE_START_INSET,
-    PADDLE_THICKNESS,
     HockeySimulation,
 )
 from party.physics.body import Point
@@ -25,8 +25,8 @@ L_HULL_MIDDLE: tuple[int, int] = (  # the middle of the hull's slanted edge, ove
     round(L_PIECE.x + (BAR_RIGHT + FOOT_END) / 2), round(L_PIECE.y + FOOT_TOP / 2),
 )
 L_CUT_POINT: tuple[int, int] = (round(L_PIECE.x + BAR_RIGHT), round(L_PIECE.y + (FOOT_TOP + L_BOTTOM) / 2))
-PADDLE_NORMAL_POINT: tuple[int, int] = (  # halfway along the arrow off the right edge of the left paddle
-    round(PADDLE_START_INSET + PADDLE_THICKNESS / 2 + NORMAL_LENGTH / 2), round(ARENA_HEIGHT / 2),
+PADDLE_EDGE_POINT: tuple[int, int] = (  # the rightmost point of the left paddle's circle
+    round(PADDLE_START_INSET + PADDLE_RADIUS) - 1, round(ARENA_HEIGHT / 2),
 )
 
 
@@ -57,9 +57,9 @@ class DebugModeTest(unittest.TestCase):
         self.assertTrue(_colour_near(_frame(True), L_CUT_POINT, HITBOX_COLOUR))
         self.assertFalse(_colour_near(_frame(False), L_CUT_POINT, HITBOX_COLOUR))
 
-    def test_the_edge_normals_of_a_paddle_show_only_in_debug_mode(self) -> None:
-        self.assertTrue(_colour_near(_frame(True), PADDLE_NORMAL_POINT, NORMAL_COLOUR))
-        self.assertFalse(_colour_near(_frame(False), PADDLE_NORMAL_POINT, NORMAL_COLOUR))
+    def test_the_hitbox_of_a_paddle_shows_only_in_debug_mode(self) -> None:
+        self.assertTrue(_colour_near(_frame(True), PADDLE_EDGE_POINT, HITBOX_COLOUR))
+        self.assertFalse(_colour_near(_frame(False), PADDLE_EDGE_POINT, HITBOX_COLOUR))
 
 
 if __name__ == "__main__":

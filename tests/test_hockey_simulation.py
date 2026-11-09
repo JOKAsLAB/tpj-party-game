@@ -9,7 +9,6 @@ from party.minigames.hockey.simulation import (
     PADDLE_REACH,
     PADDLE_SPEED,
     PADDLE_START_INSET,
-    PADDLE_TURN_SPEED,
     PUCK_RADIUS,
     HockeySimulation,
     Paddle,
@@ -20,7 +19,6 @@ from party.minigames.hockey.state import NO_POWERUP, HockeyEvent, HockeyState
 DT: float = 1 / TICK_RATE
 QUARTER_SECOND_TICKS: int = TICK_RATE // 4
 LONG_PUSH_TICKS: int = TICK_RATE * 5  # far longer than crossing the arena takes
-TURN_ACROSS_TICKS: int = round(math.pi / 2 / PADDLE_TURN_SPEED * TICK_RATE)  # a quarter turn
 PUSH_TICKS: int = TICK_RATE  # a second: the paddle reaches the middle in well under that
 EDGE_TOLERANCE: float = 1e-6  # world units; rounding after the overlap is undone
 BOOST: float = 1.5
@@ -40,11 +38,11 @@ def _run(
 
 
 def _hit_the_puck(test: unittest.TestCase, simulation: HockeySimulation) -> tuple[int, HockeyState]:
-    """Turn the left paddle a quarter turn, so it lies across, then push it at the puck, which it
-    can only reach lying across. Returns the tick of the first hit and the state it made."""
-    turn, push, idle = PlayerIntent(turn=1.0), PlayerIntent(move_x=1.0), PlayerIntent()
-    for tick in range(1, TURN_ACROSS_TICKS + PUSH_TICKS + 1):
-        state = simulation.update(tick, (turn if tick <= TURN_ACROSS_TICKS else push, idle), DT)
+    """Push the left paddle straight at the puck, which waits in the centre. Returns the tick of
+    the first hit and the state it made."""
+    intents = (PlayerIntent(move_x=1.0), PlayerIntent())
+    for tick in range(1, PUSH_TICKS + 1):
+        state = simulation.update(tick, intents, DT)
         if HockeyEvent.PUCK_HIT_PADDLE in state.events:
             return tick, state
     test.fail("the paddle never reached the puck")
@@ -98,13 +96,13 @@ class HockeySimulationTest(unittest.TestCase):
         self.assertEqual(before.x, PADDLE_REACH)
         self.assertEqual(after, before)
 
-    def test_full_turn_spins_at_turn_speed_and_the_angle_stays_bounded(self) -> None:
-        state = _run(HockeySimulation(), QUARTER_SECOND_TICKS, PlayerIntent(turn=1.0))
-        self.assertAlmostEqual(state.paddles[0].angle, PADDLE_TURN_SPEED / 4, places=6)
-        state = _run(HockeySimulation(), LONG_PUSH_TICKS, PlayerIntent(turn=1.0))
-        self.assertLessEqual(abs(state.paddles[0].angle), math.pi)
+    def test_a_round_paddle_ignores_turning(self) -> None:
+        simulation = HockeySimulation()
+        start = simulation.initial_state().paddles[0]
+        state = _run(simulation, QUARTER_SECOND_TICKS, PlayerIntent(turn=1.0))
+        self.assertEqual(state.paddles[0], start)
 
-    def test_a_paddle_turned_across_hits_the_puck_away(self) -> None:
+    def test_a_paddle_pushed_at_the_puck_hits_it_away(self) -> None:
         _, state = _hit_the_puck(self, HockeySimulation())
         self.assertGreater(state.puck.vx, 0.0)
 

@@ -9,9 +9,9 @@ from party.core.loop import TICK_RATE
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
+    PADDLE_RADIUS,
     PADDLE_REACH,
     PADDLE_START_INSET,
-    PADDLE_THICKNESS,
     PLAYERS,
     PUCK_RADIUS,
     add_arena,
@@ -27,7 +27,8 @@ COMING_SPEED: float = 150.0  # world units per second towards the AI's goal: a s
 AWAY_SPEED: float = 100.0  # world units per second away from it: the puck has gone, back to the spot
 HOME_RADIUS: float = 20.0  # world units from the guard spot that count as being home
 STRIKE_THROUGH: float = 40.0  # how far past the puck an attack aims, so the paddle arrives at speed
-GET_BEHIND: float = PUCK_RADIUS + PADDLE_THICKNESS  # where the paddle lines up, behind the puck
+LINE_UP_GAP: float = 10.0  # world units left between paddle and puck while lining up, so it does not touch
+GET_BEHIND: float = PUCK_RADIUS + PADDLE_RADIUS + LINE_UP_GAP  # centre to centre, behind the puck
 LOOK_AHEAD_SECONDS: float = 1.5  # how far ahead the AI runs the physics to see where a shot goes
 LOOK_AHEAD_STEPS: int = round(LOOK_AHEAD_SECONDS * TICK_RATE)
 STEP: float = 1 / TICK_RATE  # the match's own step, so the look ahead moves like the real puck
