@@ -8,6 +8,8 @@ Point = tuple[float, float]
 MIN_POLYGON_POINTS: int = 3
 MIN_EDGE_LENGTH: float = 1e-6  # world units; a shorter edge has no reliable direction
 COLLINEAR_SINE: float = 1e-9  # a corner straighter than this counts as collinear
+MIN_RESTITUTION: float = 0.0  # the bodies stop together, like clay
+MAX_RESTITUTION: float = 1.0  # they part as fast as they met, like an ideal ball
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +67,9 @@ Shape = Circle | Polygon
 @dataclass(slots=True, eq=False)
 class Body:
     """A rigid body. Mutable on purpose: the physics changes it in place every step instead of
-    making a new one. eq=False makes two bodies with the same values still two bodies."""
+    making a new one. eq=False makes two bodies with the same values still two bodies.
+    `restitution` is how bouncy a hit is, from 0 to 1 (ADR 0012). `friction` is the speed the
+    body loses each second while it slides, in world units per second per second."""
 
     shape: Shape
     x: float
@@ -75,7 +79,21 @@ class Body:
     angle: float = 0.0
     mass: float = 1.0
     is_static: bool = False
+    restitution: float = MAX_RESTITUTION
+    friction: float = 0.0
 
     def __post_init__(self) -> None:
         if not self.mass > 0:
             raise ValueError(f"mass must be positive, got {self.mass}")
+        if not MIN_RESTITUTION <= self.restitution <= MAX_RESTITUTION:
+            raise ValueError(
+                f"restitution must be in [{MIN_RESTITUTION}, {MAX_RESTITUTION}], got {self.restitution}"
+            )
+        if not (math.isfinite(self.friction) and self.friction >= 0):
+            raise ValueError(f"friction must be finite and not negative, got {self.friction}")
+
+    @property
+    def inverse_mass(self) -> float:
+        """1 / mass, which is what an impulse needs (P6 p.2: a = F / m). A static body gives 0:
+        no impulse moves it, as if its mass were infinite."""
+        return 0.0 if self.is_static else 1.0 / self.mass
