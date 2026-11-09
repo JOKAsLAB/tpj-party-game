@@ -9,7 +9,7 @@ O desenho do hóquei em pygame. Lê os dois últimos estados do game loop e dese
 ```python
 import pygame
 
-from party.core.interpolation import lerp, lerp_angle
+from party.core.interpolation import lerp
 from party.minigames.hockey.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
@@ -32,12 +32,12 @@ PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
 ```
 
 - É um dos dois ficheiros do hóquei que importam o pygame; o outro é o `debug.py`, que desenha o modo de debug. As regras e a física não o conhecem.
-- `place` vem de `physics/outline.py` (`outline.md`): põe os cantos de uma forma no mundo, rodados. `Corner` é o tipo de cada canto, uma lista `[x, y]`.
-- As medidas vêm da simulação (`ARENA_WIDTH`, `PUCK_RADIUS`, `PADDLE_SHAPE`) e os obstáculos do `obstacles.py` (`ARENA_OBSTACLES`, com o contorno, a cor, a posição e o ângulo de cada um): o que se desenha é exatamente o que a física usa, como pede o `design.md` ("o que se vê é a hitbox").
+- `place` vem de `physics/outline.py` (`outline.md`): põe os cantos de uma forma no mundo, rodados. Hoje só os obstáculos o usam. `Corner` é o tipo de cada canto, uma lista `[x, y]`.
+- As medidas vêm da simulação (`ARENA_WIDTH`, `PUCK_RADIUS`, `PADDLE_SHAPE`, o círculo do taco) e os obstáculos do `obstacles.py` (`ARENA_OBSTACLES`, com o contorno, a cor, a posição e o ângulo de cada um): o que se desenha é exatamente o que a física usa, como pede o `design.md` ("o que se vê é a hitbox").
 - `Colour` é um nome para o tipo "três inteiros RGB", só para os tipos se lerem melhor. Vem do `data.py`, onde se validam as cores dos ficheiros de dados (`data.md`).
 - Cada jogador tem uma cor (vermelho e azul), a mesma em tudo o que é dele (`design.md`, paleta). Os obstáculos, que não são de ninguém, são cinzentos.
 
-### `HockeyRenderer` e os cantos reutilizados
+### `HockeyRenderer` e os obstáculos postos uma vez
 
 ```python
 class HockeyRenderer:
@@ -46,11 +46,10 @@ class HockeyRenderer:
     unit is one pixel; the paddles are drawn from the physics shape, so what you see is the hitbox.
     With `debug` on, the debug view draws the physics on top."""
 
-    __slots__ = ("debug", "_corners", "_obstacles", "_debug_view")
+    __slots__ = ("debug", "_obstacles", "_debug_view")
 
     def __init__(self) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
-        self._corners: list[Corner] = [[0.0, 0.0] for _ in PADDLE_SHAPE.points]  # reused
         self._obstacles: list[tuple[Colour, list[Corner]]] = []  # they never move: placed once
         for obstacle in ARENA_OBSTACLES:
             outline = [[0.0, 0.0] for _ in obstacle.kind.outline]
@@ -61,9 +60,6 @@ class HockeyRenderer:
 
 - `debug` é público, sem `_`: é a única coisa que quem está de fora (a `app.py`, com uma tecla) pode mudar. Começa desligado.
 - O `_debug_view` é o desenho de debug (`debug.md`), criado uma vez.
-
-- O desenho guarda uma lista com os 4 cantos do taco, criada uma vez. Em cada frame, os números lá dentro são reescritos em vez de se criar uma lista nova: a regra do `CLAUDE.md` pede que não se criem objetos a cada frame nos caminhos quentes.
-- São listas e não tuplos porque se alteram no lugar. O `pygame.draw.polygon` aceita qualquer sequência de pares de números.
 - Os obstáculos não se mexem, por isso os seus cantos no ecrã calculam-se uma vez, aqui: o contorno do tipo, rodado pelo ângulo e posto na posição do obstáculo (`place`, `outline.md`), com a cor do tipo. Em cada frame só se desenha.
 
 ### `draw`: um frame
@@ -111,17 +107,16 @@ class HockeyRenderer:
     ) -> None:
         x = lerp(before.x, after.x, alpha)
         y = lerp(before.y, after.y, alpha)
-        angle = lerp_angle(before.angle, after.angle, alpha)
-        place(PADDLE_SHAPE.points, x, y, angle, self._corners)
-        pygame.draw.polygon(surface, colour, self._corners)
+        pygame.draw.circle(surface, colour, (x, y), PADDLE_SHAPE.radius)
         if self.debug:
-            self._debug_view.draw_paddle(surface, self._corners)
+            self._debug_view.draw_paddle(surface, x, y)
 ```
 
-- A posição e o ângulo do taco também se interpolam. O ângulo usa o `lerp_angle`, pelo caminho mais curto, para o taco não dar uma volta inteira ao passar os 180° (ver `interpolation.md`).
-- O `place` (`outline.md`) roda cada canto da forma (em coordenadas do corpo) pelo ângulo e desloca-o para a posição do taco: a matriz de rotação 2D, x' = x·cos − y·sin, y' = x·sin + y·cos. A conta estava escrita aqui; passou para a física para o desenho de debug usar a mesma, e para se testar sem pygame.
-- Com o `debug` ligado, o desenho de debug recebe os mesmos cantos, já interpolados, por isso o contorno verde e as normais coincidem com o taco desenhado.
-- O pygame tem o eixo y a apontar para baixo, por isso um ângulo positivo roda no sentido dos ponteiros do relógio no ecrã. Para o jogo não importa, desde que a física e o desenho usem a mesma convenção, e usam.
+- A posição do taco interpola-se como a do disco.
+- O taco é um círculo, com o raio da forma da física (`PADDLE_SHAPE.radius`): o que se vê é a hitbox.
+- Um círculo não tem cantos, por isso não há nada para rodar nem para guardar entre frames. Antes, o taco era um retângulo que rodava. O desenho interpolava o ângulo com o `lerp_angle`, rodava os 4 cantos com o `place` e guardava-os numa lista reutilizada. Isso tudo saiu.
+- Com o `debug` ligado, o desenho de debug recebe o mesmo centro, já interpolado, por isso o contorno verde coincide com o taco desenhado.
+- Os obstáculos rodados continuam a usar o `place`, com a matriz de rotação 2D (x' = x·cos − y·sin, y' = x·sin + y·cos, `outline.md`). O pygame tem o eixo y a apontar para baixo, por isso um ângulo positivo roda no sentido dos ponteiros do relógio no ecrã. Para o jogo não importa, desde que a física e o desenho usem a mesma convenção, e usam.
 
 ## Números
 
@@ -140,6 +135,6 @@ Fora dos slides: a interpolação entre ticks, a matriz de rotação 2D, o eixo 
 
 1. **Porque é que o desenho recebe dois estados?** Para desenhar entre eles. O desenho vai até 120 FPS e a simulação a 60; sem interpolar, o disco parava em alguns frames e saltava noutros.
 2. **O desenho pode alterar o estado?** Não: os estados são imutáveis, e o desenho só os lê. Isto deixa o mesmo desenho servir o anfitrião e o outro PC.
-3. **Como é que se desenha um retângulo rodado?** Roda-se cada canto da forma da física com a matriz de rotação e desenha-se o polígono. Como a forma é a da física, o que se vê é a hitbox.
-4. **Porque é que os cantos ficam guardados na classe?** Para não criar uma lista nova em cada frame: os números reescrevem-se no lugar.
+3. **Como é que se desenha um obstáculo rodado?** Roda-se cada canto da forma da física com a matriz de rotação, uma vez, porque não se mexe, e desenha-se o polígono. Como a forma é a da física, o que se vê é a hitbox.
+4. **Porque é que o taco já não usa o `lerp_angle`?** Porque é redondo e não roda: o ângulo está sempre a 0, e um círculo desenha-se só com o centro e o raio.
 5. **Quanto custa desenhar um frame?** 50 a 52,5 µs medidos, fora do ecrã e sem o `flip`.

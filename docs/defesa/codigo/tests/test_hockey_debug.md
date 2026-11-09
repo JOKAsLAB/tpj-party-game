@@ -1,6 +1,6 @@
 # `tests/test_hockey_debug.py`
 
-**Em resumo:** estes testes desenham um frame do hóquei numa imagem fora do ecrã, com e sem o modo de debug, e olham para a cor de pixels escolhidos: o elástico do L, o corte entre as suas partes e uma seta do taco têm de aparecer com o debug ligado e não aparecer com ele desligado.
+**Em resumo:** estes testes desenham um frame do hóquei numa imagem fora do ecrã, com e sem o modo de debug, e olham para a cor de pixels escolhidos: o elástico do L, o corte entre as suas partes e o contorno verde de um taco têm de aparecer com o debug ligado e não aparecer com ele desligado.
 
 Os testes de `party/minigames/hockey/debug.py`, através do `HockeyRenderer`. Comando: `python -m unittest tests.test_hockey_debug`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 3 testes. Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
 
@@ -22,15 +22,15 @@ L_HULL_MIDDLE: tuple[int, int] = (  # the middle of the hull's slanted edge, ove
     round(L_PIECE.x + (BAR_RIGHT + FOOT_END) / 2), round(L_PIECE.y + FOOT_TOP / 2),
 )
 L_CUT_POINT: tuple[int, int] = (round(L_PIECE.x + BAR_RIGHT), round(L_PIECE.y + (FOOT_TOP + L_BOTTOM) / 2))
-PADDLE_NORMAL_POINT: tuple[int, int] = (  # halfway along the arrow off the right edge of the left paddle
-    round(PADDLE_START_INSET + PADDLE_THICKNESS / 2 + NORMAL_LENGTH / 2), round(ARENA_HEIGHT / 2),
+PADDLE_EDGE_POINT: tuple[int, int] = (  # the rightmost point of the left paddle's circle
+    round(PADDLE_START_INSET + PADDLE_RADIUS) - 1, round(ARENA_HEIGHT / 2),
 )
 ```
 
 - O L vem do `obstacles.json`: procura-se o obstáculo do tipo `l_piece`, e as medidas tiram-se do seu contorno, que começa no canto de cima à esquerda e dá a volta pela direita (o lado direito da barra, o topo do pé, a ponta do pé, o fundo). Assim o teste continua certo se o L mudar de sítio ou de medidas no ficheiro.
 - `L_HULL_MIDDLE` é o meio do lado inclinado do hull, a reta que tapa o canto de dentro do L: do topo do lado direito da barra até à ponta de cima do pé.
 - `L_CUT_POINT` fica no corte entre a barra e o pé, a meio da altura do pé.
-- `PADDLE_NORMAL_POINT` fica a meio da seta que sai do lado direito do taco esquerdo, na posição inicial.
+- `PADDLE_EDGE_POINT` é o ponto mais à direita do círculo do taco esquerdo, na posição inicial: o centro mais o raio. O `- 1` é porque o pygame desenha o contorno de um círculo para dentro do raio. Antes, quando o taco era um retângulo, este ponto ficava a meio de uma seta magenta (uma normal de aresta). Um círculo não tem arestas, por isso o teste passou a procurar o contorno verde.
 - Uma linha de 1 pixel pode cair um pixel ao lado do ponto calculado, por arredondamento. Por isso procura-se a cor num quadrado de 3 × 3 pixels (`NEAR`).
 
 ### Auxiliares: desenhar e procurar uma cor
@@ -61,7 +61,7 @@ def _colour_near(surface: pygame.Surface, point: tuple[int, int], colour: tuple[
 
 ### Os testes
 
-**Problema:** confirmar que o debug mostra o hull, o corte e as normais, e que sem ele nada disso aparece.
+**Problema:** confirmar que o debug mostra o hull, o corte e a hitbox do taco, e que sem ele nada disso aparece.
 
 ```python
     def test_the_hull_of_the_l_shows_only_in_debug_mode(self) -> None:
@@ -72,17 +72,18 @@ def _colour_near(surface: pygame.Surface, point: tuple[int, int], colour: tuple[
         self.assertTrue(_colour_near(_frame(True), L_CUT_POINT, HITBOX_COLOUR))
         self.assertFalse(_colour_near(_frame(False), L_CUT_POINT, HITBOX_COLOUR))
 
-    def test_the_edge_normals_of_a_paddle_show_only_in_debug_mode(self) -> None:
-        self.assertTrue(_colour_near(_frame(True), PADDLE_NORMAL_POINT, NORMAL_COLOUR))
-        self.assertFalse(_colour_near(_frame(False), PADDLE_NORMAL_POINT, NORMAL_COLOUR))
+    def test_the_hitbox_of_a_paddle_shows_only_in_debug_mode(self) -> None:
+        self.assertTrue(_colour_near(_frame(True), PADDLE_EDGE_POINT, HITBOX_COLOUR))
+        self.assertFalse(_colour_near(_frame(False), PADDLE_EDGE_POINT, HITBOX_COLOUR))
 ```
 
 - Cada teste tem as duas metades: com o debug, a cor está lá; sem ele, não. A segunda metade garante que o teste não passa por a cor existir no jogo por outra razão.
+- No teste do taco, sem debug, o ponto tem a cor do taco (vermelho); com debug, o contorno verde fica por cima.
 - O corte entre as partes é o mais interessante: sem debug, o L pinta-se de uma vez, pelo contorno, e o corte não se vê. Com debug, cada parte da decomposição tem o seu contorno, e o corte aparece.
 
 ## O que dizer na defesa
 
-- "O desenho de debug testa-se desenhando numa imagem na memória e lendo pixels: o hull, o corte do L e as normais aparecem só com o debug ligado."
+- "O desenho de debug testa-se desenhando numa imagem na memória e lendo pixels: o hull, o corte do L e o contorno do taco aparecem só com o debug ligado."
 
 ## Perguntas que o docente pode fazer
 

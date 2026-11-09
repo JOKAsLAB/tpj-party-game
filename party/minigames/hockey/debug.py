@@ -23,7 +23,7 @@ class HockeyDebugView:
     All of it comes from the geometry the physics uses, so what it shows is what collides. The
     static pieces never move, so their outlines and normals are worked out once."""
 
-    __slots__ = ("_outlines", "_hulls", "_normals", "_paddle_normals")
+    __slots__ = ("_outlines", "_hulls", "_normals")
 
     def __init__(self) -> None:
         self._outlines: list[list[Corner]] = []
@@ -39,7 +39,6 @@ class HockeyDebugView:
                     self._add_static(part, x, y, angle)
             else:
                 self._add_static(shape, x, y, angle)
-        self._paddle_normals: list[Arrow] = _arrows(len(PADDLE_SHAPE.points))  # reused every frame
 
     def _add_static(self, polygon: Polygon, x: float, y: float, angle: float) -> None:
         outline = _placed(polygon, x, y, angle)
@@ -55,11 +54,11 @@ class HockeyDebugView:
             pygame.draw.polygon(surface, HITBOX_COLOUR, outline, LINE_WIDTH)
             _draw_arrows(surface, normals)
 
-    def draw_paddle(self, surface: pygame.Surface, corners: list[Corner]) -> None:
-        """The paddle as the renderer placed it this frame, with its edge normals."""
-        pygame.draw.polygon(surface, HITBOX_COLOUR, corners, LINE_WIDTH)
-        edge_normals(corners, NORMAL_LENGTH, self._paddle_normals)
-        _draw_arrows(surface, self._paddle_normals)
+    def draw_paddle(self, surface: pygame.Surface, x: float, y: float) -> None:
+        """The paddle's outline where the renderer put it this frame. A circle has no edges, so no
+        edge normals: against a polygon, the normal comes from the polygon's closest point to the
+        centre (collision.py)."""
+        pygame.draw.circle(surface, HITBOX_COLOUR, (x, y), PADDLE_SHAPE.radius, LINE_WIDTH)
 
     def draw_powerup(self, surface: pygame.Surface, centre: tuple[float, float]) -> None:
         """Where the puck takes the power-up: its centre within the two radii added together."""

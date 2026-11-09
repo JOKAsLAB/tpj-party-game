@@ -32,9 +32,9 @@ from party.core.loop import TICK_RATE
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
+    PADDLE_RADIUS,
     PADDLE_REACH,
     PADDLE_START_INSET,
-    PADDLE_THICKNESS,
     PLAYERS,
     PUCK_RADIUS,
     add_arena,
@@ -61,7 +61,8 @@ COMING_SPEED: float = 150.0  # world units per second towards the AI's goal: a s
 AWAY_SPEED: float = 100.0  # world units per second away from it: the puck has gone, back to the spot
 HOME_RADIUS: float = 20.0  # world units from the guard spot that count as being home
 STRIKE_THROUGH: float = 40.0  # how far past the puck an attack aims, so the paddle arrives at speed
-GET_BEHIND: float = PUCK_RADIUS + PADDLE_THICKNESS  # where the paddle lines up, behind the puck
+LINE_UP_GAP: float = 10.0  # world units left between paddle and puck while lining up, so it does not touch
+GET_BEHIND: float = PUCK_RADIUS + PADDLE_RADIUS + LINE_UP_GAP  # centre to centre, behind the puck
 LOOK_AHEAD_SECONDS: float = 1.5  # how far ahead the AI runs the physics to see where a shot goes
 LOOK_AHEAD_STEPS: int = round(LOOK_AHEAD_SECONDS * TICK_RATE)
 STEP: float = 1 / TICK_RATE  # the match's own step, so the look ahead moves like the real puck
@@ -73,7 +74,7 @@ TRAJECTORY_EVENTS: HockeyEvent = (  # after any of these the puck goes another w
 - `EASE_DISTANCE` e `ARRIVED_DISTANCE` são do controlador proporcional (`_stick`, no fim).
 - `COMING_SPEED`: um disco a vir para a baliza a mais de 150 por segundo é um remate. `AWAY_SPEED`: a afastar-se a mais de 100, foi-se embora.
 - `HOME_RADIUS`: a menos de 20 do sítio de guarda, o taco "está em casa".
-- `STRIKE_THROUGH` e `GET_BEHIND` são do ataque: o ponto para onde o taco vai quando bate (40 para lá do disco, para chegar com velocidade) e quando se põe atrás dele (um raio do disco mais a espessura do taco).
+- `STRIKE_THROUGH` e `GET_BEHIND` são do ataque: o ponto para onde o taco vai quando bate (40 para lá do disco, para chegar com velocidade) e quando se põe atrás dele. Este último conta de centro a centro: o raio do disco (12), mais o raio do taco (30), mais uma folga de 10 (`LINE_UP_GAP`), num total de 52. Sem a folga, o taco tocava no disco enquanto se alinhava e empurrava-o para o lado errado. Com o taco retangular, esta distância era o raio do disco mais a espessura do taco (12 + 16 = 28).
 - A previsão vê 1,5 s para a frente: 90 passos de física.
 - `TRAJECTORY_EVENTS`: um choque com um taco ou uma parede, ou um power-up apanhado, mudam o caminho do disco, e a previsão tem de se refazer.
 
@@ -367,7 +368,7 @@ def _stick(distance: float) -> float:
 
 ## Números
 
-- **Contra um jogador ao acaso**, 8 partidas de 3 minutos (script à parte, não guardado): o disco bateu na parede atrás do jogador **193** vezes (com a IA antiga, que só guardava a baliza, eram 22) e atrás da IA **8** (eram 9). A IA nova ataca muito mais e defende igual.
+- **Contra um jogador ao acaso**, 8 partidas de 3 minutos (script à parte, não guardado): o disco bateu na parede atrás do jogador **193** vezes (com a IA antiga, que só guardava a baliza, eram 22) e atrás da IA **8** (eram 9). A IA nova ataca muito mais e defende igual. Estes números são do taco retangular. Com o taco redondo, mediu-se só IA contra IA, 60 s com o disco lançado ao início (script à parte, não guardado): 70 ticks com toque num taco, contra 77 com o retângulo. A IA continua a chegar ao disco.
 - **A previsão** custa 3,7 ms para um remate (~38 passos) e 4,8 ms no pior caso (90 passos), o melhor de 5 × 200 chamadas. Corre uma vez por remate, por isso é um pico ocasional, dentro dos 16,6 ms de um frame.
 - **Sem previsão**, a IA nova custa ~5 a 9 µs por tick a mais do que a antiga, medido lado a lado com o `measure_tick`.
 - **O controlador proporcional**, num teste com o taco e a física verdadeiros, a 200 unidades do alvo: 25 ticks com o stick todo, 20 a travar e o largar no tick 46 (0,77 s), a 0,87 unidades do alvo e sem passar dele.
@@ -403,5 +404,5 @@ Fora dos slides: o controlador proporcional, a previsão correndo a física (o `
 5. **Como prevê o disco?** Corre a física do jogo num mundo à parte, com o disco sozinho na mesma pista, até ele cruzar a linha de guarda. Os ressaltos nas barras e no L e o atrito entram sem contas à parte.
 6. **Isso não é caro?** 3,7 a 4,8 ms por previsão, mas só uma por remate, porque entre choques o caminho não muda. Tivemos um erro que a repetia em todos os ticks, apanhado pela medição e agora coberto por um teste.
 7. **A IA faz batota?** Só lê o `HockeyState`, o mesmo que o ecrã mostra. Mas lê números exatos e prevê na perfeição; um nível mais fácil teria tempo de reação e erro na previsão.
-8. **Porque é que a IA não roda o taco?** Em pé, o taco tapa 80 unidades da linha, o melhor para defender. Por isso não chega ao disco parado ao centro, como o jogador; o saque, nas regras do hóquei, resolve isso.
+8. **Porque é que a IA não roda o taco?** Porque o taco é redondo, e rodar um círculo não muda nada: o hóquei nem lê o `turn` (`simulation.md`). A IA só manda `Move`, como antes.
 9. **E o "sprite pelo estado" e o "som na transição" do `design.md`?** Esperam pela arte e pelo som, no M4. A distinção Moore/Mealy já está no código, no alvo e no comando (ADR 0019).

@@ -22,11 +22,10 @@ from party.physics.world import Contact, PhysicsWorld
 ARENA_WIDTH: float = 800.0  # world units; the left half is the first player's, the right the second's
 ARENA_HEIGHT: float = 600.0
 PUCK_RADIUS: float = 12.0
-PADDLE_LENGTH: float = 80.0
-PADDLE_THICKNESS: float = 16.0
-PADDLE_REACH: float = math.hypot(PADDLE_LENGTH / 2, PADDLE_THICKNESS / 2)  # farthest corner, at any angle
+PADDLE_RADIUS: float = 30.0  # world units: two and a half pucks, a tenth of the arena's height across
+PADDLE_WALL_GAP: float = 1.0  # world units the paddle keeps off the walls, so the physics never pushes it
+PADDLE_REACH: float = PADDLE_RADIUS + PADDLE_WALL_GAP  # how close the paddle's centre comes to an edge
 PADDLE_SPEED: float = 400.0  # world units per second at full stick
-PADDLE_TURN_SPEED: float = math.pi  # radians per second at full turn: half a turn
 PADDLE_START_INSET: float = 100.0  # distance from each paddle's back wall at the start
 PLAYERS: int = 2
 PUCK_MASS: float = 1.0
@@ -46,7 +45,7 @@ def _rectangle(width: float, height: float) -> Polygon:
     ))
 
 
-PADDLE_SHAPE: Polygon = _rectangle(PADDLE_THICKNESS, PADDLE_LENGTH)  # standing up; shared by both
+PADDLE_SHAPE: Circle = Circle(PADDLE_RADIUS)  # round, like an air hockey mallet; shared by both
 
 
 Wall = tuple[Polygon, float, float]  # a wall's shape, and where its body sits
@@ -90,7 +89,8 @@ def add_arena(world: PhysicsWorld) -> None:
 
 class Paddle:
     """Update Method (P4 pp.25-26): every tick the simulation calls `update` on each paddle, which
-    turns its player's intent into motion; the physics then moves the body."""
+    turns its player's intent into motion; the physics then moves the body. The paddle is round,
+    so turning would change nothing: it reads only the stick and leaves the intent's turn alone."""
 
     __slots__ = ("body", "_min_x", "_max_x", "_min_y", "_max_y", "_speed_scale", "_boost_left")
 
@@ -114,16 +114,15 @@ class Paddle:
         stick = math.hypot(intent.move_x, intent.move_y)
         top_speed = PADDLE_SPEED * self._speed_scale
         speed = top_speed / stick if stick > 1.0 else top_speed  # a diagonal is no faster
-        body.vx = intent.move_x * speed
-        body.vy = intent.move_y * speed
-        body.angle = math.remainder(body.angle + intent.turn * PADDLE_TURN_SPEED * dt, math.tau)
+        body.vx = _stop_at_edge(intent.move_x * speed, body.x, self._min_x, self._max_x, dt)
+        body.vy = _stop_at_edge(intent.move_y * speed, body.y, self._min_y, self._max_y, dt)
         if self._boost_left > 0.0:
             self._boost_left -= dt
             if self._boost_left <= 0.0:
                 self._speed_scale = 1.0
 
     def confine(self) -> None:
-        """Keep the paddle in its own half, whatever its angle; against an edge it stops."""
+        """Keep the paddle in its own half after the puck has pushed it; against an edge it stops."""
         body = self.body
         x = min(max(body.x, self._min_x), self._max_x)
         y = min(max(body.y, self._min_y), self._max_y)
@@ -135,6 +134,13 @@ class Paddle:
     def snapshot(self) -> PaddleState:
         body = self.body
         return PaddleState(body.x, body.y, body.angle)
+
+
+def _stop_at_edge(velocity: float, position: float, low: float, high: float, dt: float) -> float:
+    """The velocity on one axis, cut so that this step ends at the edge at most. The physics moves
+    a body before it undoes overlaps, so a paddle let past the edge would sink into the wall, be
+    pushed back out, and shake against it."""
+    return min(max(velocity, (low - position) / dt), (high - position) / dt)
 
 
 class HockeySimulation:

@@ -135,7 +135,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [ ] Balística e gravidade: voo em arco com sombra na Pinta e na petanca
 - [ ] Broad phase, AABB e grelha uniforme: gotas da Pinta, com medição antes e depois
 - [X] Narrow phase: disco contra taco e barras
-- [X] SAT: taco contra barras, ambos retângulos rodados
+- [X] SAT: polígono contra polígono, na física e nos testes. Desde os tacos redondos (ADR 0020), não corre durante a partida; volta ao jogo na petanca, comparado com o GJK
 - [X] Convexo e côncavo, convex hull e decomposição: a peça em L do hóquei
 - [ ] GJK: bola contra as pedras da petanca, comparado com o SAT
 - [X] Deteção contínua e time of impact: o disco rápido que atravessaria uma barra

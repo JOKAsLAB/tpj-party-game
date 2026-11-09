@@ -1,6 +1,6 @@
 # `party/minigames/hockey/debug.py`
 
-**Em resumo:** quando se carrega no F3, o hóquei passa a mostrar por cima do jogo aquilo que a física "vê": o contorno de cada peça que choca (as hitboxes), o elástico à volta do L e o corte entre as suas duas partes, pequenas setas a apontar para fora de cada lado, e uma seta que diz para onde o disco vai. Serve para encontrar erros e para mostrar a física na defesa.
+**Em resumo:** quando se carrega no F3, o hóquei passa a mostrar por cima do jogo aquilo que a física "vê": o contorno de cada peça que choca (as hitboxes), o elástico à volta do L e o corte entre as suas duas partes, pequenas setas a apontar para fora de cada lado das peças fixas, e uma seta que diz para onde o disco vai. Serve para encontrar erros e para mostrar a física na defesa.
 
 ## A ideia, sem código
 
@@ -10,12 +10,12 @@ Pensa no raio-X de um aeroporto: a mala é a mesma, mas vê-se o que está lá d
 |---|---|---|
 | Verde | o contorno de cada forma da física (hitbox), incluindo o corte entre as partes do L | P6 p.12, decomposição |
 | Amarelo | o hull do L, o elástico à volta dele | P6 p.11, convex hull |
-| Magenta | as normais das arestas, setas a apontar para fora de cada lado | P6 p.15, os eixos do SAT |
+| Magenta | as normais das arestas das paredes e dos obstáculos, setas a apontar para fora de cada lado | P6 p.15, os eixos do SAT |
 | Azul-claro | a velocidade do disco: onde vai estar daqui a 0,1 s | P6 p.2, inércia |
 
 ![modo de debug](debug_frame.png)
 
-Na imagem: o taco vermelho, deitado, acabou de bater no disco, que vai para a direita (a seta azul-clara). No L vêem-se o hull amarelo e o corte verde entre a barra e o pé. Em baixo, as duas barras rodadas, com as normais rodadas com elas. As setas magenta nas bordas do ecrã são as normais das faces de dentro das paredes.
+Na imagem: o taco vermelho, redondo, acabou de bater no disco, que vai para a direita (a seta azul-clara). Os dois tacos têm o contorno verde e não têm setas: um círculo não tem arestas. No L vêem-se o hull amarelo e o corte verde entre a barra e o pé. Em baixo, as duas barras rodadas, com as normais rodadas com elas. As setas magenta nas bordas do ecrã são as normais das faces de dentro das paredes.
 
 ## O código, bloco a bloco
 
@@ -42,7 +42,7 @@ VELOCITY_SECONDS: float = 0.1  # the velocity arrow ends where the puck will be 
 ```
 
 - É dos poucos ficheiros que importam o pygame: só desenha. As contas (rodar cantos, calcular normais) vêm de `physics/outline.py`, em Python puro (`outline.md`).
-- As formas vêm da simulação (a do taco, o raio do disco e as paredes, `WALLS`, em `simulation.md`) e do `obstacles.py` (os obstáculos, `ARENA_OBSTACLES`, em `obstacles.md`). É por isso que o que se vê é exatamente o que choca.
+- As formas vêm da simulação (o círculo do taco, o raio do disco e as paredes, `WALLS`, em `simulation.md`) e do `obstacles.py` (os obstáculos, `ARENA_OBSTACLES`, em `obstacles.md`). É por isso que o que se vê é exatamente o que choca.
 - Cores vivas, que não existem no resto do jogo, para não se confundir o debug com o jogo.
 
 ### `HockeyDebugView`: preparar o que não se mexe
@@ -56,7 +56,7 @@ class HockeyDebugView:
     All of it comes from the geometry the physics uses, so what it shows is what collides. The
     static pieces never move, so their outlines and normals are worked out once."""
 
-    __slots__ = ("_outlines", "_hulls", "_normals", "_paddle_normals")
+    __slots__ = ("_outlines", "_hulls", "_normals")
 
     def __init__(self) -> None:
         self._outlines: list[list[Corner]] = []
@@ -72,11 +72,10 @@ class HockeyDebugView:
                     self._add_static(part, x, y, angle)
             else:
                 self._add_static(shape, x, y, angle)
-        self._paddle_normals: list[Arrow] = _arrows(len(PADDLE_SHAPE.points))  # reused every frame
 ```
 
 - Percorre as peças fixas uma vez, ao criar: primeiro as paredes, que não estão rodadas, e depois os obstáculos, cada um com o seu ângulo. Um `Compound` (o L) dá o hull, guardado à parte, e uma entrada por parte convexa; um `Polygon` (uma parede, uma barra) dá uma entrada.
-- `_paddle_normals` é a lista das setas do taco, criada uma vez e reescrita a cada frame, porque os tacos mexem-se.
+- Os tacos não precisam de nada preparado: são círculos, e um círculo desenha-se só com o centro e o raio. Quando o taco era um retângulo, havia aqui uma lista com as setas das 4 arestas, reescrita em cada frame.
 
 ```python
     def _add_static(self, polygon: Polygon, x: float, y: float, angle: float) -> None:
@@ -101,11 +100,11 @@ class HockeyDebugView:
             pygame.draw.polygon(surface, HITBOX_COLOUR, outline, LINE_WIDTH)
             _draw_arrows(surface, normals)
 
-    def draw_paddle(self, surface: pygame.Surface, corners: list[Corner]) -> None:
-        """The paddle as the renderer placed it this frame, with its edge normals."""
-        pygame.draw.polygon(surface, HITBOX_COLOUR, corners, LINE_WIDTH)
-        edge_normals(corners, NORMAL_LENGTH, self._paddle_normals)
-        _draw_arrows(surface, self._paddle_normals)
+    def draw_paddle(self, surface: pygame.Surface, x: float, y: float) -> None:
+        """The paddle's outline where the renderer put it this frame. A circle has no edges, so no
+        edge normals: against a polygon, the normal comes from the polygon's closest point to the
+        centre (collision.py)."""
+        pygame.draw.circle(surface, HITBOX_COLOUR, (x, y), PADDLE_SHAPE.radius, LINE_WIDTH)
 
     def draw_powerup(self, surface: pygame.Surface, centre: tuple[float, float]) -> None:
         """Where the puck takes the power-up: its centre within the two radii added together."""
@@ -120,7 +119,8 @@ class HockeyDebugView:
 
 - O último argumento do `pygame.draw.polygon` e do `pygame.draw.circle`, a largura, faz o pygame desenhar só o contorno em vez de pintar por dentro.
 - `draw_static` desenha o hull a amarelo e cada parte a verde, com as normais. Duas partes encostadas têm uma aresta em comum: é o corte da decomposição, que se vê a verde.
-- `draw_paddle` recebe os cantos que o `renderer.py` acabou de calcular para desenhar o taco, por isso o contorno coincide com o taco desenhado, interpolado. Calcula as normais nesses cantos.
+- `draw_paddle` recebe o centro que o `renderer.py` acabou de interpolar para desenhar o taco, por isso o contorno coincide com o taco desenhado. Desenha o círculo com o raio da forma da física.
+- O taco não tem setas magenta. Um círculo não tem arestas, por isso não tem normais de arestas. Contra uma parede, a física tira a normal do ponto da parede mais perto do centro do círculo (`collision.md`). Contra o disco, a normal é a linha de centro a centro.
 - `draw_powerup` desenha um anel à volta do power-up, com o raio do power-up mais o do disco: se o centro do disco entrar no anel, apanha-o (`simulation.md`). O power-up não é um corpo da física, por isso a sua "hitbox" é esta distância.
 - `draw_puck` desenha o contorno do disco e uma seta até onde ele estará daqui a 0,1 s, se nada lhe tocar (posição + velocidade × tempo, a 1.ª lei de Newton). A velocidade vem do `State` do tick atual.
 - Quem decide quando chamar estas funções é o `renderer.py`, só com o `debug` ligado.
@@ -172,6 +172,7 @@ Fora dos slides: desenhar só o contorno com a largura do pygame; preparar uma v
 ## Perguntas que o docente pode fazer
 
 1. **O que mostra o modo de debug?** As hitboxes, o hull do L e o corte entre as partes, as normais das arestas e a velocidade do disco.
-2. **Porque não mostra as normais dos choques?** O desenho só lê o `State` (ADR 0008), e o `State` não traz os contactos. Pô-los lá mandava-os pela rede só por causa de uma ferramenta de desenvolvimento (ADR 0016).
-3. **Como sabem que o que se vê é o que choca?** As formas desenhadas são as mesmas que a física usa: o `PADDLE_SHAPE`, o raio do disco e as `WALLS` da simulação e os `ARENA_OBSTACLES` do `obstacles.py`.
-4. **Quanto custa?** Desligado, nada que se meça; ligado, cerca de 70 µs por frame.
+2. **Porque é que os tacos não têm normais?** São círculos, e um círculo não tem arestas. A normal de um choque com um círculo vem do ponto mais perto (contra um polígono) ou da linha entre os centros (contra outro círculo), e muda com a posição. Por isso não há uma normal fixa para desenhar.
+3. **Porque não mostra as normais dos choques?** O desenho só lê o `State` (ADR 0008), e o `State` não traz os contactos. Pô-los lá mandava-os pela rede só por causa de uma ferramenta de desenvolvimento (ADR 0016).
+4. **Como sabem que o que se vê é o que choca?** As formas desenhadas são as mesmas que a física usa: o `PADDLE_SHAPE` (um círculo), o raio do disco e as `WALLS` da simulação e os `ARENA_OBSTACLES` do `obstacles.py`.
+5. **Quanto custa?** Desligado, nada que se meça; ligado, cerca de 70 µs por frame.

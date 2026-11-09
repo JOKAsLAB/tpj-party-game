@@ -84,6 +84,7 @@ M1:
 - [ ] Modo de debug: hitboxes e normais
 - [ ] Hóquei: obstáculos e power-ups em JSON (Type Object) e power-ups em bytecode (P4)
 - [ ] Hóquei: IA com FSM (Defender, Atacar, Recuperar); Moore e Mealy (P5, P10)
+- [X] Hóquei: tacos redondos, como no hóquei de mesa, que já não rodam com Q e E
 
 M2 (o que sobrar do M1 acaba aqui):
 

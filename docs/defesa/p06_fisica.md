@@ -167,14 +167,14 @@ O teste círculo-polígono trabalha "do ponto de vista do polígono": roda o cen
 ### O que dizer na defesa
 
 - "A narrow phase confirma se um par se toca mesmo e calcula a normal e a profundidade, que são o que o impulso precisa (P6 p.9). Escolhemos o teste pelo par de formas."
-- "Para o disco contra um taco, procuramos o ponto do retângulo mais perto do centro do disco; se estiver a menos de um raio, há choque."
+- "Para o disco contra uma parede ou uma barra, procuramos o ponto do retângulo mais perto do centro do disco; se estiver a menos de um raio, há choque. Contra um taco, que é redondo, basta comparar a distância entre os centros com a soma dos raios."
 - "Ainda não há broad phase porque o hóquei tem 7 corpos; está medido, e entra na Pinta."
 
 ### Perguntas que o júri pode fazer
 
 1. **Qual é a diferença entre broad e narrow phase?** A broad descarta depressa os pares que não podem tocar-se; a narrow confirma os que sobram e calcula o contacto (P6 pp.4–9).
 2. **O que é a normal do contacto?** A direção em que os dois corpos se separam, de `a` para `b`, com comprimento 1. O impulso aplica-se nessa direção.
-3. **E se o centro do disco já estiver dentro do taco?** Sai pela aresta mais perto, e a profundidade é o raio mais a distância do centro a essa aresta.
+3. **E se o centro do disco já estiver dentro de uma barra?** Sai pela aresta mais perto, e a profundidade é o raio mais a distância do centro a essa aresta.
 4. **Porque não têm broad phase?** Porque com 7 corpos são 15 pares, e o tick inteiro gasta 0,43% do frame. Está medido.
 
 ## SAT: o teorema do eixo separador (pp.13–15)
@@ -222,7 +222,7 @@ for axis in ((1, 0), (0, 1)):
 - Primeiro os eixos de `a`, depois os de `b`. Mal um eixo separe as sombras, a resposta é "não se tocam".
 - Se nenhum separa, fica o eixo de menor sobreposição, e o sentido acerta-se pelas sombras, para a normal apontar de `a` para `b`.
 
-No hóquei, o SAT corre entre os tacos e as paredes, que são todos retângulos. Com as barras rodadas a meio da pista (tarefa dos obstáculos em JSON), passa a correr também entre os tacos e as barras.
+No hóquei de hoje, o SAT já não corre durante a partida. Os tacos passaram a ser círculos, como no hóquei de mesa, e nunca tocam nas paredes. As peças que se mexem (o disco e os tacos) são todas círculos, e as que são polígonos (as paredes, o L e as barras) estão paradas, e duas paradas não se testam. Os choques são círculo contra círculo ou círculo contra polígono. O SAT continua na física, testado, para os pares de polígonos. Quando os tacos eram retângulos que rodavam, corria entre os tacos e as paredes ou as barras.
 
 ### Porquê assim, e o que ficou de fora
 
@@ -376,12 +376,12 @@ O círculo rápido anda só até ao seu time of impact:
 
 ### Porquê assim, e o que ficou de fora
 
-- **Só para círculos rápidos** (ADR 0015): o disco e as bolas da petanca. Um círculo procura-se quando, em relação a outro corpo, anda mais de meio raio num passo. Os tacos andam 6,7 por tick e têm 16 de espessura: não atravessam nada.
+- **Só para círculos rápidos** (ADR 0015): o disco e as bolas da petanca. Um círculo procura-se quando, em relação a outro corpo, anda mais de meio raio num passo. Os tacos também são círculos, mas andam 6,7 por tick (10 com o power-up `quick`), menos do que meio raio (15): ficam na fase discreta e não atravessam nada.
 - **Avanço conservador, e não bisseção**: a bisseção precisa de saber que no fim do passo há sobreposição, e num tunneling não há, porque o disco já está do outro lado.
 - **Nem passos mais pequenos para o mundo todo**, que multiplicavam o custo de tudo para resolver um problema de poucos corpos.
 - **O resto do passo perde-se** para o círculo que bate. O Box2D divide o passo em pedaços; aqui, perder no máximo 1/60 s não se nota.
 - **O L procura-se parte a parte**, porque a regra de paragem ("se a distância deixa de descer, não se tocam") só vale para formas convexas.
-- **Limitação conhecida:** a rotação dos tacos muda o ângulo sem velocidade, por isso a física não a vê. Um taco a rodar contra o disco encostado à parede entala-o, e o disco pode sair até 2,5 da pista durante um tick. Já acontecia antes desta tarefa.
+- **Uma limitação que desapareceu:** quando os tacos eram retângulos, a rotação mudava o ângulo sem velocidade, e a física não a via. Um taco a rodar contra o disco encostado à parede entalava-o, e o disco podia sair até 2,5 da pista durante um tick. Os tacos redondos não rodam, por isso isto já não acontece.
 
 ### Números
 
@@ -402,5 +402,5 @@ O círculo rápido anda só até ao seu time of impact:
 1. **O que é o tunneling?** Uma coisa rápida atravessar uma fina entre dois passos, sem que nenhum passo a mostre a tocar-lhe (P6 p.17).
 2. **O que é o time of impact?** O instante em que a distância entre os dois corpos é zero: a menor raiz da função distância ao longo do tempo (P6 p.18).
 3. **Como encontram essa raiz?** Por avanço conservador: salta-se no tempo a distância a dividir pela velocidade relativa, mede-se de novo, e repete-se. Nunca passa o choque, porque a distância não encolhe mais depressa do que a velocidade.
-4. **Porque só os círculos?** São as peças rápidas (o disco e as bolas). Os tacos andam menos num passo do que a sua espessura e não atravessam nada.
+4. **Porque só os círculos?** São as peças rápidas (o disco e as bolas). Os tacos, também círculos, andam num passo menos do que meio raio e ficam na fase discreta.
 5. **Como provam que funciona?** Um teste atira uma bola a 100 por passo contra uma parede de 0,5. Antes da tarefa, o teste falhava: a bola atravessava. Agora ressalta.
