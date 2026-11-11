@@ -13,6 +13,7 @@ from array import array
 import pygame
 
 from party.app import WINDOW_SIZE, hockey_against_ai
+from party.core.hud import Hud
 from party.core.keyboard import KeyboardController
 from party.core.loop import TICK_NS, GameLoop
 from party.minigames.hockey.renderer import HockeyRenderer
@@ -75,16 +76,19 @@ def _profile() -> None:
 
 
 def _draw_us() -> float:
-    """Microseconds to draw one frame on an off-screen surface (no window, no flip)."""
+    """Microseconds to draw one frame, the minigame and the HUD over it, on an off-screen surface
+    (no window, no flip)."""
     pygame.init()
     try:
         surface = pygame.Surface(WINDOW_SIZE)
         renderer = HockeyRenderer()
+        hud = Hud()
         loop = _loop()
         loop.advance(2 * TICK_NS)
         started = time.perf_counter_ns()
         for _ in range(FRAMES):
             renderer.draw(surface, loop.previous, loop.current, loop.alpha)
+            hud.draw(surface, loop.current)
         return (time.perf_counter_ns() - started) / FRAMES / NS_PER_US
     finally:
         pygame.quit()

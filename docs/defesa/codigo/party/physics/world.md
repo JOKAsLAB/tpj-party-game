@@ -23,7 +23,7 @@ O `step` faz exatamente estes quatro pontos. Na matéria, o ponto 1 e o 4 vêm d
    │ 3. procura de choques: todos os pares, pela narrow phase        _find_contacts → collide
    │ 4. resposta: impulso nas velocidades, e separar as posições    _resolve
    ▼
- devolve a lista de contactos deste passo (o hóquei vai usá-la para o som e os golos)
+ devolve a lista de contactos deste passo (o hóquei tira dela os eventos de choque)
 ```
 
 ## O código, bloco a bloco

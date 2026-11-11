@@ -1,8 +1,8 @@
 # `tests/test_hockey_simulation.py`
 
-**Em resumo:** estes testes jogam o hóquei sem janela: dão ordens aos tacos e verificam onde as peças vão parar. Confirmam que os tacos andam à velocidade certa e não saem da sua metade, que um taco bate no disco, que o disco ressalta nas paredes sem sair da pista, e que os power-ups aparecem, são apanhados e fazem efeito.
+**Em resumo:** estes testes jogam o hóquei sem janela: dão ordens aos tacos e verificam onde as peças vão parar. Confirmam que os tacos andam à velocidade certa e não saem da sua metade, que um taco bate no disco, que o disco ressalta em todas as paredes e nos postes, que os power-ups aparecem, são apanhados e fazem efeito, e que os golos, a pausa, o serviço e o disco parado seguem as regras.
 
-Os testes de `party/minigames/hockey/simulation.py`: posição inicial, velocidade, regra da metade, o taco que não roda, choques do disco, power-ups, o marcador e o fim da partida no estado, número de intenções e um segundo de jogo dentro do `GameLoop`. Correm sem pygame.
+Os testes de `party/minigames/hockey/simulation.py`: posição inicial, velocidade, regra da metade, o taco que não roda, choques do disco, power-ups, o marcador e o fim da partida no estado, número de intenções, um segundo de jogo dentro do `GameLoop`, e os golos (classe `GoalTest`). Correm sem pygame.
 
 ## O código, bloco a bloco
 
@@ -11,13 +11,27 @@ Os testes de `party/minigames/hockey/simulation.py`: posição inicial, velocida
 ```python
 DT: float = 1 / TICK_RATE
 QUARTER_SECOND_TICKS: int = TICK_RATE // 4
-LONG_PUSH_TICKS: int = TICK_RATE * 5  # far longer than crossing the arena takes
+LONG_PUSH_TICKS: int = TICK_RATE * 2  # longer than crossing a half takes, shorter than DEAD_PUCK_SECONDS
 PUSH_TICKS: int = TICK_RATE  # a second: the paddle reaches the middle in well under that
 EDGE_TOLERANCE: float = 1e-6  # world units; rounding after the overlap is undone
 BOOST: float = 1.5
 BOOST_SECONDS: float = 0.5
 ON_THE_PUCK_PATH: tuple[float, float] = (560.0, ARENA_HEIGHT / 2)  # right of the centre, where a hit sends it
 SOON: float = 0.5  # seconds before a power-up appears in these tests
+SHOT_SPEED: float = 600.0  # world units per second: a hard shot
+SHOT_START_INSET: float = 50.0  # how far in front of the goal line a test shot starts
+SHOT_Y: float = GOAL_TOP + 30.0  # in the mouth: 30 from the post, 70 from a paddle waiting in the middle
+BESIDE_GOAL_Y: float = GOAL_TOP / 2  # on the wall above a goal's mouth
+SHOT_TICKS: int = TICK_RATE  # a second: a shot from SHOT_START_INSET goes in far sooner
+LOOP_DT: float = FixedStep().dt  # the game loop's own dt: 1/60 s in whole nanoseconds, a hair short
+PAUSE_TICKS: int = round(GOAL_PAUSE * TICK_RATE)
+STOP_TICKS: int = round(DEAD_PUCK_SECONDS * TICK_RATE)
+STOPPED_OFF_CENTRE: float = 100.0  # how far from the centre line a test puck stops
+NUDGE_SPEED: float = 30.0  # world units per second: ice friction stops it again in about a second
+PADDLE_STARTS: tuple[tuple[float, float], ...] = (  # where the paddles begin a match, and go back to at a serve
+    (PADDLE_START_INSET, ARENA_HEIGHT / 2), (ARENA_WIDTH - PADDLE_START_INSET, ARENA_HEIGHT / 2),
+)
+IDLE: tuple[PlayerIntent, PlayerIntent] = (PlayerIntent(), PlayerIntent())
 
 
 def _run(
@@ -41,16 +55,72 @@ def _hit_the_puck(test: unittest.TestCase, simulation: HockeySimulation) -> tupl
     test.fail("the paddle never reached the puck")
 
 
+def _place_puck(simulation: HockeySimulation, x: float, y: float, vx: float, vy: float = 0.0) -> None:
+    """Put the puck at (x, y), moving at (`vx`, `vy`), as a hit would leave it."""
+    puck = simulation._puck
+    puck.x, puck.y, puck.vx, puck.vy = x, y, vx, vy
+
+
+def _on_the_ice(puck: PuckState) -> bool:
+    """Whether the whole puck is inside the arena, give or take rounding."""
+    return (
+        PUCK_RADIUS - EDGE_TOLERANCE <= puck.x <= ARENA_WIDTH - PUCK_RADIUS + EDGE_TOLERANCE
+        and PUCK_RADIUS - EDGE_TOLERANCE <= puck.y <= ARENA_HEIGHT - PUCK_RADIUS + EDGE_TOLERANCE
+    )
+
+
+def _shoot(
+    test: unittest.TestCase, simulation: HockeySimulation, into: int, first_tick: int = 1
+) -> tuple[int, HockeyState]:
+    """Shoot the puck straight into the goal of seat `into`, from SHOT_START_INSET in front of
+    its line, stepping as the game loop does. Returns the tick of the goal and the state it made."""
+    if into == 0:
+        _place_puck(simulation, SHOT_START_INSET, SHOT_Y, -SHOT_SPEED)
+    else:
+        _place_puck(simulation, ARENA_WIDTH - SHOT_START_INSET, SHOT_Y, SHOT_SPEED)
+    for tick in range(first_tick, first_tick + SHOT_TICKS):
+        state = simulation.update(tick, IDLE, LOOP_DT)
+        if HockeyEvent.GOAL in state.events:
+            return tick, state
+    test.fail("the puck never went in")
+
+
+def _own_goal(test: unittest.TestCase, simulation: HockeySimulation) -> tuple[int, HockeyState]:
+    """The left paddle knocks a puck that waits in front of its goal back into it. Returns the
+    tick of the goal and the state it made."""
+    _place_puck(simulation, SHOT_START_INSET, ARENA_HEIGHT / 2, 0.0)
+    backwards = (PlayerIntent(move_x=-1.0), PlayerIntent())
+    for tick in range(1, SHOT_TICKS + 1):
+        state = simulation.update(tick, backwards, LOOP_DT)
+        if HockeyEvent.GOAL in state.events:
+            return tick, state
+    test.fail("the puck never went in")
+
+
+def _wait(simulation: HockeySimulation, first_tick: int, last_tick: int) -> HockeyState:
+    """Run the ticks from `first_tick` to `last_tick` with nobody on the sticks, stepping as the
+    game loop does. Returns the last state."""
+    state = simulation.update(first_tick, IDLE, LOOP_DT)
+    for tick in range(first_tick + 1, last_tick + 1):
+        state = simulation.update(tick, IDLE, LOOP_DT)
+    return state
+
+
 class IdleController:
     def poll(self, tick: int, state: HockeyState) -> list[Command]:
         return []
 ```
 
 - `_run` faz o papel do loop, sem acumulador: corre N ticks com as mesmas intenções e devolve o último estado. Os testes da simulação não dependem do loop.
-- 15 ticks são um quarto de segundo; 300 ticks (5 s) chegam para qualquer taco atravessar a arena e ficar encostado.
+- 15 ticks são um quarto de segundo. 120 ticks (2 s) chegam para qualquer taco atravessar a sua metade e ficar encostado: na diagonal, o pior caso, leva 0,95 s. E acabam antes dos 3 s do disco parado. Com 5 s, como antes das balizas, o disco do centro era servido a meio do empurrão, os tacos voltavam ao início, e os testes só passavam porque os 2 s que sobravam chegavam para voltar ao limite.
 - `PUSH_TICKS` é um segundo, bem mais do que o taco leva até ao meio. `EDGE_TOLERANCE` é a folga para os arredondamentos quando se verifica que o disco está dentro da pista.
 - `_hit_the_puck` empurra o taco esquerdo para a direita até bater no disco, que espera ao centro. O taco redondo alcança-o: bate ao tick 39, a 0,65 s (`simulation.md`). Antes, com o taco retangular, tinha de o rodar um quarto de volta primeiro, porque de pé não chegava ao disco. Devolve o tick do primeiro choque e o estado desse tick; se o choque nunca acontecer, o teste falha com uma mensagem clara (`test.fail`).
 - O `IdleController` serve para o último teste, que corre a simulação dentro do `GameLoop` verdadeiro.
+- **Os auxiliares dos golos.** `_place_puck` põe o disco num sítio, a andar com a velocidade dada (por omissão, só ao longo do x), como um remate o deixaria. Mexe no `_puck` da simulação, que é privado: é um teste a preparar o cenário, e não código do jogo. `_on_the_ice` diz se o disco inteiro está dentro da pista, com a folga do arredondamento.
+- `_shoot` remata o disco a direito para a baliza de um lugar, de 50 à frente da linha, e devolve o tick do golo e o estado dele. `_own_goal` faz um autogolo: o disco espera parado à frente da baliza da esquerda, e o taco da esquerda anda para trás e empurra-o lá para dentro. `_wait` corre uma série de ticks sem ninguém nos sticks e devolve o último estado.
+- **O `dt` do loop.** Os auxiliares dos golos avançam com `LOOP_DT`, o `dt` do próprio `FixedStep`: 1/60 s em nanossegundos inteiros, 0,016666666 s. A pausa e o disco parado contam ticks, e é com este `dt` que o jogo corre. Um teste com 1/60 certo escondia a diferença: quando a pausa somava segundos, durava 60 ticks nos testes e 61 no jogo (`simulation.md`).
+- **Onde passa o remate de teste.** A `SHOT_Y` = 230: dentro da boca (200 a 400), a 30 do poste, por isso não bate nele (o raio é 12), e a 70 do centro de um taco à espera no meio (300), por isso também não bate no taco (30 + 12 = 42).
+- `PAUSE_TICKS` (60) e `STOP_TICKS` (180) são a pausa e o tempo do disco parado em ticks. `NUDGE_SPEED` é um toque fraco, de 30 por segundo: com o atrito do gelo, o disco para outra vez em pouco mais de um segundo. `PADDLE_STARTS` são os sítios onde os tacos começam e voltam no serviço. `IDLE` são duas intenções paradas, e `BESIDE_GOAL_Y` = 100 é a parede acima da boca.
 
 ### Arranque e velocidade
 
@@ -135,22 +205,40 @@ class IdleController:
         self.assertGreater(state.puck.vx, 0.0)
 
     def test_the_puck_bounces_off_the_walls_and_stays_in_the_arena(self) -> None:
-        simulation = HockeySimulation()
-        hit_tick, _ = _hit_the_puck(self, simulation)
-        intents = (PlayerIntent(), PlayerIntent(move_y=1.0))  # the right paddle steps out of the way
-        events = HockeyEvent(0)
-        for tick in range(hit_tick + 1, hit_tick + LONG_PUSH_TICKS):
-            state = simulation.update(tick, intents, DT)
-            events |= state.events
-            puck = state.puck
-            self.assertTrue(PUCK_RADIUS - EDGE_TOLERANCE <= puck.x <= ARENA_WIDTH - PUCK_RADIUS + EDGE_TOLERANCE)
-            self.assertTrue(PUCK_RADIUS - EDGE_TOLERANCE <= puck.y <= ARENA_HEIGHT - PUCK_RADIUS + EDGE_TOLERANCE)
-        self.assertIn(HockeyEvent.PUCK_HIT_WALL, events)
+        near, far = SHOT_START_INSET, ARENA_WIDTH - SHOT_START_INSET
+        shots = (  # the six pieces of wall, then the four posts, where half the puck meets a piece's end
+            ("top", ARENA_WIDTH / 4, near, 0.0, -SHOT_SPEED),
+            ("bottom", ARENA_WIDTH / 4, ARENA_HEIGHT - near, 0.0, SHOT_SPEED),
+            ("left, above the mouth", near, BESIDE_GOAL_Y, -SHOT_SPEED, 0.0),
+            ("left, below the mouth", near, ARENA_HEIGHT - BESIDE_GOAL_Y, -SHOT_SPEED, 0.0),
+            ("right, above the mouth", far, BESIDE_GOAL_Y, SHOT_SPEED, 0.0),
+            ("right, below the mouth", far, ARENA_HEIGHT - BESIDE_GOAL_Y, SHOT_SPEED, 0.0),
+            ("left, top post", near, GOAL_TOP, -SHOT_SPEED, 0.0),
+            ("left, bottom post", near, ARENA_HEIGHT - GOAL_TOP, -SHOT_SPEED, 0.0),
+            ("right, top post", far, GOAL_TOP, SHOT_SPEED, 0.0),
+            ("right, bottom post", far, ARENA_HEIGHT - GOAL_TOP, SHOT_SPEED, 0.0),
+        )
+        for wall, x, y, vx, vy in shots:
+            with self.subTest(wall=wall):
+                simulation = HockeySimulation()
+                _place_puck(simulation, x, y, vx, vy)
+                state = simulation.initial_state()
+                events = HockeyEvent(0)
+                for tick in range(1, QUARTER_SECOND_TICKS + 1):
+                    state = simulation.update(tick, IDLE, DT)
+                    events |= state.events
+                    self.assertTrue(_on_the_ice(state.puck))
+                self.assertIn(HockeyEvent.PUCK_HIT_WALL, events)
+                self.assertNotIn(HockeyEvent.GOAL, events)
+                self.assertLess(state.puck.vx * vx + state.puck.vy * vy, 0.0)  # it came back off the wall
 ```
 
 - **O taco bate:** no tick do choque há o evento `PUCK_HIT_PADDLE`, e o disco já vai para a direita. Medido à parte: sai a 690,9 por segundo, o valor da fórmula do impulso.
-- **As paredes seguram:** depois do choque, joga-se 5 s. Em todos os ticks, o centro do disco fica a pelo menos um raio das bordas, e algures há o evento `PUCK_HIT_WALL`.
-- O taco da direita sai do caminho (`move_y=1.0`). **A primeira versão do teste não fazia isto e falhava**: o disco andava em linha reta entre os dois tacos, ambos à altura do centro, e nunca chegava a uma parede. A física estava certa; o teste é que não provocava o que queria verificar.
+- **As paredes seguram, todas:** a pista tem seis pedaços de parede (em cima, em baixo, e dois de cada lado, acima e abaixo da boca) e quatro postes, as pontas dos pedaços junto às bocas. O teste remata o disco a 600 por segundo contra cada um, de 50 de distância, cada remate numa partida nova. Nos postes, o disco vai à altura da ponta, com metade dele a bater na parede.
+- Em cada remate, durante um quarto de segundo e em todos os ticks, o disco fica dentro da pista (`_on_the_ice`). Há o evento `PUCK_HIT_WALL`, não há golo, e no fim o disco vem para trás.
+- **"Vem para trás" para qualquer direção.** O produto escalar da velocidade final com a do remate (`vx` × `vx` final + `vy` × `vy` final) é negativo quando as duas apontam para lados opostos. Assim, a mesma linha serve os remates na horizontal e na vertical.
+- **A versão antiga deste teste falhou com as balizas, e devia.** Batia no disco ao centro e deixava-o seguir a direito durante 5 s. Com a pista fechada, o disco ressaltava na parede da direita; com a boca aberta, entra na baliza, que é o que deve acontecer. A primeira versão nova só rematava contra um dos pedaços, e cobria menos do que a antiga, que passava 5 s a ressaltar pela pista toda. A versão de agora remata contra cada pedaço e cada poste, um a um. O nome e a intenção ficaram iguais.
+- Já antes, a primeira versão deste teste falhava por outra razão: o disco andava em linha reta entre os dois tacos e nunca chegava a uma parede. Nos dois casos, a física estava certa, e era o teste que não provocava o que queria verificar.
 
 ### Os power-ups
 
@@ -239,7 +327,7 @@ class IdleController:
         self.assertEqual(state.paddles[0].x, PADDLE_START_INSET)  # the match is over: nothing moves
 ```
 
-- O hóquei ainda não tem balizas, por isso o teste dá os pontos com a operação da base, `_award_point`, como as balizas vão fazer.
+- O teste dá os pontos com a operação da base, `_award_point`, sem rematar, para verificar só o caminho do marcador até ao estado. Os golos a sério testam-se na classe `GoalTest`, abaixo.
 - Um ponto do lugar 1 tem de aparecer no estado seguinte como 0–1.
 - Com `GOALS_TO_WIN` pontos (5), o estado tem de dizer que o lugar 1 ganhou. No mesmo tick, o jogador da esquerda empurra o stick, e o taco não se mexe: a partida acabou e o `_play` já não corre.
 - É o teste que apanha um `_snapshot` que se esqueça do marcador ou do resultado. Os testes da base (`test_minigame.md`) não o apanham, porque usam um minijogo de teste.
@@ -263,10 +351,151 @@ class IdleController:
 - Uma só intenção para um jogo de dois dá `ValueError`, em vez de um taco ficar sem jogador. Quem verifica é a base, e a base já tem o seu teste (`test_one_intent_per_seat`). Este fica para provar que o hóquei passa mesmo pelo `update` da base.
 - O último teste junta as peças: a simulação verdadeira dentro do `GameLoop` verdadeiro. Um segundo de frames a 60 Hz dá 60 ticks. É também aqui que o pyright verifica que o `HockeySimulation` cumpre o contrato `Simulation[HockeyState]`.
 
+### Os golos, a pausa e o serviço (`GoalTest`)
+
+**Problema:** confirmar as regras do ADR 0022: o golo só com o disco inteiro na baliza e para o outro lugar, mesmo num autogolo, a pausa em que nada se mexe, o serviço de quem sofreu no tick certo, o golo da vitória sem serviço, e o disco parado servido outra vez. Estes testes avançam com o `dt` do loop (`LOOP_DT`, acima), para os ticks contados serem os do jogo.
+
+```python
+class GoalTest(unittest.TestCase):
+    def test_a_puck_wholly_in_a_goal_is_a_point_to_the_other_seat(self) -> None:
+        for into, score in ((0, (0, 1)), (1, (1, 0))):
+            with self.subTest(into=into):
+                _, state = _shoot(self, HockeySimulation(), into)
+                self.assertEqual(state.score, score)
+                self.assertEqual(goal_holding_puck(state.puck.x), into)
+                self.assertEqual((state.puck.vx, state.puck.vy), (0.0, 0.0))  # the net stops it
+
+    def test_a_puck_on_the_goal_line_is_not_yet_in(self) -> None:
+        self.assertIsNone(goal_holding_puck(-PUCK_RADIUS))
+        self.assertIsNone(goal_holding_puck(ARENA_WIDTH + PUCK_RADIUS))
+        self.assertEqual(goal_holding_puck(-PUCK_RADIUS - EDGE_TOLERANCE), 0)
+        self.assertEqual(goal_holding_puck(ARENA_WIDTH + PUCK_RADIUS + EDGE_TOLERANCE), 1)
+```
+
+- **Golo para o outro lugar, nas duas balizas:** um remate na baliza do lugar 0 dá 0–1, e na do lugar 1 dá 1–0. No tick do golo, o disco está todo dentro da baliza e parado: a rede parou-o. O `subTest` corre as duas balizas como dois casos, e um falhanço diz qual foi.
+- **O disco na linha ainda não é golo:** com o centro exatamente a um raio para lá da linha, metade do disco ainda toca a linha, e não conta. Um milionésimo mais à frente, conta. São os dois lados da fronteira, nas duas balizas.
+
+```python
+    def test_a_puck_knocked_into_its_own_goal_is_a_point_to_the_other_seat(self) -> None:
+        _, state = _own_goal(self, HockeySimulation())
+        self.assertEqual(state.score, (0, 1))  # the left paddle hit it last, and the right seat scores
+
+    def test_after_a_goal_the_world_stands_still_then_the_seat_that_conceded_serves(self) -> None:
+        pushing = (PlayerIntent(move_x=1.0, move_y=1.0), PlayerIntent(move_x=-1.0, move_y=-1.0))
+        for into, served_x in ((0, SERVE_INSET), (1, ARENA_WIDTH - SERVE_INSET)):
+            with self.subTest(into=into):
+                simulation = HockeySimulation()
+                goal_tick, goal = _shoot(self, simulation, into)
+                for tick in range(goal_tick + 1, goal_tick + PAUSE_TICKS):
+                    state = simulation.update(tick, pushing, LOOP_DT)
+                    self.assertEqual((state.puck, state.paddles), (goal.puck, goal.paddles))
+                served = simulation.update(goal_tick + PAUSE_TICKS, pushing, LOOP_DT)
+                self.assertIn(HockeyEvent.SERVE, served.events)
+                puck = served.puck
+                self.assertEqual((puck.x, puck.y, puck.vx, puck.vy), (served_x, ARENA_HEIGHT / 2, 0.0, 0.0))
+                self.assertEqual(tuple((paddle.x, paddle.y) for paddle in served.paddles), PADDLE_STARTS)
+                after = simulation.update(goal_tick + PAUSE_TICKS + 1, pushing, LOOP_DT)
+                self.assertGreater(after.paddles[0].x, PADDLE_START_INSET)  # the sticks work again
+
+    def test_a_pause_of_zero_still_serves_on_the_next_tick(self) -> None:
+        with mock.patch("party.minigames.hockey.simulation.GOAL_PAUSE", 0.0):
+            simulation = HockeySimulation()
+            goal_tick, _ = _shoot(self, simulation, into=0)
+            served = simulation.update(goal_tick + 1, IDLE, LOOP_DT)
+        self.assertIn(HockeyEvent.SERVE, served.events)
+        self.assertEqual(served.score, (0, 1))  # one goal, not one a tick
+```
+
+- **Autogolo:** o taco da esquerda empurra para trás um disco parado à frente da sua própria baliza. O último a tocar-lhe foi o lugar 0, e o ponto vai na mesma para o lugar 1: quem decide é a baliza, e não o último toque.
+- **A pausa, nas duas balizas:** depois de um golo, os dois jogadores empurram os sticks com força. Durante a pausa, em cada tick, o disco e os tacos estão exatamente como no tick do golo: as intenções não chegam a nada.
+- **O serviço, no tick certo:** no tick do golo mais 60, nem antes nem depois, o estado traz o evento `SERVE`. Serve quem sofreu: num golo na baliza da esquerda, o disco fica parado a 200 da linha da esquerda; na da direita, a 200 da linha da direita (x = 600). Os dois tacos voltam ao sítio onde a partida começou (`PADDLE_STARTS`).
+- **E o jogo continua:** no tick a seguir, o taco da esquerda já obedece ao stick.
+- **Uma pausa de 0 s.** O `mock.patch` troca o valor de `GOAL_PAUSE` por 0 dentro do `with` e repõe-no à saída. É assim que um teste experimenta uma afinação sem mexer no ficheiro do jogo. O serviço vem logo no tick a seguir ao golo, e o marcador fica em 0–1. Sem o mínimo de um tick do `_ticks`, o disco ficava parado na baliza e dava um golo por tick.
+
+```python
+    def test_the_winning_goal_ends_the_match_with_the_puck_left_in_the_goal(self) -> None:
+        simulation = HockeySimulation()
+        tick = 0
+        for _ in range(GOALS_TO_WIN - 1):
+            goal_tick, _ = _shoot(self, simulation, into=1, first_tick=tick + 1)
+            tick = goal_tick + PAUSE_TICKS
+            self.assertIn(HockeyEvent.SERVE, _wait(simulation, goal_tick + 1, tick).events)
+        tick, won = _shoot(self, simulation, into=1, first_tick=tick + 1)
+        self.assertEqual((won.score, won.outcome), ((GOALS_TO_WIN, 0), WON_BY[0]))
+        later = _wait(simulation, tick + 1, tick + 2 * PAUSE_TICKS)
+        self.assertEqual(later.puck, won.puck)  # no serve: the puck stays in the goal
+        self.assertEqual(goal_holding_puck(later.puck.x), 1)
+```
+
+- Joga-se uma partida inteira de golos: quatro remates na baliza do lugar 1, cada um seguido da pausa, e o quinto, o da vitória.
+- Depois de cada um dos quatro primeiros, o serviço chega exatamente 60 ticks depois do golo, com o evento `SERVE`, e o remate seguinte parte do tick a seguir.
+- No tick do quinto golo, o estado diz 5–0 e que o lugar 0 ganhou.
+- **Sem serviço:** durante o dobro da pausa a seguir, o disco fica exatamente onde estava, dentro da baliza. A base deixou de chamar o `_play`, e o golo da vitória não marcou pausa.
+
+```python
+    def test_a_stopped_puck_is_served_again_to_the_seat_whose_half_it_is_in(self) -> None:
+        for seat, stopped_x, served_x in (
+            (0, ARENA_WIDTH / 2 - STOPPED_OFF_CENTRE, SERVE_INSET),
+            (1, ARENA_WIDTH / 2 + STOPPED_OFF_CENTRE, ARENA_WIDTH - SERVE_INSET),
+        ):
+            with self.subTest(seat=seat):
+                simulation = HockeySimulation()
+                _place_puck(simulation, stopped_x, ARENA_HEIGHT / 2, 0.0)
+                waiting = _wait(simulation, 1, STOP_TICKS - 1)
+                self.assertEqual(waiting.puck.x, stopped_x)  # it waits for a paddle first
+                served = simulation.update(STOP_TICKS, IDLE, LOOP_DT)
+                self.assertIn(HockeyEvent.SERVE, served.events)
+                self.assertEqual((served.puck.x, served.puck.y), (served_x, ARENA_HEIGHT / 2))
+
+    def test_a_puck_that_moves_again_waits_the_whole_time_once_more(self) -> None:
+        simulation = HockeySimulation()
+        stopped_x = ARENA_WIDTH / 2 - STOPPED_OFF_CENTRE
+        _place_puck(simulation, stopped_x, ARENA_HEIGHT / 2, 0.0)
+        _wait(simulation, 1, STOP_TICKS - 1)  # one tick short of a serve
+        _place_puck(simulation, stopped_x, ARENA_HEIGHT / 2, -NUDGE_SPEED)  # a nudge towards its own goal
+        for tick in range(STOP_TICKS, 2 * STOP_TICKS):
+            self.assertNotIn(HockeyEvent.SERVE, simulation.update(tick, IDLE, LOOP_DT).events)
+
+    def test_the_opening_puck_left_alone_counts_as_the_right_seats(self) -> None:
+        state = _wait(HockeySimulation(), 1, STOP_TICKS)
+        self.assertIn(HockeyEvent.SERVE, state.events)
+        self.assertEqual((state.puck.x, state.puck.y), (ARENA_WIDTH - SERVE_INSET, ARENA_HEIGHT / 2))
+
+    def test_after_a_serve_nobody_takes_a_power_up_before_the_next_hit(self) -> None:
+        serve_spot = (SERVE_INSET, ARENA_HEIGHT / 2)  # where the left seat serves from
+        simulation = HockeySimulation(PowerUpSchedule(POWERUPS.kinds, (serve_spot,), SOON))
+        goal_tick, _ = _own_goal(self, simulation)  # the left paddle hit the puck last, and its seat serves
+        served_tick = goal_tick + PAUSE_TICKS
+        state = _wait(simulation, goal_tick + 1, served_tick)
+        taken = HockeyEvent(0)
+        for tick in range(served_tick + 1, served_tick + STOP_TICKS):
+            state = simulation.update(tick, IDLE, LOOP_DT)
+            taken |= state.events
+        self.assertNotEqual(state.powerup.kind, NO_POWERUP)  # it appeared under the served puck
+        self.assertNotIn(HockeyEvent.POWERUP_TAKEN, taken)
+
+    def test_a_serve_puts_the_paddles_back_at_their_normal_speed(self) -> None:
+        simulation = HockeySimulation()
+        simulation._paddles[0].boost(BOOST, BOOST_SECONDS)  # as a power-up's program does
+        goal_tick, _ = _shoot(self, simulation, into=0)
+        served_tick = goal_tick + PAUSE_TICKS
+        _wait(simulation, goal_tick + 1, served_tick)  # the boost would still have time left
+        down = (PlayerIntent(move_y=1.0), PlayerIntent())
+        moved = simulation.update(served_tick + 1, down, LOOP_DT).paddles[0]
+        self.assertAlmostEqual(moved.y - ARENA_HEIGHT / 2, PADDLE_SPEED * LOOP_DT)
+```
+
+- **O disco parado espera, e depois é servido:** o disco fica parado a 100 da linha do meio, de cada lado, sem ninguém lhe tocar. Até ao tick 179 continua no mesmo sítio; no tick 180 (3 s certos), o estado traz o evento `SERVE`, e o disco está no ponto de serviço do lado onde estava.
+- **Um disco que volta a mexer-se espera tudo outra vez.** O disco fica parado 179 ticks, um antes do serviço, e leva então um toque de 30 por segundo para o lado da sua baliza. Desliza pouco mais de um segundo e para outra vez. Nos 180 ticks a seguir ao toque não há serviço, porque o contador voltou a zero quando o disco se mexeu. Sem esse zero, o serviço vinha no primeiro tick em que o disco voltasse a estar parado.
+- **A abertura:** sem ninguém tocar no disco do centro, ao tick 180 ele é servido ao lugar 1. É o caso da linha do meio, que conta como do lado direito.
+- **Depois do serviço, ninguém apanha um power-up sem tocar no disco.** O calendário do teste põe o power-up no ponto de serviço do lugar 0. Num autogolo, o lugar 0 foi o último a tocar no disco e é ele que serve. O power-up aparece debaixo do disco servido e fica lá até ao fim do teste, sem o evento `POWERUP_TAKEN`: o `_serve` apagou o último toque (`_hitter`). O teste acaba antes dos 3 s, para o disco parado não ser servido outra vez.
+- **O serviço acaba os power-ups dos tacos.** O taco da esquerda recebe um boost de 1,5 vezes por 0,5 s, como o programa de um power-up faria, e logo a seguir há um golo. O remate leva pouco mais de um décimo de segundo, e o relógio do boost para durante a pausa, por isso ainda sobrava efeito. No primeiro tick depois do serviço, o taco anda à velocidade normal: em um tick, desce `PADDLE_SPEED` vezes o `dt`, e não 1,5 vezes isso.
+
 ## O que dizer na defesa
 
 - "A simulação do hóquei testa-se sem janela: dão-se intenções e lê-se o estado. Os choques testam-se jogando: empurra-se o taco contra o disco e verifica-se o evento e a velocidade."
-- "Durante 5 s de jogo, em todos os ticks, o disco fica dentro da pista: as paredes funcionam com o mesmo impulso dos tacos."
+- "O disco ressalta em cada pedaço de parede e em cada poste, e fica dentro da pista: as paredes funcionam com o mesmo impulso dos tacos."
+- "Os golos testam-se rematando: põe-se o disco a andar para uma baliza e espera-se pelo evento. Depois verifica-se o marcador, mesmo num autogolo, a pausa em que nada se mexe, o serviço de quem sofreu no tick exato, e que o golo da vitória deixa o mundo parado."
 
 ## Perguntas que o docente pode fazer
 
@@ -276,3 +505,7 @@ class IdleController:
 4. **Como testam os choques no jogo, se o disco começa parado?** Joga-se como um jogador: empurra-se o taco contra o disco e espera-se pelo evento do choque.
 5. **Como testam os power-ups sem esperar pelo calendário do jogo?** A simulação aceita um calendário próprio: os testes põem um power-up no caminho do disco ao fim de meio segundo.
 6. **Como sabem que o fim da partida chega ao outro PC?** O teste `test_the_state_shows_the_score_and_the_end_of_the_match` dá os pontos da vitória a um lugar e confirma que o estado do hóquei traz o marcador e o resultado. É o estado que vai pela rede.
+7. **Porque é que um teste antigo mudou com as balizas?** O teste das paredes deixava o disco seguir a direito para a parede da direita, e com a boca aberta o disco entra na baliza, como deve. Agora remata contra cada um dos seis pedaços de parede e dos quatro postes, um a um, e cobre mais do que o antigo. O nome e a intenção ficaram iguais.
+8. **Como testam a pausa sem esperar um segundo de verdade?** A simulação não tem relógio: cada `update` é um tick de 1/60 s. 60 chamadas são um segundo de jogo, e correm em milissegundos.
+9. **Porque é que os testes dos golos usam o `dt` do loop e não 1/60?** Porque o `dt` do loop é 1/60 s arredondado a nanossegundos, e é com ele que o jogo corre. Quando a pausa somava segundos, durava 61 ticks no jogo e 60 com 1/60 certo, e um teste com 1/60 escondia isso. Com o `dt` do loop, os testes verificam o tick exato que o jogador vê.
+10. **Como sabem que os testes apanham erros?** Estragámos o código de propósito, um erro de cada vez: o ponto para quem tocou por último, o serviço sempre do mesmo lado, o contador do disco parado sem voltar a zero, o serviço sem apagar o último toque, a pausa com um tick a mais, o serviço sem o evento. Em cada caso, pelo menos um teste falhou. A isto chama-se teste de mutação; não vem dos slides.
