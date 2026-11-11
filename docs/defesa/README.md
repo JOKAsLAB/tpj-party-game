@@ -6,7 +6,7 @@
 
 - **O que é:** um party game 2D para dois jogadores, com três minijogos de arena vista de cima: hóquei, Pinta a arena e petanca. Escolhe-se o minijogo e o modo (contra a IA ou em rede, entre dois PCs), joga-se, e no fim há revanche ou sair (`docs/design.md`).
 - **Para que serve, na cadeira:** cada minijogo carrega tópicos diferentes da matéria, sem repetir. O hóquei monta o motor e a física, a Pinta leva ECS, A* e geração procedural, a petanca leva GJK, MINIMAX e MCTS. As listas por aula, abaixo, dizem onde está cada tópico.
-- **Onde está:** hoje joga-se o hóquei contra uma IA simples: o disco desliza e ressalta nos tacos e nas paredes, mas ainda não há balizas nem golos. O que falta está no `docs/ROADMAP.md`.
+- **Onde está:** hoje joga-se o hóquei contra a IA até aos 5 golos. O disco desliza, ressalta nos tacos e nas paredes e entra nas balizas; depois de cada golo, o mundo para 1 s e serve quem sofreu. O que falta está no `docs/ROADMAP.md`.
 - **Como está dividido:** em duas frentes. A frente A tem o motor (`party/app.py` e `party/core/`), a rede e a Pinta; a frente B tem a física (`party/physics/`), o hóquei e a petanca (ADR 0011). Na defesa, cada um explica também a frente do outro.
 
 ## O caminho de um tick
@@ -28,11 +28,13 @@ Tudo no jogo acontece num ciclo que se repete 60 vezes por segundo (`TICK_RATE`)
      ▼
  HockeySimulation            party/minigames/hockey/simulation.py   (Subclass Sandbox; P4)
      │   o update da base (party/core/minigame.py) chama o _play do hóquei, que aplica
-     │   as regras e a física pelas operações da base; sai um HockeyState novo
+     │   as regras (golo, pausa, serviço) e a física pelas operações da base; sai um
+     │   HockeyState novo
      ▼
  HockeyState (imutável)      party/minigames/hockey/state.py   (Double Buffer; P4)
      │   a fotografia do tick, que três partes leem sem a mudar:
-     ├──► HockeyRenderer     desenha entre os dois últimos estados (interpolação)
+     ├──► HockeyRenderer     desenha entre os dois últimos estados (interpolação);
+     │    e Hud              por cima, o marcador e, no fim, quem ganhou
      ├──► HockeyAI           decide o próximo comando da IA, como se fosse um jogador
      └──► rede (M2)          state.pack() → bytes → o outro PC
 ```
@@ -76,26 +78,27 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/app.py` | monta a partida; janela, eventos (as teclas vão para o teclado), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`) (P4) |
 | `party/core/commands.py` | comandos dos jogadores e o seu formato binário | Command (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
+| `party/core/hud.py` | o que todos os minijogos mostram por cima: o marcador e, no fim, quem ganhou | Double Buffer (P4): só lê o estado |
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
 | `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário; o marcador e o resultado | Double Buffer (P4), protocolo binário (P8) |
 | `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física | Command (P4), FSM, Moore e Mealy (P5), NPC (P10) |
-| `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado; o L, que não se mexe; liga o modo de debug | Double Buffer (P4) |
+| `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado, menos no tick do serviço, que é um salto; o L, que não se mexe; as bocas das balizas e o «GOLO» da pausa; liga o modo de debug | Double Buffer (P4) |
 | `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco | hull, decomposição, SAT (P6) |
 | `party/minigames/hockey/data.py` | o que os ficheiros JSON do hóquei partilham: campos obrigatórios e cores | — |
 | `party/minigames/hockey/obstacles.py` | tipos de obstáculo e pista, lidos de `obstacles.json` | Type Object (P4) |
 | `party/minigames/hockey/bytecode.py` | VM de pilha e montador dos efeitos dos power-ups | Bytecode (P4) |
 | `party/minigames/hockey/powerups.py` | tipos de power-up e calendário, lidos de `powerups.json` | Type Object, Bytecode (P4) |
-| `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes, obstáculos, choques do disco, power-ups, fotografia do tick | Subclass Sandbox, Update Method, Bytecode (P4), Mealy (P5) |
+| `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes com as bocas das balizas, obstáculos, choques do disco, golos, pausa e serviço, disco parado, power-ups, fotografia do tick | Subclass Sandbox, Update Method, Bytecode (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição e atrito | Newton, convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, pares e impulsos | Game Loop (P4); Newton, deteção contínua (P6) |
 | `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
-| `tools/measure_tick.py` | medição do tick e do desenho: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
+| `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 
 ## P2 História e hardware: `p02_hardware.md`
 

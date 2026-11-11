@@ -26,7 +26,8 @@ mesmo PC. Controlo por teclado. O tema é livre; na defesa avaliam-se os tópico
 
 Vista de cima. Cada jogador tem um taco redondo, como no hóquei de mesa (ADR 0020), e defende uma baliza. O
 disco é muito rápido. A meio da pista há barras rodadas e uma peça em forma de L. Aparecem
-power-ups no gelo. Ganha quem marcar primeiro 5 golos.
+power-ups no gelo. Ganha quem marcar primeiro 5 golos. O golo conta quando o disco passa a linha
+inteiro; depois, o mundo para 1 s e serve quem sofreu. Um disco parado 3 s volta a ser servido (ADR 0022).
 
 | Matéria | Como entra |
 |---|---|

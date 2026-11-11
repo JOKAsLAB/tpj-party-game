@@ -18,6 +18,7 @@ class HockeyEvent(IntFlag):
     PUCK_HIT_PADDLE = 2
     PUCK_HIT_WALL = 4
     POWERUP_TAKEN = 8
+    SERVE = 16  # the puck and the paddles were put back for a serve, in one jump
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +57,7 @@ class HockeyState(State[HockeyEvent]):
     MINIGAME = MinigameId.HOCKEY
     EVENT_BITS = (
         HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_PADDLE | HockeyEvent.PUCK_HIT_WALL | HockeyEvent.POWERUP_TAKEN
+        | HockeyEvent.SERVE
     )
     BODY = struct.Struct("!4f6fB2f")  # puck x y vx vy, two paddles x y angle, power-up kind x y
 
