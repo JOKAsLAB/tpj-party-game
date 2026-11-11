@@ -1,0 +1,11 @@
+# ADR 0021: base dos minijogos com Subclass Sandbox, e o marcador e o resultado no `State`
+
+Data: 2026-11-11. Quem decidiu: Joaquim Martins (frente A); o contrato é lido pelos dois no PR.
+
+Contexto: os três minijogos usam a física, levantam eventos e têm marcador. O `design.md` pedia uma base com operações dadas (P4 pp.28–29), mas punha nela `draw` e `_play_sound`, que o ADR 0008 tira da simulação. O fim da partida também não chegava a lado nenhum, e na rede o outro PC só recebe estados.
+
+Opções: (a) uma classe base com as operações e um método sandbox; (b) composição, com um objeto de partida (marcador, vencedor, eventos) dentro de cada minijogo, sem base; (c) a (a), com o taco e o disco já feitos de componentes.
+
+Decisão: (a). O `Minigame` (`party/core/minigame.py`) dá `_add_body`, `_step_physics`, `_emit` e `_award_point`, e cada minijogo escreve as regras em `_play`, o método sandbox. Para o game loop continua a ser um `Simulation`. O marcador e o resultado (`Outcome`) passam para o `State` base, no cabeçalho, porque os três minijogos os têm e o outro PC fica a saber pelo estado que a partida acabou. Ganha quem chega primeiro a `points_to_win`: a partida acaba nesse ponto, os pontos seguintes não contam e o `_play` deixa de correr. O `update`, o `initial_state` e as operações são `@final`. A (b) deixava o Subclass Sandbox sem casa no projeto, e cada minijogo teria de verificar o fim da partida; com a base, é o `update` que decide se o `_play` corre. A (c) mexia muito no hóquei a quatro dias do M1, para dois tipos de entidade; os componentes ficam para o jogador da Pinta (P4 pp.32–33, P9 pp.7–8).
+
+Consequências: a herança fica numa só camada (`Minigame` → minijogo), longe das cadeias de herança de que a P9 p.8 fala. Uma operação só entra na base quando um minijogo a usa; o `_award_point` entra já porque as balizas do hóquei, no PR seguinte, são o primeiro uso. O cabeçalho do estado passa de 7 para 10 bytes e o corpo do hóquei de 51 para 49. O desenho e o som não passam pela base: o renderer lê o estado, e o som vai sair dos eventos (Observer, semana do M2). A Pinta acaba aos 60 s, com a maior área pintada (`design.md`): vai precisar de uma operação para acabar a partida, de um empate no `Outcome` (mais um valor, no mesmo byte) e de um marcador que também desça (a percentagem cabe num byte). É uma mudança de contrato, no M3.

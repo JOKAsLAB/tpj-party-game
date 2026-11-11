@@ -3,9 +3,11 @@ import unittest
 
 from party.core.commands import Command, PlayerIntent
 from party.core.loop import NANOSECONDS_PER_SECOND, TICK_RATE, FixedStep, GameLoop
+from party.core.state import WON_BY
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
+    GOALS_TO_WIN,
     PADDLE_REACH,
     PADDLE_SPEED,
     PADDLE_START_INSET,
@@ -170,6 +172,16 @@ class HockeySimulationTest(unittest.TestCase):
         simulation = HockeySimulation(PowerUpSchedule(POWERUPS.kinds, (on_the_puck,), SOON))
         state = _run(simulation, round(SOON * TICK_RATE) * 2, PlayerIntent())
         self.assertNotEqual(state.powerup.kind, NO_POWERUP)
+
+    def test_the_state_shows_the_score_and_the_end_of_the_match(self) -> None:
+        simulation = HockeySimulation()
+        simulation._award_point(1)
+        self.assertEqual(simulation.update(1, (PlayerIntent(), PlayerIntent()), DT).score, (0, 1))
+        for _ in range(GOALS_TO_WIN - 1):
+            simulation._award_point(1)
+        state = simulation.update(2, (PlayerIntent(move_x=1.0), PlayerIntent()), DT)
+        self.assertEqual((state.score, state.outcome), ((0, GOALS_TO_WIN), WON_BY[1]))
+        self.assertEqual(state.paddles[0].x, PADDLE_START_INSET)  # the match is over: nothing moves
 
     def test_wrong_number_of_intents_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

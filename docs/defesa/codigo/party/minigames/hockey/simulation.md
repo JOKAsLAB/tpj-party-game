@@ -1,8 +1,8 @@
 # `party/minigames/hockey/simulation.py`
 
-**Em resumo:** este ficheiro é o hóquei propriamente dito. Monta a pista (o disco, os dois tacos, as quatro paredes e os obstáculos do ficheiro `obstacles.json`), põe power-ups no gelo de tempos a tempos e, em cada tick, faz os tacos obedecer aos jogadores, deixa a física mover tudo e anota se o disco bateu num taco ou numa parede. Os golos e o marcador ainda não existem: são a tarefa das regras do hóquei.
+**Em resumo:** este ficheiro é o hóquei propriamente dito. Monta a pista (o disco, os dois tacos, as quatro paredes e os obstáculos do ficheiro `obstacles.json`), põe power-ups no gelo de tempos a tempos e, em cada tick, faz os tacos obedecer aos jogadores, deixa a física mover tudo e anota se o disco bateu num taco ou numa parede. Os golos ainda não existem: são a tarefa seguinte. O marcador e o fim da partida já estão na base dos minijogos, de que o hóquei herda ([`minigame.md`](../../core/minigame.md)).
 
-As regras do hóquei por cima da física: é o que o game loop corre em cada tick. Os tacos são redondos, como os do hóquei de mesa; andam conforme as intenções, não rodam e não saem da sua metade; o disco desliza no gelo e ressalta nos tacos, nas paredes e nos obstáculos (narrow phase e SAT, ADR 0013; peça em L, ADR 0014; obstáculos em JSON, ADR 0017). Um disco muito rápido não atravessa nada, graças à deteção contínua da física (ADR 0015). Os golos e o marcador entram nas tarefas seguintes. Quando entrar o `Minigame` com Subclass Sandbox, esta classe passa a ser uma subclasse dele.
+As regras do hóquei por cima da física: é o que o game loop corre em cada tick. Os tacos são redondos, como os do hóquei de mesa; andam conforme as intenções, não rodam e não saem da sua metade; o disco desliza no gelo e ressalta nos tacos, nas paredes e nos obstáculos (narrow phase e SAT, ADR 0013; peça em L, ADR 0014; obstáculos em JSON, ADR 0017). Um disco muito rápido não atravessa nada, graças à deteção contínua da física (ADR 0015). Os golos entram na tarefa seguinte. O `HockeySimulation` é uma subclasse do `Minigame` (Subclass Sandbox, P4 pp.28–29; ADR 0021): as regras estão no `_play`, e a física, os eventos e o marcador chegam-lhe pelas operações da base.
 
 ## O código, bloco a bloco
 
@@ -17,7 +17,7 @@ PADDLE_WALL_GAP: float = 1.0  # world units the paddle keeps off the walls, so t
 PADDLE_REACH: float = PADDLE_RADIUS + PADDLE_WALL_GAP  # how close the paddle's centre comes to an edge
 PADDLE_SPEED: float = 400.0  # world units per second at full stick
 PADDLE_START_INSET: float = 100.0  # distance from each paddle's back wall at the start
-PLAYERS: int = 2
+GOALS_TO_WIN: int = 5  # design.md: the first to score five goals wins the match
 PUCK_MASS: float = 1.0
 PADDLE_MASS: float = 10.0  # much heavier than the puck: the puck bounces off it as off a moving wall
 PUCK_RESTITUTION: float = 0.9  # a hit keeps 90% of the closing speed; walls and paddles keep it all
@@ -29,6 +29,7 @@ POWERUP_RADIUS: float = 14.0  # world units; the puck takes a power-up when thei
 - Sem números mágicos (regra do `CLAUDE.md`): todas as medidas e velocidades têm nome e estão no topo, num só sítio para afinar. As velocidades estão aqui e não nos comandos, como decidiu o ADR 0008: o comando diz "tudo para a direita" (eixo 1) e o minijogo decide quanto isso vale.
 - As unidades são do mundo, não píxeis. Por agora, uma unidade é um píxel (ver `app.md`), mas a física não sabe disso.
 - A arena divide-se ao meio: a metade esquerda é do primeiro jogador e a direita do segundo, como no hóquei de mesa.
+- **`GOALS_TO_WIN`**: ganha quem marcar primeiro 5 golos (`design.md`). O hóquei passa-o à base no `super().__init__`, e é a base que guarda o marcador e decide o fim. O número de jogadores (`PLAYERS`) estava aqui e passou para a base, porque vale para os três minijogos.
 - **O tamanho do taco.** O raio é 30: o taco tem 60 de diâmetro, um décimo da altura da pista, e o raio é duas vezes e meia o do disco (12). No hóquei de mesa a sério, o taco é só uma vez e meia o disco. Aqui é maior porque se joga com teclas, que dão menos precisão do que a mão. O retângulo antigo (16 × 80), de pé, tapava uma altura parecida (80 contra 60).
 - `PADDLE_REACH` é o mais perto que o centro do taco chega de uma borda: o raio mais uma folga de 1 (`PADDLE_WALL_GAP`). Com a folga, o taco nunca chega a tocar numa parede, e a física nunca o empurra (ver `_stop_at_edge`, abaixo).
 - **Massas.** O taco pesa 10 vezes o disco. No impulso (`world.md`), o mais leve muda mais de velocidade, por isso o disco ressalta no taco quase como numa parede que se mexe, e o taco quase não se desvia. Um taco a 400 manda o disco a (1 + 0,9) × 400 × 10/11 = 690,9 por segundo (medido).
@@ -92,19 +93,21 @@ def new_puck(x: float, y: float) -> Body:
     )
 
 
-def add_arena(world: PhysicsWorld) -> None:
-    """The walls and the obstacles, as static bodies. The AI's look ahead adds the same arena."""
+def add_arena(add: Callable[[Body], None]) -> None:
+    """The walls and the obstacles, as static bodies, each handed to `add`: the match's
+    `_add_body`, or the `add` of the world the AI's look ahead runs."""
     for shape, x, y in WALLS:
-        world.add(Body(shape, x, y, is_static=True))
+        add(Body(shape, x, y, is_static=True))
     for obstacle in ARENA_OBSTACLES:
         kind = obstacle.kind
-        world.add(Body(
+        add(Body(
             kind.shape, obstacle.x, obstacle.y, angle=obstacle.angle,
             is_static=True, restitution=kind.restitution,
         ))
 ```
 
 - `new_puck` e `add_arena` fazem o disco e a pista. A partida usa-as, e a IA também, para prever o disco num mundo da física só dela, com exatamente a mesma pista e o mesmo disco (`ai.md`, ADR 0019). Antes, o disco e a pista faziam-se dentro do `HockeySimulation`; passaram para funções quando a IA precisou deles.
+- **O `add_arena` recebe uma função, e não um mundo.** `Callable[[Body], None]` quer dizer "uma função que recebe um `Body` e não devolve nada" ([bases: Funções](../../../../bases.md#funções)). A partida passa o `_add_body` da base, e a IA o `add` do seu próprio mundo. Assim, a partida nunca precisa de ver o `PhysicsWorld`, que é da base (Subclass Sandbox, `minigame.md`).
 
 - Uma parede (`Wall`) é uma forma e o sítio onde fica o seu corpo. A função devolve as paredes, e não corpos: os corpos fazem-se em cada partida (abaixo), e o modo de debug lê as mesmas paredes para as desenhar (`debug.md`). `WALLS` calcula-as uma vez, quando o módulo carrega.
 - Quatro retângulos estáticos, colados por fora às bordas da pista: em cima, em baixo, à esquerda e à direita. A face de dentro de cada um coincide com a borda (o centro está a meia espessura para fora).
@@ -231,65 +234,71 @@ def _stop_at_edge(velocity: float, position: float, low: float, high: float, dt:
 
 ### `HockeySimulation`: montar a arena
 
+**Problema:** cada partida precisa dos seus corpos (o disco, os tacos, as paredes e os obstáculos) dentro do mundo da física, e do seu calendário de power-ups.
+
 ```python
-class HockeySimulation:
-    """The hockey minigame as the game loop sees it (`Simulation[HockeyState]`). The paddles move,
-    and the puck slides and bounces off them, the walls and the obstacles from obstacles.json;
-    goals and score come with the hockey rules."""
+class HockeySimulation(Minigame[HockeyState, HockeyEvent]):
+    """The hockey minigame. Its rules are in `_play`, the sandbox method of `Minigame` (Subclass
+    Sandbox, P4 pp.28-29), and reach the physics world, the events and the score only through the
+    base's operations; the bodies are the hockey's own. The paddles move, and the puck slides and
+    bounces off them, the walls and the obstacles from obstacles.json; goals come with the hockey
+    rules."""
 
     __slots__ = (
-        "_world", "_puck", "_paddles", "_score",
-        "_powerups", "_powerup", "_powerup_wait", "_next_spot", "_next_kind", "_hitter",
+        "_puck", "_paddles", "_powerups", "_powerup", "_powerup_wait", "_next_spot", "_next_kind", "_hitter",
     )
 
     def __init__(self, powerups: PowerUpSchedule = POWERUPS) -> None:
+        super().__init__(HockeyEvent(0), GOALS_TO_WIN)
         half = ARENA_WIDTH / 2
-        self._world: PhysicsWorld = PhysicsWorld()
         self._puck: Body = new_puck(half, ARENA_HEIGHT / 2)
         self._paddles: tuple[Paddle, Paddle] = (
             Paddle(PADDLE_START_INSET, 0.0, half),
             Paddle(ARENA_WIDTH - PADDLE_START_INSET, half, ARENA_WIDTH),
         )
-        self._score: tuple[int, int] = (0, 0)
         self._powerups: PowerUpSchedule = powerups
         self._powerup: PowerUpState = NO_POWERUP_STATE
         self._powerup_wait: float = powerups.every_seconds
         self._next_spot: int = 0
         self._next_kind: int = 0
         self._hitter: int | None = None  # the seat whose paddle last hit the puck
-        self._world.add(self._puck)
+        self._add_body(self._puck)
         for paddle in self._paddles:
-            self._world.add(paddle.body)
-        add_arena(self._world)
+            self._add_body(paddle.body)
+        add_arena(self._add_body)
 ```
 
-- Cumpre o contrato `Simulation[HockeyState]` do `loop.py` sem herdar dele: tem `initial_state` e `update` com os tipos certos, e o pyright confirma-o quando os testes o passam ao `GameLoop`.
+- **É uma subclasse do `Minigame`** ([`minigame.md`](../../core/minigame.md)): `Minigame[HockeyState, HockeyEvent]` diz que estado publica e que eventos tem. Para o game loop continua a ser um `Simulation[HockeyState]`, porque o `initial_state` e o `update` vêm da base.
+- **O `super().__init__` vem primeiro:** prepara o mundo da física, o marcador a zero e os 5 golos da vitória, antes de o hóquei pôr lá os corpos.
 - O disco começa parado ao centro, com a sua massa, restituição e atrito. O primeiro taco começa a 100 da parede esquerda, na metade esquerda; o segundo a 100 da direita, na metade direita.
-- As paredes e os obstáculos entram no mundo como qualquer outro corpo, um corpo estático por peça. A simulação não os guarda: só a física precisa deles.
+- Os corpos são do hóquei, mas entram no mundo pelo `_add_body` da base, e o hóquei nunca vê o `PhysicsWorld`. Mexer nos seus corpos (a velocidade de um taco, a posição depois do `confine`) é uma regra do hóquei e faz-se pela API dos corpos (ADR 0008); juntá-los e fazê-los andar é da física, pela base. As paredes e os obstáculos entram como qualquer outro corpo, um corpo estático por peça. A simulação não os guarda: só a física precisa deles.
 - Cada obstáculo dá um corpo com a forma e a restituição do seu tipo e com a posição e o ângulo que tem na pista: é aqui que o Type Object (`obstacles.md`) chega à física. As barras, com restituição 0,6, tiram velocidade ao disco; o L devolve-a toda.
 - A forma e o tipo partilham-se; o corpo faz-se em cada partida. Um `Body` é mutável, e um corpo partilhado entre partidas seria estado global, como um Singleton, que a regra do `CLAUDE.md` proíbe.
-- O marcador é um tuplo: imutável, e o mesmo objeto vai para todos os estados até alguém marcar.
+- O marcador já não está aqui: é da base, que o guarda e o muda com o `_award_point`.
 - `powerups` é o calendário dos power-ups (`powerups.md`). Por omissão, o do `powerups.json`; os testes passam um feito à mão, por exemplo com um só sítio no caminho do disco. O gelo começa vazio, e o primeiro power-up aparece ao fim de `every_seconds`. `_next_spot` e `_next_kind` dizem qual é o próximo sítio e o próximo tipo.
 - `_hitter` é o lugar (0 ou 1) do último taco que bateu no disco. Começa em `None`: ninguém bateu ainda.
 - O taco redondo alcança o disco ao centro: o centro do taco chega a 400 − 31 = 369, e o disco toca-o a partir de 400 − 12 − 30 = 358. Com o retângulo antigo, de pé, ficava a 21 do disco.
 
-### `update`: um tick do hóquei
+### `_play`: um tick do hóquei
+
+**Problema:** um tick de hóquei tem de mexer os tacos, avançar a física, aplicar a regra da metade e tratar do power-up, sempre pela mesma ordem.
 
 ```python
-    def update(self, tick: int, intents: Sequence[PlayerIntent], dt: float) -> HockeyState:
-        if len(intents) != PLAYERS:
-            raise ValueError(f"hockey takes {PLAYERS} intents, got {len(intents)}")
+    def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
+        """One tick of hockey: the paddles follow their intents, the physics moves everything, the
+        paddles go back inside their halves, and the power-up appears or is taken."""
         for paddle, intent in zip(self._paddles, intents):
             paddle.update(intent, dt)
-        events = self._puck_hits(self._world.step(dt))
+        self._emit(self._puck_hits(self._step_physics(dt)))
         for paddle in self._paddles:
             paddle.confine()
-        events |= self._update_powerup(dt)
-        return self._snapshot(tick, events)
+        self._emit(self._update_powerup(dt))
 ```
 
-- A ordem de um tick: (1) cada taco transforma a intenção em velocidade (Update Method); (2) a física move tudo com o `dt` fixo e resolve os choques; (3) lê-se o que o disco tocou; (4) aplica-se a regra da metade; (5) os power-ups aparecem ou são apanhados; (6) tira-se a fotografia.
-- O hóquei é para dois. Com outro número de intenções, o `zip` cortava em silêncio a mais curta e um taco ficava sem jogador; por isso é erro, e diz-se.
+- **É o método sandbox do hóquei:** chega ao mundo da física (`_step_physics`) e aos eventos (`_emit`) só pelas operações da base. Os tacos, o disco e o power-up são objetos seus.
+- A ordem de um tick: (1) cada taco transforma a intenção em velocidade (Update Method); (2) a física move tudo com o `dt` fixo e resolve os choques; (3) lê-se o que o disco tocou, e os choques viram eventos; (4) aplica-se a regra da metade; (5) os power-ups aparecem ou são apanhados. A fotografia (6) é a base que a pede, a seguir, ao `_snapshot`.
+- O hóquei é para dois. Com outro número de intenções, o `zip` cortava em silêncio a mais curta e um taco ficava sem jogador. A base verifica-o antes de chamar o `_play`, para todos os minijogos.
+- Depois de alguém ganhar, a base deixa de chamar o `_play`, e o hóquei fica parado no último tick.
 
 ### `_puck_hits`: o que o disco tocou
 
@@ -298,7 +307,7 @@ class HockeySimulation:
 ```python
     def _puck_hits(self, contacts: Sequence[Contact]) -> HockeyEvent:
         """What the puck hit this tick, from the physics contacts: the static bodies are the walls
-        and the L, which count as walls, and the only other moving bodies are paddles."""
+        and the obstacles, which count as walls, and the only other moving bodies are paddles."""
         events = HockeyEvent(0)
         puck = self._puck
         for contact in contacts:
@@ -362,28 +371,27 @@ class HockeySimulation:
 - O efeito é o programa do tipo, corrido pela VM (`bytecode.md`) sobre um `_Effects` (abaixo). Depois, o gelo fica vazio e a espera recomeça. O evento `POWERUP_TAKEN` vai no estado, para o som.
 
 
-### `initial_state` e `_snapshot`
+### `_snapshot`
 
 ```python
-    def initial_state(self) -> HockeyState:
-        return self._snapshot(0, HockeyEvent(0))
-
     def _snapshot(self, tick: int, events: HockeyEvent) -> HockeyState:
         puck = self._puck
         left, right = self._paddles
         return HockeyState(
             tick,
             events,
+            self._score,
+            self._outcome,
             PuckState(puck.x, puck.y, puck.vx, puck.vy),
             (left.snapshot(), right.snapshot()),
-            self._score,
             self._powerup,
         )
 ```
 
 - O `_snapshot` copia os corpos vivos para um `HockeyState` imutável. É o "buffer da frente" do Double Buffer: o mundo da física é o de trás, que muda durante o tick.
+- O marcador e o resultado vêm da base (`self._score`, `self._outcome`) e vão primeiro, pela ordem em que viajam na rede. Passam-se por posição, e não por nome: é a ordem do formato na rede, e foi o que custou menos memória por tick (medido; `state.md`).
 - O power-up vai na fotografia tal como está: já é imutável (`PowerUpState`), e o mesmo objeto serve vários estados.
-- Limitação conhecida: o `initial_state` fotografa o mundo no momento em que é chamado. O loop só o chama uma vez, antes do primeiro tick, como diz o contrato; chamado mais tarde, daria tick 0 com as posições de agora. A reorganização em `Minigame` (Subclass Sandbox) trata disto.
+- O `initial_state` é da base: fotografa o mundo no tick 0 com o mesmo `_snapshot`. Fotografa-o no momento em que é chamado, por isso só serve antes do primeiro tick, como diz o contrato do loop. A revanche faz um minijogo novo, por isso a fotografia do tick 0 é sempre a do arranque.
 
 ### `_Effects`: o que um power-up pode mudar
 
@@ -431,9 +439,10 @@ class _Effects:
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Update Method | P4 pp.25–26 | `Paddle.update`, chamado pelo `HockeySimulation.update` em cada tick |
+| Subclass Sandbox (em `minigame.md`) | P4 pp.28–29 | as regras no `_play`, só com as operações da base |
+| Update Method | P4 pp.25–26 | `Paddle.update`, chamado pelo `_play` em cada tick |
 | Double Buffer | P4 p.23 | o mundo muda durante o tick; o `_snapshot` é a cópia imutável que se lê |
-| Game Loop (o passo fixo é fora dos slides, ver `loop.md`) | P4 p.24 | `update(tick, intents, dt)` com o `dt` do loop |
+| Game Loop (o passo fixo é fora dos slides, ver `loop.md`) | P4 p.24 | `_play(intents, dt)`, chamado pelo `update` da base com o `dt` do loop |
 | Primeira lei de Newton | P6 p.2 | velocidade constante entre comandos; a física move |
 | Formas convexas para o SAT | P6 pp.10, 13 | as paredes são `Polygon` convexos |
 | Narrow phase (em `collision.md`) | P6 pp.9, 13–15 | o disco ressalta nos tacos (círculo contra círculo) e nas paredes (círculo contra polígono) |
@@ -447,21 +456,24 @@ Fora dos slides: o clamp, o corte da velocidade para parar na borda (`_stop_at_e
 
 ## O que dizer na defesa
 
+- "O hóquei é uma subclasse do `Minigame`: escreve as regras no `_play` e só chega ao mundo da física, aos eventos e ao marcador pelas operações da base. É o Subclass Sandbox da P4."
 - "O hóquei monta os corpos e deixa a física trabalhar: os tacos mudam a velocidade (Update Method), a física move e resolve os choques, e o hóquei só lê os contactos para os eventos."
 - "As paredes são retângulos estáticos, com massa inversa 0, por isso o disco ressalta nelas com o mesmo impulso dos tacos. O taco pesa 10 vezes o disco, e o disco sai a 691 por segundo de um taco a 400."
 - "Os choques viram bits de evento no estado do tick, para o som e a rede; é a saída na transição, de Mealy."
 
 ## Perguntas que o docente pode fazer
 
-1. **Onde está o Update Method?** Em dois níveis: o loop chama o `update` do minijogo uma vez por tick, e o minijogo chama o `update` de cada taco. Nenhum dos dois sabe o que o outro faz por dentro.
+1. **Onde está o Update Method?** Em dois níveis: o loop chama o `update` do minijogo uma vez por tick (o da base, que chama o `_play`), e o `_play` chama o `update` de cada taco. Nenhum dos dois sabe o que o outro faz por dentro.
 2. **Porque é que o taco muda a velocidade e não a posição?** Para a física ser a única a mover corpos, e porque o impulso precisa da velocidade do taco para saber com que força bate no disco.
 3. **Como é que o taco não sai da metade?** O centro guarda uma margem igual ao raio mais 1. O `_stop_at_edge` corta a velocidade para o passo acabar no limite, e o `confine` acerta o resto depois da física.
 4. **Porque é que o taco é redondo e não roda?** Um círculo é igual em todas as direções, por isso não há ângulo para controlar, e o disco sai na direção de centro a centro. Q e E continuam no teclado para os outros minijogos, e o hóquei ignora-os.
 5. **Porque é que o taco não pode entrar na parede, se a física o empurra para fora?** Porque a física move primeiro e corrige depois: o taco tremia entre 30,0 e 30,000000000000004. Cortar a velocidade antes do passo evita o choque.
 6. **Porque é que o taco encostado à borda fica com velocidade 0?** Porque não se está a mexer. Com a velocidade do comando, um taco parado contra a parede daria ao disco um impulso que não existe.
-7. **Isto já é o hóquei?** Quase: o disco já ressalta nos tacos e nas paredes, e a IA com FSM já joga (`ai.md`). Faltam as balizas, os golos e o marcador.
+7. **Isto já é o hóquei?** Quase: o disco já ressalta nos tacos e nas paredes, e a IA com FSM já joga (`ai.md`). O marcador e o fim da partida já estão na base; faltam as balizas e os golos.
 8. **Porque é que as paredes têm 100 de espessura?** Para o disco nunca saltar uma parede de um tick para o outro, mesmo sem deteção contínua. Para coisas finas, como as barras, a deteção contínua da física para o disco no instante do choque.
-9. **Como sabe o hóquei se o disco bateu num taco ou numa parede?** Pelos contactos que a física devolve: se o outro corpo é estático, é uma parede (ou o L); senão, é um taco.
+9. **Como sabe o hóquei se o disco bateu num taco ou numa parede?** Pelos contactos que a física devolve: se o outro corpo é estático, é uma parede (ou um obstáculo); senão, é um taco.
 10. **Onde estão os obstáculos?** No `obstacles.json`, lido pelo `obstacles.py` quando o jogo arranca (Type Object). A simulação só faz um corpo por obstáculo, com a forma e a restituição do tipo e a posição e o ângulo da pista.
 11. **Como funcionam os power-ups na partida?** Aparece um de cada vez, por ordem fixa de sítios e tipos, 6 s depois do anterior. O disco apanha-o ao passar por cima, se alguém já lhe bateu, e o programa do tipo corre na VM sobre o `_Effects`, que só deixa mudar a velocidade do disco e dos tacos.
 12. **Porque é que o power-up não é um corpo da física?** Porque não se ressalta nele: o disco passa por cima. Comparar a distância entre os dois centros chega.
+13. **Porque é que o hóquei não cria o seu `PhysicsWorld`?** Porque o mundo é da base (Subclass Sandbox): o hóquei põe corpos com `_add_body` e avança com `_step_physics`. Se a forma de criar ou de avançar o mundo mudar, muda a base, e não os minijogos.
+14. **Mas o `confine` escreve a posição do taco, e um power-up muda a velocidade do disco. Isso não é mexer na física por fora da base?** Não no mundo. A base guarda o mundo e é ela que o avança e resolve os choques. Os corpos são dados do hóquei, com a API do ADR 0008 (posição e velocidade): mudar a velocidade de um taco ou prendê-lo à sua metade são regras do hóquei.

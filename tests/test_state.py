@@ -2,9 +2,9 @@ import math
 import struct
 import unittest
 
+from party.core.state import SCORE_MAX, Outcome
 from party.minigames.hockey.state import (
     POWERUP_KIND_MAX,
-    SCORE_MAX,
     HockeyEvent,
     HockeyState,
     PaddleState,
@@ -13,8 +13,9 @@ from party.minigames.hockey.state import (
 )
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
-HOCKEY_STATE_BYTES: int = 58  # 7 of header and 51 of body; changing the format changes this
-PUCK_X_OFFSET: int = 7  # first float after the header
+HOCKEY_STATE_BYTES: int = 59  # 10 of header and 49 of body; changing the format changes this
+OUTCOME_OFFSET: int = 9  # the last byte of the header
+PUCK_X_OFFSET: int = 10  # first float after the header
 
 
 def _state(
@@ -27,8 +28,9 @@ def _state(
         events=events,
         puck=PuckState(puck_x, 300.25, -12.5, 6.0),
         paddles=(PaddleState(100.0, 250.5, 0.5), PaddleState(700.0, 350.75, -1.5)),
-        score=score,
         powerup=PowerUpState(powerup_kind, 200.5, 150.25),
+        score=score,
+        outcome=Outcome.SEAT_0_WON,
     )
 
 
@@ -46,6 +48,16 @@ class HockeyStateTest(unittest.TestCase):
         assert isinstance(decoded.events, HockeyEvent)
         self.assertIn(HockeyEvent.GOAL, decoded.events)
         self.assertNotIn(HockeyEvent.PUCK_HIT_WALL, decoded.events)
+
+    def test_decoded_outcome_is_an_outcome_not_a_bare_number(self) -> None:
+        decoded = HockeyState.unpack(_state().pack())
+        self.assertIs(decoded.outcome, Outcome.SEAT_0_WON)
+
+    def test_unknown_outcome_from_the_network_is_rejected(self) -> None:
+        packed = bytearray(_state().pack())
+        packed[OUTCOME_OFFSET] = max(Outcome) + 1
+        with self.assertRaisesRegex(ValueError, "Outcome"):
+            HockeyState.unpack(bytes(packed))
 
     def test_size_is_known_and_fits_one_datagram(self) -> None:
         packed = _state().pack()
