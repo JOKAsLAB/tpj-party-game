@@ -2,6 +2,7 @@ import unittest
 
 from party.core.commands import Command, Move, PlayerIntent
 from party.core.loop import TICK_RATE
+from party.core.state import Outcome
 from party.minigames.hockey.ai import (
     ARRIVED_DISTANCE,
     EASE_DISTANCE,
@@ -40,7 +41,7 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
     other = PaddleState(LEFT_GUARD_X if seat == 1 else RIGHT_GUARD_X, CENTRE_Y, 0.0)
     paddles = (other, paddle) if seat == 1 else (paddle, other)
     return HockeyState(
-        0, HockeyEvent(0), PuckState(ARENA_WIDTH / 2, puck_y, 0.0, 0.0), paddles, (0, 0)
+        0, HockeyEvent(0), (0, 0), Outcome.PLAYING, PuckState(ARENA_WIDTH / 2, puck_y, 0.0, 0.0), paddles
     )
 
 
@@ -51,7 +52,7 @@ def _right_paddle(y: float = CENTRE_Y, x: float = RIGHT_GUARD_X) -> PaddleState:
 def _moving(x: float, y: float, vx: float, vy: float, paddle: PaddleState | None = None) -> HockeyState:
     """The puck anywhere, moving; the right seat's paddle as given, or on its spot."""
     paddles = (PaddleState(LEFT_GUARD_X, CENTRE_Y, 0.0), paddle or _right_paddle())
-    return HockeyState(0, HockeyEvent(0), PuckState(x, y, vx, vy), paddles, (0, 0))
+    return HockeyState(0, HockeyEvent(0), (0, 0), Outcome.PLAYING, PuckState(x, y, vx, vy), paddles)
 
 
 class CountingLookAhead(LookAhead):
@@ -207,7 +208,7 @@ class HockeyAITest(unittest.TestCase):
     def test_with_the_real_paddle_it_reaches_the_puck_height_within_a_second_without_overshooting(
         self,
     ) -> None:
-        """The same steps as HockeySimulation.update, on one paddle that starts away from its spot.
+        """The same steps as HockeySimulation._play, on one paddle that starts away from its spot.
         FAR alone is not enough: it is a whole number of full-speed ticks, and a stick too strong
         for the paddle's speed would land on the target by chance instead of overshooting."""
         for distance in START_DISTANCES:

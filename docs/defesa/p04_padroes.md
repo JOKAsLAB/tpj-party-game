@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009) a Event Queue (fila do teclado, ADR 0010), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018) e o Bytecode (efeitos dos power-ups, ADR 0018).
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018) e o Subclass Sandbox (base dos minijogos, ADR 0021).
 
 ## Command (pp.3–7)
 
@@ -51,11 +51,11 @@ Em cada tick, o minijogo pede comandos aos dois controladores (`poll`) e executa
             commands.append(Move(tick, float(move_x), float(move_y)))
 ```
 
-E a IA chega ao mesmo `Move` por outro caminho, a partir da posição do disco:
+E a IA chega ao mesmo `Move` por outro caminho, a partir do alvo que a sua máquina de estados escolhe ([`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md)):
 
 ```python
-        move_x = _stick(self._guard_x - paddle.x)
-        move_y = _stick(guard_y - paddle.y)
+        move_x = _stick(self._target[0] - paddle.x)
+        move_y = _stick(self._target[1] - paddle.y)
         if move_x != self._move_x or move_y != self._move_y:
             self._move_x, self._move_y = move_x, move_y
             commands.append(Move(tick, move_x, move_y))
@@ -159,32 +159,39 @@ O mundo tem uma coleção de objetos, e cada um tem um método `update` que simu
 
 Em dois níveis:
 
-- O `GameLoop` chama o `update` do minijogo, uma vez por tick, através do contrato `Simulation` (`party/core/loop.py`, ver [`codigo/party/core/loop.md`](codigo/party/core/loop.md)).
-- O `HockeySimulation` chama o `update` de cada taco (`party/minigames/hockey/simulation.py`, ver [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md)).
+- O `GameLoop` chama o `update` do minijogo, uma vez por tick, através do contrato `Simulation` (`party/core/loop.py`, ver [`codigo/party/core/loop.md`](codigo/party/core/loop.md)). Esse `update` é o da base `Minigame`, o mesmo nos três minijogos: corre as regras do minijogo, no `_play`, enquanto ninguém ganhou, e devolve o estado do tick (`party/core/minigame.py`, ver [`codigo/party/core/minigame.md`](codigo/party/core/minigame.md)).
+- O `_play` do hóquei chama o `update` de cada taco (`party/minigames/hockey/simulation.py`, ver [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md)).
 
 ```python
-    def update(self, tick: int, intents: Sequence[PlayerIntent], dt: float) -> HockeyState:
+    def update(self, tick: int, intents: Sequence[PlayerIntent], dt: float) -> S:
         ...
-        for paddle, intent in zip(self._paddles, intents):
-            paddle.update(intent, dt)
-        self._world.step(dt)
-        for paddle in self._paddles:
-            paddle.confine()
-        return self._snapshot(tick, HockeyEvent(0))
+        self._events = self._no_events
+        if self._outcome is Outcome.PLAYING:
+            self._play(intents, dt)
+        return self._snapshot(tick, self._events)
 ```
 
-O `Paddle.update` transforma a intenção do jogador em velocidade e ângulo; a física move o corpo a seguir.
+```python
+    def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
+        """One tick of hockey: the paddles follow their intents, the physics moves everything, the
+        paddles go back inside their halves, and the power-up appears or is taken."""
+        for paddle, intent in zip(self._paddles, intents):
+            paddle.update(intent, dt)
+        ...
+```
+
+O `Paddle.update` transforma a intenção do jogador em velocidade; a física move o corpo a seguir.
 
 ### Porquê assim, e a diferença para o slide
 
 - O `update` do minijogo recebe o tick, as intenções e o dt, e devolve o `State`: os dados entram por argumento e saem pelo retorno (data coupling, P3 p.9), e o loop não precisa de saber como o minijogo guarda as coisas.
 - O taco muda a velocidade, não a posição. Mover corpos é trabalho da física, que vai precisar da velocidade do taco para os choques.
 - **Ficou de fora:** o `pygame.sprite.Group.update` que o `design.md` previa. Os objetos do jogo são Python puro, sem pygame, para se testarem sem janela (regra do `CLAUDE.md`).
-- Quando entrar o `Minigame` com Subclass Sandbox e os componentes (P4, P9), o segundo nível passa a ser o `update` de cada componente.
+- Os componentes (P4 pp.32–33) ficaram para o jogador da Pinta (ADR 0021). No hóquei, o segundo nível continua a ser o `update` de cada taco.
 
 ### Perguntas que o júri pode fazer
 
-1. **Onde está o Update Method?** O loop chama `Simulation.update` uma vez por tick; o hóquei chama `Paddle.update` em cada taco.
+1. **Onde está o Update Method?** O loop chama `Simulation.update` uma vez por tick. Esse `update` é da base `Minigame` e corre o `_play` do hóquei, que chama `Paddle.update` em cada taco.
 2. **Porque é que o loop não chama os tacos diretamente?** Porque o loop serve os três minijogos e não sabe o que há dentro de cada um. Só sabe que o minijogo tem um `update`.
 
 ## Double Buffer (p.23)
@@ -395,7 +402,7 @@ O efeito do `boost`, no JSON:
 
 - **Bytecode, e não uma função Python por power-up** (ADR 0018): um power-up novo é uma entrada no JSON.
 - **Verificação ao carregar:** o montador conta a pilha e recusa um programa que tiraria de uma pilha vazia ou deixaria valores. A VM nunca falha a meio do jogo por um programa mal escrito.
-- **Uma porta estreita para o jogo:** o programa só lê e muda o que o `PowerUpTarget` deixa (a velocidade do disco e dos tacos). É a ideia das "operações dadas", a mesma do Subclass Sandbox (p.28).
+- **Uma porta estreita para o jogo:** o programa só lê e muda o que o `PowerUpTarget` deixa (a velocidade do disco e dos tacos). É a ideia das "operações dadas", a mesma do Subclass Sandbox (p.28, secção seguinte).
 - **Só 8 instruções:** as que os quatro power-ups usam. Sem saltos nem condições: os efeitos não precisam, e cada instrução a mais era código sem uso.
 - **Ficou de fora uma linguagem de texto** com o seu parser: dava trabalho sem acrescentar matéria. Os programas escrevem-se como listas JSON.
 
@@ -414,3 +421,104 @@ Os quatro programas têm entre 4 e 7 instruções e correm só quando o disco ap
 2. **Porque uma VM de pilha?** Cada instrução tira o que precisa do topo e põe o resultado; não há variáveis nem registos. É a forma mais simples de VM.
 3. **Como impedem um programa de partir o jogo?** O montador conta a pilha e recusa-o ao carregar; e o programa só pode usar as operações do `PowerUpTarget`.
 4. **Qual é a diferença entre o Bytecode e o Type Object nos power-ups?** O Type Object diz que tipos há e o que cada um partilha (cor e programa); o Bytecode é a forma do programa e a máquina que o corre.
+
+## Subclass Sandbox (pp.28–29)
+
+### O conceito
+
+Um jogo tem muitas coisas parecidas que usam os mesmos sistemas do motor: dezenas de superpoderes, por exemplo, cada um com física e som. Se cada poder falar diretamente com esses sistemas, há dezenas de classes presas ao motor inteiro, e mudar o sistema de som obriga a mexer em todas.
+
+O **Subclass Sandbox** resolve isto com herança (P4 p.28). A classe base define um método abstrato, o **método sandbox**, e várias **operações dadas**, marcadas como *protected* para deixar claro que são para as subclasses. Cada subclasse escreve o método sandbox só com essas operações. É como uma caixa de areia: a subclasse brinca à vontade, mas só com os brinquedos que a base lá pôs. Só a base fala com os sistemas do motor.
+
+No slide (p.29), a base é `Superpower`, o método sandbox é `activate()` e as operações são `move()` e `play_sound()`. Um exemplo pequeno no mesmo molde, fora do nosso código (testado):
+
+```python
+from abc import ABC, abstractmethod
+
+
+class Superpower(ABC):
+    def __init__(self) -> None:
+        self.height = 0
+        self.sounds: list[str] = []
+
+    @abstractmethod
+    def activate(self) -> None:
+        """O sandbox: cada poder escreve o seu."""
+
+    def _move(self, dy: int) -> None:            # operação dada
+        self.height += dy
+
+    def _play_sound(self, name: str) -> None:    # operação dada
+        self.sounds.append(name)                 # aqui estaria o sistema de som
+
+
+class SkyLaunch(Superpower):
+    def activate(self) -> None:
+        self._play_sound("sprong")
+        self._move(5)
+
+
+power = SkyLaunch()
+power.activate()
+print(power.height, power.sounds)   # 5 ['sprong']
+```
+
+- O `SkyLaunch` não sabe como se move o herói nem como se toca um som: pede à base.
+- O `Superpower` sozinho não se pode criar, porque o `activate` é abstrato: o Python dá `TypeError` ([bases: Herança e classes abstratas](bases.md#herança-e-classes-abstratas)).
+- O `_` à frente das operações faz de *protected*: quer dizer "para as subclasses" ([bases: Classes e objetos](bases.md#classes-e-objetos)).
+
+### Onde está no nosso código
+
+- `party/core/minigame.py`: a base `Minigame`. O método sandbox é o `_play`, e as operações dadas são quatro: `_add_body` e `_step_physics` para a física, `_emit` para os eventos do tick e `_award_point` para o marcador. Explicação linha a linha em [`codigo/party/core/minigame.md`](codigo/party/core/minigame.md).
+- `party/minigames/hockey/simulation.py`: o `HockeySimulation`, a primeira subclasse. O seu `_play` são as regras de um tick de hóquei. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+O sandbox do hóquei:
+
+```python
+    def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
+        """One tick of hockey: the paddles follow their intents, the physics moves everything, the
+        paddles go back inside their halves, and the power-up appears or is taken."""
+        for paddle, intent in zip(self._paddles, intents):
+            paddle.update(intent, dt)
+        self._emit(self._puck_hits(self._step_physics(dt)))
+        for paddle in self._paddles:
+            paddle.confine()
+        self._emit(self._update_powerup(dt))
+```
+
+- O hóquei não toca no mundo da física (o `PhysicsWorld`): pede um passo com `_step_physics` e recebe os choques desse passo.
+- Também não escreve no estado: levanta os eventos com `_emit`, e a base junta-os aos do tick.
+- O resto é só do hóquei: os tacos, o disco e os power-ups. Os corpos são seus, e muda-lhes a velocidade e a posição pela API dos corpos (ADR 0008).
+
+O `update` da base, que o loop chama, só corre o `_play` enquanto ninguém ganhou (excerto no Update Method, acima). Quando um lugar chega a `points_to_win` pontos, o `_award_point` muda o resultado, os pontos seguintes deixam de contar, e a partir do tick seguinte o `_play` deixa de correr. O `update` e as operações são `@final`: um minijogo usa-os, mas o Pyright recusa que os redefina.
+
+### Porquê assim, e o que ficou de fora
+
+- **Só a base guarda o mundo da física, os eventos e o marcador.** Se a forma de tratar um deles mudar, muda um método da base, e não os três minijogos.
+- **A regra do fim da partida está num só sítio:** é o `update` da base que decide se o `_play` corre. Com composição, cada minijogo teria de a verificar.
+- **Herança numa só camada** (`Minigame` → minijogo), longe das cadeias de herança de que a P9 p.8 fala.
+- **Uma operação só entra na base quando um minijogo a usa** (fora dos slides). O risco deste padrão é a base crescer, porque junta as operações de todas as subclasses. Hoje são quatro. O `_award_point` entrou um PR antes do primeiro uso, as balizas do hóquei, porque é contrato.
+- **Diferença para o slide: a base não desenha nem toca sons.** O minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas desenha e toca o mesmo. O desenho lê o estado, e o som vai reagir aos eventos (Observer, semana do M2).
+- **O marcador e o resultado ficam na base e vão no estado** (`party/core/state.py`, ver [`codigo/party/core/state.md`](codigo/party/core/state.md)): os três minijogos têm marcador, e o outro PC fica a saber pelo estado que a partida acabou. Hoje a base só acaba a partida por pontos, como o hóquei e a petanca. A Pinta acaba aos 60 s, por área, e vai precisar de mais uma operação, no M3 (ADR 0021).
+- **Ficaram de fora** (ADR 0021): a composição, com um objeto de partida dentro de cada minijogo e sem base, que deixava o Subclass Sandbox sem casa no projeto; e o taco e o disco já feitos de componentes, que mexia muito no hóquei a quatro dias do M1, para dois tipos de entidade. Os componentes ficam para o jogador da Pinta (P4 pp.32–33).
+- **Sandbox ou Template Method?** (Gang of Four, fora dos slides) O `update` da base chama o `_play` da filha, e isso, sozinho, seria um Template Method: a base tem o algoritmo e a filha preenche um passo. O que faz disto um Sandbox é que, dentro do `_play`, o minijogo só chega aos sistemas pelas operações da base.
+
+### Números
+
+Medido com o `measure_tick` a 2026-11-11, antes e depois da base, no mesmo PC: o tick do hóquei ficou nos ~65 µs, e a memória temporária passou de 664 para 680 bytes por tick. O estado ganhou um campo, o resultado; o marcador já lá estava e só mudou de lugar. A tabela está em [`codigo/party/core/minigame.md`](codigo/party/core/minigame.md#números).
+
+### O que dizer na defesa
+
+- "A base dos minijogos é um Subclass Sandbox (P4 p.28): o `Minigame` dá as operações protegidas `_add_body`, `_step_physics`, `_emit` e `_award_point`, e cada minijogo escreve as suas regras no `_play`, o método sandbox, só com elas."
+- "Só a base guarda o mundo da física, os eventos e o marcador. Se a forma de tratar um deles mudar, muda um método da base, e não cada minijogo."
+- "A base também acaba a partida: quando alguém chega aos pontos para ganhar, os pontos seguintes não contam e o `update` deixa de chamar o `_play`."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é o Subclass Sandbox?** Uma classe base com um método abstrato, o sandbox, e operações protegidas; cada subclasse escreve o sandbox só com essas operações (P4 p.28).
+2. **Qual é o método sandbox e quais são as operações?** O `_play`; e `_add_body`, `_step_physics`, `_emit` e `_award_point`.
+3. **Qual é a diferença para o Template Method?** No Template Method, a base tem o algoritmo e a filha preenche passos. No Sandbox, é a filha que escreve o algoritmo, com as peças que a base lhe dá.
+4. **A P9 aponta os problemas da herança. Porque é que usaram herança?** Porque é numa só camada, sem netos nem herança múltipla, e é a forma do padrão no slide. Os componentes ficaram para o jogador da Pinta (ADR 0021).
+5. **A base não acaba enorme?** É o risco do padrão. Por isso só entra uma operação quando um minijogo a usa; hoje são quatro.
+6. **Porque é que a base não toca sons, como o `play_sound` do slide?** Porque o minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas tem de tocar os mesmos sons; por isso o som vai sair dos eventos do estado.
+7. **O que impede um minijogo de fugir ao sandbox, redefinindo o `update`?** O `@final`: o `update`, o `initial_state` e as quatro operações estão marcados, e o Pyright recusa quem os redefina. O Python não o verifica a correr, por isso não custa nada.

@@ -88,8 +88,8 @@ apresenta-o como extensão.
 | Controladores | P4 Command | teclado, IA e rede produzem os mesmos comandos; o minijogo não sabe de onde vêm |
 | Game loop | P4 Game Loop, Update Method, Double Buffer; PyGame 101 | passo fixo de 1/60 s (16 666 666 ns) com acumulador, para a física (e a deteção contínua) não depender dos FPS; o loop chama o `update` do minijogo e o minijogo o de cada entidade; o desenho interpola entre os dois últimos estados; `display.flip` (ADR 0009) |
 | Física | P6, ficha | um só módulo: corpos circulares com atrito e impulsos, voo em arco com sombra; usado pelos três minijogos |
-| Base dos minijogos | P4 Subclass Sandbox | `Minigame` com operações dadas (`_award_points`, `_spawn`, `_play_sound`, `_timer`); cada minijogo implementa `setup`, `update` e `draw` |
-| Entidades | P4 Component, P9 actor | entidades feitas de componentes; o ECS fica só para as gotas da Pinta |
+| Base dos minijogos | P4 Subclass Sandbox | `Minigame` com operações dadas (`_add_body`, `_step_physics`, `_emit`, `_award_point`); cada minijogo escreve as regras de um tick no `_play`; a base guarda o marcador e acaba a partida por pontos (a Pinta, que acaba por tempo, vai precisar de mais uma operação); o desenho lê o estado e o som sai dos eventos (ADR 0021) |
+| Entidades | P4 Component, P9 actor | o jogador da Pinta feito de componentes (ADR 0021); o ECS fica só para as gotas da Pinta |
 | Eventos | P7, P4 Observer e Event Queue | eventos PyGame para golo e fim de ronda; a thread de rede mete mensagens num `queue.Queue` e o loop converte-as em eventos |
 | Serviços | P4 Service Locator, P9 pp.5–6 | áudio e rede por locator, com `NullAudio` para testes; nenhum Singleton, e o README explica porquê |
 | UI | P9 p.16, scene graph | menus, HUD e ecrã de fim como árvore de nós com posições relativas ao pai |
