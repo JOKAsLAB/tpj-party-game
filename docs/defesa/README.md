@@ -176,5 +176,5 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## Fora do projeto
 
-- Previsão no cliente (P8 p.21): tema de investigação dos slides, não matéria.
+- "Predictive state updates" (P8 p.21): tema de investigação dos slides, não matéria. A previsão no cliente também fica de fora, e não está nos slides.
 - Vídeo (ficha): só se o docente o exigir.

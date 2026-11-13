@@ -158,7 +158,7 @@ A e B são os dois PCs. TCP: abrir a ligação e trocar uma mensagem. Sem respos
 | P3, coesão, acoplamento, herança | todo o código; README com diagrama | é critério de qualidade, não feature |
 | P9, subsistemas de um engine | README: que módulo faz de rendering, física, som, IA e rede | |
 | P11, engines e bibliotecas | README: porquê PyGame/SDL | |
-| P8 p.21, previsão no cliente | não entra | é tema de investigação dos slides, não matéria |
+| P8 p.21, "predictive state updates" (poupar dados) | não entra | é tema de investigação dos slides, não matéria. A previsão no cliente também não entra, e não está nos slides |
 | Ficha, vídeo | não entra | só se o docente o exigir |
 
 ## Ordem de trabalho
