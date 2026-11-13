@@ -49,24 +49,29 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
 }
 ```
 
-- Q = {Defender, Atacar, Recuperar}; Σ = {remate, disco a ir-se, disco na minha metade, em casa}; q₀ = Defender.
+- Q = {Defender, Atacar, Recuperar}; Σ = {remate, disco a ir-se, disco ao alcance, em casa}; q₀ = Defender.
+- "Disco a ir-se" é o disco fora da metade da IA, ou a fugir depressa depois de passar o taco. "Disco ao alcance" é o contrário: na metade da IA e sem se estar a ir.
 - Os eventos leem-se do estado do jogo em cada tick, por prioridade: um remate primeiro, depois o disco a ir-se, depois o disco ao alcance, por fim estar em casa. Fica o primeiro evento que tem regra no estado atual.
 
 | Estado | Evento | Próximo |
 |---|---|---|
 | Defender | remate | Defender (laço) |
-| Defender | disco na minha metade | Atacar |
+| Defender | disco ao alcance | Atacar |
 | Atacar | disco a ir-se | Recuperar |
 | Atacar | remate | Defender |
 | Recuperar | remate | Defender |
-| Recuperar | disco na minha metade | Atacar |
+| Recuperar | disco ao alcance | Atacar |
 | Recuperar | em casa | Defender |
 
 ### Porquê assim, e o que ficou de fora
 
 - **A tabela, e não objetos de estado** (ADR 0019): os três estados só diferem no alvo do taco, e três classes com `enter`, `update` e `exit` não acrescentavam nada. Com a tabela, as regras leem-se num só sítio.
-- **O laço Defender → Defender** é preciso por causa da política de prioridade: sem ele, um remate não tinha regra a Defender, e a escolha descia para "disco na minha metade". Foi um erro da primeira versão, apanhado por testes.
+- **O laço Defender → Defender** é preciso por causa da política de prioridade: sem ele, um remate não tinha regra a Defender, e a escolha descia para "disco ao alcance". Foi um erro da primeira versão, apanhado por testes.
+- **"A ir-se" e "ao alcance" nunca valem os dois (issue #12).** Antes, "ao alcance" era só "na minha metade". Logo a seguir a um remate valiam os dois, porque o disco ainda estava na metade da IA, mas a fugir. Atacar passava a Recuperar com "a ir-se"; Recuperar não tem regra para "a ir-se", a escolha descia para "ao alcance" e voltava a Atacar. O estado trocava em todos os ticks. Com os dois eventos contrários, cada tick tem uma só leitura. A política de prioridade (P5 p.26) escolhe entre eventos que valem ao mesmo tempo, mas não impede um ciclo entre dois estados.
+- **Porquê "depois de passar o taco".** Um disco a fugir que ainda está entre o taco e a baliza tem de passar pelo taco. Se contasse como "a ir-se", a IA voltava para a linha de guarda e ficava no caminho dele, e o disco batia-lhe por trás e entrava. Medido, esta condição levou os autogolos com o disco a deslizar de 53 para 3 em 2400 jogadas (`codigo/party/minigames/hockey/ai.md`, `_cues`).
+- **Memória fora dos estados.** Uma FSM só se lembra do estado atual (P5 p.7). A IA guarda mais: a previsão do remate em curso, o poste do ataque em curso e o último stick enviado. Pô-los em Q multiplicava os estados (Atacar ao poste de cima, Atacar ao de baixo…) sem mudar as regras da tabela. Ficam como variáveis à parte. A previsão e o poste apagam-se numa transição ou num choque; o último stick só muda quando sai um comando novo, porque serve para mandar o `Move` apenas quando o stick muda. Uma máquina de estados com variáveis já sai do modelo dos slides.
 - **Ficou de fora uma FSM hierárquica** (P5 p.36): com três estados, não faz falta.
+- **Dar a volta ao disco não é um estado** (issue #12). A FSM decide o que fazer; a maneira de atacar sem tocar no disco pelo caminho é geometria dentro do Atacar (`codigo/party/minigames/hockey/ai.md`). Um estado "Contornar" pedia regras novas e margens para não entrar e sair dele a cada tick.
 
 ### O que dizer na defesa
 
@@ -79,6 +84,8 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
 2. **A vossa IA é um DFA?** A tabela só define as regras que mudam alguma coisa; para os outros pares, o estado fica (o `.get` com o estado atual por omissão). Isso equivale a ter um laço em todos os pares que faltam, por isso cada par tem um resultado.
 3. **Porquê uma tabela e não `if`s?** Porque as regras ficam todas num sítio, legíveis e testáveis uma a uma, e mudar o comportamento é mudar a tabela.
 4. **E se dois eventos acontecerem no mesmo tick?** Há uma ordem de prioridade fixa, e fica o primeiro que tem regra no estado atual.
+5. **A prioridade chega para a máquina não oscilar?** Não. Com "a ir-se" e "ao alcance" a valer ao mesmo tempo, Atacar ia para Recuperar e Recuperar voltava a Atacar, tick sim, tick não, porque cada um tinha regra para um evento diferente. Corrigiu-se nos eventos: os dois passaram a excluir-se.
+6. **A IA guarda alguma coisa fora do estado?** Guarda: a previsão do remate, o poste escolhido e o último stick. Como estados, multiplicavam Q sem mudar as regras. Como variáveis, a previsão e o poste apagam-se numa transição ou num choque, e o último stick só muda com um comando novo. É uma extensão ao modelo dos slides, e diz-se assim.
 
 ## Moore e Mealy (pp.14–15)
 
@@ -89,11 +96,12 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
 
 ### Onde está no nosso código
 
-- **Moore: o alvo do taco.** Cada modo da IA tem o seu alvo, que só depende do modo (e do que esse modo lê do jogo): Defender aponta à linha de guarda, Atacar a um ponto junto ao disco, Recuperar ao sítio de guarda. É o `_aim` de `ai.py`.
+- **Moore: o comportamento de cada modo.** Só o modo decide que regra põe o taco a andar: Defender guarda a linha, Atacar remata ao poste livre, Recuperar volta ao sítio de guarda. É o `match` do `_aim` de `ai.py`, que escolhe pelo modo e por mais nada.
 
 ```python
     def _aim(self, state: HockeyState) -> tuple[float, float]:
-        """The Moore output (P5 p.14): each mode's own aim, worked out from the snapshot."""
+        """The spot the paddle goes to. The mode alone picks the behaviour that works it out, the
+        Moore output (P5 pp.14-15); the spot also depends on the snapshot, so it is a Mealy output."""
         match self._mode:
             case Mode.DEFEND:
                 return self._home[0], self._guard_y(state.puck)
@@ -103,21 +111,23 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
                 return self._home
 ```
 
-- **Mealy: o comando.** O `Move` que a IA manda depende do modo (pelo alvo) e da entrada (onde o taco está agora), e só sai quando muda. É o `poll`, com o `_stick`.
+- **Mealy: o alvo e o comando.** O ponto para onde o taco vai depende do modo e da entrada: o disco e os tacos. O `Move` que a IA manda depende do alvo e de onde o taco está agora, e só sai quando muda. São o resto do `_aim` e o `poll`, com o `_stick`.
 
 ### Porquê assim, e o que ficou de fora
 
-- O `design.md` previa, para Moore, o sprite da IA pelo estado e, para Mealy, o som na transição. A arte e o som entram no M4 (ADR 0019). O que já existe mostra a mesma distinção no comportamento: o que pertence ao estado (o alvo) e o que responde à entrada (o comando).
+- O `design.md` previa, para Moore, o sprite da IA pelo estado e, para Mealy, o som na transição. A arte e o som entram no M4 (ADR 0019). O que já existe mostra a mesma distinção no comportamento: o que pertence ao estado (o comportamento) e o que responde à entrada (o alvo e o comando).
+- **Uma correção (issue #12).** A primeira versão chamava Moore ao alvo do taco. Mas o alvo do Defender muda com o disco sem o modo mudar, e pela definição (saída = g(estado)) isso é Mealy. O que depende só do modo é a escolha do comportamento.
 
 ### O que dizer na defesa
 
-- "Moore: a saída depende só do estado; no nosso código, o alvo do taco de cada modo. Mealy: depende do estado e da entrada; o comando, que vem do alvo e da posição do taco."
+- "Moore: a saída depende só do estado; no nosso código, o comportamento que cada modo escolhe. Mealy: depende do estado e da entrada; o alvo, que vem do disco e dos tacos, e o comando, que vem do alvo e da posição do taco."
 
 ### Perguntas que o júri pode fazer
 
 1. **Qual é a diferença entre Moore e Mealy?** Moore: saída = g(estado). Mealy: saída = g(estado, entrada).
-2. **Onde está cada uma na vossa IA?** O alvo de cada modo é Moore; o comando que a IA manda, que depende também de onde está o taco, é Mealy.
-3. **E o som na transição?** É o exemplo clássico de Mealy (a porta trancada, P5 p.15), e entra quando houver som (M4).
+2. **Onde está cada uma na vossa IA?** O comportamento de cada modo é Moore: só o modo o decide. O alvo e o comando são Mealy: dependem também do disco e dos tacos.
+3. **O alvo de cada modo não é Moore?** Não. O alvo do Defender muda com o disco, sem o modo mudar: depende do estado e da entrada, por isso é Mealy. Moore é a escolha da regra que calcula o alvo.
+4. **E o som na transição?** É o exemplo clássico de Mealy (a porta trancada, P5 p.15), e entra quando houver som (M4).
 
 ## O fluxo do jogo: um DFA com objetos de estado (pp.7–10, 16–24)
 
