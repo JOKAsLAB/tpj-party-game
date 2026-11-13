@@ -1,6 +1,6 @@
 # `party/minigames/hockey/ai.py`
 
-**Em resumo:** este é o adversário controlado pelo computador no hóquei. Em cada momento está num de três "modos": a **defender** a baliza, a **atacar** o disco ou a **recuperar**, a voltar ao seu sítio. Muda de modo conforme o que vê no jogo (um remate a chegar, o disco na sua metade, o disco a ir-se embora). Para defender, imagina para onde o disco vai, correndo a física do jogo uns segundos para a frente, ressaltos incluídos. Joga com os mesmos comandos que o teclado.
+**Em resumo:** este é o adversário controlado pelo computador no hóquei. Em cada momento está num de três "modos": a **defender** a baliza, a **atacar** o disco ou a **recuperar**, a voltar ao seu sítio. Muda de modo conforme o que vê no jogo (um remate a chegar, o disco na sua metade, o disco a ir-se embora). Para defender, imagina para onde o disco vai, correndo a física do jogo uns segundos para a frente, ressaltos incluídos. Para atacar, dá a volta ao disco se ele estiver no caminho, pelo lado onde o taco cabe, e remata para o lado da baliza que o taco do adversário deixa livre. Joga com os mesmos comandos que o teclado.
 
 ## A ideia, sem código
 
@@ -9,7 +9,7 @@ Pensa num guarda-redes. Tem três maneiras de estar em campo:
 | Modo | O que faz | Quando muda |
 |---|---|---|
 | Defender | fica na linha da baliza, onde o disco vai passar | se o disco ficar na sua metade sem perigo, vai atacá-lo |
-| Atacar | põe-se atrás do disco e bate-lhe na direção da baliza adversária | se o disco se for embora, recupera; se vier um remate, defende |
+| Atacar | põe-se atrás do disco, dando-lhe a volta se ele estiver no caminho, e remata para o lado da baliza mais longe do taco adversário | se o disco se for embora, recupera; se vier um remate, defende |
 | Recuperar | volta ao seu sítio | quando chega, defende; se o disco voltar, ataca ou defende |
 
 Isto é uma **máquina de estados finita** (FSM, P5): um conjunto de estados, de eventos e de regras "neste estado, com este evento, passa para aquele" (P5 pp.2–3). Uma porta de um RPG, no slide, está Fechada ou Aberta, e o evento "abrir" leva-a de uma a outra; aqui, o guarda-redes está a Defender e o evento "disco na minha metade" leva-o a Atacar.
@@ -27,12 +27,15 @@ import math
 from collections.abc import Iterable, Iterator
 from enum import Enum
 
-from party.core.commands import AXIS_MAX, AXIS_MIN, Command, Move
+from party.core.commands import AXIS_MAX, Command, Move
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
+    DEAD_PUCK_SPEED,
+    GOAL_TOP,
+    GOAL_WIDTH,
     PADDLE_RADIUS,
     PADDLE_REACH,
     PADDLE_START_INSET,
@@ -46,9 +49,11 @@ from party.physics.world import PhysicsWorld
 ```
 
 - A IA não importa o pygame: é Python puro, e testa-se sem janela.
+- `DEAD_PUCK_SPEED` é a velocidade abaixo da qual o jogo dá o disco por parado (5). A IA usa a mesma medida para saber se pode esperar ao lado dele (`_retreat`).
 - `TICK_RATE` vem do game loop: a previsão anda ao mesmo passo que o jogo, para o disco previsto se mover como o verdadeiro.
 - `add_arena` e `new_puck` vêm da simulação: a previsão usa exatamente a mesma pista e o mesmo disco da partida (`simulation.md`), sem copiar código.
 - `PLAYERS` vem da base dos minijogos (`minigame.md`), porque o número de jogadores vale para os três.
+- `GOAL_TOP` e `GOAL_WIDTH` dão a boca da baliza: o ataque remata para junto de um dos postes.
 - `Iterator` é o tipo de uma função que dá valores um a um com `yield` (os eventos, abaixo).
 
 ### Constantes
@@ -61,9 +66,23 @@ ARRIVED_DISTANCE: float = 1.0  # world units; closer than this on an axis, the A
 COMING_SPEED: float = 150.0  # world units per second towards the AI's goal: a shot to defend against
 AWAY_SPEED: float = 100.0  # world units per second away from it: the puck has gone, back to the spot
 HOME_RADIUS: float = 20.0  # world units from the guard spot that count as being home
-STRIKE_THROUGH: float = 40.0  # how far past the puck an attack aims, so the paddle arrives at speed
+STRIKE_THROUGH: float = 40.0  # how far past the touch spot an attack aims, so the paddle arrives at speed
+TOUCH: float = PUCK_RADIUS + PADDLE_RADIUS  # centre to centre when paddle and puck touch
 LINE_UP_GAP: float = 10.0  # world units left between paddle and puck while lining up, so it does not touch
-GET_BEHIND: float = PUCK_RADIUS + PADDLE_RADIUS + LINE_UP_GAP  # centre to centre, behind the puck
+GET_BEHIND: float = TOUCH + LINE_UP_GAP  # centre to centre, behind the puck
+STRIKE_CONE: float = math.radians(20.0)  # lined up: the paddle within this angle of the shot line
+PATH_GAP: float = 6.0  # world units a way to the lined-up spot keeps off the puck; under LINE_UP_GAP
+PATH_CLEARANCE: float = TOUCH + PATH_GAP  # centre to centre; nearer, the way hits it
+ORBIT_GAP: float = 20.0  # world units left between paddle and puck while going round it
+ORBIT_RADIUS: float = TOUCH + ORBIT_GAP  # centre to centre
+ORBIT_STEP: float = math.radians(60.0)  # how far round the puck, ahead of the paddle, it aims on each tick
+ARC_SAMPLE: float = math.radians(15.0)  # how often a way round the puck is checked for room
+LEAD_SECONDS: float = 0.1  # how far ahead an attack sees a sliding puck, so it does not walk into the paddle
+POST_MARGIN: float = 10.0  # world units a shot keeps inside a post, so one a little off still goes in
+POST_AIMS: tuple[float, float] = (  # the heights a shot aims at on the rival's goal line, one by each post
+    GOAL_TOP + PUCK_RADIUS + POST_MARGIN,
+    GOAL_TOP + GOAL_WIDTH - PUCK_RADIUS - POST_MARGIN,
+)
 LOOK_AHEAD_SECONDS: float = 1.5  # how far ahead the AI runs the physics to see where a shot goes
 LOOK_AHEAD_STEPS: int = round(LOOK_AHEAD_SECONDS * TICK_RATE)
 STEP: float = 1 / TICK_RATE  # the match's own step, so the look ahead moves like the real puck
@@ -75,7 +94,14 @@ TRAJECTORY_EVENTS: HockeyEvent = (  # after any of these the puck goes another w
 - `EASE_DISTANCE` e `ARRIVED_DISTANCE` são do controlador proporcional (`_stick`, no fim).
 - `COMING_SPEED`: um disco a vir para a baliza a mais de 150 por segundo é um remate. `AWAY_SPEED`: a afastar-se a mais de 100, foi-se embora.
 - `HOME_RADIUS`: a menos de 20 do sítio de guarda, o taco "está em casa".
-- `STRIKE_THROUGH` e `GET_BEHIND` são do ataque: o ponto para onde o taco vai quando bate (40 para lá do disco, para chegar com velocidade) e quando se põe atrás dele. Este último conta de centro a centro: o raio do disco (12), mais o raio do taco (30), mais uma folga de 10 (`LINE_UP_GAP`), num total de 52. Sem a folga, o taco tocava no disco enquanto se alinhava e empurrava-o para o lado errado. Com o taco retangular, esta distância era o raio do disco mais a espessura do taco (12 + 16 = 28).
+- `TOUCH`: a distância entre os centros quando o taco e o disco se tocam, o raio do disco mais o do taco (12 + 30 = 42). As distâncias abaixo contam-se de centro a centro, a partir desta.
+- `STRIKE_THROUGH` e `GET_BEHIND` são do ataque: o ponto para onde o taco vai quando bate (40 para lá do ponto de toque, para chegar lá com a velocidade toda) e quando se põe atrás do disco. Este último é o toque mais uma folga de 10 (`LINE_UP_GAP`), 52 ao todo. Sem a folga, o taco tocava no disco enquanto se alinhava e empurrava-o para o lado errado. Com o taco retangular, esta distância era o raio do disco mais a espessura do taco (12 + 16 = 28).
+- `STRIKE_CONE`: o taco só remata quando está alinhado atrás do disco, a menos de 20° da linha de tiro, vista do disco. Fora disso, primeiro alinha-se. `math.radians` passa os graus a radianos, a unidade das contas de ângulos do Python.
+- `PATH_CLEARANCE`: o caminho do taco até trás do disco tem de passar sempre a 48 ou mais do centro do disco (12 + 30 + 6). Mais perto, o taco tocava-lhe. A folga de 6 é menor do que a do alinhamento (10): assim o próprio ponto de alinhamento, a 52, nunca conta como tapado.
+- `ORBIT_RADIUS` e `ORBIT_STEP`: para dar a volta ao disco, o taco aponta a um círculo de raio 62 à volta dele (42 + 20), 60° à frente de onde está.
+- `ARC_SAMPLE`: antes de escolher o lado por onde dá a volta, a IA verifica de 15 em 15° se o taco cabe ao longo desse caminho (`_has_room`).
+- `LEAD_SECONDS`: o ataque faz as contas para onde o disco vai estar daqui a 0,1 s, e não para onde está. O valor saiu da afinação medida com a ferramenta `tools/measure_own_goals.py` (secção Números).
+- `POST_AIMS`: as duas alturas para onde se remata, 22 para dentro de cada poste (o raio do disco, 12, mais a margem de 10). A boca vai de 200 a 400, por isso são 222 e 378.
 - A previsão vê 1,5 s para a frente: 90 passos de física.
 - `TRAJECTORY_EVENTS`: um choque com um taco ou uma parede, ou um power-up apanhado, mudam o caminho do disco, e a previsão tem de se refazer.
 
@@ -187,10 +213,11 @@ class LookAhead:
 class HockeyAI:
     """Controller (Command, P4 pp.3-7) for a hockey seat the computer plays, an NPC (P10 pp.4-5)
     run by a finite state machine (P5). It reads only the HockeyState, the same the screen shows
-    (ADR 0008), and gives the same commands as the keyboard. Each mode has its own aim, its Moore
-    output (P5 p.14): Defend waits where the puck will cross the guard line, Attack drives through
-    the puck towards the rival's goal, Recover goes back to the guard spot. The commands are Mealy
-    outputs: they depend on the mode and on where the paddle is, and go out only when they change."""
+    (ADR 0008), and gives the same commands as the keyboard. Each mode stands for one behaviour,
+    its Moore output (P5 pp.14-15), which depends on the mode alone: Defend waits where the puck
+    will cross the guard line, Attack shoots at the free post, Recover goes back to the guard spot.
+    The spot a behaviour aims at, and the commands that take the paddle there, depend on the
+    snapshot too: those are Mealy outputs. The commands go out only when they change."""
 ```
 
 ```python
@@ -201,23 +228,31 @@ class HockeyAI:
         self._seat: int = seat
         self._home: tuple[float, float] = (guard_x, ARENA_HEIGHT / 2)
         self._toward_goal: float = -1.0 if seat == 0 else 1.0  # the sign of x towards this seat's goal
-        self._rival_goal: tuple[float, float] = (ARENA_WIDTH if seat == 0 else 0.0, ARENA_HEIGHT / 2)
+        self._deepest_x: float = PADDLE_REACH if seat == 0 else ARENA_WIDTH - PADDLE_REACH  # paddle centre
+        half = ARENA_WIDTH / 2
+        self._front_x: float = half - PADDLE_REACH if seat == 0 else half + PADDLE_REACH  # by the centre line
+        self._rival_goal_x: float = ARENA_WIDTH if seat == 0 else 0.0  # the goal line its shots aim at
         self._mode: Mode = Mode.DEFEND
         self._target: tuple[float, float] = self._home
         self._look_ahead: LookAhead = look_ahead or LookAhead()  # a test may pass one that counts
         self._crossing: float | None = None  # where the current shot crosses the guard line, if it does
         self._looked: bool = False  # whether _crossing already answers for this shot, even with None
+        self._post_y: float | None = None  # the height this attack shoots at, once chosen
         self._commands: list[Command] = []  # reused by every poll
         self._move_x: float = 0.0  # the stick last sent, which the intent still holds
         self._move_y: float = 0.0
 ```
 
 - **O lado:** o sítio de guarda é onde o taco começa (`_home`). `_toward_goal` é o sinal do x na direção da sua baliza: o lugar 1 defende a direita (+1), o 0 a esquerda (−1). Com isto, o mesmo código serve os dois lados, e um jogo IA contra IA é `(HockeyAI(0), HockeyAI(1))`.
-- `_rival_goal` é o centro da baliza do outro, para onde o ataque aponta.
+- `_deepest_x` é o x mais fundo, junto à sua baliza, a que o centro do taco chega: 31 da parede de trás, o raio do taco mais 1 de folga (`PADDLE_REACH`). Um disco mais fundo do que isto não se toca (ver `_strike_point`).
+- `_front_x` é o outro limite do taco, junto à linha do meio: 369 para o lugar 0 e 431 para o 1. A simulação não deixa o taco passar para a metade do outro, e a volta ao disco tem de caber deste lado (ver `_has_room`).
+- `_rival_goal_x` é a linha de golo do outro, para onde os remates apontam. A altura escolhe-se em cada ataque (`_post`).
 - Começa a Defender, que é o estado inicial da FSM.
 - `look_ahead` pode vir de fora, para um teste passar uma previsão que conta quantas vezes corre; por omissão, a IA cria a sua.
 - `_crossing` e `_looked` guardam a previsão do remate atual. `_looked` diz se a previsão já foi feita para este remate, mesmo que a resposta tenha sido `None`, "não chega". **A primeira versão só guardava a altura**, e um `None` voltava a ser calculado em todos os ticks: enquanto o disco se arrastava para a baliza, a IA corria 90 passos de física por tick (4,8 ms). As partidas de teste passaram de 183 para 24 segundos com a correção, e um teste prova agora que a previsão corre uma vez por remate.
+- `_post_y` faz o mesmo para o ataque: guarda a altura escolhida para o remate em curso, e fica `None` até ser escolhida.
 - `_move_x` e `_move_y` lembram o último stick enviado, para não repetir comandos.
+- `_crossing`, `_looked`, `_post_y` e os `_move_*` são memória fora dos estados: a FSM dos slides só tem o estado atual (Q). Uma máquina com variáveis à parte já não é a FSM pura da P5 p.7; o `p05_fsm.md` explica porque não passam a estados.
 
 ```python
     @property
@@ -226,7 +261,7 @@ class HockeyAI:
 
     @property
     def target(self) -> tuple[float, float]:
-        """Where the current mode wants the paddle: the Moore output of the last poll."""
+        """Where the current mode wants the paddle, as worked out on the last poll."""
         return self._target
 ```
 
@@ -244,13 +279,13 @@ class HockeyAI:
         commands = self._commands
         commands.clear()
         mode = next_mode(self._mode, self._cues(state))
-        if mode is not self._mode or state.events & TRAJECTORY_EVENTS:
+        if mode is not self._mode or state.events & TRAJECTORY_EVENTS:  # what is worked out once per shot
             self._looked = False
+            self._post_y = None
         self._mode = mode
         self._target = self._aim(state)
         paddle = state.paddles[self._seat]
-        move_x = _stick(self._target[0] - paddle.x)
-        move_y = _stick(self._target[1] - paddle.y)
+        move_x, move_y = _stick(self._target[0] - paddle.x, self._target[1] - paddle.y)
         if move_x != self._move_x or move_y != self._move_y:
             self._move_x, self._move_y = move_x, move_y
             commands.append(Move(tick, move_x, move_y))
@@ -258,8 +293,8 @@ class HockeyAI:
 ```
 
 - É o "um tick da simulação" da P5 p.23: primeiro o evento escolhe a transição, depois o estado resultante faz o seu trabalho.
-- Se o modo mudou, ou se o disco bateu em algo ou apanhou um power-up neste tick, a previsão tem de se refazer.
-- O alvo é a **saída de Moore** (P5 p.14): pertence ao modo. O comando é a **saída de Mealy**: depende do modo (pelo alvo) e da entrada (onde o taco está), e só sai quando muda, como o som da porta trancada da P5 p.15, que sai na transição e não enquanto se está num estado.
+- Se o modo mudou, ou se o disco bateu em algo ou apanhou um power-up neste tick, o que se calcula uma vez por remate volta a calcular-se: a previsão da defesa e o poste do ataque.
+- A **saída de Moore** (P5 pp.14–15) é o comportamento: só o modo decide qual das regras calcula o alvo (guardar a linha, rematar, voltar a casa). O alvo e o comando são **saídas de Mealy**: dependem do modo e da entrada (o disco e os tacos). O comando sai quando o stick muda de valor, mesmo sem o modo mudar. Não é como o som da porta trancada da P5 p.15, que sai numa transição de estado: aqui, o que decide é a mudança da própria saída.
 - O `Move` só sai quando o stick muda, porque a intenção do jogador guarda o último (ADR 0010).
 
 ### `_cues`: os eventos deste tick, por prioridade
@@ -269,15 +304,22 @@ class HockeyAI:
 ```python
     def _cues(self, state: HockeyState) -> Iterator[Cue]:
         """The events that hold this tick, in priority order (P5 p.26): a shot at the goal first,
-        then the puck going away, then the puck within reach, then being home."""
+        then the puck going away, then the puck within reach, then being home. Going away and
+        within reach never hold together. Were both to hold, Attack would end on going away,
+        Recover would start it again on within reach, and the mode would swap on every tick. A
+        puck that leaves fast is gone once it is past the paddle, even before it leaves this half.
+        Still behind the paddle, it has to come past it: Defend and Recover would wait on the guard
+        line, right in its way, while Attack moves the paddle round it. A fast puck can still run
+        into the paddle there."""
         puck, paddle = state.puck, state.paddles[self._seat]
         approach = puck.vx * self._toward_goal  # above 0 when the puck comes at this seat's goal
         in_my_half = (puck.x - ARENA_WIDTH / 2) * self._toward_goal > 0
+        past_the_paddle = (puck.x - paddle.x) * self._toward_goal < 0  # nearer the rival's goal
         if approach > COMING_SPEED:
             yield Cue.PUCK_COMING
-        if not in_my_half or approach < -AWAY_SPEED:
+        if not in_my_half or (approach < -AWAY_SPEED and past_the_paddle):
             yield Cue.PUCK_AWAY
-        if in_my_half:
+        else:
             yield Cue.PUCK_IN_REACH
         if math.hypot(paddle.x - self._home[0], paddle.y - self._home[1]) < HOME_RADIUS:
             yield Cue.AT_HOME
@@ -285,16 +327,19 @@ class HockeyAI:
 
 - É um **gerador**: cada `yield` entrega um evento, por ordem, e a função continua dali quando se pede o próximo. O `next_mode` para no primeiro que tiver regra, por isso os outros nem se chegam a calcular.
 - `approach` é a velocidade do disco na direção da baliza da IA: positiva, vem para ela. Multiplicar pelo sinal da baliza serve os dois lados.
-- `in_my_half`: o disco está do lado da IA da linha do meio.
+- `in_my_half`: o disco está do lado da IA da linha do meio. `past_the_paddle`: o disco já passou o taco, está mais perto da baliza do rival do que ele.
 - A ordem é a política de prioridade (P5 p.26): um remate primeiro (defender ganha a tudo), depois o disco a ir-se, depois o disco ao alcance, e por fim estar em casa.
+- **O `else` faz dos dois eventos do meio contrários:** o disco ou se vai embora, ou está ao alcance, nunca os dois. Até à issue #12, o "ao alcance" era só "na minha metade", e logo a seguir a um remate valiam os dois: o disco ainda estava na metade da IA, mas a fugir. Atacar acabava com o "a ir-se" e passava a Recuperar; no tick seguinte, Recuperar não tem regra para "a ir-se" (`TRANSITIONS`), a escolha descia para "ao alcance" e voltava a Atacar. Os modos trocavam em todos os ticks e o stick saltava de um lado para o outro durante cerca de 15 ticks depois de cada remate. Um teste prova agora que, com o disco a fugir na metade da IA, ela fica a Recuperar.
+- **Porquê "já passou o taco".** Na primeira tentativa desta correção, o disco contava como "a ir-se" assim que fugia depressa, estivesse onde estivesse. A oscilação acabou, mas os autogolos com o disco a deslizar subiram de 3 para 53 em 2400 jogadas (`tools/measure_own_goals.py`, com cada alteração desligada à vez). Seguida tick a tick, uma dessas jogadas mostrou porquê. O disco estava entre o taco e a baliza, a fugir para a frente. A IA passava a Recuperar e depois a Defender, e o taco punha-se na linha de guarda, à altura do disco: mesmo no caminho dele. O disco batia-lhe por trás e voltava para a baliza. Com a condição nova, um disco atrás do taco continua "ao alcance", e o Atacar trata dele como de qualquer outro: põe-se atrás dele sem lhe tocar, dando-lhe a volta se ele estiver no caminho, em vez de esperar por ele na linha. Os autogolos desse caso voltaram a descer (secção Números).
 
-### `_aim`: a saída de Moore
+### `_aim`: o comportamento de cada modo
 
 **Problema:** cada modo quer o taco num sítio diferente.
 
 ```python
     def _aim(self, state: HockeyState) -> tuple[float, float]:
-        """The Moore output (P5 p.14): each mode's own aim, worked out from the snapshot."""
+        """The spot the paddle goes to. The mode alone picks the behaviour that works it out, the
+        Moore output (P5 pp.14-15); the spot also depends on the snapshot, so it is a Mealy output."""
         match self._mode:
             case Mode.DEFEND:
                 return self._home[0], self._guard_y(state.puck)
@@ -304,7 +349,8 @@ class HockeyAI:
                 return self._home
 ```
 
-- Moore: a saída pertence ao estado. Defender aponta à linha de guarda, Atacar a um ponto junto ao disco, Recuperar a casa ([bases: match](../../../../bases.md#match-escolher-pelo-valor)).
+- O `match` escolhe pelo modo, e só pelo modo, que regra corre ([bases: match](../../../../bases.md#match-escolher-pelo-valor)): Defender guarda a linha, Atacar remata, Recuperar volta a casa. Essa escolha é a saída de **Moore**, saída = g(estado) (P5 pp.14–15).
+- O ponto que sai depende também do disco e dos tacos. Por isso o alvo é uma saída de **Mealy**, saída = g(estado, entrada). Chamar Moore ao alvo, como se fazia antes, era um erro: o alvo do Defender muda com o disco, sem o modo mudar.
 
 ### `_guard_y`: onde esperar na linha
 
@@ -330,47 +376,285 @@ class HockeyAI:
 
 ### `_strike_point`: o ataque
 
-**Problema:** para mandar o disco para a baliza adversária, o taco tem de lhe bater pelo lado certo.
+**Problema:** para mandar o disco para a baliza adversária, o taco tem de lhe bater pelo lado certo, e tem de chegar a esse lado sem tocar no disco pelo caminho.
 
 ```python
     def _strike_point(self, state: HockeyState) -> tuple[float, float]:
-        """Line up behind the puck, as seen from the rival's goal, then drive through it, so the hit
-        sends it towards that goal."""
-        puck, paddle = state.puck, state.paddles[self._seat]
-        dx, dy = puck.x - self._rival_goal[0], puck.y - self._rival_goal[1]
+        """Attack's aim: get behind the puck, as seen from the post it shoots at, without going
+        through it, then strike it from the touch spot, so the hit sends it at that post. Checked
+        in order: a puck deeper than the paddle's centre reaches can only be touched from in front,
+        which pushes it in, so the paddle leaves it alone; lined up behind the puck, it strikes;
+        with a clear way to the lined-up spot, it goes there; with the puck in the way, round it,
+        unless there is no room either way, and then it leaves the puck alone too. All of it around
+        where the puck will be in LEAD_SECONDS: a puck that slides on while the paddle goes round
+        it would otherwise walk into the paddle."""
+        paddle = state.paddles[self._seat]
+        puck_x, puck_y = _lead(state.puck)
+        if (puck_x - self._deepest_x) * self._toward_goal > 0:
+            return self._retreat(paddle.x, paddle.y, state.puck)
+        dx, dy = puck_x - self._rival_goal_x, puck_y - self._post(state)
         length = math.hypot(dx, dy)  # never 0: a puck in this half is far from the rival's goal
-        ux, uy = dx / length, dy / length  # from the rival's goal through the puck, towards this side
-        behind = (paddle.x - puck.x) * ux + (paddle.y - puck.y) * uy > 0
-        reach = -STRIKE_THROUGH if behind else GET_BEHIND
-        return puck.x + ux * reach, puck.y + uy * reach
+        ux, uy = dx / length, dy / length  # from the post through the puck, towards this side
+        px, py = paddle.x - puck_x, paddle.y - puck_y  # from the puck to the paddle
+        if px * ux + py * uy > math.hypot(px, py) * math.cos(STRIKE_CONE):
+            return _strike(paddle.x, paddle.y, puck_x + ux * TOUCH, puck_y + uy * TOUCH, ux, uy)
+        behind_x, behind_y = puck_x + ux * GET_BEHIND, puck_y + uy * GET_BEHIND
+        if _segment_distance(puck_x, puck_y, paddle.x, paddle.y, behind_x, behind_y) >= PATH_CLEARANCE:
+            return behind_x, behind_y
+        way_round = self._round_the_puck(puck_x, puck_y, paddle.x, paddle.y, math.atan2(uy, ux))
+        if way_round is None:  # no room either way
+            return self._retreat(paddle.x, paddle.y, state.puck)
+        return way_round
 ```
 
-- Imagina uma reta da baliza adversária até ao disco, e a continuar para o lado da IA. Para mandar o disco para a baliza, o taco tem de lhe bater vindo de trás, ao longo dessa reta, como no bilhar se alinha o taco atrás da bola.
-- `(ux, uy)` é a direção dessa reta, com comprimento 1. O produto escalar diz se o taco já está atrás do disco (do lado da IA).
-- **Já atrás:** o alvo é um ponto 40 para lá do disco, do lado da baliza adversária. O taco atravessa o disco a toda a velocidade e bate-lhe.
-- **Ainda à frente:** primeiro vai para um ponto atrás do disco. Se fosse direto, empurrava o disco para a sua própria baliza.
+- Imagina uma reta do poste escolhido até ao disco, e a continuar para o lado da IA. Para mandar o disco para esse poste, o taco tem de lhe bater vindo de trás, ao longo dessa reta, como no bilhar se alinha o taco atrás da bola. `(ux, uy)` é a direção dessa reta, com comprimento 1, e `(px, py)` vai do disco até ao taco.
+- **O disco conta-se onde vai estar**, daqui a 0,1 s (`_lead`), e não onde está. Um disco a deslizar anda enquanto o taco lhe dá a volta. Com as contas feitas para onde ele estava, o disco vinha ao encontro do taco e o toque podia sair pela frente. Por isso, abaixo, `puck_x` e `puck_y` são a posição prevista.
+- O método vê quatro casos, por ordem, e o primeiro que serve decide:
+  1. **Disco mais fundo do que o taco chega.** O centro do taco não passa de `_deepest_x`. Com o centro do disco para lá disso, o taco só lhe pode tocar pela frente, e esse toque empurra-o para dentro da própria baliza. O taco deixa o disco (`_retreat`): volta ao sítio ou, com o disco parado e o caminho a passar por ele, fica onde está. Um disco parado é servido de novo pelo jogo ao fim de 3 s (`simulation.md`).
+  2. **Já alinhado atrás do disco.** O produto escalar `px·ux + py·uy` mede quanto o taco está atrás do disco, ao longo da reta. A dividir pela distância do taco ao disco, dá o cosseno do ângulo entre os dois. Acima do cosseno de 20°, o taco está dentro do cone e remata: o `_strike` leva-o ao ponto de toque, a 42 do centro do disco na reta (`TOUCH`), e 40 para lá dele.
+  3. **Caminho livre.** O alvo é o ponto de alinhamento, atrás do disco, a 52 dele na reta. Antes, vê-se se a reta do taco até lá passa pelo disco (`_segment_distance`): se ficar sempre a 48 ou mais do centro do disco, o caminho está livre. O taco anda mesmo nessa reta, porque o `_stick` empurra os dois eixos na mesma proporção, desde que o alvo fique dentro da pista.
+     - **Limite conhecido:** com o disco parado junto a uma parede de lado, o ponto de alinhamento pode ficar fora da pista. O taco encosta à parede, não chega lá, e o disco fica parado até o jogo o servir de novo, ao fim de 3 s. Não é autogolo, mas num jogo a sério vê-se a IA parada ao lado do disco. Jogar o disco ao longo da parede é uma decisão de design que ficou por tomar.
+  4. **Disco no caminho.** O taco dá a volta ao disco (`_round_the_puck`), em vez de o atravessar. Se não houver espaço por nenhum dos lados, o `_round_the_puck` devolve `None` e o taco deixa o disco (`_retreat`), como no caso 1.
+- **Era aqui o autogolo (issue #12).** A versão anterior só tinha dois casos: atrás do disco, rematava; senão, ia direto para o ponto atrás dele. Com o taco à frente do disco, essa reta atravessava o disco e empurrava-o para a própria baliza. Um teste com o disco parado entre a linha de guarda e a baliza dava autogolo nos 6 casos (2 lados × 3 fundos).
+- **Porquê o cone, e não só "atrás".** A versão anterior rematava com o taco em qualquer ponto atrás do disco, mesmo muito de lado. Com o cone, o taco primeiro alinha-se, e a corrida até ao ponto de toque vai quase na direção do remate, com força. A direção do remate vem do ponto de toque (`_strike`).
+
+### `_round_the_puck`: dar a volta ao disco
+
+**Problema:** com o disco no caminho, o taco tem de chegar a trás dele sem lhe tocar, e junto a uma parede pode não caber de um dos lados.
+
+```python
+    def _round_the_puck(
+        self, puck_x: float, puck_y: float, paddle_x: float, paddle_y: float, behind_angle: float
+    ) -> tuple[float, float] | None:
+        """With the puck in the way, a spot on a circle round it, ORBIT_STEP ahead of the paddle
+        (not in the slides). The angles are seen from the puck. It goes the shorter way to the
+        lined-up side if the paddle fits along it, else the longer way; with no room either way,
+        None. A way once taken stays the one with room, so the paddle does not swap sides from one
+        tick to the next."""
+        paddle_angle = math.atan2(paddle_y - puck_y, paddle_x - puck_x)
+        shorter = (behind_angle - paddle_angle + math.pi) % math.tau - math.pi  # between -pi and pi
+        for turn in (shorter, shorter - math.copysign(math.tau, shorter)):
+            if self._has_room(puck_x, puck_y, paddle_angle, turn):
+                angle = paddle_angle + math.copysign(ORBIT_STEP, turn)
+                return puck_x + math.cos(angle) * ORBIT_RADIUS, puck_y + math.sin(angle) * ORBIT_RADIUS
+        return None
+```
+
+- Os ângulos medem-se a partir do disco: `paddle_angle` diz onde está o taco, `behind_angle` onde está o ponto de alinhamento. Vêm do `math.atan2`, que dá o ângulo de uma direção (x, y).
+- `shorter` é quanto falta rodar, do taco até ao ponto de alinhamento, pelo caminho mais curto. A conta com `% math.tau` (τ = 2π, uma volta inteira) põe-no entre −π e π, e o sinal diz o sentido.
+- O outro caminho chega ao mesmo sítio pelo outro lado do disco: `shorter - math.copysign(math.tau, shorter)` tira-lhe uma volta inteira no mesmo sentido. Por exemplo, +100° pelo caminho curto é −260° pelo longo.
+- O `for` experimenta os dois por ordem: o curto, se o taco couber ao longo dele (`_has_room`), senão o longo. Sem espaço por nenhum, devolve `None`, e o `_strike_point` deixa o disco (`_retreat`), como com um disco fundo demais. O tipo `tuple[float, float] | None` avisa quem chama que pode não haver ponto ([bases: Variáveis e type hints](../../../../bases.md#variáveis-e-type-hints)). Assim, o método só escolhe a volta, e a decisão de deixar o disco fica num sítio só.
+- `math.copysign(ORBIT_STEP, turn)` dá 60° com o sinal de `turn`. O alvo fica no círculo de raio 62 à volta do disco, 60° à frente do taco, nesse sentido. O taco anda para lá e, no tick seguinte, o alvo avança outra vez. O taco circula à volta do disco até o caminho para trás dele ficar livre; aí, o caso 3 do `_strike_point` leva-o ao ponto de alinhamento.
+- **Porque não troca de lado.** Sem paredes por perto, o caminho mais curto começa do lado onde o taco já está, e cada passo deixa-o desse lado. Com o curto tapado por uma parede, o taco vai pelo longo; à medida que anda, o curto fica ainda mais comprido e continua a passar pela parede, por isso a escolha não volta atrás. No primeiro ensaio, um desempate pelo centro da pista trocava o lado de tick para tick quando o taco estava quase alinhado à frente do disco.
+- **Era aqui o resto dos autogolos junto às paredes.** A primeira versão desta issue ia sempre pelo caminho mais curto, mesmo quando ele passava entre o disco e a parede, onde o taco não cabe. O taco ficava preso à parede, o alvo continuava a rodar, e o taco acabava por tocar no disco pela frente. A revisão independente encontrou dois casos assim; com os seus simétricos, são os quatro do teste `test_by_a_side_wall_it_goes_round_the_side_with_room`, que davam autogolo e agora não dão.
+- O raio da volta (62) é maior do que o do alinhamento (52) e do que o do caminho livre (48): o taco circula com folga.
+- **Porque não um estado novo, "Contornar".** A FSM decide o que fazer: defender, atacar ou voltar. Dar a volta ao disco é a maneira de fazer o ataque, por isso fica dentro do Atacar. Um estado novo pedia regras novas na tabela e margens para não entrar e sair dele a cada tick, na fronteira entre caminho tapado e livre. A FSM hierárquica da P5 p.36 serve para quando a máquina cresce; com três estados, continua a não fazer falta (`p05_fsm.md`).
+- Fora dos slides: a volta é geometria nossa, como o controlador proporcional.
+
+### `_has_room`: o taco cabe ao longo da volta?
+
+**Problema:** saber, antes de escolher o lado, se o taco consegue dar a volta por ali sem bater numa parede ou na linha do meio.
+
+```python
+    def _has_room(self, puck_x: float, puck_y: float, start: float, turn: float) -> bool:
+        """Whether the paddle fits along the circle round the puck, from the first spot it aims
+        at, ORBIT_STEP round from angle `start`, to `turn` radians round, checked every
+        ARC_SAMPLE. Up to that first spot the paddle cuts across, inside the circle and inside the
+        rectangle it keeps to, so the circle there does not count. The side walls and the centre
+        line stop the paddle. The back wall does not count: against it, the paddle is still
+        behind the puck, and a touch pushes a stopped puck away from the goal."""
+        ahead = max(abs(turn), ORBIT_STEP)  # to the lined-up side, or at least to the first spot
+        samples = math.ceil((ahead - ORBIT_STEP) / ARC_SAMPLE)
+        for sample in range(samples + 1):
+            along = ORBIT_STEP + (ahead - ORBIT_STEP) * sample / max(samples, 1)
+            angle = start + math.copysign(along, turn)
+            x, y = puck_x + math.cos(angle) * ORBIT_RADIUS, puck_y + math.sin(angle) * ORBIT_RADIUS
+            between_walls = PADDLE_REACH <= y <= ARENA_HEIGHT - PADDLE_REACH
+            if not between_walls or (x - self._front_x) * self._toward_goal < 0:
+                return False
+        return True
+```
+
+- Percorre o arco desde o primeiro ponto para onde o taco vai, 60° à frente dele (`ORBIT_STEP`), até ao lado do alinhamento, aos bocados iguais de 15° no máximo. `samples` é o número de bocados, e o `math.ceil` arredonda para cima para nenhum passar de 15°. Com o lado do alinhamento a menos de 60°, `ahead` fica nos 60° e só se verifica o primeiro ponto. O `max(samples, 1)` evita dividir por zero nesse caso. Em cada ponto, vê se o centro do taco lá cabe.
+- **Porque não se verifica o arco antes do primeiro ponto.** O taco não anda no círculo: vai em linha reta para o ponto 60° à frente, por dentro. O taco está sempre dentro do retângulo onde a simulação o deixa andar, e o primeiro ponto é verificado. Um retângulo é convexo: a reta entre dois pontos lá dentro fica lá dentro. Por isso, o pedaço do círculo antes do primeiro ponto não interessa. Na primeira versão desta verificação, contava. Com o taco entre o disco e a linha do meio, a posição normal depois de um remate, o círculo passava a linha do meio logo a seguir ao taco, dos dois lados. A IA achava que não havia espaço e ia para casa em linha reta, através do disco. A revisão independente encontrou o caso. Está nos testes `test_between_the_puck_and_the_centre_line_it_does_not_push_the_puck_back`, a jogada sem autogolo, e `test_between_the_puck_and_the_centre_line_it_goes_round`, que exige que a IA dê a volta em vez de ficar à espera. Só o segundo falha com o arco verificado desde o taco: com o `_retreat`, ficar parado também evita o autogolo.
+- **A linha do meio conta.** Só pesa com o disco perto de uma parede de lado e da linha do meio ao mesmo tempo: o caminho curto passa entre o disco e a parede, e o longo para lá da linha, onde o taco não chega. Sem esta verificação, a IA ia pelo longo, ficava presa na linha e empurrava o disco para a própria baliza. O teste `test_with_no_way_round_it_leaves_the_puck_alone` tem dois casos assim, encontrados por procura.
+- O taco cabe com o y entre 31 e 569 (as paredes de cima e de baixo, menos o `PADDLE_REACH`), o que `between_walls` guarda, e com o x do seu lado de `_front_x`. `a <= y <= b` é uma comparação encadeada do Python: vale se as duas valerem. `(x - self._front_x) * self._toward_goal < 0` usa o truque do sinal do resto do ficheiro: negativo quer dizer do outro lado da linha do meio.
+- **Porque a parede de trás não conta.** Encostado a ela, o taco continua atrás do disco, porque o caso 1 do `_strike_point` já deixou de fora os discos mais fundos do que o taco chega. Um toque aí empurra um disco parado para longe da baliza. Com o disco a deslizar ao longo da parede de trás, não é garantido: a revisão independente encontrou um caso em que o disco bate no taco encostado e entra. Se contasse, a volta ficava tapada para qualquer disco perto da parede de trás, e a IA nunca o tirava de lá.
+- Entre dois pontos verificados, o arco afasta-se da corda menos de 1 unidade (62 × (1 − cos 7,5°) ≈ 0,5). Uma parede só pode passar despercebida por menos do que isso.
+- **Alternativa: as contas exatas**, onde o círculo corta cada parede. Dá a resposta certa sem amostras, mas tem um caso por parede e por ponto de corte, e lê-se pior. Com 15°, o erro é de meia unidade, e o custo mede-se na secção Números.
+- No pior caso, o curto tem 9 pontos e o longo 21. Só corre nos ticks em que o disco está no caminho.
+
+### `_retreat`: deixar o disco sem lhe tocar
+
+**Problema:** quando o taco não pode jogar o disco (fundo demais, ou sem espaço para lhe dar a volta), o caminho para casa pode passar pelo disco e empurrá-lo para a baliza.
+
+```python
+    def _retreat(self, paddle_x: float, paddle_y: float, puck: PuckState) -> tuple[float, float]:
+        """Where the paddle goes when it cannot play the puck: back to its spot, unless the puck
+        has stopped and the straight way there passes it. Brushing past it would push it towards
+        the goal, so then the paddle stays where it is, and the match serves a stopped puck again
+        after DEAD_PUCK_SECONDS. A sliding puck could run into a paddle that stays: it goes home."""
+        home_x, home_y = self._home
+        stopped = math.hypot(puck.vx, puck.vy) < DEAD_PUCK_SPEED  # the match's own test
+        if stopped and _segment_distance(puck.x, puck.y, paddle_x, paddle_y, home_x, home_y) < PATH_CLEARANCE:
+            return paddle_x, paddle_y
+        return self._home
+```
+
+- `stopped` usa a regra do próprio jogo: um disco mais lento do que `DEAD_PUCK_SPEED` (5 por segundo) está parado. A velocidade é o comprimento do vetor (vx, vy), dado pelo `math.hypot`.
+- Com o disco parado, a mesma verificação do caso 3 do `_strike_point`: se a reta do taco até casa passar a menos de 48 do centro do disco, passa perto demais (tocam-se a 42, e os 6 de folga são a margem). Aí o taco fica onde está, e o alvo é a sua própria posição: o `_stick` dá (0, 0).
+- Um disco parado e sem ninguém que lhe toque é servido de novo ao fim de 3 s (`simulation.md`), por isso ficar parado não prende o jogo.
+- Com o disco a deslizar, o taco vai sempre para casa. Um taco parado ao lado de um disco que desliza pode estar no caminho dele, e o disco bate-lhe e entra na baliza. Para o jogo, quem tocou por último foi a IA: é um autogolo.
+- **Como se chegou aqui.** A primeira versão esperava sempre que o caminho para casa passasse perto do disco, a deslizar ou não. Com o disco a deslizar para a baliza, os autogolos subiram de 3 para 19 em 2400 jogadas. Seguidos tick a tick, 17 dos 19 eram um disco fundo demais a bater no taco que esperava. As quatro jogadas do teste `test_it_gets_out_of_the_way_of_a_puck_sliding_out_of_its_reach` saíram daí.
+- **As regras experimentadas**, medidas com a ferramenta nas sementes de afinação (0 a 19) e noutras que a afinação nunca viu (20 a 39), com o disco a deslizar. Esperar só se a reta para casa tocasse no disco: 14 e 13 autogolos. Só se a reta levasse o taco para mais perto do disco do que já está: 6 e 7. Só se o disco não viesse na direção do taco: 3 e 6. Só com o disco parado: 3 e 7. As duas últimas empatam. Ficou a do disco parado, que é uma conta só e usa a regra do jogo.
+- Era também o terceiro dos autogolos que sobravam na primeira medição: o disco passava a ser fundo demais a meio da volta, e o taco voltava para casa através dele. A revisão independente mostrou o mesmo caminho com o taco junto à linha do meio. Um teste (`test_with_the_puck_on_its_way_home_it_waits_where_it_is`) põe o disco parado e fundo, e o taco num sítio de onde a reta para casa lhe roça, e verifica que o caminho do taco já não passa por ele.
+- **Alternativa: afastar o taco do disco**, em vez de o deixar parado. Pedia escolher para onde, perto de paredes e da linha do meio, e o problema de não ter espaço voltava.
+
+### `_post`: para que lado rematar
+
+**Problema:** a versão anterior rematava para o meio da baliza, que é onde está o taco de quem defende. Contra um jogador parado no seu sítio, nunca marcava.
+
+```python
+    def _post(self, state: HockeyState) -> float:
+        """The height the attack shoots at: of the two by the posts, the one whose line from the
+        puck passes farther from the rival's paddle. Chosen once per attack, and again after a hit
+        or a bounce, like the look ahead: chosen on every tick, it flips while the two are about
+        even, and the paddle shakes in front of the puck instead of going round it."""
+        if self._post_y is None:
+            puck, rival = state.puck, state.paddles[1 - self._seat]
+            high, low = POST_AIMS
+            high_gap = _segment_distance(rival.x, rival.y, puck.x, puck.y, self._rival_goal_x, high)
+            low_gap = _segment_distance(rival.x, rival.y, puck.x, puck.y, self._rival_goal_x, low)
+            self._post_y = high if high_gap >= low_gap else low
+        return self._post_y
+```
+
+- Há duas alturas possíveis, uma junto a cada poste (`POST_AIMS`). Para cada uma, a linha de tiro é o segmento do disco até lá. Mede-se a que distância essa linha passa do centro do taco rival (`_segment_distance`) e fica a que passa mais longe: o lado mais livre da baliza. Com as duas iguais, fica a de cima.
+- O taco rival lê-se do mesmo `HockeyState` que o ecrã mostra: a IA sabe o que o jogador vê (ADR 0008).
+- **Uma vez por ataque.** Escolhe-se quando o ataque começa e outra vez depois de um choque ou de um power-up apanhado, tal como a previsão da defesa. Num primeiro ensaio, a escolha refazia-se em todos os ticks: com os dois lados quase iguais, trocava de tick para tick, o taco ficava encostado ao disco a tremer e acabava por o empurrar para dentro da própria baliza. Com o poste fixo por ataque e a volta sempre pelo lado onde o taco já está (`_round_the_puck`), deixou de acontecer.
 
 ### `_stick`: quanto empurrar
 
-**Problema:** transformar a distância ao alvo num stick entre −1 e 1, sem o taco passar do alvo nem tremer à volta dele.
+**Problema:** transformar a distância ao alvo num stick com cada eixo entre −1 e 1, sem o taco passar do alvo nem tremer à volta dele, e com o taco a andar em linha reta.
 
 ```python
-def _stick(distance: float) -> float:
-    """How far to push the stick to cover `distance` on one axis, a proportional controller (not
-    in the slides): all the way when far, less and less on the way in, so the paddle slows down
-    and stops on its spot instead of shaking around it."""
-    if abs(distance) < ARRIVED_DISTANCE:
-        return 0.0
-    return min(max(distance / EASE_DISTANCE, AXIS_MIN), AXIS_MAX)
+def _stick(dx: float, dy: float) -> tuple[float, float]:
+    """The stick that takes the paddle `dx`, `dy` further, a proportional controller (not in the
+    slides): all the way when far, less and less on the way in, so the paddle slows down and stops
+    on its spot instead of shaking around it. The two axes keep their ratio, so the paddle goes
+    in a straight line, the way the attack checks for the puck; an axis nearer than
+    ARRIVED_DISTANCE is let go."""
+    if abs(dx) < ARRIVED_DISTANCE:
+        dx = 0.0
+    if abs(dy) < ARRIVED_DISTANCE:
+        dy = 0.0
+    distance = math.hypot(dx, dy)
+    if distance == 0.0:
+        return 0.0, 0.0
+    push = min(distance / EASE_DISTANCE, AXIS_MAX) / distance
+    return dx * push, dy * push
 ```
 
-- Um **controlador proporcional** (fora dos slides): a força da correção é proporcional ao erro, aqui a distância ao alvo. Longe, o resultado passa de 1 e fica cortado em 1, o stick todo. Perto, é uma fração, e o taco trava.
+- Um **controlador proporcional** (fora dos slides): a força da correção é proporcional ao erro, aqui a distância ao alvo. A força é `distance / EASE_DISTANCE`, cortada em 1 (`AXIS_MAX`), o stick todo. Longe, é 1; a menos de 40, é uma fração, e o taco trava.
+- `push` é essa força a dividir pela distância. Multiplicar `dx` e `dy` pelo mesmo `push` dá um vetor com a direção do alvo e com o comprimento da força. Por exemplo, a 80 para a direita e 60 para baixo (distância 100), o stick é (0,8, 0,6).
+- **Porquê em linha reta (issue #12).** A versão anterior tratava cada eixo à parte: com os dois longe, os dois a 1, e o taco ia a 45° até um eixo chegar, e depois a direito pelo outro, num cotovelo. A simulação já não deixa uma diagonal ir mais depressa (`simulation.md`), por isso a velocidade máxima é a mesma nas duas versões. O que muda é o caminho: o ataque verifica um segmento reto do taco até ao ponto de alinhamento (`_segment_distance`), e o caminho em cotovelo não era esse segmento.
+- Um eixo a menos de 1 unidade do alvo larga-se, como antes: o taco para em cima do alvo. Com os dois largados, o stick é (0, 0).
 - A alternativa ingénua era o stick todo até chegar e depois zero. Com o taco a andar 6,7 unidades por tick, isso passava do alvo, voltava atrás e ficava a tremer.
-- O sinal da distância dá o sentido.
+
+### `_segment_distance`: quão perto passa um segmento de um ponto
+
+**Problema:** o ataque precisa de saber se o caminho do taco passa pelo disco, e a que distância uma linha de tiro passa do taco rival.
+
+```python
+def _segment_distance(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    """How near the segment from (ax, ay) to (bx, by) comes to the point (px, py) (not in the
+    slides): the point is projected on the segment's line, the projection is held between the two
+    ends, and the distance is taken to it."""
+    dx, dy = bx - ax, by - ay
+    squared_length = dx * dx + dy * dy
+    along = 0.0 if squared_length == 0.0 else ((px - ax) * dx + (py - ay) * dy) / squared_length
+    along = min(max(along, 0.0), 1.0)
+    return math.hypot(ax + along * dx - px, ay + along * dy - py)
+```
+
+- Um segmento é um bocado de reta, de A a B. Para saber quão perto passa de um ponto P, procura-se o ponto do segmento mais perto de P.
+- `along` diz onde cai a projeção de P na reta de A a B: 0 é A, 1 é B, 0,5 é o meio. É o produto escalar de AP com AB, a dividir pelo comprimento de AB ao quadrado. É a mesma projeção por produto escalar que o SAT usa para fazer a sombra de um polígono num eixo (P6 pp.13–15, `p06_fisica.md`).
+- O `min(max(...))` prende a projeção ao segmento: se cair antes de A, conta A; se cair depois de B, conta B.
+- Um segmento de comprimento 0 é só o ponto A, e a conta não divide por zero.
+- A distância final é a de P a esse ponto do segmento. A função recebe números soltos, e não pares, para não criar objetos em cada tick (regras de código do `CLAUDE.md`).
+- Fora dos slides: a fórmula é geometria corrente.
+
+### `_strike`: rematar a partir do ponto de toque
+
+**Problema:** o disco sai na direção da linha entre os centros, no sítio onde o taco lhe toca. Para ir para o poste, o taco tem de lhe tocar no ponto certo, venha de onde vier dentro do cone.
+
+```python
+def _strike(
+    paddle_x: float, paddle_y: float, touch_x: float, touch_y: float, ux: float, uy: float
+) -> tuple[float, float]:
+    """The strike's aim: STRIKE_THROUGH past the touch spot, on the straight line from the paddle
+    through it (not in the slides). Going that way, the paddle first meets the puck on the touch
+    spot, where the line between the two centres is the shot line, and a hit pushes the puck
+    along the line between the centres: it goes at the post from anywhere in the strike cone, for
+    a puck at rest and a paddle 4 or more clear of it. Closer, the paddle meets the puck before
+    the touch spot; a sliding puck keeps some of its own speed. Aimed through the puck's centre
+    instead, a paddle a little off the line would touch the puck on the wrong side. Already on the
+    touch spot, it drives on along the shot line (-ux, -uy)."""
+    run_x, run_y = touch_x - paddle_x, touch_y - paddle_y
+    run = math.hypot(run_x, run_y)
+    if run < ARRIVED_DISTANCE:
+        return touch_x - ux * STRIKE_THROUGH, touch_y - uy * STRIKE_THROUGH
+    return touch_x + run_x / run * STRIKE_THROUGH, touch_y + run_y / run * STRIKE_THROUGH
+```
+
+- **O ponto de toque** fica na reta do remate, atrás do disco, a 42 do centro dele (`TOUCH`, os dois raios). Quando o centro do taco está aí e os dois se tocam, a linha entre os centros é a própria reta do remate.
+- Num choque entre dois círculos, o empurrão vai ao longo da linha que une os centros (`p06_fisica.md`). Por isso, o que decide a direção do remate é o sítio onde o taco toca no disco, e não o sítio para onde o taco vai.
+- **O alvo** fica 40 para lá do ponto de toque, na reta que vem do taco. Como o `_stick` leva o taco em linha reta, o taco passa pelo ponto de toque. Vindo de dentro do cone, de trás do disco, é aí que lhe toca pela primeira vez. E 40 para lá ainda está fora da zona de travagem (`EASE_DISTANCE`), por isso o taco chega ao toque com a velocidade toda.
+- No tick seguinte, o taco está mais à frente na mesma reta, e o alvo calculado é o mesmo ponto: a reta mantém-se até ao toque.
+- Com o taco já em cima do ponto de toque (`run` abaixo de 1), a reta não tem direção, e o taco segue pela reta do remate, `(-ux, -uy)`.
+- **O erro da primeira versão desta issue.** O alvo era um ponto 40 para lá do centro do disco, na reta do remate. Um taco um pouco fora dessa reta ia direito a esse ponto e tocava no disco do lado errado. Do ponto de serviço, a IA escolhia o poste de baixo (y = 378) e o disco entrava junto ao de cima (y = 236). Marcava por acaso. Com o stick por eixo, o disco saía para cima com ângulo suficiente para passar o rival parado; com o stick em linha reta, saía para cima com menos ângulo e batia nele. Foi assim que o erro apareceu. O teste do poste livre (`test_hockey_ai.md`) verifica agora para onde empurra o primeiro toque, e falha nos quatro casos com o alvo antigo.
+
+### `_lead`: onde o disco vai estar
+
+**Problema:** um disco a deslizar anda enquanto o taco lhe dá a volta ou se põe atrás dele.
+
+```python
+def _lead(puck: PuckState) -> tuple[float, float]:
+    """Where the puck will be in LEAD_SECONDS at its speed now, kept inside the arena (not in the
+    slides). Friction and bounces are left out: they change little in that time."""
+    x = min(max(puck.x + puck.vx * LEAD_SECONDS, PUCK_RADIUS), ARENA_WIDTH - PUCK_RADIUS)
+    y = min(max(puck.y + puck.vy * LEAD_SECONDS, PUCK_RADIUS), ARENA_HEIGHT - PUCK_RADIUS)
+    return x, y
+```
+
+- Posição mais velocidade vezes tempo: o disco em linha reta, 0,1 s à frente. Um disco que a IA ataca vem para a baliza a menos de 150 por segundo (senão é um remate, e ela defende), e em 0,1 s anda uns 15 a 20. O atrito só o trava um pouco e um ressalto pode mudá-lo, mas em 0,1 s o erro é pequeno.
+- O `min(max(…))` prende o ponto previsto dentro da pista: junto a uma parede, a reta atravessava-a.
+- **Porque não a previsão da defesa** (`LookAhead`), que corre a física a sério? Custa milissegundos, e o ataque refaz as contas em todos os ticks. Para 0,1 s, a reta chega e não custa quase nada.
+- **Porquê 0,1 s.** Mediu-se com a ferramenta (secção Números): sem antecipação, 25 autogolos em 2400 jogadas com o disco a deslizar; com 0,05 s, 8; com 0,1 s, 3; com 0,15 s, 9, e ainda 3 nos casos com o disco parado. Com antecipação a mais, a volta faz-se à volta de um ponto que fica longe do disco verdadeiro, e o taco toca-lhe pelo caminho. Visto tick a tick num desses casos: o taco contornava o disco por trás e passava a 42 do disco verdadeiro, 25 unidades mais perto do que a volta previa.
 
 ## Números
 
-- **Contra um jogador ao acaso**, 8 partidas de 3 minutos (script à parte, não guardado): o disco bateu na parede atrás do jogador **193** vezes (com a IA antiga, que só guardava a baliza, eram 22) e atrás da IA **8** (eram 9). A IA nova ataca muito mais e defende igual. Estes números são do taco retangular. Com o taco redondo, mediu-se só IA contra IA, 60 s com o disco lançado ao início (script à parte, não guardado): 70 ticks com toque num taco, contra 77 com o retângulo. A IA continua a chegar ao disco.
+- **Autogolos e golos (issue #12)**, medidos com `python -m tools.measure_own_goals` (antes: `--rev 913b664`), a 2026-11-13, em jogadas de 3 s no jogo verdadeiro contra um jogador ao acaso, as mesmas para as duas versões: 20 sementes × 60 jogadas × 2 lados, 2400 jogadas por linha (`codigo/tools/measure_own_goals.md`). As sementes são as 0 a 19, as mesmas com que a IA foi afinada.
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Autogolos, com o disco parado entre a linha de guarda e a baliza | 374 | 0 |
+| Autogolos, com o disco parado em qualquer ponto da metade da IA | 85 | 0 |
+| Autogolos, com o disco já a deslizar para a baliza, de trás da linha de guarda | 409 | 3 |
+| Golos do ponto de serviço, contra um rival parado (um por lado) | 0 em 2 | 2 em 2 |
+| Partidas, 20 × 10 000 ticks de jogo: golos da IA | 156 | 156 |
+| Partidas: autogolos da IA | 1 | 0 |
+| Partidas: golos do jogador ao acaso | 0 | 0 |
+| Custo por tick, média de todos os modos | 10,6 µs | 10,1 µs |
+| Custo por tick a Atacar | 1,7 µs | 2,3 µs |
+
+- **Sementes que a afinação nunca viu** (20 a 39, `--first-seed 20`): autogolos de 373, 90 e 415 para 0, 0 e 7. Do serviço, 2 golos em 2 (antes 0). Nas partidas, 161 golos da IA (150 antes), 1 autogolo nas duas versões, e o jogador ao acaso passa de 1 golo para 0. Com o disco a deslizar, 7 contra os 3 das sementes de afinação: a afinação ajustou-se um pouco às suas sementes, mas a ordem de grandeza mantém-se.
+- **Como se chegou aqui.** A ferramenta mediu o código final com cada alteração desligada à vez, nas sementes 0 a 19 (disco parado atrás da linha de guarda, parado na metade, a deslizar): sem o remate do ponto de toque, 0, 10 e 5 autogolos; sem a condição "já passou o taco" nos eventos, 0, 0 e 53; sem a antecipação, 0, 0 e 25; com 0,05 s, 0, 0 e 8; com 0,15 s, 1, 2 e 9; com o taco à espera também ao lado de um disco a deslizar, 0, 0 e 19 (secção `_retreat`). A volta pelo lado com espaço não se mediu assim: os casos dela, com o taco entre o disco e uma parede, estão nos testes.
+- **Os que sobram**, vistos tick a tick: 3 nas sementes 0 a 19 e 7 nas 20 a 39. Em 7 dos 10, o disco começa já a deslizar e quase a tocar no taco, com os centros a 42,5 a 50,7 (tocam-se a 42), e a volta roça-o nos primeiros ticks. Em 2, o disco a deslizar passa a ficar fora do alcance, o taco vai para casa e o caminho dele cruza-se com o do disco: é o preço de só esperar com o disco parado. No último, o disco começa longe (187) e só é tocado ao fim de 36 ticks, com o taco a dar a volta encostado ao seu limite do fundo.
+- **Partidas inteiras:** contra quem se mexe, a IA marca o mesmo (156 golos nas duas versões) e o jogador ao acaso não lhe marca nenhum. O autogolo que havia em 200 000 ticks desapareceu, mas um só não chega para dizer que foi a correção; o erro só aparece com o disco parado ou lento atrás da IA, e as jogadas começam aí. Nas sementes 20 a 39 houve 1 autogolo em cada versão. O da versão nova é um disco a cerca de 720 por segundo, que ressalta na parede do fundo junto ao canto: a IA ataca-o antes de ele passar o taco, e o toque manda-o para a própria baliza.
+- **O que não se mediu:** a ferramenta só começa jogadas com o taco no seu sítio e o disco parado ou a deslizar até 140 por segundo para a baliza. Fora disso, a IA ainda marca autogolos, menos do que a versão antiga. A revisão independente encontrou-os com o disco rápido na vertical (o remate só se reconhece pela velocidade em x), com o disco a fugir depressa ainda atrás do taco, e com o disco a sair da faixa mais funda do que o taco alcança. O autogolo das partidas nas sementes 20 a 39 é do segundo tipo.
+- **Custo:** a Atacar, a IA passou de 1,7 para 2,3 µs por tick, por causa da volta que verifica o espaço (`_has_room`) e da antecipação. A média de todos os ticks ficou dentro do ruído: a versão de antes deu entre 10,4 e 11,1 µs em três corridas, e a de depois 10,1. O que pesa é a previsão da defesa. São microssegundos, num frame de 16 600. Cada versão mede-se nos 7200 primeiros estados da sua primeira partida, o melhor de 5 corridas.
+- **Na primeira versão da FSM (ADR 0019), antes da issue #12**, contra um jogador ao acaso, 8 partidas de 3 minutos (script à parte, não guardado): o disco bateu na parede atrás do jogador **193** vezes (com a IA antiga, que só guardava a baliza, eram 22) e atrás da IA **8** (eram 9). A IA nova ataca muito mais e defende igual. Estes números são do taco retangular. Com o taco redondo, mediu-se só IA contra IA, 60 s com o disco lançado ao início (script à parte, não guardado): 70 ticks com toque num taco, contra 77 com o retângulo. A IA continua a chegar ao disco.
 - **A previsão** custa 3,7 ms para um remate (~38 passos) e 4,8 ms no pior caso (90 passos), o melhor de 5 × 200 chamadas. Corre uma vez por remate, por isso é um pico ocasional, dentro dos 16,6 ms de um frame.
 - **Sem previsão**, a IA nova custa ~5 a 9 µs por tick a mais do que a antiga, medido lado a lado com o `measure_tick`.
 - **O controlador proporcional**, num teste com o taco e a física verdadeiros, a 200 unidades do alvo: 25 ticks com o stick todo, 20 a travar e o largar no tick 46 (0,77 s), a 0,87 unidades do alvo e sem passar dele.
@@ -382,29 +666,39 @@ def _stick(distance: float) -> float:
 | Estado, evento, transição | P5 pp.2–3 | `Mode`, `Cue`, `TRANSITIONS` |
 | Modelo formal: Q, Σ, δ, q₀ | P5 p.7 | `Mode`, `Cue`, `next_mode`, `DEFEND` |
 | Tabela completa, laços no mesmo estado | P5 p.8 | (DEFEND, remate) → DEFEND |
-| Moore e Mealy | P5 pp.14–15 | o alvo de cada modo (Moore); o comando, do modo e da posição do taco (Mealy) |
+| Moore e Mealy | P5 pp.14–15 | o comportamento de cada modo (Moore); o alvo e o comando, que dependem também do disco e dos tacos (Mealy) |
 | Dicionário de transições | P5 p.17 | `TRANSITIONS` e `.get` |
 | Um tick: o evento escolhe, o estado atualiza | P5 p.23 | `poll` |
 | Prioridade dos eventos, uma decisão por tick | P5 p.26 | `_cues`, `next_mode` |
-| NPC adversário que reage ao jogador | P10 pp.4–5 | `HockeyAI` |
+| NPC adversário que reage ao jogador | P10 pp.4–5 | `HockeyAI`; `_post` remata para o lado que o taco do jogador deixa livre |
+| Projeção por produto escalar, como no SAT | P6 pp.13–15 | `_segment_distance` |
+| Choque de círculos: o empurrão vai na linha entre os centros | `p06_fisica.md` | `_strike` remata a partir do ponto de toque |
 | Command: a IA dá os mesmos comandos que o teclado | P4 pp.3–4 | `poll` devolve `Move` |
 
-Fora dos slides: o controlador proporcional, a previsão correndo a física (o `design.md` pede-a, os slides não a descrevem), os geradores (`yield`).
+Fora dos slides: o controlador proporcional, em linha reta; a previsão correndo a física (o `design.md` pede-a, os slides não a descrevem); a antecipação curta em linha reta; os geradores (`yield`); a volta ao disco e a verificação do espaço ao longo dela; a distância de um ponto a um segmento; e a memória fora dos estados (o poste, a previsão, o último stick), que já sai do modelo de FSM dos slides.
 
 ## O que dizer na defesa
 
 - "A IA do hóquei é uma FSM (P5) com três estados, Defender, Atacar e Recuperar, e a função de transição é uma tabela (estado, evento) → próximo estado, como o dicionário da P5 p.17. Os eventos leem-se do estado do jogo por prioridade, uma decisão por tick."
-- "Moore e Mealy (P5 p.14): o alvo do taco pertence ao estado, é Moore; o comando que a IA manda depende do estado e de onde o taco está, é Mealy."
-- "Para defender, a IA prevê onde o disco vai cruzar a sua linha correndo a física do próprio jogo para a frente, com ressaltos e atrito, uma vez por remate. Contra um jogador ao acaso, o disco bate atrás do jogador 193 vezes contra 8 atrás da IA."
+- "Moore e Mealy (P5 pp.14–15): o comportamento de cada modo depende só do estado, é Moore. O alvo e o comando dependem também do disco e dos tacos, são Mealy."
+- "A atacar, a IA remata para o poste cuja linha de tiro passa mais longe do taco do jogador, e dá a volta ao disco quando ele está no caminho, pelo lado onde o taco cabe. Remata a partir do ponto de toque, porque o disco sai na linha entre os centros. Antes ia direta para trás do disco, através dele, e marcava autogolos: 374 em 2400 jogadas com o disco parado atrás da linha de guarda. Agora são 0, medidos com uma ferramenta guardada no repositório."
+- "Para defender, a IA prevê onde o disco vai cruzar a sua linha correndo a física do próprio jogo para a frente, com ressaltos e atrito, uma vez por remate. Em 200 000 ticks contra um jogador ao acaso, a IA marca 156 golos e o jogador nenhum."
 
 ## Perguntas que o docente pode fazer
 
-1. **Quais são os estados e os eventos da FSM?** Estados: Defender, Atacar, Recuperar. Eventos: remate à baliza, disco a ir-se embora, disco na minha metade, em casa.
+1. **Quais são os estados e os eventos da FSM?** Estados: Defender, Atacar, Recuperar. Eventos: remate à baliza, disco a ir-se embora, disco ao alcance, em casa.
 2. **E se acontecerem dois eventos ao mesmo tempo?** Há uma prioridade (P5 p.26): o remate ganha a tudo. Usa-se o primeiro evento, por prioridade, que tem regra no estado atual.
-3. **Porquê o laço (Defender, remate) → Defender?** Para o remate ganhar ao "disco na minha metade". Sem ele, a escolha descia para o evento seguinte e a IA atacava com um remate a chegar. A P5 p.8 diz que uma tabela completa tem laços destes.
-4. **Onde está Moore e onde está Mealy?** Moore: o alvo de cada modo, que só depende do modo (e do que esse modo lê do jogo). Mealy: o comando, que depende do modo e da entrada (a posição do taco) e só sai quando muda.
+3. **Porquê o laço (Defender, remate) → Defender?** Para o remate ganhar ao "disco ao alcance". Sem ele, a escolha descia para o evento seguinte e a IA atacava com um remate a chegar. A P5 p.8 diz que uma tabela completa tem laços destes.
+4. **Onde está Moore e onde está Mealy?** Moore: o comportamento que cada modo escolhe (guardar a linha, rematar, voltar a casa), que só depende do modo. Mealy: o alvo, que depende também do disco e dos tacos, e o comando, que depende do alvo e da posição do taco e só sai quando muda.
 5. **Como prevê o disco?** Corre a física do jogo num mundo à parte, com o disco sozinho na mesma pista, até ele cruzar a linha de guarda. Os ressaltos nas barras e no L e o atrito entram sem contas à parte.
 6. **Isso não é caro?** 3,7 a 4,8 ms por previsão, mas só uma por remate, porque entre choques o caminho não muda. Tivemos um erro que a repetia em todos os ticks, apanhado pela medição e agora coberto por um teste.
-7. **A IA faz batota?** Só lê o `HockeyState`, o mesmo que o ecrã mostra. Mas lê números exatos e prevê na perfeição; um nível mais fácil teria tempo de reação e erro na previsão.
+7. **A IA faz batota?** Só lê o `HockeyState`, o mesmo que o ecrã mostra. Mas lê números exatos e prevê na perfeição. Para a tornar mais humana, dava-se-lhe tempo de reação e erro na previsão; no hóquei não há níveis de dificuldade, porque a dificuldade, como matéria, está na petanca (ADR 0025).
 8. **Porque é que a IA não roda o taco?** Porque o taco é redondo, e rodar um círculo não muda nada: o hóquei nem lê o `turn` (`simulation.md`). A IA só manda `Move`, como antes.
-9. **E o "sprite pelo estado" e o "som na transição" do `design.md`?** Esperam pela arte e pelo som, no M4. A distinção Moore/Mealy já está no código, no alvo e no comando (ADR 0019).
+9. **E o "sprite pelo estado" e o "som na transição" do `design.md`?** Esperam pela arte e pelo som, no M4. A distinção Moore/Mealy já está no código: no comportamento de cada modo e no alvo e no comando (ADR 0019).
+10. **A IA marcava autogolos. Porquê, e como o provaram?** Para se pôr atrás do disco, ia em linha reta para o ponto de alinhamento, mesmo com o disco pelo meio, e empurrava-o para a própria baliza. Primeiro escreveu-se um teste que falhava: o disco parado entre a linha de guarda e a baliza deu autogolo nos 6 casos, e 60 jogadas por lado contra um jogador ao acaso deram 6 e 7. Depois, a correção: se a reta passa pelo disco, o taco dá-lhe a volta. Os testes passam, e a ferramenta `tools/measure_own_goals.py` mede 374 autogolos antes e 0 depois, em 2400 jogadas com o disco parado atrás da linha de guarda.
+11. **Porque não um estado novo para dar a volta?** Porque a FSM decide o que fazer e a volta é a maneira de atacar. Um estado novo pedia regras novas e margens para não entrar e sair dele a cada tick. A tabela continua com três estados.
+12. **Porque se escolhe o poste uma vez por ataque?** Escolhido em todos os ticks, trocava quando os dois lados estavam quase iguais, e o taco ficava a tremer encostado ao disco. É a mesma ideia da previsão, que se faz uma vez por remate.
+13. **E um disco mesmo junto à própria baliza?** Se o centro do disco estiver mais fundo do que o centro do taco chega, qualquer toque vem da frente e empurra-o para dentro. A IA não lhe toca e volta ao sítio. Com o disco parado e o caminho de volta a passar por ele, espera onde está, e o jogo serve o disco ao fim de 3 s. Com o disco a deslizar vai sempre para casa, porque um taco parado podia estar no caminho dele (`_retreat`).
+14. **Porque é que o taco aponta ao ponto de toque, e não ao disco?** Porque, num choque de círculos, o disco sai na linha entre os centros. O que decide a direção é o sítio onde se tocam. Apontado através do centro do disco, um taco um pouco fora da reta tocava-lhe do lado errado: na primeira versão, do ponto de serviço, a IA escolhia o poste de baixo e o disco entrava junto ao de cima.
+15. **Como é que a IA dá a volta junto a uma parede?** Antes de escolher o lado, verifica de 15 em 15° se o taco cabe ao longo da volta, entre as paredes de lado e a linha do meio. Vai pelo caminho curto se couber, senão pelo longo. A parede de trás não conta: encostado a ela, o taco continua atrás do disco.
+16. **Porque é que a IA trocava de modo em todos os ticks depois de um remate?** Porque "disco a ir-se" e "disco na minha metade" valiam ao mesmo tempo, e Atacar e Recuperar tinham regra cada um para um deles. Agora os dois eventos excluem-se. Um disco a fugir só "se vai" depois de passar o taco; antes disso, a IA continua a Atacar e não espera por ele no caminho.

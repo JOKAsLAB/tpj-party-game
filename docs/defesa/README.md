@@ -49,7 +49,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `screens` → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes e `tools/measure_tick`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `screens` → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick` e `tools/measure_own_goals`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -70,7 +70,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Contratos: `codigo/party/core/commands.md`, `controller.md`, `state.md`, `loop.md`, `minigame.md`
 - [ ] Resto do motor: `keyboard.md`, `interpolation.md`, `app.md`, `__main__.md`
 - [ ] Hóquei e física: `codigo/party/minigames/hockey/*.md`, `codigo/party/physics/*.md`
-- [ ] Testes e medição: `codigo/tests/*.md`, `codigo/tools/measure_tick.md`
+- [ ] Testes e medição: `codigo/tests/*.md`, `codigo/tools/measure_tick.md`, `codigo/tools/measure_own_goals.md`
 - [ ] Por aula: `p04_padroes.md`, `p08_rede.md`; e o README do protótipo de rede
 
 ## Mapa do código
@@ -88,7 +88,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário; o marcador e o resultado | Double Buffer (P4), protocolo binário (P8) |
-| `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física | Command (P4), FSM, Moore e Mealy (P5), NPC (P10) |
+| `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física e, a atacar, dá a volta ao disco pelo lado onde cabe e remata do ponto de toque para o poste livre | Command (P4), FSM, Moore e Mealy (P5), NPC (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado, menos no tick do serviço, que é um salto; o L, que não se mexe; as bocas das balizas e o «GOLO» da pausa; liga o modo de debug | Double Buffer (P4) |
 | `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco | hull, decomposição, SAT (P6) |
 | `party/minigames/hockey/data.py` | o que os ficheiros JSON do hóquei partilham: campos obrigatórios e cores | — |
@@ -104,6 +104,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
 | `party/screens.py` | um objeto por ecrã: os menus, o jogo (que guarda a partida), a pausa e o fim | State (P4); objetos de estado, ciclo de vida (P5) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
+| `tools/measure_own_goals.py` | autogolos, golos e custo da IA do hóquei contra um jogador ao acaso, antes e depois de uma mudança | NPC (P10): medir o comportamento |
 
 ## P2 História e hardware: `p02_hardware.md`
 
@@ -136,7 +137,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [X] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, jogo, pausa, fim, revanche), com δ numa tabela (estado, evento) → estado e um objeto por ecrã
 - [ ] NDFA: códigos de teclas no menu, com um conjunto de estados ativos
-- [X] Moore e Mealy: IA do hóquei, em que o alvo depende só do estado e o comando do estado e da posição do taco
+- [X] Moore e Mealy: IA do hóquei, em que o comportamento depende só do estado, e o alvo e o comando também do disco e dos tacos
 - [X] FSM de um NPC: IA do hóquei com Defender, Atacar e Recuperar
 
 ## P6 e ficha, física e colisões: `p06_fisica.md`
