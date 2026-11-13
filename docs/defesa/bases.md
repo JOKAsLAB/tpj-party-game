@@ -441,5 +441,5 @@ Regra do projeto: só se otimiza com números de antes e de depois. As duas ferr
 
 ## Linha de comandos e variáveis de ambiente
 
-- `argparse` lê as opções escritas a seguir ao comando: em `python -m party --smoke 3`, o `--smoke 3` chega ao programa como o número 3.
+- `argparse` lê as opções escritas a seguir ao comando: em `python -m party --smoke 5`, o `--smoke 5` chega ao programa como o número 5.
 - `os.environ` são as **variáveis de ambiente**, definições que o sistema passa ao programa. `SDL_VIDEODRIVER=dummy` diz ao pygame (que usa a biblioteca SDL) para não abrir uma janela de verdade. É assim que o smoke test corre sem ecrã.

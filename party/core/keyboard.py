@@ -9,9 +9,9 @@ import pygame
 from party.core.commands import Aim, Charge, Command, Move, Neutral, Release
 from party.core.state import State
 
-QUIT_KEY: int = pygame.K_ESCAPE  # kept by the game itself (app.py leaves on it), never an action's
-DEBUG_KEY: int = pygame.K_F3  # kept by the game too: app.py switches the debug drawing with it
-RESERVED_KEYS: tuple[int, ...] = (QUIT_KEY, DEBUG_KEY)
+BACK_KEY: int = pygame.K_ESCAPE  # kept by the screens: it goes back, and in a match it pauses; never an action's
+DEBUG_KEY: int = pygame.K_F3  # kept by the game: app.py switches the debug drawing with it, on any screen
+RESERVED_KEYS: tuple[int, ...] = (BACK_KEY, DEBUG_KEY)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,13 +78,22 @@ class KeyboardController:
             self._queue.append(Release)
 
     def let_go(self) -> None:
-        """Forget every key and queue a Neutral, on pause or focus loss: the releases that happen
-        away from the window may never arrive (ADR 0009). Whatever was queued is dropped, since the
-        Neutral would undo it in the same tick."""
+        """Forget every key and queue a Neutral, whenever play stops: at the pause, which a focus
+        loss also opens, and at the end of a match. The releases that happen while play is stopped
+        never reach the keyboard, whether in another window (ADR 0009) or on a menu. Whatever was
+        queued is dropped, since the Neutral would undo it in the same tick."""
         self._held.clear()
         self._queue.clear()
         self._queue.append(Neutral)
         self._move_x = self._move_y = self._turn = 0
+
+    def hold_pressed(self, is_down: Callable[[int], bool]) -> None:
+        """Count as held the movement and turning keys that `is_down` says are down, as play
+        starts or comes back from the pause (ADR 0024): whoever holds a direction then expects to
+        move at once. The charge key stays out, so coming back never starts a charge; its release
+        then does nothing, as for any key not seen going down."""
+        charge = self._bindings.charge
+        self._held.update(key for key in self._keys if key != charge and is_down(key))
 
     def poll(self, tick: int, state: State[Any]) -> list[Command]:
         """The queued commands for `tick`, oldest first, then Move and Aim if the held keys changed
