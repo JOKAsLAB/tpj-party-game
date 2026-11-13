@@ -46,7 +46,7 @@ class Controller[S: State[Any]](Protocol):
   - Nunca falta: o minijogo faz o estado do tick 0 antes do primeiro `poll`.
   - O teclado ignora-o: só lhe interessam as teclas.
   - A IA decide a partir dele. Por isso não sabe nada que não esteja no ecrã: não vê, por exemplo, a intenção do outro jogador.
-  - Na rede (M2), o controlador do outro jogador devolve os comandos que chegaram pelo UDP.
+  - Na rede (M2), o controlador do outro jogador devolve os comandos que chegaram pelo UDP, cada um uma só vez, mesmo que chegue repetido (ADR 0026).
 - **O `...`** é o corpo vazio: um `Protocol` só descreve o método, não o faz.
 - **`[S: State[Any]]` torna o contrato genérico** ([bases: Genéricos](../../../bases.md#genéricos)). Em palavras simples: cada controlador diz de que minijogo é o estado que lê. A IA do hóquei é um `Controller[HockeyState]` e lê `state.puck` com o tipo certo, sem conversões. O teclado não lê o estado, por isso serve qualquer minijogo. É a sintaxe do Python 3.12 (PEP 695), fora dos slides; a decisão está no ADR 0009.
 - **Porque `Protocol` e não uma classe abstrata, como o `Command`?** A classe abstrata serve para partilhar código com as filhas: o `Command` dá a todas o mesmo `pack`. O controlador não tem nada para partilhar, só a forma. Com o `Protocol`, a IA não precisa de herdar de uma classe do motor, e um teste pode usar um controlador falso de três linhas.
