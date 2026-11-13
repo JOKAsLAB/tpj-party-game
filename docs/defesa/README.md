@@ -106,7 +106,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [ ] Subclass Sandbox: `Minigame`
 - [ ] Component: entidades feitas de componentes
 - [ ] Observer: golo e fim de ronda
-- [ ] Event Queue: mensagens da rede num `queue.Queue` (em parte: a fila do teclado está explicada; falta a da rede)
+- [ ] Event Queue: mensagens da rede num `queue.Queue` (em parte: a fila do teclado e a caixa de entrada dos comandos da rede estão explicadas; falta a thread de rede)
 - [ ] Service Locator: áudio e rede, com `NullAudio` nos testes
 - [ ] Singleton: não se usa, e o ficheiro explica porquê
 - [ ] Type Object: obstáculos e power-ups do hóquei em JSON
@@ -143,6 +143,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [ ] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs
 - [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca
 - [ ] UDP: estado dos três minijogos
+- [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o socket entra com a #19
 - [X] Protocolo binário com `struct`: comandos e estado do hóquei, com os tamanhos medidos
 - [ ] MTU e envio de diferenças: a grelha da Pinta
 

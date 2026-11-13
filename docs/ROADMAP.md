@@ -57,7 +57,7 @@ M2:
 - [ ] Salas anunciadas por multicast, com o minijogo escolhido (P8)
 - [ ] Lobby e revanche em TCP; a revanche espera pelo sim dos dois (P8)
 - [ ] Estado em UDP, com mensagens binárias em `struct` (P8)
-- [ ] Controlador da rede: os comandos do outro PC chegam ao anfitrião como os do teclado (P4, P8)
+- [~] Controlador da rede: os comandos do outro PC chegam ao anfitrião como os do teclado (P4, P8) (`feat/network-commands`: a parte sem socket)
 
 M3:
 
