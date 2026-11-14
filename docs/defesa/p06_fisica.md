@@ -154,7 +154,7 @@ O teste círculo-polígono trabalha "do ponto de vista do polígono": roda o cen
 - **Um módulo só para a narrow phase** (ADR 0013). O mundo não sabe de formas; o `collide` não sabe de impulsos. O GJK da petanca entra no mesmo módulo.
 - **No referencial do polígono**, e não com os cantos rodados para o mundo, que criava uma lista de cantos por par e por tick.
 - **Sem broad phase.** Com 7 corpos no hóquei são 15 pares por tick; a broad phase faz falta na Pinta (frente A).
-- **Paredes como corpos**, e não uma regra que prende o disco à arena: o mesmo impulso serve para paredes e tacos, e as balizas serão aberturas entre retângulos.
+- **Paredes como corpos**, e não uma regra que prende o disco à arena: o mesmo impulso serve para paredes e tacos, e as balizas são aberturas entre retângulos (ADR 0022).
 
 ### Números
 
@@ -381,6 +381,7 @@ O círculo rápido anda só até ao seu time of impact:
 - **Nem passos mais pequenos para o mundo todo**, que multiplicavam o custo de tudo para resolver um problema de poucos corpos.
 - **O resto do passo perde-se** para o círculo que bate. O Box2D divide o passo em pedaços; aqui, perder no máximo 1/60 s não se nota.
 - **O L procura-se parte a parte**, porque a regra de paragem ("se a distância deixa de descer, não se tocam") só vale para formas convexas.
+- **O golo fica na deteção discreta.** A regra do golo olha para a posição do disco no fim do passo (`goal_holding_puck`, em [`simulation.md`](codigo/party/minigames/hockey/simulation.md)), sem time of impact. Não há tunneling possível: para lá da linha não há nada fino para atravessar, e as únicas faces, os lados de dentro dos postes, correm ao longo de x e não mandam o disco para trás. Um disco que passou a linha num passo continua do lado de fora no fim dele.
 - **Uma limitação que desapareceu:** quando os tacos eram retângulos, a rotação mudava o ângulo sem velocidade, e a física não a via. Um taco a rodar contra o disco encostado à parede entalava-o, e o disco podia sair até 2,5 da pista durante um tick. Os tacos redondos não rodam, por isso isto já não acontece.
 
 ### Números
@@ -404,3 +405,4 @@ O círculo rápido anda só até ao seu time of impact:
 3. **Como encontram essa raiz?** Por avanço conservador: salta-se no tempo a distância a dividir pela velocidade relativa, mede-se de novo, e repete-se. Nunca passa o choque, porque a distância não encolhe mais depressa do que a velocidade.
 4. **Porque só os círculos?** São as peças rápidas (o disco e as bolas). Os tacos, também círculos, andam num passo menos do que meio raio e ficam na fase discreta.
 5. **Como provam que funciona?** Um teste atira uma bola a 100 por passo contra uma parede de 0,5. Antes da tarefa, o teste falhava: a bola atravessava. Agora ressalta.
+6. **E o golo, precisa de deteção contínua?** Não. É uma deteção discreta: no fim de cada passo, vê-se se o disco inteiro passou a linha. Atrás da linha não há nada que o disco possa atravessar ou que o mande para trás, por isso um golo nunca escapa entre dois passos.

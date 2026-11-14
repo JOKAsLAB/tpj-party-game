@@ -173,8 +173,12 @@ Em dois níveis:
 
 ```python
     def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
-        """One tick of hockey: the paddles follow their intents, the physics moves everything, the
-        paddles go back inside their halves, and the power-up appears or is taken."""
+        """One tick of hockey. While the puck is in play: the paddles follow their intents, the
+        physics moves everything, the paddles go back inside their halves, a puck wholly in a goal
+        scores, the power-up appears or is taken, and a puck that has stopped is served again.
+        After a goal the world stands still for GOAL_PAUSE, with the puck in the goal and the
+        intents ignored, and then the seat that conceded serves."""
+        ...
         for paddle, intent in zip(self._paddles, intents):
             paddle.update(intent, dt)
         ...
@@ -476,19 +480,31 @@ O sandbox do hóquei:
 
 ```python
     def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
-        """One tick of hockey: the paddles follow their intents, the physics moves everything, the
-        paddles go back inside their halves, and the power-up appears or is taken."""
+        """One tick of hockey. While the puck is in play: the paddles follow their intents, the
+        physics moves everything, the paddles go back inside their halves, a puck wholly in a goal
+        scores, the power-up appears or is taken, and a puck that has stopped is served again.
+        After a goal the world stands still for GOAL_PAUSE, with the puck in the goal and the
+        intents ignored, and then the seat that conceded serves."""
+        if self._serve_wait > 0:
+            self._serve_wait -= 1
+            if self._serve_wait == 0:
+                self._serve(self._server)
+            return
         for paddle, intent in zip(self._paddles, intents):
             paddle.update(intent, dt)
         self._emit(self._puck_hits(self._step_physics(dt)))
         for paddle in self._paddles:
             paddle.confine()
+        if self._score_goal(dt):
+            return
         self._emit(self._update_powerup(dt))
+        self._serve_stopped_puck(dt)
 ```
 
 - O hóquei não toca no mundo da física (o `PhysicsWorld`): pede um passo com `_step_physics` e recebe os choques desse passo.
-- Também não escreve no estado: levanta os eventos com `_emit`, e a base junta-os aos do tick.
-- O resto é só do hóquei: os tacos, o disco e os power-ups. Os corpos são seus, e muda-lhes a velocidade e a posição pela API dos corpos (ADR 0008).
+- Também não escreve no estado: levanta os eventos com `_emit`, e a base junta-os aos do tick. O marcador muda pelo `_award_point`, que o `_score_goal` chama quando o disco entra numa baliza.
+- O resto é só do hóquei: os tacos, o disco, os power-ups, a pausa depois do golo e o serviço. Os corpos são seus, e muda-lhes a velocidade e a posição pela API dos corpos (ADR 0008).
+- A pausa e o serviço ficaram no hóquei e não na base, porque só ele os usa. Sobem para a base quando a petanca precisar de uma pausa entre rondas, que é o segundo uso (ADR 0022).
 
 O `update` da base, que o loop chama, só corre o `_play` enquanto ninguém ganhou (excerto no Update Method, acima). Quando um lugar chega a `points_to_win` pontos, o `_award_point` muda o resultado, os pontos seguintes deixam de contar, e a partir do tick seguinte o `_play` deixa de correr. O `update` e as operações são `@final`: um minijogo usa-os, mas o Pyright recusa que os redefina.
 
@@ -497,7 +513,7 @@ O `update` da base, que o loop chama, só corre o `_play` enquanto ninguém ganh
 - **Só a base guarda o mundo da física, os eventos e o marcador.** Se a forma de tratar um deles mudar, muda um método da base, e não os três minijogos.
 - **A regra do fim da partida está num só sítio:** é o `update` da base que decide se o `_play` corre. Com composição, cada minijogo teria de a verificar.
 - **Herança numa só camada** (`Minigame` → minijogo), longe das cadeias de herança de que a P9 p.8 fala.
-- **Uma operação só entra na base quando um minijogo a usa** (fora dos slides). O risco deste padrão é a base crescer, porque junta as operações de todas as subclasses. Hoje são quatro. O `_award_point` entrou um PR antes do primeiro uso, as balizas do hóquei, porque é contrato.
+- **Uma operação só entra na base quando um minijogo a usa** (fora dos slides). O risco deste padrão é a base crescer, porque junta as operações de todas as subclasses. Hoje são quatro. O `_award_point` entrou um PR antes do primeiro uso, porque é contrato; o primeiro uso são as balizas do hóquei (`_score_goal`).
 - **Diferença para o slide: a base não desenha nem toca sons.** O minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas desenha e toca o mesmo. O desenho lê o estado, e o som vai reagir aos eventos (Observer, semana do M2).
 - **O marcador e o resultado ficam na base e vão no estado** (`party/core/state.py`, ver [`codigo/party/core/state.md`](codigo/party/core/state.md)): os três minijogos têm marcador, e o outro PC fica a saber pelo estado que a partida acabou. Hoje a base só acaba a partida por pontos, como o hóquei e a petanca. A Pinta acaba aos 60 s, por área, e vai precisar de mais uma operação, no M3 (ADR 0021).
 - **Ficaram de fora** (ADR 0021): a composição, com um objeto de partida dentro de cada minijogo e sem base, que deixava o Subclass Sandbox sem casa no projeto; e o taco e o disco já feitos de componentes, que mexia muito no hóquei a quatro dias do M1, para dois tipos de entidade. Os componentes ficam para o jogador da Pinta (P4 pp.32–33).

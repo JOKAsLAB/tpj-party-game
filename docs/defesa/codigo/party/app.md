@@ -42,12 +42,14 @@ def run(max_seconds: float | None = None) -> int:
         keyboard = KeyboardController()
         loop = hockey_against_ai(keyboard)
         renderer = HockeyRenderer()
+        hud = Hud()
         max_ns = None if max_seconds is None else int(max_seconds * NANOSECONDS_PER_SECOND)
         started = last = time.perf_counter_ns()
         running = True
 ```
 
 - O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre.
+- O desenho é feito por dois objetos: o `HockeyRenderer`, que desenha o hóquei, e o `Hud`, que põe por cima o marcador e, no fim, quem ganhou (`hud.md`). O HUD é do `core` e serve qualquer minijogo.
 - É aqui que o jogo se monta: o teclado, com as teclas por omissão (WASD, Q e E, espaço), e a partida contra a IA. O `GameLoop` recebe a simulação, os controladores e o `FixedStep` prontos (injeção de dependências, ver `loop.md`). O `run` guarda o teclado para lhe passar as teclas.
 - `max_seconds` é para o smoke test: corre esse tempo e sai. Sem ele, joga-se até fechar.
 - `time.perf_counter_ns()` é o relógio de maior resolução do Python, em nanossegundos inteiros, e nunca anda para trás. O `Clock` do pygame dá milissegundos, que eram grosseiros demais para frames de 8 ms (120 FPS).
@@ -106,6 +108,7 @@ def handle_event(
             loop.advance(now - last)
             last = now
             renderer.draw(screen, loop.previous, loop.current, loop.alpha)
+            hud.draw(screen, loop.current)  # over the minigame: the score, and who won at the end
             pygame.display.flip()  # Double Buffer (P4 p.23): the finished frame goes on screen at once
             clock.tick(MAX_FPS)
             if max_ns is not None and now - started >= max_ns:
@@ -117,6 +120,7 @@ def handle_event(
 
 - Mede-se quanto tempo passou desde o frame anterior, e o loop corre os ticks que esse tempo vale (0, 1 ou mais).
 - O desenho recebe os dois últimos estados e o `alpha`, e desenha entre eles.
+- O HUD desenha-se depois, por cima, e só precisa do estado atual: o marcador não se interpola, muda de um tick para o outro.
 - `pygame.display.flip()` é o Double Buffer do ecrã (P4 p.23): o desenho foi feito numa superfície que não se vê (o buffer de trás), e o `flip` mostra-a de uma vez. Sem isto, o monitor podia mostrar um frame a meio de ser desenhado.
 - `clock.tick(MAX_FPS)` espera o que falta para o frame durar pelo menos 1/120 s. É a segunda exigência do game loop: controlar o ritmo.
 - O tempo da espera conta no frame seguinte, porque o `now` se mede antes do `advance`. Assim nada do tempo real se perde.

@@ -156,7 +156,7 @@ class LookAhead:
         add_arena(self._world.add)
 ```
 
-- É um **mundo da física à parte**, só da IA: um disco igual ao da partida, as quatro paredes e os obstáculos. Cria-se uma vez; cada previsão só põe o disco onde o estado diz.
+- É um **mundo da física à parte**, só da IA: um disco igual ao da partida, as mesmas paredes, com as bocas das balizas abertas, e os obstáculos. Cria-se uma vez; cada previsão só põe o disco onde o estado diz.
 - O `add_arena` recebe a função que põe um corpo num mundo: aqui, o `add` do mundo da IA; na partida, o `_add_body` da base dos minijogos (`simulation.md`).
 - Usa a física de verdade, e não contas de geometria: assim os ressaltos nas barras rodadas, o L, a restituição e o atrito entram sem código à parte. É o que o `design.md` pede: "prevê a trajetória do disco simulando a física para a frente".
 

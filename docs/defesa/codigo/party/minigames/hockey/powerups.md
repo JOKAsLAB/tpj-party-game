@@ -10,8 +10,8 @@
 |---|---|---|
 | `boost` | laranja | o disco fica 1,5 vezes mais rápido |
 | `brake` | azul-claro | o disco fica com metade da velocidade |
-| `quick` | verde | o taco de quem bateu por último fica 1,5 vezes mais rápido, durante 5 s |
-| `freeze` | roxo | o taco do adversário fica a um quarto da velocidade, durante 3 s |
+| `quick` | verde | o taco de quem bateu por último fica 1,5 vezes mais rápido, durante 5 s ou até ao próximo serviço |
+| `freeze` | roxo | o taco do adversário fica a um quarto da velocidade, durante 3 s ou até ao próximo serviço |
 
 ## O ficheiro `powerups.json`
 

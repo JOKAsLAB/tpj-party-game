@@ -36,13 +36,15 @@ class HockeyEvent(IntFlag):
     PUCK_HIT_PADDLE = 2
     PUCK_HIT_WALL = 4
     POWERUP_TAKEN = 8
+    SERVE = 16  # the puck and the paddles were put back for a serve, in one jump
 ```
 
-- Cada evento é um bit (1, 2, 4, depois 8, 16…), e todos cabem nos 16 bits do cabeçalho.
+- Cada evento é um bit (1, 2, 4, 8, 16), e todos cabem nos 16 bits do cabeçalho.
 - Servem o som e o game feel no PC que não simula. Ele não vê a colisão acontecer, só recebe posições; o evento diz-lhe "houve choque, toca o som". É uma saída de Mealy (P5 pp.14–15): sai na transição, e não do estado em que se está. O sprite da IA, que depende só do estado, é Moore.
 - Em bits, dois choques no mesmo tick dão um só bit ligado, e portanto um só som, que é o que se quer. Também se juntam vários ticks com `|`, o que vai fazer falta no M2: a simulação corre a 60 ticks por segundo e o estado vai a 30, por isso o anfitrião junta com `|` os eventos desde o último estado enviado. Sem isso, os eventos dos ticks que não se mandam nunca chegavam ao outro PC (ADR 0008).
 - Não há "golo da esquerda" e "golo da direita": quem marcou vê-se pelo marcador.
 - `POWERUP_TAKEN` (ADR 0018): o disco apanhou um power-up neste tick. O outro PC vê o power-up desaparecer, mas é o evento que lhe diz para tocar o som.
+- `SERVE` (ADR 0022): neste tick, o disco e os tacos foram postos no sítio do serviço, de um salto. O desenho lê-o para não os fazer deslizar até lá (`renderer.md`), e o som do M4 e o outro PC ficam a saber do serviço pelo mesmo bit. É um evento, e não um campo, porque só é verdade num tick.
 
 ### `PuckState` e `PaddleState`
 
@@ -96,6 +98,7 @@ class HockeyState(State[HockeyEvent]):
     MINIGAME = MinigameId.HOCKEY
     EVENT_BITS = (
         HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_PADDLE | HockeyEvent.PUCK_HIT_WALL | HockeyEvent.POWERUP_TAKEN
+        | HockeyEvent.SERVE
     )
     BODY = struct.Struct("!4f6fB2f")  # puck x y vx vy, two paddles x y angle, power-up kind x y
 ```

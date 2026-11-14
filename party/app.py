@@ -5,6 +5,7 @@ from typing import Any
 
 import pygame
 
+from party.core.hud import Hud
 from party.core.keyboard import DEBUG_KEY, QUIT_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop
 from party.minigames.hockey.ai import HockeyAI
@@ -57,6 +58,7 @@ def run(max_seconds: float | None = None) -> int:
         keyboard = KeyboardController()
         loop = hockey_against_ai(keyboard)
         renderer = HockeyRenderer()
+        hud = Hud()
         max_ns = None if max_seconds is None else int(max_seconds * NANOSECONDS_PER_SECOND)
         started = last = time.perf_counter_ns()
         running = True
@@ -68,6 +70,7 @@ def run(max_seconds: float | None = None) -> int:
             loop.advance(now - last)
             last = now
             renderer.draw(screen, loop.previous, loop.current, loop.alpha)
+            hud.draw(screen, loop.current)  # over the minigame: the score, and who won at the end
             pygame.display.flip()  # Double Buffer (P4 p.23): the finished frame goes on screen at once
             clock.tick(MAX_FPS)
             if max_ns is not None and now - started >= max_ns:
