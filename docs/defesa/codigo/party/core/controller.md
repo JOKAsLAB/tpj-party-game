@@ -76,7 +76,7 @@ Fora dos slides: `Protocol` (tipagem estrutural, PEP 544) e os genéricos (PEP 6
 ## Perguntas que o docente pode fazer
 
 1. **Como é que a IA entra no jogo?** Como mais um controlador: recebe o estado, devolve comandos. O minijogo não sabe que é a IA.
-2. **A IA pode fazer batota?** Não vê nada escondido: só lê o `State`, o mesmo que o ecrã mostra. Mas lê-o com números exatos e responde logo no tick seguinte, o que um humano não faz. A dificuldade (tempo de reação, erro na mira) afina-se no `HockeyAI`, quando entrar a FSM.
+2. **A IA pode fazer batota?** Não vê nada escondido: só lê o `State`, o mesmo que o ecrã mostra. Mas lê-o com números exatos e responde logo no tick seguinte, o que um humano não faz. Um tempo de reação e erro na mira tornavam-na mais humana; o hóquei não tem níveis de dificuldade, que como matéria ficam na petanca (ADR 0025).
 3. **Porque `Protocol` e não herança?** O contrato é um método só, sem código para partilhar. Assim, quem implementa não fica preso a uma classe base.
 4. **Quem dá o tick ao controlador?** O ciclo de jogo, que conta os ticks. O controlador só o põe nos comandos.
 5. **Como entra a rede no M2 sem mudar o minijogo?** Com um terceiro controlador, cujo `poll` devolve os comandos que chegaram do outro PC. Para o minijogo, é igual ao teclado.
