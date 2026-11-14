@@ -6,6 +6,7 @@ from dataclasses import dataclass
 Point = tuple[float, float]
 
 MIN_POLYGON_POINTS: int = 3
+MIN_COMPOUND_PARTS: int = 2
 MIN_EDGE_LENGTH: float = 1e-6  # world units; a shorter edge has no reliable direction
 COLLINEAR_SINE: float = 1e-9  # a corner straighter than this counts as collinear
 MIN_RESTITUTION: float = 0.0  # the bodies stop together, like clay
@@ -61,7 +62,45 @@ class Polygon:
             raise ValueError("polygon must be strictly convex, with no repeated or collinear points")
 
 
-Shape = Circle | Polygon
+def _covers(outline: tuple[Point, ...], point: Point) -> bool:
+    """The point is inside the convex outline, or on an edge (closer than MIN_EDGE_LENGTH): its
+    signed distance to every edge line has the same sign."""
+    px, py = point
+    count = len(outline)
+    side_sign = 0
+    for i in range(count):
+        ax, ay = outline[i]
+        bx, by = outline[(i + 1) % count]
+        edge_x, edge_y = bx - ax, by - ay
+        side = (edge_x * (py - ay) - edge_y * (px - ax)) / math.hypot(edge_x, edge_y)
+        if abs(side) <= MIN_EDGE_LENGTH:
+            continue
+        sign = 1 if side > 0 else -1
+        if side_sign and sign != side_sign:
+            return False
+        side_sign = sign
+    return True
+
+
+@dataclass(frozen=True, slots=True)
+class Compound:
+    """A concave shape, like the L: its convex parts (convex decomposition, P6 p.12) and their
+    convex hull (P6 p.11). The collision tries the hull first, which is cheap: whatever misses
+    the hull misses every part."""
+
+    hull: Polygon
+    parts: tuple[Polygon, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.parts) < MIN_COMPOUND_PARTS:
+            raise ValueError(
+                f"a compound needs {MIN_COMPOUND_PARTS} parts, got {len(self.parts)}; one convex part is a Polygon"
+            )
+        if not all(_covers(self.hull.points, point) for part in self.parts for point in part.points):
+            raise ValueError("every part must lie inside the hull")
+
+
+Shape = Circle | Polygon | Compound
 
 
 @dataclass(slots=True, eq=False)

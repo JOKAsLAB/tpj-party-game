@@ -1,6 +1,8 @@
 # `tests/test_hockey_ai.py`
 
-Testa a IA do hóquei (`party/minigames/hockey/ai.py`) de duas maneiras. Nove testes dão-lhe um estado feito à mão e comparam o comando que sai. O último fecha a malha: a IA comanda o taco verdadeiro, com a física verdadeira, durante um segundo, e o teste vê onde o taco para.
+**Em resumo:** estes testes confirmam que o adversário do computador decide bem: que as regras da sua máquina de estados levam ao modo certo, que defende onde o disco vai mesmo passar (ressaltos incluídos), que ataca pelo lado certo do disco, que volta ao sítio depois de bater, e que não repete a previsão sem precisar.
+
+Testa a IA do hóquei (`party/minigames/hockey/ai.py`) de três maneiras. Os testes da tabela verificam a função de transição sozinha. Os outros dão à IA um estado feito à mão e comparam o modo, o alvo ou o comando que sai. O último fecha a malha: a IA comanda o taco verdadeiro, com a física verdadeira, durante um segundo, e o teste vê onde o taco para.
 
 ## O código, bloco a bloco
 
@@ -15,6 +17,8 @@ FAR: float = 200.0  # well beyond EASE_DISTANCE
 # Where the closed-loop test starts the paddle, above the puck: a whole number of full-speed ticks
 # (FAR), a broken one, inside the ease zone, and closer than one tick at full speed.
 START_DISTANCES: tuple[float, ...] = (FAR, FAR + 3.0, 15.0, 4.0)
+CROSSING_TOLERANCE: float = 10.0  # world units: the look ahead stops on the first step past the line
+SLOW: float = 20.0  # world units per second: a puck drifting, neither a shot nor gone
 
 
 def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
@@ -29,7 +33,143 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
 - As linhas de guarda calculam-se com as constantes do jogo, e não com números escritos à mão. Se a arena mudar de tamanho, os testes acompanham.
 - `FAR` é bem maior do que a distância a que a IA começa a travar (40), para o stick ir até ao fim.
 - `START_DISTANCES` são as quatro distâncias de partida do teste de malha fechada, com a razão de cada uma no comentário (ver "Porque quatro distâncias", abaixo).
-- `_state` monta um `HockeyState` com o disco à altura pedida e o taco da IA onde o teste quiser. O outro taco fica no seu sítio de partida: a IA não olha para ele.
+- `_state` monta um `HockeyState` com o disco à altura pedida, parado na linha do meio, e o taco da IA onde o teste quiser. O outro taco fica no seu sítio de partida: a IA não olha para ele. Com o disco parado fora da sua metade, a IA está a Defender e segue a altura do disco: é a guarda da versão anterior, e os testes dela continuam a valer.
+- `CROSSING_TOLERANCE`: a previsão para no primeiro passo depois da linha, e num passo o disco anda uns 8; 10 de folga chegam. `SLOW` é um disco a deslizar devagar, que não é remate nem se está a ir embora.
+
+### Os auxiliares da FSM
+
+```python
+def _moving(x: float, y: float, vx: float, vy: float, paddle: PaddleState | None = None) -> HockeyState:
+    """The puck anywhere, moving; the right seat's paddle as given, or on its spot."""
+    paddles = (PaddleState(LEFT_GUARD_X, CENTRE_Y, 0.0), paddle or _right_paddle())
+    return HockeyState(0, HockeyEvent(0), PuckState(x, y, vx, vy), paddles, (0, 0))
+
+
+class CountingLookAhead(LookAhead):
+    """The real look ahead, counting how often it runs."""
+
+    __slots__ = ("looks",)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.looks: int = 0
+
+    def crossing_y(self, puck: PuckState, line_x: float, toward: float) -> float | None:
+        self.looks += 1
+        return super().crossing_y(puck, line_x, toward)
+```
+
+- `_moving` põe o disco em qualquer sítio e com qualquer velocidade, para provocar cada evento da FSM.
+- `CountingLookAhead` é a previsão verdadeira, com um contador: herda dela e conta cada chamada antes de passar à verdadeira (`super()`). A IA recebe-a no construtor, e o teste vê quantas vezes a física correu.
+
+### A tabela de transições
+
+```python
+    def test_each_rule_of_the_table(self) -> None:
+        rules = {
+            (Mode.DEFEND, Cue.PUCK_COMING): Mode.DEFEND,
+            (Mode.DEFEND, Cue.PUCK_IN_REACH): Mode.ATTACK,
+            (Mode.ATTACK, Cue.PUCK_AWAY): Mode.RECOVER,
+            (Mode.ATTACK, Cue.PUCK_COMING): Mode.DEFEND,
+            (Mode.RECOVER, Cue.PUCK_COMING): Mode.DEFEND,
+            (Mode.RECOVER, Cue.PUCK_IN_REACH): Mode.ATTACK,
+            (Mode.RECOVER, Cue.AT_HOME): Mode.DEFEND,
+        }
+        for (mode, cue), expected in rules.items():
+            with self.subTest(mode=mode, cue=cue):
+                self.assertIs(next_mode(mode, [cue]), expected)
+
+    def test_without_a_rule_the_mode_stays(self) -> None:
+        self.assertIs(next_mode(Mode.DEFEND, [Cue.PUCK_AWAY, Cue.AT_HOME]), Mode.DEFEND)
+        self.assertIs(next_mode(Mode.ATTACK, []), Mode.ATTACK)
+
+    def test_the_first_cue_with_a_rule_wins(self) -> None:
+        self.assertIs(next_mode(Mode.ATTACK, [Cue.PUCK_COMING, Cue.PUCK_AWAY]), Mode.DEFEND)
+        self.assertIs(next_mode(Mode.RECOVER, [Cue.PUCK_AWAY, Cue.AT_HOME]), Mode.DEFEND)
+        self.assertIs(next_mode(Mode.DEFEND, [Cue.PUCK_COMING, Cue.PUCK_IN_REACH]), Mode.DEFEND)
+```
+
+- Cada regra da tabela, uma a uma: é o traço à mão da P5 p.4, feito pelo teste.
+- Sem regra, o modo fica (P5 p.17: `transitions.get((state, event), state)`).
+- A prioridade: a atacar, um remate ganha ao disco a ir-se embora; a recuperar, o disco a ir-se não tem regra, por isso conta o "em casa"; e a defender, o remate ganha ao "disco na minha metade" graças ao laço. **Este último caso falhou na primeira versão**, que não tinha o laço.
+
+### Os modos com estados do jogo
+
+```python
+    def test_a_shot_is_met_where_it_will_cross_the_guard_line(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(450.0, 300.0, 400.0, -300.0))  # a straight line: friction only slows it
+        crossing = 300.0 - (RIGHT_GUARD_X - 450.0) * 300.0 / 400.0
+        self.assertIs(ai.mode, Mode.DEFEND)
+        self.assertEqual(ai.target[0], RIGHT_GUARD_X)
+        self.assertAlmostEqual(ai.target[1], crossing, delta=CROSSING_TOLERANCE)
+
+    def test_a_shot_off_the_wall_is_met_after_the_bounce(self) -> None:
+        """The look ahead runs the physics, so it sees the bounce off the top wall; a straight line
+        from the puck would aim above the arena."""
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(450.0, 100.0, 300.0, -400.0))
+        wall_x = 450.0 + (100.0 - PUCK_RADIUS) * 300.0 / 400.0  # where it reaches the top wall
+        after_bounce = PUCK_RADIUS + (RIGHT_GUARD_X - wall_x) * 400.0 * PUCK_RESTITUTION / 300.0
+        self.assertAlmostEqual(ai.target[1], after_bounce, delta=CROSSING_TOLERANCE)
+```
+
+- **Remate em linha reta:** o disco vai na direção (400, −300). O atrito só o trava, não o desvia, por isso cruza a linha de guarda (x = 700) onde a reta diz: 300 − 250 × 300/400 = 112,5. A IA espera lá, a Defender. **Estes dois testes apanharam o erro do laço**: sem ele, a IA estava a Atacar.
+- **Remate à parede:** o disco sobe, bate na parede de cima (quando o centro chega a um raio dela) e desce. No ressalto, a velocidade vertical inverte-se e perde 10% (restituição 0,9); a horizontal fica. O teste faz essas contas à mão e espera a altura depois do ressalto, perto de 233. Uma reta a partir do disco apontaria para fora da pista: é o teste que mostra que a previsão corre a física.
+
+```python
+    def test_it_looks_ahead_once_per_shot_even_when_the_shot_falls_short(self) -> None:
+        """A puck crawling towards the goal does not reach the line within the look ahead; that answer
+        is kept too, instead of running the physics again on every tick."""
+        look_ahead = CountingLookAhead()
+        ai = HockeyAI(1, look_ahead)
+        crawling = _moving(200.0, CENTRE_Y, SLOW, 0.0)  # in the rival's half: defend, not attack
+        for tick in range(1, 4):
+            ai.poll(tick, crawling)
+        self.assertEqual(look_ahead.looks, 1)
+```
+
+- Um disco a arrastar-se para a baliza, a 20 por segundo, não chega à linha em 1,5 s: a previsão diz "não chega". Em três ticks seguidos, a previsão só pode correr uma vez. **Este teste falhou primeiro (3 em vez de 1)**: a versão anterior não guardava o "não chega" e repetia 90 passos de física em todos os ticks. Foi a medição que mostrou o erro, e o teste ficou para não voltar.
+
+```python
+    def test_a_puck_drifting_in_its_half_is_attacked_through_its_middle(self) -> None:
+        ai = HockeyAI(1)
+        commands = list(ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0)))
+        self.assertIs(ai.mode, Mode.ATTACK)
+        self.assertLess(ai.target[0], 550.0)  # past the puck, on the rival's side
+        self.assertEqual(commands, [Move(1, -1.0, 0.0)])
+
+    def test_from_the_wrong_side_it_first_gets_behind_the_puck(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(650.0, CENTRE_Y, SLOW, 0.0, _right_paddle(x=600.0)))
+        self.assertIs(ai.mode, Mode.ATTACK)
+        self.assertGreater(ai.target[0], 650.0)  # behind the puck, on its own side
+```
+
+- **Ataque por trás:** o disco a deslizar devagar na metade da IA. O taco está atrás dele (mais à direita), por isso o alvo fica para lá do disco, do lado do adversário, e o stick vai todo para a esquerda.
+- **Ataque pelo lado errado:** o taco está à frente do disco (mais à esquerda). Primeiro vai para trás dele, senão empurrava-o para a sua própria baliza.
+
+```python
+    def test_after_the_hit_it_recovers_then_defends_at_home(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0))
+        ai.poll(2, _moving(520.0, CENTRE_Y, -500.0, 0.0, _right_paddle(x=560.0)))
+        self.assertIs(ai.mode, Mode.RECOVER)
+        self.assertEqual(ai.target, (RIGHT_GUARD_X, CENTRE_Y))
+        ai.poll(3, _moving(300.0, CENTRE_Y, -500.0, 0.0))
+        self.assertIs(ai.mode, Mode.DEFEND)
+
+    def test_a_shot_at_its_goal_stops_an_attack(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0))
+        ai.poll(2, _moving(560.0, CENTRE_Y, 500.0, 0.0))
+        self.assertIs(ai.mode, Mode.DEFEND)
+```
+
+- **Depois de bater:** a IA ataca; no tick seguinte, o disco vai-se a 500 para a esquerda e ela passa a Recuperar, com o alvo em casa. No terceiro, com o taco em casa e o disco já do outro lado, volta a Defender. É um percurso completo pela FSM, como o traço da P5 p.31.
+- **Um remate interrompe o ataque:** a meio de um ataque, o disco vem a 500 para a baliza, e a IA passa a Defender.
+
+### O que a IA decide
 
 ### O que a IA decide
 
@@ -93,15 +233,27 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
 
 | Tópico | Slides | No código |
 |---|---|---|
+| FSM: estados, eventos e a tabela de transições | P5 pp.2–3, 17 | `TransitionTableTest` |
+| Tabela completa, com laços | P5 p.8 | (Defender, remate) → Defender |
+| Prioridade dos eventos | P5 p.26 | `test_the_first_cue_with_a_rule_wins` |
+| Traço de uma jornada | P5 pp.4, 31 | `test_after_the_hit_it_recovers_then_defends_at_home` |
 | Command: a IA dá os mesmos comandos que o teclado | P4 pp.3–4 | os testes comparam `Move`s |
 | Update Method: o taco transforma a intenção em movimento | P4 pp.25–26 | `paddle.update` na malha fechada |
 
 Fora dos slides: o teste em malha fechada, o teste de mutação e o controlador proporcional.
 
+## O que dizer na defesa
+
+- "A FSM testa-se em duas camadas: a tabela de transições sozinha, regra a regra e com a prioridade, e os modos com estados feitos à mão que provocam cada evento."
+- "A previsão testa-se com um remate que ressalta na parede, com a resposta feita à mão; e um contador prova que corre uma vez por remate."
+
 ## Perguntas que o docente pode fazer
 
 1. **Como sabem que a IA não fica a tremer à volta do disco?** Pelo teste de malha fechada: com o taco e a física verdadeiros, de quatro distâncias, em cada tick o taco nunca passa da altura do disco, e no fim está parado a menos de uma unidade.
 2. **Como sabem que esse teste apanha mesmo o erro?** Estragaram o código de propósito (`EASE_DISTANCE` a 5) e viram o teste falhar. Na primeira versão não falhava, porque partia de uma distância que dava certo por coincidência. Daí as quatro distâncias.
-3. **Porque não testam a IA dentro do jogo inteiro?** Porque no jogo, por agora, o taco da IA começa no sítio de guarda e o disco não se mexe. O teste põe o taco longe e corre os mesmos passos da simulação.
+3. **Porque não testam a IA dentro do jogo inteiro?** Os modos testam-se com estados feitos à mão, que provocam cada evento sem esperar que o jogo chegue lá. O comportamento em jogo mediu-se à parte, em 8 partidas contra um jogador ao acaso (`ai.md`).
 4. **Os testes dependem dos números afinados?** Não: usam `EASE_DISTANCE`, `ARRIVED_DISTANCE` e as constantes da arena pelo nome. Se `EASE_DISTANCE` descer abaixo do que o taco anda num tick, o teste de malha fechada falha, e é para isso que existe.
 5. **Como sabem que a IA do lugar 0 não está a ler o taco do lugar 1?** O teste do lugar 0 põe os dois tacos em sítios que dão comandos diferentes: lendo o seu, sai meio stick; lendo o outro, saía o stick todo.
+6. **Como provam que a previsão corre a física e não uma reta?** Com o remate à parede: a resposta certa é a altura depois do ressalto, perto de 233. Uma reta apontaria para fora da pista.
+7. **Que erros apanharam estes testes?** Dois. A IA saía a atacar com um remate a chegar (faltava o laço Defender → Defender); e a previsão repetia-se em todos os ticks quando o disco não chegava à linha (faltava guardar o "não chega").
+

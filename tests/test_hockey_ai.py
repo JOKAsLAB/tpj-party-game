@@ -2,12 +2,22 @@ import unittest
 
 from party.core.commands import Command, Move, PlayerIntent
 from party.core.loop import TICK_RATE
-from party.minigames.hockey.ai import ARRIVED_DISTANCE, EASE_DISTANCE, HockeyAI
+from party.minigames.hockey.ai import (
+    ARRIVED_DISTANCE,
+    EASE_DISTANCE,
+    Cue,
+    HockeyAI,
+    LookAhead,
+    Mode,
+    next_mode,
+)
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
     PADDLE_REACH,
     PADDLE_START_INSET,
+    PUCK_RADIUS,
+    PUCK_RESTITUTION,
     Paddle,
 )
 from party.minigames.hockey.state import HockeyEvent, HockeyState, PaddleState, PuckState
@@ -21,6 +31,8 @@ FAR: float = 200.0  # well beyond EASE_DISTANCE
 # Where the closed-loop test starts the paddle, above the puck: a whole number of full-speed ticks
 # (FAR), a broken one, inside the ease zone, and closer than one tick at full speed.
 START_DISTANCES: tuple[float, ...] = (FAR, FAR + 3.0, 15.0, 4.0)
+CROSSING_TOLERANCE: float = 10.0  # world units: the look ahead stops on the first step past the line
+SLOW: float = 20.0  # world units per second: a puck drifting, neither a shot nor gone
 
 
 def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
@@ -34,6 +46,108 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
 
 def _right_paddle(y: float = CENTRE_Y, x: float = RIGHT_GUARD_X) -> PaddleState:
     return PaddleState(x, y, 0.0)
+
+
+def _moving(x: float, y: float, vx: float, vy: float, paddle: PaddleState | None = None) -> HockeyState:
+    """The puck anywhere, moving; the right seat's paddle as given, or on its spot."""
+    paddles = (PaddleState(LEFT_GUARD_X, CENTRE_Y, 0.0), paddle or _right_paddle())
+    return HockeyState(0, HockeyEvent(0), PuckState(x, y, vx, vy), paddles, (0, 0))
+
+
+class CountingLookAhead(LookAhead):
+    """The real look ahead, counting how often it runs."""
+
+    __slots__ = ("looks",)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.looks: int = 0
+
+    def crossing_y(self, puck: PuckState, line_x: float, toward: float) -> float | None:
+        self.looks += 1
+        return super().crossing_y(puck, line_x, toward)
+
+
+class TransitionTableTest(unittest.TestCase):
+    def test_each_rule_of_the_table(self) -> None:
+        rules = {
+            (Mode.DEFEND, Cue.PUCK_COMING): Mode.DEFEND,
+            (Mode.DEFEND, Cue.PUCK_IN_REACH): Mode.ATTACK,
+            (Mode.ATTACK, Cue.PUCK_AWAY): Mode.RECOVER,
+            (Mode.ATTACK, Cue.PUCK_COMING): Mode.DEFEND,
+            (Mode.RECOVER, Cue.PUCK_COMING): Mode.DEFEND,
+            (Mode.RECOVER, Cue.PUCK_IN_REACH): Mode.ATTACK,
+            (Mode.RECOVER, Cue.AT_HOME): Mode.DEFEND,
+        }
+        for (mode, cue), expected in rules.items():
+            with self.subTest(mode=mode, cue=cue):
+                self.assertIs(next_mode(mode, [cue]), expected)
+
+    def test_without_a_rule_the_mode_stays(self) -> None:
+        self.assertIs(next_mode(Mode.DEFEND, [Cue.PUCK_AWAY, Cue.AT_HOME]), Mode.DEFEND)
+        self.assertIs(next_mode(Mode.ATTACK, []), Mode.ATTACK)
+
+    def test_the_first_cue_with_a_rule_wins(self) -> None:
+        self.assertIs(next_mode(Mode.ATTACK, [Cue.PUCK_COMING, Cue.PUCK_AWAY]), Mode.DEFEND)
+        self.assertIs(next_mode(Mode.RECOVER, [Cue.PUCK_AWAY, Cue.AT_HOME]), Mode.DEFEND)
+        self.assertIs(next_mode(Mode.DEFEND, [Cue.PUCK_COMING, Cue.PUCK_IN_REACH]), Mode.DEFEND)
+
+
+class HockeyAIModesTest(unittest.TestCase):
+    def test_a_shot_is_met_where_it_will_cross_the_guard_line(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(450.0, 300.0, 400.0, -300.0))  # a straight line: friction only slows it
+        crossing = 300.0 - (RIGHT_GUARD_X - 450.0) * 300.0 / 400.0
+        self.assertIs(ai.mode, Mode.DEFEND)
+        self.assertEqual(ai.target[0], RIGHT_GUARD_X)
+        self.assertAlmostEqual(ai.target[1], crossing, delta=CROSSING_TOLERANCE)
+
+    def test_a_shot_off_the_wall_is_met_after_the_bounce(self) -> None:
+        """The look ahead runs the physics, so it sees the bounce off the top wall; a straight line
+        from the puck would aim above the arena."""
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(450.0, 100.0, 300.0, -400.0))
+        wall_x = 450.0 + (100.0 - PUCK_RADIUS) * 300.0 / 400.0  # where it reaches the top wall
+        after_bounce = PUCK_RADIUS + (RIGHT_GUARD_X - wall_x) * 400.0 * PUCK_RESTITUTION / 300.0
+        self.assertAlmostEqual(ai.target[1], after_bounce, delta=CROSSING_TOLERANCE)
+
+    def test_it_looks_ahead_once_per_shot_even_when_the_shot_falls_short(self) -> None:
+        """A puck crawling towards the goal does not reach the line within the look ahead; that answer
+        is kept too, instead of running the physics again on every tick."""
+        look_ahead = CountingLookAhead()
+        ai = HockeyAI(1, look_ahead)
+        crawling = _moving(200.0, CENTRE_Y, SLOW, 0.0)  # in the rival's half: defend, not attack
+        for tick in range(1, 4):
+            ai.poll(tick, crawling)
+        self.assertEqual(look_ahead.looks, 1)
+
+    def test_a_puck_drifting_in_its_half_is_attacked_through_its_middle(self) -> None:
+        ai = HockeyAI(1)
+        commands = list(ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0)))
+        self.assertIs(ai.mode, Mode.ATTACK)
+        self.assertLess(ai.target[0], 550.0)  # past the puck, on the rival's side
+        self.assertEqual(commands, [Move(1, -1.0, 0.0)])
+
+    def test_from_the_wrong_side_it_first_gets_behind_the_puck(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(650.0, CENTRE_Y, SLOW, 0.0, _right_paddle(x=600.0)))
+        self.assertIs(ai.mode, Mode.ATTACK)
+        self.assertGreater(ai.target[0], 650.0)  # behind the puck, on its own side
+
+    def test_after_the_hit_it_recovers_then_defends_at_home(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0))
+        ai.poll(2, _moving(520.0, CENTRE_Y, -500.0, 0.0, _right_paddle(x=560.0)))
+        self.assertIs(ai.mode, Mode.RECOVER)
+        self.assertEqual(ai.target, (RIGHT_GUARD_X, CENTRE_Y))
+        ai.poll(3, _moving(300.0, CENTRE_Y, -500.0, 0.0))
+        self.assertIs(ai.mode, Mode.DEFEND)
+
+    def test_a_shot_at_its_goal_stops_an_attack(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0))
+        ai.poll(2, _moving(560.0, CENTRE_Y, 500.0, 0.0))
+        self.assertIs(ai.mode, Mode.DEFEND)
 
 
 class HockeyAITest(unittest.TestCase):

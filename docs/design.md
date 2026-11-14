@@ -24,7 +24,7 @@ mesmo PC. Controlo por teclado. O tema é livre; na defesa avaliam-se os tópico
 
 ## 1. Hóquei no gelo (tempo real, UDP)
 
-Vista de cima. Cada jogador tem um taco (retângulo que roda para apontar) e defende uma baliza. O
+Vista de cima. Cada jogador tem um taco redondo, como no hóquei de mesa (ADR 0020), e defende uma baliza. O
 disco é muito rápido. A meio da pista há barras rodadas e uma peça em forma de L. Aparecem
 power-ups no gelo. Ganha quem marcar primeiro 5 golos.
 
@@ -32,13 +32,13 @@ power-ups no gelo. Ganha quem marcar primeiro 5 golos.
 |---|---|
 | P6 p.2, leis de Newton | inércia e atrito do disco; massas diferentes no impulso taco-disco; ação-reação no choque |
 | P6 pp.9–10, narrow phase | disco contra taco e barras: ponto do polígono mais próximo do centro, normal e penetração |
-| P6 pp.13–15, SAT | taco contra barras, ambos retângulos rodados: teste pelas normais das arestas |
+| P6 pp.13–15, SAT | polígono contra polígono, pelas normais das arestas; na física e nos testes. Com os tacos redondos (ADR 0020), já não corre durante a partida: entra no jogo na petanca, comparado com o GJK |
 | P6 pp.10–12, convexo/côncavo, hull, decomposição | a peça em L é côncava: o convex hull (quickhull) serve de teste rápido e a decomposição em dois retângulos de teste exato |
 | P6 pp.17–18, deteção contínua | à velocidade máxima o disco atravessa uma barra num frame (tunneling); calcula-se o time of impact |
 | P4 p.27, Bytecode | cada power-up é um programa pequeno em dados, corrido por uma VM de pilha |
 | P4 pp.30–31, Type Object | tipos de obstáculo e de power-up definidos em JSON |
 | P5 e P10, FSM e NPC | IA com Defender, Atacar e Recuperar; prevê a trajetória do disco simulando a física para a frente |
-| P5 pp.14–15, Moore/Mealy | o sprite da IA depende só do estado (Moore); o som sai na transição (Mealy) |
+| P5 pp.14–15, Moore/Mealy | o alvo do taco da IA depende só do estado (Moore); o comando depende do estado e de onde está o taco (Mealy). Com a arte e o som (M4), também o sprite pelo estado e o som na transição (ADR 0019) |
 
 É o primeiro minijogo: obriga a montar o motor, e a matéria (P4 a P6) é a das próximas aulas.
 
