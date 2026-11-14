@@ -24,6 +24,8 @@ from party.core.state import State
 
 ```python
 QUIT_KEY: int = pygame.K_ESCAPE  # kept by the game itself (app.py leaves on it), never an action's
+DEBUG_KEY: int = pygame.K_F3  # kept by the game too: app.py switches the debug drawing with it
+RESERVED_KEYS: tuple[int, ...] = (QUIT_KEY, DEBUG_KEY)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,8 +45,8 @@ class KeyBindings:
         keys = astuple(self)
         if len(set(keys)) != len(keys):
             raise ValueError(f"each action needs its own key, got {keys}")
-        if QUIT_KEY in keys:
-            raise ValueError("the quit key leaves the game, so no action may take it")
+        if any(key in RESERVED_KEYS for key in keys):
+            raise ValueError(f"keys {RESERVED_KEYS} are kept by the game, so no action may take them")
 
 
 DEFAULT_BINDINGS: KeyBindings = KeyBindings()
@@ -55,7 +57,7 @@ DEFAULT_BINDINGS: KeyBindings = KeyBindings()
 - O carregar serve a Pinta e a petanca (`docs/design.md`). No hóquei, o taco bate no disco e a simulação ignora o `Charge`.
 - `frozen=True`: um mapa de teclas não muda a meio do jogo. Muda-se trocando o objeto inteiro. Por ser imutável, pode ser o valor por omissão do construtor do controlador (`DEFAULT_BINDINGS`). Com um valor por omissão mutável, todos os controladores partilhavam o mesmo objeto, e mudá-lo num mudava-o em todos. É uma armadilha conhecida do Python, fora dos slides.
 - O `__post_init__` recusa a mesma tecla em duas ações: com o espaço a mover e a carregar, o jogador não saberia o que ia acontecer. O `astuple` dá os sete valores pela ordem dos campos, e um `set` só fica do mesmo tamanho se não houver repetidos.
-- Recusa também o `QUIT_KEY` (o Esc). A `app.py` sai do jogo com ele antes de passar a tecla ao teclado, por isso uma ação no Esc nunca chegava a acontecer, e o jogador ficava com uma ação morta sem saber porquê. A constante está aqui e a `app.py` importa-a: se a tecla de sair mudar, muda nos dois sítios ao mesmo tempo.
+- Recusa também as teclas que o jogo guarda para si (`RESERVED_KEYS`): o Esc (`QUIT_KEY`), com que a `app.py` sai do jogo, e o F3 (`DEBUG_KEY`), com que liga o modo de debug (ADR 0016). A `app.py` trata-as antes de passar a tecla ao teclado, por isso uma ação numa delas nunca chegava a acontecer, e o jogador ficava com uma ação morta sem saber porquê. As constantes estão aqui e a `app.py` importa-as: se uma tecla mudar, muda nos dois sítios ao mesmo tempo.
 - É também a base da acessibilidade nos controlos: quem não consiga usar o WASD (só com uma mão, por exemplo) poderá jogar com outras teclas. Hoje isso só se faz no código, porque o menu para as trocar ainda não existe.
 - Os códigos `pygame.K_…` são o símbolo da tecla e dependem da disposição do teclado. Num AZERTY, o W e o A estão noutros sítios, e o WASD fica espalhado. A alternativa é o scancode, a posição física da tecla (`event.scancode`, com as constantes `pygame.KSCAN_W` e afins do pygame-ce): o WASD ficava no mesmo sítio em qualquer teclado, sem menu. Fica para a tarefa da acessibilidade.
 
@@ -234,5 +236,5 @@ Fora dos slides: processar o input sem esperar por ele, que vem do livro que a P
 9. **Porque devolvem sempre a mesma lista?** Pela regra do projeto: nos caminhos quentes não se criam objetos a cada frame. O loop executa os comandos logo. A medição não mostra diferença na memória (648 bytes antes e depois), porque o pico de cada tick é a criação do `State` e não a lista. A razão é a regra e a coerência com o `PhysicsWorld.step`, não um ganho medido.
 10. **Um toque muito rápido no W perde-se?** Pode perder-se, se for mais curto do que um tick, porque os eixos são o que está premido quando o tick corre e não passam pela fila. É de propósito: um tick de movimento são 6,7 unidades. O espaço é diferente, porque perder o toque era perder o lançamento, e por isso passa pela fila.
 11. **Porque guardam os eixos como inteiros, se o `Move` leva `float`?** Porque cada `float` é um objeto novo, e os inteiros pequenos o CPython já os tem criados. Assim, um tick sem mudanças não cria nenhum objeto. O `float` só nasce quando sai um comando.
-12. **Porque é que o mapa de teclas recusa o Esc?** Porque a `app.py` sai do jogo com ele antes de o passar ao teclado, e uma ação no Esc nunca acontecia. A constante `QUIT_KEY` é a mesma nos dois ficheiros.
+12. **Porque é que o mapa de teclas recusa o Esc e o F3?** Porque a `app.py` trata deles antes de os passar ao teclado (sair e o modo de debug), e uma ação numa dessas teclas nunca acontecia. As constantes são as mesmas nos dois ficheiros.
 13. **E se o mesmo teclado jogar uma revanche?** O teclado lembra-se dos eixos que mandou à partida anterior, e a intenção da partida nova começa a zeros: uma tecla premida durante a passagem só contava quando mudasse. Hoje há uma partida só. O fluxo do jogo (DFA), que vai criar a revanche, tem de sincronizar o teclado ao montá-la, e é aí que se decide se uma tecla premida conta logo.

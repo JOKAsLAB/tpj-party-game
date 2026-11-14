@@ -56,15 +56,19 @@ def run(max_seconds: float | None = None) -> int:
 
 ```python
 def handle_event(
-    event: pygame.event.Event, loop: GameLoop[Any], keyboard: KeyboardController
+    event: pygame.event.Event, loop: GameLoop[Any], keyboard: KeyboardController, renderer: HockeyRenderer
 ) -> bool:
-    """React to one window event; returns False when the player asked to quit."""
+    """React to one window event; returns False when the player asked to quit. F3 switches the
+    debug drawing on this PC only, so it never becomes a command (ADR 0016)."""
     if event.type == pygame.QUIT:
         return False
     if event.type == pygame.KEYDOWN:
         if event.key == QUIT_KEY:
             return False
-        keyboard.press(event.key)
+        if event.key == DEBUG_KEY:
+            renderer.debug = not renderer.debug
+        else:
+            keyboard.press(event.key)
     elif event.type == pygame.KEYUP:
         keyboard.release(event.key)
     elif event.type == pygame.WINDOWFOCUSLOST:
@@ -76,6 +80,7 @@ def handle_event(
 ```
 
 - Fechar a janela ou carregar no Esc sai do jogo: a função devolve `False`, e o `run` para. O Esc (`QUIT_KEY`, que vem de `keyboard.py`) é verificado antes de a tecla ir para o teclado, por isso fica reservado, e o `KeyBindings` recusa-o: nenhuma ação o pode usar.
+- O F3 (`DEBUG_KEY`, também de `keyboard.py`) liga e desliga o modo de debug do desenho (`codigo/party/minigames/hockey/debug.md`): o `not` troca `True` por `False` e vice-versa. Não vai para o teclado, por isso nunca vira comando: o debug é só deste PC e não passa pela rede. Tal como o Esc, o `KeyBindings` recusa-o.
 - Qualquer outra tecla, a descer (`KEYDOWN`) ou a subir (`KEYUP`), vai para o controlador de teclado, que decide se é dele e o que quer dizer (ver `codigo/party/core/keyboard.md`). A `app.py` só traduz os eventos do pygame em chamadas: é o único sítio que conhece os tipos de evento.
 - Quando a janela perde o foco (alt-tab, clicar noutra janela), o jogo pausa e o teclado larga tudo: esquece as teclas premidas e manda um `Neutral` no tick seguinte (ADR 0009). No regresso, retoma. Um `WINDOWFOCUSGAINED` sem perda de foco antes (ao abrir a janela, por exemplo) não faz nada, porque o `resume` do loop só atua depois de uma pausa (ver `loop.md`).
 - Está numa função à parte para se testar sem janela: os testes criam os eventos com `pygame.event.Event(pygame.WINDOWFOCUSLOST)` e veem o loop pausar e o taco parar. Dentro do `run`, só se testava com alt-tabs à mão.
@@ -86,7 +91,7 @@ def handle_event(
 ```python
         while running:
             for event in pygame.event.get():  # never waits: the game keeps moving without input
-                if not handle_event(event, loop, keyboard):
+                if not handle_event(event, loop, keyboard, renderer):
                     running = False
 ```
 

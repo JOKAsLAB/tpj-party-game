@@ -43,8 +43,9 @@ python -m tools.measure_tick                 # medições do tick e do desenho
 | Tecla | Ação |
 |---|---|
 | W, A, S, D | mover o taco |
-| Q, E | rodar o taco (Q no sentido contrário ao dos ponteiros do relógio, E no dos ponteiros) |
+| Q, E | rodar a pontaria (Pinta e petanca); no hóquei não fazem nada, porque o taco é redondo |
 | Espaço | carregar a força enquanto está premido e lançar ao largar (Pinta e petanca) |
+| F3 | ligar e desligar o modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco |
 | Esc | sair |
 
 As teclas estão num mapa (`KeyBindings`, em `party/core/keyboard.py`) e trocam-se sem mexer no resto do código. Ao perder o foco da janela, o jogo pausa e larga todas as teclas.
@@ -70,6 +71,8 @@ Medido com `python -m tools.measure_tick` num portátil, com Python 3.14.7 e pyg
 | Memória temporária por tick | 648 bytes |
 | Memória retida depois de 10 000 ticks | 0,5 KiB, sem fuga |
 | Desenho de um frame, fora do ecrã | 50 a 52,5 µs |
+
+Atrito e choques entre círculos (ADR 0012), medidos a 2026-11-02 noutro portátil, antes e depois no mesmo: o tick do hóquei passou de 8,9 para 9,7 µs e a memória temporária ficou nos 648 bytes. Com a narrow phase, o SAT e as quatro paredes (ADR 0013), passou para 71–72 µs, 0,43% do frame, com a mesma memória. Com a peça em L (ADR 0014), medido lado a lado noutra altura, passou de 73,8 para 83,7 µs, 0,50% do frame. Com a deteção contínua (ADR 0015), também lado a lado: de 87 para 92 µs com o disco quase parado, e de 97 para 110 µs (0,66% do frame) com ele a voar. Com os obstáculos lidos de JSON e as duas barras novas (ADR 0017), de ~91 para ~111 µs no `measure_tick`, e com os power-ups (ADR 0018) para ~117 µs, 0,70% do frame; o estado do hóquei passou de 49 para 58 bytes. A IA com FSM (ADR 0019) custa ~5–9 µs por tick e 3,7 a 4,8 ms por previsão, uma vez por remate; contra um jogador ao acaso, o disco bate atrás do jogador 193 vezes e atrás da IA 8 (com a IA antiga, 22 e 9) ([docs/defesa/p06_fisica.md](docs/defesa/p06_fisica.md)). Com os tacos redondos, medido lado a lado a 2026-11-09 noutro PC, mais lento (o mais rápido de 5 × 10 000 ticks, em três medições alternadas): o tick passou de 321–329 para 340–366 µs, cerca de 2% do frame. Os tacos, agora círculos, entram na procura da deteção contínua. O desenho ficou igual, dentro do ruído (300 a 360 µs nas duas versões).
 
 Com estes valores, criar um estado imutável novo em cada tick (ADR 0008) não precisa de otimização. A explicação está em [docs/defesa/codigo/tools/measure_tick.md](docs/defesa/codigo/tools/measure_tick.md).
 

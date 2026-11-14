@@ -1,0 +1,22 @@
+{
+  "every_seconds": 6,
+  "spots": [[400, 300], [200, 150], [600, 450], [200, 450], [600, 150]],
+  "types": {
+    "boost": {
+      "colour": [255, 140, 40],
+      "program": ["PUCK_VX", ["PUSH", 1.5], "MUL", "PUCK_VY", ["PUSH", 1.5], "MUL", "SET_PUCK_VELOCITY"]
+    },
+    "brake": {
+      "colour": [120, 200, 255],
+      "program": ["PUCK_VX", ["PUSH", 0.5], "MUL", "PUCK_VY", ["PUSH", 0.5], "MUL", "SET_PUCK_VELOCITY"]
+    },
+    "quick": {
+      "colour": [120, 255, 120],
+      "program": ["HITTER", ["PUSH", 1.5], ["PUSH", 5], "SET_PADDLE_SPEED"]
+    },
+    "freeze": {
+      "colour": [200, 120, 255],
+      "program": ["RIVAL", ["PUSH", 0.25], ["PUSH", 3], "SET_PADDLE_SPEED"]
+    }
+  }
+}
