@@ -3,6 +3,7 @@ from collections.abc import Sequence
 
 from party.core.commands import Command, Move, PlayerIntent, Release
 from party.core.loop import MAX_FRAME_NS, NANOSECONDS_PER_SECOND, TICK_NS, FixedStep, GameLoop
+from party.core.state import Outcome
 from party.minigames.hockey.state import HockeyEvent, HockeyState, PaddleState, PuckState
 
 GOAL_TICK: int = 2
@@ -11,8 +12,8 @@ DISPLAY_HZ: int = 144  # a common laptop refresh rate, faster than the tick rate
 
 def _hockey_state(tick: int, events: HockeyEvent, puck_x: float) -> HockeyState:
     return HockeyState(
-        tick, events, PuckState(puck_x, 0.0, 0.0, 0.0),
-        (PaddleState(0.0, 0.0, 0.0), PaddleState(0.0, 0.0, 0.0)), (0, 0),
+        tick, events, (0, 0), Outcome.PLAYING, PuckState(puck_x, 0.0, 0.0, 0.0),
+        (PaddleState(0.0, 0.0, 0.0), PaddleState(0.0, 0.0, 0.0)),
     )
 
 

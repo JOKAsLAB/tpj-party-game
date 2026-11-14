@@ -29,13 +29,13 @@ from enum import Enum
 
 from party.core.commands import AXIS_MAX, AXIS_MIN, Command, Move
 from party.core.loop import TICK_RATE
+from party.core.minigame import PLAYERS
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
     PADDLE_RADIUS,
     PADDLE_REACH,
     PADDLE_START_INSET,
-    PLAYERS,
     PUCK_RADIUS,
     add_arena,
     new_puck,
@@ -48,6 +48,7 @@ from party.physics.world import PhysicsWorld
 - A IA não importa o pygame: é Python puro, e testa-se sem janela.
 - `TICK_RATE` vem do game loop: a previsão anda ao mesmo passo que o jogo, para o disco previsto se mover como o verdadeiro.
 - `add_arena` e `new_puck` vêm da simulação: a previsão usa exatamente a mesma pista e o mesmo disco da partida (`simulation.md`), sem copiar código.
+- `PLAYERS` vem da base dos minijogos (`minigame.md`), porque o número de jogadores vale para os três.
 - `Iterator` é o tipo de uma função que dá valores um a um com `yield` (os eventos, abaixo).
 
 ### Constantes
@@ -152,10 +153,11 @@ class LookAhead:
         self._world: PhysicsWorld = PhysicsWorld()
         self._puck: Body = new_puck(0.0, 0.0)
         self._world.add(self._puck)
-        add_arena(self._world)
+        add_arena(self._world.add)
 ```
 
 - É um **mundo da física à parte**, só da IA: um disco igual ao da partida, as quatro paredes e os obstáculos. Cria-se uma vez; cada previsão só põe o disco onde o estado diz.
+- O `add_arena` recebe a função que põe um corpo num mundo: aqui, o `add` do mundo da IA; na partida, o `_add_body` da base dos minijogos (`simulation.md`).
 - Usa a física de verdade, e não contas de geometria: assim os ressaltos nas barras rodadas, o L, a restituição e o atrito entram sem código à parte. É o que o `design.md` pede: "prevê a trajetória do disco simulando a física para a frente".
 
 ```python

@@ -11,7 +11,7 @@ Entrega a 21 dez 2026. Dezembro tem entregas de outras cadeiras, por isso o cód
 
 Regras para trabalhar sem esperar pelo outro:
 
-- **Contratos:** `core/commands.py`, `core/state.py`, a API de `physics/body.py` e `physics/world.py` (ADR 0008) e a classe `Minigame`, quando existir. Mudar um contrato é um PR pequeno só com essa mudança, lido pelos dois e integrado antes do resto.
+- **Contratos:** `core/commands.py`, `core/state.py`, a API de `physics/body.py` e `physics/world.py` (ADR 0008) e a classe `Minigame`, em `core/minigame.py` (ADR 0021). Mudar um contrato é um PR pequeno só com essa mudança, lido pelos dois e integrado antes do resto.
 - Cada um mexe só nos ficheiros da sua frente. Se precisar de mexer nos do outro, avisa e faz um PR à parte.
 - Quem começa uma tarefa marca-a com `[~]` e o nome do ramo, no próprio ramo.
 - `git pull` da `main` antes de cada ramo. Nada entra direto na `main`: PR lido pelo outro.
@@ -45,14 +45,15 @@ Regras para trabalhar sem esperar pelo outro:
 
 M1:
 
-- [ ] `Minigame` com Subclass Sandbox e entidades com componentes (P4, P9). Primeiro, porque é contrato: o PR adapta o hóquei e é lido pelos dois
+- [X] `Minigame` com Subclass Sandbox (P4), com o marcador e o fim da partida no estado. Primeiro, porque é contrato: o PR adapta o hóquei e é lido pelos dois (ADR 0021)
+- [ ] Hóquei: balizas, golos e fim da partida, a 5 golos (`design.md`), com o `_award_point` da base. Faz a frente A, num PR à parte, que o outro lê
 - [ ] Fluxo do jogo como DFA, com o padrão State: menu, escolha do minijogo e do modo, pausa, fim com revanche ou sair (P4, P5)
+
+M2 (os eventos, os serviços e a UI vêm do M1, para o hóquei contra a IA fechar a tempo):
+
 - [ ] Eventos: Observer, Event Queue e eventos PyGame (P4, P7)
 - [ ] Serviços por Service Locator, com `NullAudio` para os testes (P4, P9)
 - [ ] UI como scene graph (P9)
-
-M2:
-
 - [ ] Confirmar a autoridade no anfitrião (ADR)
 - [ ] Salas anunciadas por multicast, com o minijogo escolhido (P8)
 - [ ] Lobby e revanche em TCP; a revanche espera pelo sim dos dois (P8)
@@ -62,6 +63,7 @@ M2:
 M3:
 
 - [ ] Broad phase com grelha e AABB, medida antes e depois (P6)
+- [ ] Jogador da Pinta feito de componentes (P4 pp.32–33, P9) (ADR 0021)
 - [ ] Gotas em ECS com arrays, comparadas com sprites (P9)
 - [ ] Flyweight na grelha do chão e Prototype nos disparos (P4)
 - [ ] Arena gerada por semente (PCG) e IA com A* (P10)

@@ -6,13 +6,13 @@ from enum import Enum
 
 from party.core.commands import AXIS_MAX, AXIS_MIN, Command, Move
 from party.core.loop import TICK_RATE
+from party.core.minigame import PLAYERS
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
     PADDLE_RADIUS,
     PADDLE_REACH,
     PADDLE_START_INSET,
-    PLAYERS,
     PUCK_RADIUS,
     add_arena,
     new_puck,
@@ -86,7 +86,7 @@ class LookAhead:
         self._world: PhysicsWorld = PhysicsWorld()
         self._puck: Body = new_puck(0.0, 0.0)
         self._world.add(self._puck)
-        add_arena(self._world)
+        add_arena(self._world.add)
 
     def crossing_y(self, puck: PuckState, line_x: float, toward: float) -> float | None:
         """The height at which the puck crosses x = `line_x` going the `toward` way, bounces and

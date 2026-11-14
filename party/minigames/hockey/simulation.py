@@ -1,9 +1,10 @@
 """Hockey rules on top of the physics: what the game loop runs each tick."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from party.core.commands import PlayerIntent
+from party.core.minigame import PLAYERS, Minigame
 from party.minigames.hockey.state import (
     NO_POWERUP,
     NO_POWERUP_STATE,
@@ -17,7 +18,7 @@ from party.minigames.hockey.bytecode import run
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
 from party.minigames.hockey.powerups import POWERUPS, PowerUpSchedule
 from party.physics.body import Body, Circle, Polygon
-from party.physics.world import Contact, PhysicsWorld
+from party.physics.world import Contact
 
 ARENA_WIDTH: float = 800.0  # world units; the left half is the first player's, the right the second's
 ARENA_HEIGHT: float = 600.0
@@ -27,7 +28,7 @@ PADDLE_WALL_GAP: float = 1.0  # world units the paddle keeps off the walls, so t
 PADDLE_REACH: float = PADDLE_RADIUS + PADDLE_WALL_GAP  # how close the paddle's centre comes to an edge
 PADDLE_SPEED: float = 400.0  # world units per second at full stick
 PADDLE_START_INSET: float = 100.0  # distance from each paddle's back wall at the start
-PLAYERS: int = 2
+GOALS_TO_WIN: int = 5  # design.md: the first to score five goals wins the match
 PUCK_MASS: float = 1.0
 PADDLE_MASS: float = 10.0  # much heavier than the puck: the puck bounces off it as off a moving wall
 PUCK_RESTITUTION: float = 0.9  # a hit keeps 90% of the closing speed; walls and paddles keep it all
@@ -75,13 +76,14 @@ def new_puck(x: float, y: float) -> Body:
     )
 
 
-def add_arena(world: PhysicsWorld) -> None:
-    """The walls and the obstacles, as static bodies. The AI's look ahead adds the same arena."""
+def add_arena(add: Callable[[Body], None]) -> None:
+    """The walls and the obstacles, as static bodies, each handed to `add`: the match's
+    `_add_body`, or the `add` of the world the AI's look ahead runs."""
     for shape, x, y in WALLS:
-        world.add(Body(shape, x, y, is_static=True))
+        add(Body(shape, x, y, is_static=True))
     for obstacle in ARENA_OBSTACLES:
         kind = obstacle.kind
-        world.add(Body(
+        add(Body(
             kind.shape, obstacle.x, obstacle.y, angle=obstacle.angle,
             is_static=True, restitution=kind.restitution,
         ))
@@ -143,49 +145,45 @@ def _stop_at_edge(velocity: float, position: float, low: float, high: float, dt:
     return min(max(velocity, (low - position) / dt), (high - position) / dt)
 
 
-class HockeySimulation:
-    """The hockey minigame as the game loop sees it (`Simulation[HockeyState]`). The paddles move,
-    and the puck slides and bounces off them, the walls and the obstacles from obstacles.json;
-    goals and score come with the hockey rules."""
+class HockeySimulation(Minigame[HockeyState, HockeyEvent]):
+    """The hockey minigame. Its rules are in `_play`, the sandbox method of `Minigame` (Subclass
+    Sandbox, P4 pp.28-29), and reach the physics world, the events and the score only through the
+    base's operations; the bodies are the hockey's own. The paddles move, and the puck slides and
+    bounces off them, the walls and the obstacles from obstacles.json; goals come with the hockey
+    rules."""
 
     __slots__ = (
-        "_world", "_puck", "_paddles", "_score",
-        "_powerups", "_powerup", "_powerup_wait", "_next_spot", "_next_kind", "_hitter",
+        "_puck", "_paddles", "_powerups", "_powerup", "_powerup_wait", "_next_spot", "_next_kind", "_hitter",
     )
 
     def __init__(self, powerups: PowerUpSchedule = POWERUPS) -> None:
+        super().__init__(HockeyEvent(0), GOALS_TO_WIN)
         half = ARENA_WIDTH / 2
-        self._world: PhysicsWorld = PhysicsWorld()
         self._puck: Body = new_puck(half, ARENA_HEIGHT / 2)
         self._paddles: tuple[Paddle, Paddle] = (
             Paddle(PADDLE_START_INSET, 0.0, half),
             Paddle(ARENA_WIDTH - PADDLE_START_INSET, half, ARENA_WIDTH),
         )
-        self._score: tuple[int, int] = (0, 0)
         self._powerups: PowerUpSchedule = powerups
         self._powerup: PowerUpState = NO_POWERUP_STATE
         self._powerup_wait: float = powerups.every_seconds
         self._next_spot: int = 0
         self._next_kind: int = 0
         self._hitter: int | None = None  # the seat whose paddle last hit the puck
-        self._world.add(self._puck)
+        self._add_body(self._puck)
         for paddle in self._paddles:
-            self._world.add(paddle.body)
-        add_arena(self._world)
+            self._add_body(paddle.body)
+        add_arena(self._add_body)
 
-    def initial_state(self) -> HockeyState:
-        return self._snapshot(0, HockeyEvent(0))
-
-    def update(self, tick: int, intents: Sequence[PlayerIntent], dt: float) -> HockeyState:
-        if len(intents) != PLAYERS:
-            raise ValueError(f"hockey takes {PLAYERS} intents, got {len(intents)}")
+    def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
+        """One tick of hockey: the paddles follow their intents, the physics moves everything, the
+        paddles go back inside their halves, and the power-up appears or is taken."""
         for paddle, intent in zip(self._paddles, intents):
             paddle.update(intent, dt)
-        events = self._puck_hits(self._world.step(dt))
+        self._emit(self._puck_hits(self._step_physics(dt)))
         for paddle in self._paddles:
             paddle.confine()
-        events |= self._update_powerup(dt)
-        return self._snapshot(tick, events)
+        self._emit(self._update_powerup(dt))
 
     def _puck_hits(self, contacts: Sequence[Contact]) -> HockeyEvent:
         """What the puck hit this tick, from the physics contacts: the static bodies are the walls
@@ -234,9 +232,10 @@ class HockeySimulation:
         return HockeyState(
             tick,
             events,
+            self._score,
+            self._outcome,
             PuckState(puck.x, puck.y, puck.vx, puck.vy),
             (left.snapshot(), right.snapshot()),
-            self._score,
             self._powerup,
         )
 
