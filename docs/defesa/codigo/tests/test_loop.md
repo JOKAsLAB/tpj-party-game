@@ -220,7 +220,7 @@ class ScriptedController:
 ```
 
 - Depois da pausa, o desenho recomeça no estado atual (`previous is current`, `alpha` 0), sem recuar um tick.
-- Um `resume` sem pausa antes não mexe nos buffers nem no `alpha` (o sistema pode mandar um `WINDOWFOCUSGAINED` ao abrir a janela).
+- Um `resume` sem pausa antes não mexe nos buffers nem no `alpha` (o ecrã do jogo chama-o também ao entrar numa partida nova, que nunca esteve em pausa).
 - Em pausa, um frame não faz estados: os `frame_states` ficam vazios, e o som não repete o último golo.
 - O `Move` do segundo jogador não aparece na intenção do primeiro: cada jogador tem a sua.
 - Uma simulação que devolva o tick errado é apanhada logo, com `RuntimeError`.

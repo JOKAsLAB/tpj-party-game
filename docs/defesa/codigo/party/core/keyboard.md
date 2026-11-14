@@ -17,15 +17,15 @@ from party.core.commands import Aim, Charge, Command, Move, Neutral, Release
 from party.core.state import State
 ```
 
-- O `pygame` só entra pelos códigos das teclas (`pygame.K_w` e companhia), que são inteiros. O controlador não lê eventos nem o estado do teclado: quem lhe passa as teclas é a `app.py`. A regra do `CLAUDE.md` deixa o pygame no desenho, no input e no som, e isto é input.
+- O `pygame` só entra pelos códigos das teclas (`pygame.K_w` e companhia), que são inteiros. O controlador não lê eventos nem o estado do teclado: quem lhe passa as teclas é o ecrã do jogo ([`screens.md`](../screens.md)), e quem lhe diz que teclas já estavam premidas também (o `hold_pressed`, mais abaixo). A regra do `CLAUDE.md` deixa o pygame no desenho, no input e no som, e isto é input.
 - Depende dos comandos e do `State`, e nenhum deles depende dele.
 
 ### `KeyBindings`: que tecla faz o quê
 
 ```python
-QUIT_KEY: int = pygame.K_ESCAPE  # kept by the game itself (app.py leaves on it), never an action's
-DEBUG_KEY: int = pygame.K_F3  # kept by the game too: app.py switches the debug drawing with it
-RESERVED_KEYS: tuple[int, ...] = (QUIT_KEY, DEBUG_KEY)
+BACK_KEY: int = pygame.K_ESCAPE  # kept by the screens: it goes back, and in a match it pauses; never an action's
+DEBUG_KEY: int = pygame.K_F3  # kept by the game: app.py switches the debug drawing with it, on any screen
+RESERVED_KEYS: tuple[int, ...] = (BACK_KEY, DEBUG_KEY)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,9 +57,12 @@ DEFAULT_BINDINGS: KeyBindings = KeyBindings()
 - O carregar serve a Pinta e a petanca (`docs/design.md`). No hóquei, o taco bate no disco e a simulação ignora o `Charge`.
 - `frozen=True`: um mapa de teclas não muda a meio do jogo. Muda-se trocando o objeto inteiro. Por ser imutável, pode ser o valor por omissão do construtor do controlador (`DEFAULT_BINDINGS`). Com um valor por omissão mutável, todos os controladores partilhavam o mesmo objeto, e mudá-lo num mudava-o em todos. É uma armadilha conhecida do Python, fora dos slides.
 - O `__post_init__` recusa a mesma tecla em duas ações: com o espaço a mover e a carregar, o jogador não saberia o que ia acontecer. O `astuple` dá os sete valores pela ordem dos campos, e um `set` só fica do mesmo tamanho se não houver repetidos.
-- Recusa também as teclas que o jogo guarda para si (`RESERVED_KEYS`): o Esc (`QUIT_KEY`), com que a `app.py` sai do jogo, e o F3 (`DEBUG_KEY`), com que liga o modo de debug (ADR 0016). A `app.py` trata-as antes de passar a tecla ao teclado, por isso uma ação numa delas nunca chegava a acontecer, e o jogador ficava com uma ação morta sem saber porquê. As constantes estão aqui e a `app.py` importa-as: se uma tecla mudar, muda nos dois sítios ao mesmo tempo.
+- Recusa também as teclas que o jogo guarda para si (`RESERVED_KEYS`): o Esc (`BACK_KEY`) e o F3 (`DEBUG_KEY`). Uma ação numa delas nunca chegava a acontecer, e o jogador ficava com uma ação morta sem saber porquê:
+  - O Esc é dos ecrãs: num menu recua, e no jogo abre a pausa. O ecrã do jogo trata-o antes de passar a tecla ao teclado. Até ao fluxo do jogo chamava-se `QUIT_KEY`, porque o Esc saía do jogo (ADR 0024).
+  - O F3 é do jogo inteiro: o `switch_debug` da `app.py` liga com ele o modo de debug, em qualquer ecrã, antes de o evento chegar ao fluxo (ADR 0016, [`app.md`](../app.md)).
+- As constantes estão aqui, e os ecrãs e a `app.py` importam-nas: se uma tecla mudar, muda em todos os sítios ao mesmo tempo.
 - É também a base da acessibilidade nos controlos: quem não consiga usar o WASD (só com uma mão, por exemplo) poderá jogar com outras teclas. Hoje isso só se faz no código, porque o menu para as trocar ainda não existe.
-- Os códigos `pygame.K_…` são o símbolo da tecla e dependem da disposição do teclado. Num AZERTY, o W e o A estão noutros sítios, e o WASD fica espalhado. A alternativa é o scancode, a posição física da tecla (`event.scancode`, com as constantes `pygame.KSCAN_W` e afins do pygame-ce): o WASD ficava no mesmo sítio em qualquer teclado, sem menu. Fica para a tarefa da acessibilidade.
+- Os códigos `pygame.K_…` são o símbolo da tecla e dependem da disposição do teclado. Num AZERTY, o W e o A estão noutros sítios, e o WASD fica espalhado. A alternativa é o scancode, a posição física da tecla (`event.scancode`, com as constantes `pygame.KSCAN_W` e afins do pygame-ce): o WASD ficava no mesmo sítio em qualquer teclado, sem menu. Fica para o remapeamento, nas Opções (ADR 0024).
 
 ### `TickCommand`
 
@@ -138,18 +141,40 @@ class KeyboardController:
 
 ```python
     def let_go(self) -> None:
-        """Forget every key and queue a Neutral, on pause or focus loss: the releases that happen
-        away from the window may never arrive (ADR 0009). Whatever was queued is dropped, since the
-        Neutral would undo it in the same tick."""
+        """Forget every key and queue a Neutral, whenever play stops: at the pause, which a focus
+        loss also opens, and at the end of a match. The releases that happen while play is stopped
+        never reach the keyboard, whether in another window (ADR 0009) or on a menu. Whatever was
+        queued is dropped, since the Neutral would undo it in the same tick."""
         self._held.clear()
         self._queue.clear()
         self._queue.append(Neutral)
         self._move_x = self._move_y = self._turn = 0
 ```
 
-- A `app.py` chama-o quando a janela perde o foco, e o fluxo do jogo vai chamá-lo também na pausa. Nesse momento o jogador pode largar as teclas noutra janela, e esses `KEYUP` podem não chegar. Por isso o controlador esquece as teclas premidas e manda um `Neutral`, que repõe a intenção neutra (ADR 0009).
+- O ecrã do jogo chama-o no seu `exit`, sempre que o jogo para: na pausa (que perder o foco também abre), no fim da partida e ao fechar a janela a meio ([`screens.md`](../screens.md)). Enquanto o jogo está parado, as teclas largadas não chegam ao teclado: ou foram largadas noutra janela, e esses `KEYUP` podem não chegar (ADR 0009), ou chegam ao menu, que não as passa. Por isso o controlador esquece as teclas premidas e manda um `Neutral`, que repõe a intenção neutra.
 - O que estava na fila sai, porque o `Neutral` desfazia-o no mesmo tick: um `Charge` seguido de `Neutral` não carrega, e um `Release` seguido de `Neutral` não lança. Um teste cobre o segundo caso: se o sistema mandar o `KEYUP` do espaço antes da perda de foco, no mesmo frame, não sai nenhum lançamento.
 - Os últimos eixos enviados voltam a 0, porque é o que a intenção vai ter depois do `Neutral`. Assim, uma tecla premida depois do `let_go` volta a mandar o seu `Move`.
+
+### `hold_pressed`: as teclas que já estavam premidas
+
+**Problema:** quem carrega em «Continuar» com o D premido espera que o taco ande logo, mas o D desceu durante a pausa, e esse `KEYDOWN` foi para o menu, não para o teclado.
+
+```python
+    def hold_pressed(self, is_down: Callable[[int], bool]) -> None:
+        """Count as held the movement and turning keys that `is_down` says are down, as play
+        starts or comes back from the pause (ADR 0024): whoever holds a direction then expects to
+        move at once. The charge key stays out, so coming back never starts a charge; its release
+        then does nothing, as for any key not seen going down."""
+        charge = self._bindings.charge
+        self._held.update(key for key in self._keys if key != charge and is_down(key))
+```
+
+- O ecrã do jogo chama-o no seu `enter`: quando a partida começa, quando volta da pausa e na revanche ([`screens.md`](../screens.md)). Recebe uma função que diz, para uma tecla, se está em baixo. No jogo, essa função pergunta ao SDL, que guarda o estado de todas as teclas, mesmo das que um menu usou. Nos testes, é um conjunto de teclas.
+- Percorre as teclas deste jogador e junta ao `_held` as que estão em baixo. No tick seguinte, o `poll` vê-as e manda o `Move` ou o `Aim`, e o taco anda logo. Uma tecla destas que suba depois é largada como as outras, porque está no `_held`.
+- **A tecla de carregar fica de fora.** Se o Espaço contasse ao voltar, a pausa podia acabar com um carregamento que o jogador não começou. Fica de fora do `_held`, e o `release` ignora-a quando sobe, como qualquer tecla que não se viu descer.
+- As teclas que não são deste jogador (o Enter com que se confirmou, o Esc) não estão no `_keys`, e ficam de fora sem mais nada.
+- Vem do ADR 0024, que fechou a pergunta da revanche (pergunta 13, no fim): ao entrar no jogo, o movimento já premido conta logo.
+- O `update` de um conjunto aceita qualquer sequência, aqui um gerador: a expressão entre parênteses que produz as teclas uma a uma. Corre uma vez por entrada no jogo, não em cada tick.
 
 ### `poll`: os comandos de um tick
 
@@ -201,7 +226,7 @@ class KeyboardController:
 ## Uma tecla, do teclado ao taco
 
 1. O jogador carrega no D, e o SDL põe um `KEYDOWN` na fila de eventos do pygame.
-2. No frame seguinte, o `run` da `app.py` tira-o com `pygame.event.get()`, e o `handle_event` chama `keyboard.press(K_d)`. O D entra no `_held`.
+2. No frame seguinte, o `run` da `app.py` tira-o com `pygame.event.get()`, e o `handle_event` entrega-o ao ecrã aberto. No jogo, o `key_down` do ecrã chama `keyboard.press(K_d)`, e o D entra no `_held`. Num menu, o D não chega ao teclado.
 3. Quando o acumulador junta tempo para um tick, o loop chama `keyboard.poll(812, estado)`, que devolve `[Move(812, 1.0, 0.0)]`.
 4. O loop executa o comando na `PlayerIntent` do jogador 0, que fica com `move_x = 1`.
 5. A simulação lê a intenção e dá ao taco 400 unidades por segundo para a direita.
@@ -221,7 +246,7 @@ O tick do hóquei com o teclado e a IA mede 4,4 µs, contra 4,0 µs antes deles,
 | Event Queue: separar quando se envia de quando se processa, por ordem FIFO | P4 pp.34–35 | `_queue`, esvaziada no `poll` |
 | Game Loop: o input é a primeira fase do ciclo | P4 p.24 | as teclas esperam na fila até ao tick; o loop nunca espera por elas |
 
-Fora dos slides: processar o input sem esperar por ele, que vem do livro que a P4 diz seguir (p.2): Robert Nystrom, *Game Programming Patterns*, capítulo "Game Loop", https://gameprogrammingpatterns.com/game-loop.html. Também `Callable` como tipo, `astuple`, `frozenset`, `__slots__`, o valor por omissão imutável, a subtração de booleanos, a cache de inteiros pequenos do CPython e os scancodes.
+Fora dos slides: processar o input sem esperar por ele, que vem do livro que a P4 diz seguir (p.2): Robert Nystrom, *Game Programming Patterns*, capítulo "Game Loop", https://gameprogrammingpatterns.com/game-loop.html. Também `Callable` como tipo, `astuple`, `frozenset`, `__slots__`, o valor por omissão imutável, a subtração de booleanos, a cache de inteiros pequenos do CPython, os scancodes e o estado das teclas que o SDL guarda (`hold_pressed`).
 
 ## Perguntas que o docente pode fazer
 
@@ -230,11 +255,12 @@ Fora dos slides: processar o input sem esperar por ele, que vem do livro que a P
 3. **Qual é a diferença para a tabela de teclas do slide (p.5)?** No slide, cada tecla tem um comando. Aqui, cada ação tem uma tecla, e os eixos saem de duas teclas ao mesmo tempo. Uma tabela tecla → comando não consegue dizer que A e D juntos dão zero.
 4. **Onde está a Event Queue?** Na `_queue`. As teclas chegam ao ritmo dos frames e os comandos aplicam-se ao ritmo dos ticks, e a fila separa os dois momentos, como na p.34.
 5. **Porque é que o `Move` só sai quando muda?** Porque a intenção guarda o último. Mandá-lo em cada tick dava o mesmo resultado, com 60 objetos por segundo e, no M2, 60 mensagens por segundo na rede.
-6. **O que acontece num alt-tab com o D premido?** Na perda de foco, o `let_go` esquece as teclas e manda um `Neutral`. No primeiro tick depois de voltar, o taco está parado. Prova-o o teste `test_a_key_held_through_an_alt_tab_stops_on_the_first_tick_back`, em `tests/test_app.py`.
+6. **O que acontece num alt-tab com o D premido?** A perda de foco abre a pausa, e o `exit` do jogo chama o `let_go`, que esquece as teclas e manda um `Neutral`. Se o D foi largado noutra janela, depois de «Continuar» o taco está parado no primeiro tick. Prova-o o teste `test_a_key_held_through_an_alt_tab_stops_on_the_first_tick_back`, em `tests/test_app.py`.
 7. **E se o `KEYUP` chegar depois do alt-tab?** É ignorado, porque a tecla já não está no `_held`. Um `KEYUP` sem `KEYDOWN` não lança nada.
-8. **Como se trocam as teclas?** Com outro `KeyBindings`. O menu para isso ainda não existe, mas o controlador já está pronto para ele. Num teclado AZERTY, o WASD fica espalhado, porque os códigos são o símbolo da tecla; com scancodes ficava no mesmo sítio, e é a primeira coisa a pesar na tarefa da acessibilidade.
+8. **Como se trocam as teclas?** Com outro `KeyBindings`. O menu para isso ainda não existe, mas o controlador já está pronto para ele. Num teclado AZERTY, o WASD fica espalhado, porque os códigos são o símbolo da tecla; com scancodes ficava no mesmo sítio. Fica para o remapeamento, nas Opções (ADR 0024).
 9. **Porque devolvem sempre a mesma lista?** Pela regra do projeto: nos caminhos quentes não se criam objetos a cada frame. O loop executa os comandos logo. A medição não mostra diferença na memória (648 bytes antes e depois), porque o pico de cada tick é a criação do `State` e não a lista. A razão é a regra e a coerência com o `PhysicsWorld.step`, não um ganho medido.
 10. **Um toque muito rápido no W perde-se?** Pode perder-se, se for mais curto do que um tick, porque os eixos são o que está premido quando o tick corre e não passam pela fila. É de propósito: um tick de movimento são 6,7 unidades. O espaço é diferente, porque perder o toque era perder o lançamento, e por isso passa pela fila.
 11. **Porque guardam os eixos como inteiros, se o `Move` leva `float`?** Porque cada `float` é um objeto novo, e os inteiros pequenos o CPython já os tem criados. Assim, um tick sem mudanças não cria nenhum objeto. O `float` só nasce quando sai um comando.
-12. **Porque é que o mapa de teclas recusa o Esc e o F3?** Porque a `app.py` trata deles antes de os passar ao teclado (sair e o modo de debug), e uma ação numa dessas teclas nunca acontecia. As constantes são as mesmas nos dois ficheiros.
-13. **E se o mesmo teclado jogar uma revanche?** O teclado lembra-se dos eixos que mandou à partida anterior, e a intenção da partida nova começa a zeros: uma tecla premida durante a passagem só contava quando mudasse. Hoje há uma partida só. O fluxo do jogo (DFA), que vai criar a revanche, tem de sincronizar o teclado ao montá-la, e é aí que se decide se uma tecla premida conta logo.
+12. **Porque é que o mapa de teclas recusa o Esc e o F3?** Porque nenhum dos dois chega ao teclado. O Esc é dos ecrãs: no jogo abre a pausa. O F3 liga o modo de debug na `app.py`, antes do fluxo. Uma ação numa dessas teclas nunca acontecia. As constantes são as mesmas no teclado, nos ecrãs e na `app.py`.
+13. **E se o mesmo teclado jogar uma revanche?** Quando a partida acaba, o `exit` do jogo chama o `let_go`: os eixos voltam a zero e sai um `Neutral`. Na revanche, o `enter` chama o `hold_pressed`, e as teclas de movimento que o jogador já tem premidas contam logo, no primeiro tick da partida nova. A de carregar não conta (ADR 0024).
+14. **Porque é que a tecla de carregar não conta ao voltar ao jogo?** Porque carregar e lançar são acontecimentos, que passam pela fila. Se o Espaço premido contasse ao voltar, a pausa podia acabar com um carregamento que o jogador não começou ali. O movimento é diferente: é o que está premido, e quem segura uma direção espera andar.

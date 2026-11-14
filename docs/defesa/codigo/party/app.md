@@ -1,10 +1,18 @@
 # `party/app.py`
 
-O lado pygame do game loop: monta o jogo, abre a janela, lê os eventos, passa as teclas ao controlador de teclado, mede o tempo de cada frame, avança o `GameLoop` e desenha. Quase tudo precisa de uma janela, e cobre-o o smoke test (`python -m party --smoke 3`, ver `__main__.md`). A reação aos eventos (`handle_event`) testa-se à parte, com eventos feitos à mão (`tests/test_app.py`). A lógica do loop está em `party/core/loop.py` e testa-se lá.
+**Em resumo:** é aqui que o jogo se monta e corre. Este ficheiro abre a janela e cria um objeto para cada ecrã. Depois, entrega cada tecla ao ecrã que está aberto, menos o F3 do modo de debug, que trata ele mesmo, e, a cada frame, manda esse ecrã avançar e desenhar-se. Não sabe o que cada ecrã faz (isso está em [`screens.md`](screens.md)) nem para onde se vai a seguir (isso está na tabela de [`flow.md`](core/flow.md)).
+
+## A ideia, sem código
+
+Pensa no contrarregra de um teatro. Não representa nenhuma cena: monta o palco, abre o pano, passa as deixas ao ator que está em cena e fecha o pano no fim. Quem decide a cena seguinte é o guião, e quem a representa é o ator.
+
+Aqui, o contrarregra é a `app.py`, o guião é a tabela do fluxo e os atores são os ecrãs. A janela, o relógio e o ecrã precisam de uma janela a sério, e cobre-os o smoke test (`python -m party --smoke 5`, ver [`__main__.md`](__main__.md)). A montagem dos ecrãs, a reação aos eventos e o passo de cada frame testam-se sem janela, com eventos feitos à mão ([`test_app.md`](../tests/test_app.md)).
 
 ## O código, bloco a bloco
 
 ### Constantes
+
+**Problema:** a janela precisa de um título, de um tamanho e de um limite para os frames por segundo.
 
 ```python
 WINDOW_TITLE: str = "Party game"
@@ -17,6 +25,8 @@ MAX_FPS: int = 120  # cap on drawing only; the simulation keeps its own tick rat
 
 ### `hockey_against_ai`: montar a partida
 
+**Problema:** o jogo, os testes e a medição têm de montar exatamente a mesma partida.
+
 ```python
 def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
     """The M1 match: this PC's keyboard plays the left paddle (seat 0), the AI the right (seat 1)."""
@@ -24,127 +34,198 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 ```
 
 - A partida do M1: o hóquei, o teclado deste PC no taco da esquerda e a IA no da direita. A ordem do tuplo é a ordem dos lugares, e o `seat=1` da IA tem de bater com a posição dela no tuplo.
-- O teclado vem de fora porque quem o cria também lhe passa as teclas (o `run`). O loop não sabe nada de teclas.
-- Está numa função para o jogo, os testes (`tests/test_app.py`) e a medição (`tools/measure_tick.py`) montarem exatamente a mesma partida. Antes, cada um repetia a linha do `GameLoop`. Quando houver menu, é o fluxo do jogo (DFA) que escolhe o minijogo e o modo, e esta função dá lugar a essa escolha.
+- O teclado vem de fora porque quem o cria também lhe passa as teclas (o ecrã do jogo). O loop não sabe nada de teclas.
+- Está numa função para o jogo, os testes ([`test_app.md`](../tests/test_app.md)) e a medição (`tools/measure_tick.py`) montarem exatamente a mesma partida. Antes, cada um repetia a linha do `GameLoop`.
+- Com o fluxo, quem a chama é o ecrã do jogo, quando o jogador escolhe «Contra a IA» ou «Revanche». O ecrã recebe-a como a função que cria uma partida (bloco seguinte).
 - Até aqui, os dois lugares eram ocupados por um `IdleController`, que nunca dava comandos. Saiu, porque já não o usava ninguém.
 
-### `run`: abrir e preparar
+### `build_flow`: um objeto por ecrã
+
+**Problema:** cada estado do DFA precisa do seu objeto, e os ecrãs que mexem na partida têm de partilhar a mesma.
 
 ```python
-def run(max_seconds: float | None = None) -> int:
-    """Open the window and play until it is closed, Esc is pressed or `max_seconds` pass.
-    Returns the last tick simulated."""
-    pygame.init()
-    try:
-        screen = pygame.display.set_mode(WINDOW_SIZE)
-        pygame.display.set_caption(WINDOW_TITLE)
-        clock = pygame.time.Clock()
-        keyboard = KeyboardController()
-        loop = hockey_against_ai(keyboard)
-        renderer = HockeyRenderer()
-        hud = Hud()
-        max_ns = None if max_seconds is None else int(max_seconds * NANOSECONDS_PER_SECOND)
-        started = last = time.perf_counter_ns()
-        running = True
+def build_flow(playing: PlayingScreen[HockeyState]) -> Flow[Screen]:
+    """One object per state of the DFA (P5 pp.20-24). The choices are the ones M1 has, the hockey
+    against the AI; the network's screens come in with #18 and #19."""
+    return Flow({
+        ScreenId.MAIN_MENU: MainMenuScreen(),
+        ScreenId.CHOOSE_MINIGAME: MenuScreen("ESCOLHE O MINIJOGO", (MenuItem("Hóquei", FlowEvent.PICKED),)),
+        ScreenId.CHOOSE_MODE: MenuScreen(
+            "ESCOLHE O MODO", (MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match),)
+        ),
+        ScreenId.PLAYING: playing,
+        ScreenId.PAUSED: PauseScreen(playing),
+        ScreenId.MATCH_OVER: MatchOverScreen(playing, playing.new_match),
+        ScreenId.EXIT: Screen(),  # terminal: nothing to do, and the window closes
+    })
 ```
 
-- O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre.
-- O desenho é feito por dois objetos: o `HockeyRenderer`, que desenha o hóquei, e o `Hud`, que põe por cima o marcador e, no fim, quem ganhou (`hud.md`). O HUD é do `core` e serve qualquer minijogo.
-- É aqui que o jogo se monta: o teclado, com as teclas por omissão (WASD, Q e E, espaço), e a partida contra a IA. O `GameLoop` recebe a simulação, os controladores e o `FixedStep` prontos (injeção de dependências, ver `loop.md`). O `run` guarda o teclado para lhe passar as teclas.
-- `max_seconds` é para o smoke test: corre esse tempo e sai. Sem ele, joga-se até fechar.
-- `time.perf_counter_ns()` é o relógio de maior resolução do Python, em nanossegundos inteiros, e nunca anda para trás. O `Clock` do pygame dá milissegundos, que eram grosseiros demais para frames de 8 ms (120 FPS).
+- É a lista dos objetos de estado da P5 pp.20–24: um por cada `ScreenId`. O `Flow` confirma que não falta nenhum ([`flow.md`](core/flow.md)).
+- **Os dois menus de escolha** são objetos da mesma classe, `MenuScreen`, com opções diferentes. No M1, cada um tem uma só opção: o Hóquei e o Contra a IA. A Pinta, a Petanca e o modo em rede entram quando existirem, para nenhuma opção ser um beco sem saída (ADR 0024).
+- **O ecrã do jogo é um só objeto** (`playing`), partilhado: a pausa e o fim desenham-no por baixo, e a opção «Contra a IA» e a «Revanche» recebem o `new_match` dele como ação. É assim que a partida criada por uma opção é a mesma que o jogo corre e a pausa mostra.
+- O `playing` vem de fora para o `run` e os testes o criarem como precisam. Os testes trocam-lhe a pergunta das teclas premidas por um conjunto deles.
+- O EXIT é um `Screen` tal como está, que não faz nada.
 
-### `handle_event`: a reação a um evento
+### `switch_debug`: o F3
+
+**Problema:** o F3 liga e desliga o modo de debug em qualquer ecrã, também na pausa, e não pode chegar aos ecrãs nem virar comando.
 
 ```python
-def handle_event(
-    event: pygame.event.Event, loop: GameLoop[Any], keyboard: KeyboardController, renderer: HockeyRenderer
-) -> bool:
-    """React to one window event; returns False when the player asked to quit. F3 switches the
-    debug drawing on this PC only, so it never becomes a command (ADR 0016)."""
-    if event.type == pygame.QUIT:
+def switch_debug(event: pygame.event.Event, renderer: HockeyRenderer) -> bool:
+    """F3 is the game's, not a screen's: going down, it switches the debug drawing on this PC only,
+    on any screen, the pause too. Neither its press nor its release reaches the flow, so it is
+    never a symbol of it nor a command (ADR 0016, ADR 0024). Returns True when it took the event."""
+    if event.type not in (pygame.KEYDOWN, pygame.KEYUP) or event.key != DEBUG_KEY:
         return False
     if event.type == pygame.KEYDOWN:
-        if event.key == QUIT_KEY:
-            return False
-        if event.key == DEBUG_KEY:
-            renderer.debug = not renderer.debug
-        else:
-            keyboard.press(event.key)
-    elif event.type == pygame.KEYUP:
-        keyboard.release(event.key)
-    elif event.type == pygame.WINDOWFOCUSLOST:
-        loop.pause()
-        keyboard.let_go()
-    elif event.type == pygame.WINDOWFOCUSGAINED:
-        loop.resume()
+        renderer.debug = not renderer.debug
     return True
 ```
 
-- Fechar a janela ou carregar no Esc sai do jogo: a função devolve `False`, e o `run` para. O Esc (`QUIT_KEY`, que vem de `keyboard.py`) é verificado antes de a tecla ir para o teclado, por isso fica reservado, e o `KeyBindings` recusa-o: nenhuma ação o pode usar.
-- O F3 (`DEBUG_KEY`, também de `keyboard.py`) liga e desliga o modo de debug do desenho (`codigo/party/minigames/hockey/debug.md`): o `not` troca `True` por `False` e vice-versa. Não vai para o teclado, por isso nunca vira comando: o debug é só deste PC e não passa pela rede. Tal como o Esc, o `KeyBindings` recusa-o.
-- Qualquer outra tecla, a descer (`KEYDOWN`) ou a subir (`KEYUP`), vai para o controlador de teclado, que decide se é dele e o que quer dizer (ver `codigo/party/core/keyboard.md`). A `app.py` só traduz os eventos do pygame em chamadas: é o único sítio que conhece os tipos de evento.
-- Quando a janela perde o foco (alt-tab, clicar noutra janela), o jogo pausa e o teclado larga tudo: esquece as teclas premidas e manda um `Neutral` no tick seguinte (ADR 0009). No regresso, retoma. Um `WINDOWFOCUSGAINED` sem perda de foco antes (ao abrir a janela, por exemplo) não faz nada, porque o `resume` do loop só atua depois de uma pausa (ver `loop.md`).
-- Está numa função à parte para se testar sem janela: os testes criam os eventos com `pygame.event.Event(pygame.WINDOWFOCUSLOST)` e veem o loop pausar e o taco parar. Dentro do `run`, só se testava com alt-tabs à mão.
-- `GameLoop[Any]`: a função serve qualquer minijogo, por isso não fixa o tipo do estado.
+- O F3 (`DEBUG_KEY`, que vem de `keyboard.py`) liga e desliga o modo de debug do desenho: as hitboxes, o hull e as partes do L, as normais das arestas e a velocidade do disco ([`debug.md`](minigames/hockey/debug.md)). O `not` troca `True` por `False` e vice-versa.
+- **Não é de nenhum ecrã.** Faz o mesmo no menu, no jogo e na pausa, com o jogo parado. Por isso fica fora do fluxo: se fosse um símbolo do DFA, cada estado precisava de uma regra para ele, e nenhuma mudava de ecrã (ADR 0024).
+- **A primeira linha deixa passar o que não é dele:** um evento que não seja uma tecla a descer ou a subir, ou uma tecla que não seja o F3, devolve `False`. O `or` para no primeiro lado verdadeiro, por isso o `event.key` só se lê nos eventos de tecla, os únicos que o têm.
+- **Fica com o F3 a descer e a subir.** Só a descida troca o debug. A subida também devolve `True`, para nunca chegar ao ecrã aberto, e assim o F3 nunca chega ao fluxo, sem exceções.
+- **Devolve se ficou com o evento.** O `run` só passa o evento ao `handle_event` quando o `switch_debug` devolve `False` (bloco do ciclo).
+- **Nunca vira comando.** Não passa pelo teclado, por isso não entra na intenção nem vai pela rede: o debug é só deste PC (ADR 0016). O `KeyBindings` recusa o F3, como recusa o Esc, e nenhuma ação o pode usar ([`keyboard.md`](core/keyboard.md)).
+- Está numa função à parte do `handle_event` para este receber só o fluxo, sem precisar do desenho, e para se testar sem janela ([`test_app.md`](../tests/test_app.md)).
 
-### Os eventos no loop
+### `handle_event`: a reação a um evento
+
+**Problema:** cada evento da janela tem de chegar ao fluxo como um símbolo ou ao ecrã aberto como uma tecla.
 
 ```python
-        while running:
-            for event in pygame.event.get():  # never waits: the game keeps moving without input
-                if not handle_event(event, loop, keyboard, renderer):
-                    running = False
+def handle_event(event: pygame.event.Event, flow: Flow[Screen]) -> None:
+    """Hand one window event to the flow. Closing the window and losing focus are input symbols of
+    their own; a key goes to the screen that is on, which says what it means there (State, P4
+    pp.20-22)."""
+    if event.type == pygame.QUIT:
+        flow.fire(FlowEvent.QUIT)
+    elif event.type == pygame.WINDOWFOCUSLOST:
+        flow.fire(FlowEvent.FOCUS_LOST)
+    elif event.type == pygame.KEYDOWN:
+        meaning = flow.screen.key_down(event.key)
+        if meaning is not None:
+            flow.fire(meaning)
+    elif event.type == pygame.KEYUP:
+        flow.screen.key_up(event.key)
 ```
 
-- A primeira exigência do game loop é não bloquear à espera de input. Não está escrita no slide (a P4 p.24 só tem o diagrama do ciclo): vem do livro que a P4 diz seguir (p.2), em que o loop "processes user input, but doesn't wait for it" (Nystrom, *Game Programming Patterns*, capítulo "Game Loop", https://gameprogrammingpatterns.com/game-loop.html). O `pygame.event.get()` devolve os eventos que houver, mesmo nenhum, e o jogo continua. O `event.wait()` ficaria parado até chegar um.
-- As teclas lidas aqui ainda não mexem em nada: ficam no controlador de teclado até ao próximo tick (Event Queue, P4 pp.34–35). Os eventos chegam uma vez por frame, e os comandos aplicam-se uma vez por tick.
-- A intenção neutra no alt-tab é a outra metade disto. Durante a pausa ninguém consulta o teclado, e a intenção tem de recomeçar limpa, faça o sistema o que fizer às teclas largadas fora da janela (ADR 0009). Pelo código do SDL2, a perda de foco parece gerar `KEYUP` para as teclas premidas, mas não o confirmámos a correr. O `Neutral` não depende disso: se esses `KEYUP` chegarem antes da perda de foco, no mesmo frame, o `let_go` tira-os da fila; se chegarem depois, o teclado ignora-os.
+- **Fechar a janela** é o símbolo `QUIT`, que leva à saída de qualquer ecrã.
+- **Perder o foco** (alt-tab, clicar noutra janela) é o símbolo `FOCUS_LOST`. Só o jogo tem regra para ele: abre a pausa. Nos menus, não faz nada (a regra «sem regra, fica» da P5 p.8). O `exit` do jogo para o relógio e o teclado larga tudo (ADR 0009), e por isso a `app.py` já não mexe no loop nem no teclado.
+- **Voltar à janela** (`WINDOWFOCUSGAINED`) já não faz nada: a pausa fica aberta até o jogador escolher Continuar (ADR 0024). Antes, o jogo retomava sozinho.
+- **Uma tecla a descer** vai para o ecrã aberto, que diz o que ela quer dizer ali. Se disser alguma coisa, o símbolo vai para o fluxo. É o padrão State: a `app.py` não pergunta que ecrã está aberto.
+- **Uma tecla a subir** vai para o ecrã aberto e nunca muda de ecrã. Só o jogo faz alguma coisa com ela: passa-a ao teclado.
+- O F3 nunca chega aqui: o `switch_debug` fica com ele antes (bloco anterior).
+- A `app.py` continua a ser o único sítio que conhece os tipos de evento do pygame. Está numa função à parte para se testar sem janela: os testes criam os eventos com `pygame.event.Event(...)`.
 
-### Um frame: update e render
+### `update_screen`: o passo de cada frame
+
+**Problema:** em cada frame, o ecrã aberto trabalha com o tempo que passou e, se disser que aconteceu alguma coisa, o fluxo muda de ecrã. Este passo tem de ser o mesmo no jogo e nos testes.
 
 ```python
+def update_screen(flow: Flow[Screen], frame_ns: int) -> None:
+    """One frame of real time for the screen that is on, after the frame's events, as in the tick
+    of P5 p.23: the transitions first, then the screen they left on works. What that screen says
+    happened (the match ended, for one) moves the flow too."""
+    meaning = flow.screen.update(frame_ns)
+    if meaning is not None:
+        flow.fire(meaning)
+```
+
+- **O update é do ecrã aberto.** No jogo, avança a partida com o tempo do frame e corre os ticks que esse tempo vale (0, 1 ou mais). Na pausa e nos menus, a partida não anda. O fim só conta o tempo, para ignorar as teclas durante meio segundo.
+- Se o ecrã disser que aconteceu alguma coisa (no jogo, que a partida acabou), o símbolo vai para o fluxo, como o de uma tecla no `handle_event`.
+- Segue a ordem do tick da P5 p.23: primeiro os eventos escolhem as transições, e depois o ecrã que ficou aberto trabalha. A diferença é o `MATCH_ENDED`, que só pode nascer do trabalho do jogo e por isso se dispara depois do `update`.
+- Está numa função à parte pela mesma razão do `handle_event`. Os testes correm frames com ela, sem janela, e passam pelo mesmo código do `run`: um deles joga uma partida até ao fim e pede a revanche ([`test_app.md`](../tests/test_app.md)).
+
+### `run`: abrir e preparar
+
+**Problema:** antes do primeiro frame, é preciso a janela, os ecrãs e, no smoke test, as teclas que levam o jogo até uma partida.
+
+```python
+def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
+    """Open the window on the main menu and run until the flow reaches EXIT or `max_seconds` pass.
+    `keys` are pressed and released, in order, before the first frame: the smoke test goes into a
+    match with them. Returns the last tick of the match being played, 0 if none was started."""
+    pygame.init()
+    try:
+        window = pygame.display.set_mode(WINDOW_SIZE)
+        pygame.display.set_caption(WINDOW_TITLE)
+        clock = pygame.time.Clock()
+        renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
+        playing = PlayingScreen(KeyboardController(), hockey_against_ai, renderer, Hud())
+        flow = build_flow(playing)
+        for key in keys:
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
+            pygame.event.post(pygame.event.Event(pygame.KEYUP, key=key))
+        max_ns = None if max_seconds is None else int(max_seconds * NANOSECONDS_PER_SECOND)
+        started = last = time.perf_counter_ns()
+```
+
+- O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre ([bases: Erros](../../bases.md#erros-raise-try-e-with)).
+- **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida, o desenho do hóquei e o HUD. O `build_flow` faz os outros ecrãs à volta dele. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
+- O desenho do hóquei fica numa variável, `renderer`, porque o `switch_debug` liga o debug nele, seja qual for o ecrã aberto. É o mesmo objeto que o ecrã do jogo usa para desenhar.
+- **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. O smoke test passa três Enter (Jogar, Hóquei, Contra a IA), e o primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
+- O `max_seconds` é para o smoke test: corre esse tempo e sai. Sem ele, joga-se até fechar.
+- O `time.perf_counter_ns()` é o relógio de maior resolução do Python, em nanossegundos inteiros, e nunca anda para trás. O `Clock` do pygame dá milissegundos, que eram grosseiros demais para frames de 8 ms (120 FPS) ([bases: Tempo em nanossegundos](../../bases.md#tempo-em-nanossegundos)).
+
+### O ciclo: eventos, update e render
+
+**Problema:** em cada frame, é preciso ler os eventos sem esperar por eles, deixar o ecrã aberto avançar e desenhar, e mostrar o frame de uma vez.
+
+```python
+        while not flow.finished:
+            for event in pygame.event.get():  # never waits: the game keeps moving without input
+                if not switch_debug(event, renderer):
+                    handle_event(event, flow)
             now = time.perf_counter_ns()
-            loop.advance(now - last)
+            update_screen(flow, now - last)  # the match advances only on its own screen
             last = now
-            renderer.draw(screen, loop.previous, loop.current, loop.alpha)
-            hud.draw(screen, loop.current)  # over the minigame: the score, and who won at the end
+            flow.screen.draw(window)
             pygame.display.flip()  # Double Buffer (P4 p.23): the finished frame goes on screen at once
             clock.tick(MAX_FPS)
             if max_ns is not None and now - started >= max_ns:
-                running = False
-        return loop.current.tick
+                break
+        return 0 if playing.match is None else playing.match.current.tick
     finally:
         pygame.quit()
 ```
 
-- Mede-se quanto tempo passou desde o frame anterior, e o loop corre os ticks que esse tempo vale (0, 1 ou mais).
-- O desenho recebe os dois últimos estados e o `alpha`, e desenha entre eles.
-- O HUD desenha-se depois, por cima, e só precisa do estado atual: o marcador não se interpola, muda de um tick para o outro.
+- O ciclo corre até o fluxo chegar ao EXIT (`flow.finished`).
+- A primeira exigência do game loop é não bloquear à espera de input. Não está escrita no slide (a P4 p.24 só tem o diagrama do ciclo): vem do livro que a P4 diz seguir (p.2), em que o loop "processes user input, but doesn't wait for it" (Nystrom, *Game Programming Patterns*, capítulo "Game Loop", https://gameprogrammingpatterns.com/game-loop.html). O `pygame.event.get()` devolve os eventos que houver, mesmo nenhum, e o jogo continua. O `event.wait()` ficaria parado até chegar um.
+- **Cada evento passa primeiro pelo `switch_debug`.** Se for o F3, fica lá. Os outros seguem para o `handle_event`, que os dá ao fluxo.
+- **O update é do ecrã aberto**, pelo `update_screen` do bloco anterior, com o tempo real do frame (`now - last`).
+- **O desenho é do ecrã aberto:** o jogo desenha o hóquei e o HUD; a pausa e o fim desenham o jogo parado e o menu por cima ([`screens.md`](screens.md)).
 - `pygame.display.flip()` é o Double Buffer do ecrã (P4 p.23): o desenho foi feito numa superfície que não se vê (o buffer de trás), e o `flip` mostra-a de uma vez. Sem isto, o monitor podia mostrar um frame a meio de ser desenhado.
-- `clock.tick(MAX_FPS)` espera o que falta para o frame durar pelo menos 1/120 s. É a segunda exigência do game loop: controlar o ritmo.
-- O tempo da espera conta no frame seguinte, porque o `now` se mede antes do `advance`. Assim nada do tempo real se perde.
-- `run` devolve o último tick, para o smoke test verificar que o loop andou.
+- `clock.tick(MAX_FPS)` espera o que falta para o frame durar pelo menos 1/120 s. É a segunda exigência do game loop: controlar o ritmo. O tempo da espera conta no frame seguinte, porque o `now` se mede antes do `update`. Assim, nada do tempo real se perde.
+- O `run` devolve o último tick da partida, ou 0 se nenhuma começou. Se o menu não levar o smoke test até à partida, o smoke falha com 0 ticks.
+- Sobre o alt-tab, há um pormenor do SDL2: pelo código dele, a perda de foco parece gerar `KEYUP` para as teclas premidas, mas não o confirmámos a correr. O `Neutral` do teclado não depende disso: se esses `KEYUP` chegarem antes da perda de foco, no mesmo frame, o `let_go` tira-os da fila; se chegarem depois, já é a pausa que os recebe, e o teclado nunca os vê.
 
 ## Matéria usada
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Game Loop: o ciclo input, update, render | P4 p.24 | `event.get()`, `clock.tick`, `advance` e `draw` |
+| Game Loop: o ciclo input, update, render | P4 p.24 | `event.get()`, `clock.tick`, o `update` e o `draw` do ecrã |
 | Double Buffer | P4 p.23 | `pygame.display.flip()` |
-| Command: quem pede separado de quem executa | P4 pp.3–4 | as teclas vão para o `KeyboardController`, e o minijogo só vê comandos |
-| Event Queue: as teclas esperam pelo tick | P4 pp.34–35 | `keyboard.press` e `keyboard.release` só põem na fila |
+| State: a mesma chamada, no ecrã que estiver aberto | P4 pp.20–22 | `flow.screen.key_down`, `update` e `draw` |
+| Objetos de estado, um por estado | P5 pp.20–24 | `build_flow` |
+| Os eventos da janela como símbolos do DFA; «sem regra, fica» | P5 pp.7–8 | `QUIT` e `FOCUS_LOST` no `handle_event` |
+| Um tick: as transições e depois o trabalho do estado | P5 p.23 | os eventos, depois o `update_screen` |
+| Command e Event Queue: as teclas esperam pelo tick | P4 pp.3–7 e 34–35 | no jogo, as teclas vão para o `KeyboardController` |
 | Event loop | P7 | o `for event in pygame.event.get()` (a matéria da P7 explica-se com os eventos, numa tarefa seguinte) |
 
-Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`, `WINDOWFOCUSGAINED`), o `try … finally`.
+Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally` e o F3 do modo de debug fora do fluxo (ADR 0016 e 0024).
 
 ## Perguntas que o docente pode fazer
 
-1. **O que faz o loop se o jogador não carregar em nada?** Continua: o `event.get()` não espera. Os ticks correm e o desenho continua.
+1. **O que faz o loop se o jogador não carregar em nada?** Continua: o `event.get()` não espera. No jogo, os ticks correm e o desenho continua.
 2. **Para que serve o `clock.tick(120)`, se a simulação tem o seu próprio ritmo?** Para não desenhar milhares de frames por segundo e gastar o processador. A simulação continua a 60 ticks por segundo graças ao acumulador.
 3. **Onde está o Double Buffer no ecrã?** No `pygame.display.flip()`: desenha-se na superfície de trás e mostra-se de uma vez.
-4. **O que acontece no alt-tab?** O jogo pausa ao perder o foco e retoma ao voltar, sem uma rajada de ticks (o acumulador volta a zero). O teclado larga tudo e, no primeiro tick depois de voltar, o `Neutral` para o taco, mesmo que a tecla tenha sido largada noutra janela.
-5. **Como testam a pausa sem fazer alt-tab?** A reação aos eventos está no `handle_event`, e os testes dão-lhe eventos de foco criados com `pygame.event.Event`.
+4. **O que acontece no alt-tab?** A janela perde o foco e o fluxo recebe o `FOCUS_LOST`. No jogo, abre a pausa: o `exit` do jogo para o relógio e o teclado larga tudo. Ao voltar à janela, a pausa continua aberta até o jogador escolher Continuar. No primeiro tick depois disso, o `Neutral` para o taco, mesmo que a tecla tenha sido largada noutra janela. Num menu, perder o foco não faz nada.
+5. **Como testam isto sem fazer alt-tab nem abrir janela?** A reação aos eventos está no `handle_event`, e os testes dão-lhe eventos criados com `pygame.event.Event`. Os frames correm pelo `update_screen`, o mesmo passo do `run`. O ecrã do jogo recebe a pergunta das teclas premidas de fora, e os testes dão-lhe um conjunto de teclas.
 6. **Porque `perf_counter_ns` e não o tempo que o `clock.tick` devolve?** O `clock.tick` dá milissegundos inteiros, grosseiros para frames de 8 ms; o `perf_counter_ns` dá nanossegundos e nunca anda para trás.
-7. **Porque é que a `app.py` não traduz as teclas em comandos ela própria?** Porque isso juntava os eventos do pygame com as regras das teclas (eixos, toques curtos, alt-tab) num sítio que precisa de janela para ser testado. A `app.py` só encaminha. O `KeyboardController` decide, e testa-se sem janela.
+7. **Porque é que a `app.py` não decide o que faz cada tecla?** Porque depende do ecrã: o Esc recua num menu e abre a pausa no jogo. Com um `if` por ecrã aqui, cada ecrã novo obrigava a mexer na `app.py`. Assim, cada ecrã decide (padrão State) e a `app.py` só encaminha.
 8. **Como jogariam IA contra IA, ou dois jogadores?** Mudando os controladores na `hockey_against_ai`: `(HockeyAI(0), HockeyAI(1))` para IA contra IA. Em rede, o lugar do outro jogador vai ser um controlador da rede. O minijogo não muda.
+9. **Como é que o smoke test passa pelo menu sem ninguém carregar em teclas?** O `run` põe três Enter na fila de eventos do pygame antes do primeiro frame, com o `pygame.event.post`. Os ecrãs recebem-nos como se o jogador tivesse carregado.
+10. **Como sabem que uma partida chega ao fim e à revanche, se o smoke test não joga até ao fim?** Um teste usa uma partida que a esquerda ganha no primeiro tick. O `update_screen` leva o fluxo ao fim, e um Enter, meio segundo depois, começa outra partida ([`test_app.md`](../tests/test_app.md)).
+11. **Porque é que o F3 não passa pelo fluxo, como o Esc?** Porque não muda de ecrã nem quer dizer coisas diferentes em cada um: liga o debug em todos, também na pausa. Como símbolo do DFA, precisava de uma regra em cada estado, sempre para o mesmo estado. Fica no `switch_debug`, que o apanha antes do `handle_event`. Como nunca chega ao teclado, também nunca vira comando nem vai pela rede.
