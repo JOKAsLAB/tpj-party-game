@@ -1,5 +1,6 @@
 import math
 import unittest
+from unittest import mock
 
 from party.core.commands import Command, PlayerIntent
 from party.core.loop import NANOSECONDS_PER_SECOND, TICK_RATE, FixedStep, GameLoop
@@ -7,26 +8,45 @@ from party.core.state import WON_BY
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
+    DEAD_PUCK_SECONDS,
     GOALS_TO_WIN,
+    GOAL_PAUSE,
+    GOAL_TOP,
     PADDLE_REACH,
     PADDLE_SPEED,
     PADDLE_START_INSET,
     PUCK_RADIUS,
+    SERVE_INSET,
     HockeySimulation,
     Paddle,
+    goal_holding_puck,
 )
 from party.minigames.hockey.powerups import POWERUPS, PowerUpSchedule
-from party.minigames.hockey.state import NO_POWERUP, HockeyEvent, HockeyState
+from party.minigames.hockey.state import NO_POWERUP, HockeyEvent, HockeyState, PuckState
 
 DT: float = 1 / TICK_RATE
 QUARTER_SECOND_TICKS: int = TICK_RATE // 4
-LONG_PUSH_TICKS: int = TICK_RATE * 5  # far longer than crossing the arena takes
+LONG_PUSH_TICKS: int = TICK_RATE * 2  # longer than crossing a half takes, shorter than DEAD_PUCK_SECONDS
 PUSH_TICKS: int = TICK_RATE  # a second: the paddle reaches the middle in well under that
 EDGE_TOLERANCE: float = 1e-6  # world units; rounding after the overlap is undone
 BOOST: float = 1.5
 BOOST_SECONDS: float = 0.5
 ON_THE_PUCK_PATH: tuple[float, float] = (560.0, ARENA_HEIGHT / 2)  # right of the centre, where a hit sends it
 SOON: float = 0.5  # seconds before a power-up appears in these tests
+SHOT_SPEED: float = 600.0  # world units per second: a hard shot
+SHOT_START_INSET: float = 50.0  # how far in front of the goal line a test shot starts
+SHOT_Y: float = GOAL_TOP + 30.0  # in the mouth: 30 from the post, 70 from a paddle waiting in the middle
+BESIDE_GOAL_Y: float = GOAL_TOP / 2  # on the wall above a goal's mouth
+SHOT_TICKS: int = TICK_RATE  # a second: a shot from SHOT_START_INSET goes in far sooner
+LOOP_DT: float = FixedStep().dt  # the game loop's own dt: 1/60 s in whole nanoseconds, a hair short
+PAUSE_TICKS: int = round(GOAL_PAUSE * TICK_RATE)
+STOP_TICKS: int = round(DEAD_PUCK_SECONDS * TICK_RATE)
+STOPPED_OFF_CENTRE: float = 100.0  # how far from the centre line a test puck stops
+NUDGE_SPEED: float = 30.0  # world units per second: ice friction stops it again in about a second
+PADDLE_STARTS: tuple[tuple[float, float], ...] = (  # where the paddles begin a match, and go back to at a serve
+    (PADDLE_START_INSET, ARENA_HEIGHT / 2), (ARENA_WIDTH - PADDLE_START_INSET, ARENA_HEIGHT / 2),
+)
+IDLE: tuple[PlayerIntent, PlayerIntent] = (PlayerIntent(), PlayerIntent())
 
 
 def _run(
@@ -48,6 +68,57 @@ def _hit_the_puck(test: unittest.TestCase, simulation: HockeySimulation) -> tupl
         if HockeyEvent.PUCK_HIT_PADDLE in state.events:
             return tick, state
     test.fail("the paddle never reached the puck")
+
+
+def _place_puck(simulation: HockeySimulation, x: float, y: float, vx: float, vy: float = 0.0) -> None:
+    """Put the puck at (x, y), moving at (`vx`, `vy`), as a hit would leave it."""
+    puck = simulation._puck
+    puck.x, puck.y, puck.vx, puck.vy = x, y, vx, vy
+
+
+def _on_the_ice(puck: PuckState) -> bool:
+    """Whether the whole puck is inside the arena, give or take rounding."""
+    return (
+        PUCK_RADIUS - EDGE_TOLERANCE <= puck.x <= ARENA_WIDTH - PUCK_RADIUS + EDGE_TOLERANCE
+        and PUCK_RADIUS - EDGE_TOLERANCE <= puck.y <= ARENA_HEIGHT - PUCK_RADIUS + EDGE_TOLERANCE
+    )
+
+
+def _shoot(
+    test: unittest.TestCase, simulation: HockeySimulation, into: int, first_tick: int = 1
+) -> tuple[int, HockeyState]:
+    """Shoot the puck straight into the goal of seat `into`, from SHOT_START_INSET in front of
+    its line, stepping as the game loop does. Returns the tick of the goal and the state it made."""
+    if into == 0:
+        _place_puck(simulation, SHOT_START_INSET, SHOT_Y, -SHOT_SPEED)
+    else:
+        _place_puck(simulation, ARENA_WIDTH - SHOT_START_INSET, SHOT_Y, SHOT_SPEED)
+    for tick in range(first_tick, first_tick + SHOT_TICKS):
+        state = simulation.update(tick, IDLE, LOOP_DT)
+        if HockeyEvent.GOAL in state.events:
+            return tick, state
+    test.fail("the puck never went in")
+
+
+def _own_goal(test: unittest.TestCase, simulation: HockeySimulation) -> tuple[int, HockeyState]:
+    """The left paddle knocks a puck that waits in front of its goal back into it. Returns the
+    tick of the goal and the state it made."""
+    _place_puck(simulation, SHOT_START_INSET, ARENA_HEIGHT / 2, 0.0)
+    backwards = (PlayerIntent(move_x=-1.0), PlayerIntent())
+    for tick in range(1, SHOT_TICKS + 1):
+        state = simulation.update(tick, backwards, LOOP_DT)
+        if HockeyEvent.GOAL in state.events:
+            return tick, state
+    test.fail("the puck never went in")
+
+
+def _wait(simulation: HockeySimulation, first_tick: int, last_tick: int) -> HockeyState:
+    """Run the ticks from `first_tick` to `last_tick` with nobody on the sticks, stepping as the
+    game loop does. Returns the last state."""
+    state = simulation.update(first_tick, IDLE, LOOP_DT)
+    for tick in range(first_tick + 1, last_tick + 1):
+        state = simulation.update(tick, IDLE, LOOP_DT)
+    return state
 
 
 class IdleController:
@@ -109,17 +180,32 @@ class HockeySimulationTest(unittest.TestCase):
         self.assertGreater(state.puck.vx, 0.0)
 
     def test_the_puck_bounces_off_the_walls_and_stays_in_the_arena(self) -> None:
-        simulation = HockeySimulation()
-        hit_tick, _ = _hit_the_puck(self, simulation)
-        intents = (PlayerIntent(), PlayerIntent(move_y=1.0))  # the right paddle steps out of the way
-        events = HockeyEvent(0)
-        for tick in range(hit_tick + 1, hit_tick + LONG_PUSH_TICKS):
-            state = simulation.update(tick, intents, DT)
-            events |= state.events
-            puck = state.puck
-            self.assertTrue(PUCK_RADIUS - EDGE_TOLERANCE <= puck.x <= ARENA_WIDTH - PUCK_RADIUS + EDGE_TOLERANCE)
-            self.assertTrue(PUCK_RADIUS - EDGE_TOLERANCE <= puck.y <= ARENA_HEIGHT - PUCK_RADIUS + EDGE_TOLERANCE)
-        self.assertIn(HockeyEvent.PUCK_HIT_WALL, events)
+        near, far = SHOT_START_INSET, ARENA_WIDTH - SHOT_START_INSET
+        shots = (  # the six pieces of wall, then the four posts, where half the puck meets a piece's end
+            ("top", ARENA_WIDTH / 4, near, 0.0, -SHOT_SPEED),
+            ("bottom", ARENA_WIDTH / 4, ARENA_HEIGHT - near, 0.0, SHOT_SPEED),
+            ("left, above the mouth", near, BESIDE_GOAL_Y, -SHOT_SPEED, 0.0),
+            ("left, below the mouth", near, ARENA_HEIGHT - BESIDE_GOAL_Y, -SHOT_SPEED, 0.0),
+            ("right, above the mouth", far, BESIDE_GOAL_Y, SHOT_SPEED, 0.0),
+            ("right, below the mouth", far, ARENA_HEIGHT - BESIDE_GOAL_Y, SHOT_SPEED, 0.0),
+            ("left, top post", near, GOAL_TOP, -SHOT_SPEED, 0.0),
+            ("left, bottom post", near, ARENA_HEIGHT - GOAL_TOP, -SHOT_SPEED, 0.0),
+            ("right, top post", far, GOAL_TOP, SHOT_SPEED, 0.0),
+            ("right, bottom post", far, ARENA_HEIGHT - GOAL_TOP, SHOT_SPEED, 0.0),
+        )
+        for wall, x, y, vx, vy in shots:
+            with self.subTest(wall=wall):
+                simulation = HockeySimulation()
+                _place_puck(simulation, x, y, vx, vy)
+                state = simulation.initial_state()
+                events = HockeyEvent(0)
+                for tick in range(1, QUARTER_SECOND_TICKS + 1):
+                    state = simulation.update(tick, IDLE, DT)
+                    events |= state.events
+                    self.assertTrue(_on_the_ice(state.puck))
+                self.assertIn(HockeyEvent.PUCK_HIT_WALL, events)
+                self.assertNotIn(HockeyEvent.GOAL, events)
+                self.assertLess(state.puck.vx * vx + state.puck.vy * vy, 0.0)  # it came back off the wall
 
     def test_a_boost_speeds_the_paddle_up_until_it_runs_out(self) -> None:
         paddle = Paddle(PADDLE_START_INSET, 0.0, ARENA_WIDTH / 2)
@@ -192,6 +278,115 @@ class HockeySimulationTest(unittest.TestCase):
         for _ in range(TICK_RATE):
             loop.advance(NANOSECONDS_PER_SECOND // TICK_RATE)
         self.assertEqual(loop.current.tick, TICK_RATE)
+
+
+class GoalTest(unittest.TestCase):
+    def test_a_puck_wholly_in_a_goal_is_a_point_to_the_other_seat(self) -> None:
+        for into, score in ((0, (0, 1)), (1, (1, 0))):
+            with self.subTest(into=into):
+                _, state = _shoot(self, HockeySimulation(), into)
+                self.assertEqual(state.score, score)
+                self.assertEqual(goal_holding_puck(state.puck.x), into)
+                self.assertEqual((state.puck.vx, state.puck.vy), (0.0, 0.0))  # the net stops it
+
+    def test_a_puck_on_the_goal_line_is_not_yet_in(self) -> None:
+        self.assertIsNone(goal_holding_puck(-PUCK_RADIUS))
+        self.assertIsNone(goal_holding_puck(ARENA_WIDTH + PUCK_RADIUS))
+        self.assertEqual(goal_holding_puck(-PUCK_RADIUS - EDGE_TOLERANCE), 0)
+        self.assertEqual(goal_holding_puck(ARENA_WIDTH + PUCK_RADIUS + EDGE_TOLERANCE), 1)
+
+    def test_a_puck_knocked_into_its_own_goal_is_a_point_to_the_other_seat(self) -> None:
+        _, state = _own_goal(self, HockeySimulation())
+        self.assertEqual(state.score, (0, 1))  # the left paddle hit it last, and the right seat scores
+
+    def test_after_a_goal_the_world_stands_still_then_the_seat_that_conceded_serves(self) -> None:
+        pushing = (PlayerIntent(move_x=1.0, move_y=1.0), PlayerIntent(move_x=-1.0, move_y=-1.0))
+        for into, served_x in ((0, SERVE_INSET), (1, ARENA_WIDTH - SERVE_INSET)):
+            with self.subTest(into=into):
+                simulation = HockeySimulation()
+                goal_tick, goal = _shoot(self, simulation, into)
+                for tick in range(goal_tick + 1, goal_tick + PAUSE_TICKS):
+                    state = simulation.update(tick, pushing, LOOP_DT)
+                    self.assertEqual((state.puck, state.paddles), (goal.puck, goal.paddles))
+                served = simulation.update(goal_tick + PAUSE_TICKS, pushing, LOOP_DT)
+                self.assertIn(HockeyEvent.SERVE, served.events)
+                puck = served.puck
+                self.assertEqual((puck.x, puck.y, puck.vx, puck.vy), (served_x, ARENA_HEIGHT / 2, 0.0, 0.0))
+                self.assertEqual(tuple((paddle.x, paddle.y) for paddle in served.paddles), PADDLE_STARTS)
+                after = simulation.update(goal_tick + PAUSE_TICKS + 1, pushing, LOOP_DT)
+                self.assertGreater(after.paddles[0].x, PADDLE_START_INSET)  # the sticks work again
+
+    def test_a_pause_of_zero_still_serves_on_the_next_tick(self) -> None:
+        with mock.patch("party.minigames.hockey.simulation.GOAL_PAUSE", 0.0):
+            simulation = HockeySimulation()
+            goal_tick, _ = _shoot(self, simulation, into=0)
+            served = simulation.update(goal_tick + 1, IDLE, LOOP_DT)
+        self.assertIn(HockeyEvent.SERVE, served.events)
+        self.assertEqual(served.score, (0, 1))  # one goal, not one a tick
+
+    def test_the_winning_goal_ends_the_match_with_the_puck_left_in_the_goal(self) -> None:
+        simulation = HockeySimulation()
+        tick = 0
+        for _ in range(GOALS_TO_WIN - 1):
+            goal_tick, _ = _shoot(self, simulation, into=1, first_tick=tick + 1)
+            tick = goal_tick + PAUSE_TICKS
+            self.assertIn(HockeyEvent.SERVE, _wait(simulation, goal_tick + 1, tick).events)
+        tick, won = _shoot(self, simulation, into=1, first_tick=tick + 1)
+        self.assertEqual((won.score, won.outcome), ((GOALS_TO_WIN, 0), WON_BY[0]))
+        later = _wait(simulation, tick + 1, tick + 2 * PAUSE_TICKS)
+        self.assertEqual(later.puck, won.puck)  # no serve: the puck stays in the goal
+        self.assertEqual(goal_holding_puck(later.puck.x), 1)
+
+    def test_a_stopped_puck_is_served_again_to_the_seat_whose_half_it_is_in(self) -> None:
+        for seat, stopped_x, served_x in (
+            (0, ARENA_WIDTH / 2 - STOPPED_OFF_CENTRE, SERVE_INSET),
+            (1, ARENA_WIDTH / 2 + STOPPED_OFF_CENTRE, ARENA_WIDTH - SERVE_INSET),
+        ):
+            with self.subTest(seat=seat):
+                simulation = HockeySimulation()
+                _place_puck(simulation, stopped_x, ARENA_HEIGHT / 2, 0.0)
+                waiting = _wait(simulation, 1, STOP_TICKS - 1)
+                self.assertEqual(waiting.puck.x, stopped_x)  # it waits for a paddle first
+                served = simulation.update(STOP_TICKS, IDLE, LOOP_DT)
+                self.assertIn(HockeyEvent.SERVE, served.events)
+                self.assertEqual((served.puck.x, served.puck.y), (served_x, ARENA_HEIGHT / 2))
+
+    def test_a_puck_that_moves_again_waits_the_whole_time_once_more(self) -> None:
+        simulation = HockeySimulation()
+        stopped_x = ARENA_WIDTH / 2 - STOPPED_OFF_CENTRE
+        _place_puck(simulation, stopped_x, ARENA_HEIGHT / 2, 0.0)
+        _wait(simulation, 1, STOP_TICKS - 1)  # one tick short of a serve
+        _place_puck(simulation, stopped_x, ARENA_HEIGHT / 2, -NUDGE_SPEED)  # a nudge towards its own goal
+        for tick in range(STOP_TICKS, 2 * STOP_TICKS):
+            self.assertNotIn(HockeyEvent.SERVE, simulation.update(tick, IDLE, LOOP_DT).events)
+
+    def test_the_opening_puck_left_alone_counts_as_the_right_seats(self) -> None:
+        state = _wait(HockeySimulation(), 1, STOP_TICKS)
+        self.assertIn(HockeyEvent.SERVE, state.events)
+        self.assertEqual((state.puck.x, state.puck.y), (ARENA_WIDTH - SERVE_INSET, ARENA_HEIGHT / 2))
+
+    def test_after_a_serve_nobody_takes_a_power_up_before_the_next_hit(self) -> None:
+        serve_spot = (SERVE_INSET, ARENA_HEIGHT / 2)  # where the left seat serves from
+        simulation = HockeySimulation(PowerUpSchedule(POWERUPS.kinds, (serve_spot,), SOON))
+        goal_tick, _ = _own_goal(self, simulation)  # the left paddle hit the puck last, and its seat serves
+        served_tick = goal_tick + PAUSE_TICKS
+        state = _wait(simulation, goal_tick + 1, served_tick)
+        taken = HockeyEvent(0)
+        for tick in range(served_tick + 1, served_tick + STOP_TICKS):
+            state = simulation.update(tick, IDLE, LOOP_DT)
+            taken |= state.events
+        self.assertNotEqual(state.powerup.kind, NO_POWERUP)  # it appeared under the served puck
+        self.assertNotIn(HockeyEvent.POWERUP_TAKEN, taken)
+
+    def test_a_serve_puts_the_paddles_back_at_their_normal_speed(self) -> None:
+        simulation = HockeySimulation()
+        simulation._paddles[0].boost(BOOST, BOOST_SECONDS)  # as a power-up's program does
+        goal_tick, _ = _shoot(self, simulation, into=0)
+        served_tick = goal_tick + PAUSE_TICKS
+        _wait(simulation, goal_tick + 1, served_tick)  # the boost would still have time left
+        down = (PlayerIntent(move_y=1.0), PlayerIntent())
+        moved = simulation.update(served_tick + 1, down, LOOP_DT).paddles[0]
+        self.assertAlmostEqual(moved.y - ARENA_HEIGHT / 2, PADDLE_SPEED * LOOP_DT)
 
 
 if __name__ == "__main__":
