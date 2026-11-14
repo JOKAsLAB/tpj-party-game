@@ -163,7 +163,7 @@ print(left.x, right.x)                   # 105.0 700.0: cada objeto tem os seus 
 
 - `__init__` corre quando o objeto é criado e prepara os atributos.
 - `self` é o próprio objeto. Em `left.move(5.0)`, dentro de `move` o `self` é o `left`.
-- Juntar dados e as ações sobre eles numa classe é a ideia de OOP da P3 (estado + comportamento). Um atributo com `_` à frente (`self._keys`) é **encapsulamento**: só a própria classe lhe mexe.
+- Juntar dados e as ações sobre eles numa classe é a ideia de OOP da P3 (estado + comportamento). Um atributo com `_` à frente (`self._keys`) é **encapsulamento**: só a própria classe lhe mexe. Numa classe feita para ser herdada, o `_` quer dizer "só esta classe e as filhas": é o *protegido* das linguagens como C++ e Java. O Python não o impõe; é um aviso a quem lê.
 
 ## Herança e classes abstratas
 
@@ -197,8 +197,8 @@ except TypeError:
 ```
 
 - `@` antes de uma linha é um **decorador**: muda a função ou a classe logo abaixo. `@abstractmethod` marca o método como obrigatório nas filhas.
-- `super()` chama o método da classe mãe. O nosso código evita-o: a mãe chama um método "gancho" (`_validate`) que as filhas substituem, e assim ninguém se esquece de chamar a mãe.
-- A regra do projeto é composição em vez de herança: herança só de um nível, para dar a mesma interface e o mesmo código a várias classes (`Command` → `Move`; `State` → `HockeyState`), nunca árvores fundas.
+- `super()` chama o método da classe mãe. O código do jogo usa-o num só sítio (os testes também o usam): o `__init__` de cada minijogo começa por `super().__init__(...)`, para a base preparar a física e o marcador ([`minigame.md`](codigo/party/core/minigame.md)). No resto, a mãe chama um método "gancho" (`_validate`) que as filhas substituem, e assim ninguém se esquece de chamar a mãe.
+- A regra do projeto é composição em vez de herança: herança só de um nível, para dar a mesma interface e o mesmo código a várias classes (`Command` → `Move`; `State` → `HockeyState`; `Minigame` → `HockeySimulation`), nunca árvores fundas.
 
 ## Protocol: contrato sem herança
 
@@ -358,7 +358,7 @@ O texto do formato diz o que vem e por que ordem:
 - Os dois PCs têm de combinar a ordem dos bytes; o `!` fixa a da rede, a mesma do protótipo e dos protocolos da internet.
 - `pack` transforma valores em bytes; `unpack` faz o contrário. `unpack_from(data, offset)` lê a partir de uma posição, sem copiar o resto: serve para ler vários comandos seguidos no mesmo pacote.
 - `.size` diz quantos bytes o formato ocupa: é assim que o código sabe quanto ler.
-- É o protocolo binário da P8 p.20. A alternativa, mandar texto (JSON), é mais legível mas maior: o estado do hóquei tem 58 bytes em binário e 212 em JSON (medido; `p08_rede.md`).
+- É o protocolo binário da P8 p.20. A alternativa, mandar texto (JSON), é mais legível mas maior: o estado do hóquei tem 59 bytes em binário e 224 em JSON (medido; `p08_rede.md`).
 
 ## Números especiais: NaN, infinito e float32
 

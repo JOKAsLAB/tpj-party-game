@@ -26,8 +26,9 @@ Tudo no jogo acontece num ciclo que se repete 60 vezes por segundo (`TICK_RATE`)
  GameLoop                    party/core/loop.py          (Game Loop, Update Method; P4)
      │   no passo fixo, chama simulation.update(tick, intenções, dt)
      ▼
- HockeySimulation            party/minigames/hockey/simulation.py
-     │   aplica as regras (e, a seguir, a física) e devolve um HockeyState novo
+ HockeySimulation            party/minigames/hockey/simulation.py   (Subclass Sandbox; P4)
+     │   o update da base (party/core/minigame.py) chama o _play do hóquei, que aplica
+     │   as regras e a física pelas operações da base; sai um HockeyState novo
      ▼
  HockeyState (imutável)      party/minigames/hockey/state.py   (Double Buffer; P4)
      │   a fotografia do tick, que três partes leem sem a mudar:
@@ -43,7 +44,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes e `tools/measure_tick`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes e `tools/measure_tick`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -61,7 +62,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-11-02), por lotes:
 
 - [X] `bases.md` e este ficheiro
-- [X] Contratos: `codigo/party/core/commands.md`, `controller.md`, `state.md`, `loop.md`
+- [X] Contratos: `codigo/party/core/commands.md`, `controller.md`, `state.md`, `loop.md`, `minigame.md`
 - [ ] Resto do motor: `keyboard.md`, `interpolation.md`, `app.md`, `__main__.md`
 - [ ] Hóquei e física: `codigo/party/minigames/hockey/*.md`, `codigo/party/physics/*.md`
 - [ ] Testes e medição: `codigo/tests/*.md`, `codigo/tools/measure_tick.md`
@@ -78,7 +79,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
 | `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
-| `party/core/state.py` | estado de um tick, imutável, e o seu formato binário | Double Buffer (P4), protocolo binário (P8) |
+| `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
+| `party/core/state.py` | estado de um tick, imutável, e o seu formato binário; o marcador e o resultado | Double Buffer (P4), protocolo binário (P8) |
 | `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física | Command (P4), FSM, Moore e Mealy (P5), NPC (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado; o L, que não se mexe; liga o modo de debug | Double Buffer (P4) |
 | `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco | hull, decomposição, SAT (P6) |
@@ -86,7 +88,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/obstacles.py` | tipos de obstáculo e pista, lidos de `obstacles.json` | Type Object (P4) |
 | `party/minigames/hockey/bytecode.py` | VM de pilha e montador dos efeitos dos power-ups | Bytecode (P4) |
 | `party/minigames/hockey/powerups.py` | tipos de power-up e calendário, lidos de `powerups.json` | Type Object, Bytecode (P4) |
-| `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes, obstáculos, choques do disco, power-ups, fotografia do tick | Update Method, Bytecode (P4), Mealy (P5) |
+| `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes, obstáculos, choques do disco, power-ups, fotografia do tick | Subclass Sandbox, Update Method, Bytecode (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição e atrito | Newton, convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, pares e impulsos | Game Loop (P4); Newton, deteção contínua (P6) |
@@ -107,12 +109,12 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 ## P4 Padrões: `p04_padroes.md`
 
 - [X] Game Loop: passo fixo com acumulador
-- [X] Update Method: o loop chama o `update` do minijogo, e o minijogo o de cada taco
+- [X] Update Method: o loop chama o `update` do minijogo, e o `_play` do minijogo o de cada taco
 - [X] Double Buffer: `display.flip`, e os estados `previous` e `current` com interpolação
 - [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato e os controladores do teclado e da IA estão explicados; faltam o da rede e o desfazer)
 - [ ] State: fluxo do jogo
-- [ ] Subclass Sandbox: `Minigame`
-- [ ] Component: entidades feitas de componentes
+- [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse
+- [ ] Component: entidades feitas de componentes, no jogador da Pinta (ADR 0021)
 - [ ] Observer: golo e fim de ronda
 - [ ] Event Queue: mensagens da rede num `queue.Queue` (em parte: a fila do teclado está explicada; falta a da rede)
 - [ ] Service Locator: áudio e rede, com `NullAudio` nos testes

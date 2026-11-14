@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes jogam o hóquei sem janela: dão ordens aos tacos e verificam onde as peças vão parar. Confirmam que os tacos andam à velocidade certa e não saem da sua metade, que um taco bate no disco, que o disco ressalta nas paredes sem sair da pista, e que os power-ups aparecem, são apanhados e fazem efeito.
 
-Os testes de `party/minigames/hockey/simulation.py`: posição inicial, velocidade, regra da metade, o taco que não roda, choques do disco, número de intenções e um segundo de jogo dentro do `GameLoop`. Correm sem pygame.
+Os testes de `party/minigames/hockey/simulation.py`: posição inicial, velocidade, regra da metade, o taco que não roda, choques do disco, power-ups, o marcador e o fim da partida no estado, número de intenções e um segundo de jogo dentro do `GameLoop`. Correm sem pygame.
 
 ## O código, bloco a bloco
 
@@ -223,7 +223,30 @@ class IdleController:
 - **Todos os programas do jogo:** cada um dos quatro tipos do `powerups.json` é apanhado numa partida e o seu programa corre sem erro. É aqui que um programa com valores errados (um jogador que não existe, uma escala negativa) seria apanhado.
 - **Sem dono, não se apanha:** o power-up aparece em cima do disco parado, e como ninguém lhe bateu, continua lá.
 
+### O marcador e o fim da partida
+
+**Problema:** o marcador e o resultado são da base, mas é o `_snapshot` do hóquei que os põe no estado. Se o hóquei pusesse lá zeros, o outro PC nunca saberia que a partida acabou.
+
+```python
+    def test_the_state_shows_the_score_and_the_end_of_the_match(self) -> None:
+        simulation = HockeySimulation()
+        simulation._award_point(1)
+        self.assertEqual(simulation.update(1, (PlayerIntent(), PlayerIntent()), DT).score, (0, 1))
+        for _ in range(GOALS_TO_WIN - 1):
+            simulation._award_point(1)
+        state = simulation.update(2, (PlayerIntent(move_x=1.0), PlayerIntent()), DT)
+        self.assertEqual((state.score, state.outcome), ((0, GOALS_TO_WIN), WON_BY[1]))
+        self.assertEqual(state.paddles[0].x, PADDLE_START_INSET)  # the match is over: nothing moves
+```
+
+- O hóquei ainda não tem balizas, por isso o teste dá os pontos com a operação da base, `_award_point`, como as balizas vão fazer.
+- Um ponto do lugar 1 tem de aparecer no estado seguinte como 0–1.
+- Com `GOALS_TO_WIN` pontos (5), o estado tem de dizer que o lugar 1 ganhou. No mesmo tick, o jogador da esquerda empurra o stick, e o taco não se mexe: a partida acabou e o `_play` já não corre.
+- É o teste que apanha um `_snapshot` que se esqueça do marcador ou do resultado. Os testes da base (`test_minigame.md`) não o apanham, porque usam um minijogo de teste.
+
 ### Erros e integração
+
+**Problema:** o hóquei tem de recusar intenções a mais ou a menos e de funcionar dentro do game loop verdadeiro.
 
 ```python
     def test_wrong_number_of_intents_is_rejected(self) -> None:
@@ -237,7 +260,7 @@ class IdleController:
         self.assertEqual(loop.current.tick, TICK_RATE)
 ```
 
-- Uma só intenção para um jogo de dois dá `ValueError`, em vez de um taco ficar sem jogador.
+- Uma só intenção para um jogo de dois dá `ValueError`, em vez de um taco ficar sem jogador. Quem verifica é a base, e a base já tem o seu teste (`test_one_intent_per_seat`). Este fica para provar que o hóquei passa mesmo pelo `update` da base.
 - O último teste junta as peças: a simulação verdadeira dentro do `GameLoop` verdadeiro. Um segundo de frames a 60 Hz dá 60 ticks. É também aqui que o pyright verifica que o `HockeySimulation` cumpre o contrato `Simulation[HockeyState]`.
 
 ## O que dizer na defesa
@@ -252,3 +275,4 @@ class IdleController:
 3. **Que erro tiveram nestes testes?** Um teste dependia de um efeito secundário do `initial_state()` e passava por acaso. Foi reescrito para comparar dois ticks seguidos. Outro, o das paredes, nunca chegava a uma parede, porque o disco fazia pingue-pongue entre os tacos; passou a tirar um taco do caminho. Com o taco redondo, o teste do taco encostado à parede apanhou um tremor de arredondamento, e a correção foi no código, não no teste.
 4. **Como testam os choques no jogo, se o disco começa parado?** Joga-se como um jogador: empurra-se o taco contra o disco e espera-se pelo evento do choque.
 5. **Como testam os power-ups sem esperar pelo calendário do jogo?** A simulação aceita um calendário próprio: os testes põem um power-up no caminho do disco ao fim de meio segundo.
+6. **Como sabem que o fim da partida chega ao outro PC?** O teste `test_the_state_shows_the_score_and_the_end_of_the_match` dá os pontos da vitória a um lugar e confirma que o estado do hóquei traz o marcador e o resultado. É o estado que vai pela rede.

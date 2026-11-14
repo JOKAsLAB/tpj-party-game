@@ -13,8 +13,8 @@ DISPLAY_HZ: int = 144  # a common laptop refresh rate, faster than the tick rate
 
 def _hockey_state(tick: int, events: HockeyEvent, puck_x: float) -> HockeyState:
     return HockeyState(
-        tick, events, PuckState(puck_x, 0.0, 0.0, 0.0),
-        (PaddleState(0.0, 0.0, 0.0), PaddleState(0.0, 0.0, 0.0)), (0, 0),
+        tick, events, (0, 0), Outcome.PLAYING, PuckState(puck_x, 0.0, 0.0, 0.0),
+        (PaddleState(0.0, 0.0, 0.0), PaddleState(0.0, 0.0, 0.0)),
     )
 
 
@@ -50,6 +50,7 @@ class ScriptedController:
 - A `FakeSimulation` regista, em cada `update`, o tick, o `move_x` do primeiro jogador e o `released`. Marca um golo no tick 2. Com `wrong_tick=True`, devolve o tick errado de propósito.
 - O `ScriptedController` dá os comandos escritos para cada tick e regista que estado lhe mostraram.
 - Usa-se o `HockeyState` verdadeiro, em vez de inventar um estado só para os testes: assim os tipos genéricos são os que o jogo usa.
+- O marcador a zeros e o resultado `Outcome.PLAYING` vêm logo a seguir ao tick e aos eventos, pela ordem em que viajam na rede (`../party/core/state.md`). O loop não os lê.
 
 ### O acumulador
 

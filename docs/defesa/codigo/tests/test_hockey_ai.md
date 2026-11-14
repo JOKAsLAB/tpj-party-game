@@ -26,7 +26,7 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
     other = PaddleState(LEFT_GUARD_X if seat == 1 else RIGHT_GUARD_X, CENTRE_Y, 0.0)
     paddles = (other, paddle) if seat == 1 else (paddle, other)
     return HockeyState(
-        0, HockeyEvent(0), PuckState(ARENA_WIDTH / 2, puck_y, 0.0, 0.0), paddles, (0, 0)
+        0, HockeyEvent(0), (0, 0), Outcome.PLAYING, PuckState(ARENA_WIDTH / 2, puck_y, 0.0, 0.0), paddles
     )
 ```
 
@@ -34,6 +34,7 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
 - `FAR` é bem maior do que a distância a que a IA começa a travar (40), para o stick ir até ao fim.
 - `START_DISTANCES` são as quatro distâncias de partida do teste de malha fechada, com a razão de cada uma no comentário (ver "Porque quatro distâncias", abaixo).
 - `_state` monta um `HockeyState` com o disco à altura pedida, parado na linha do meio, e o taco da IA onde o teste quiser. O outro taco fica no seu sítio de partida: a IA não olha para ele. Com o disco parado fora da sua metade, a IA está a Defender e segue a altura do disco: é a guarda da versão anterior, e os testes dela continuam a valer.
+- O marcador a zeros e o resultado `Outcome.PLAYING` vêm logo a seguir ao tick e aos eventos, pela ordem em que viajam na rede (`../party/core/state.md`). A IA não os lê.
 - `CROSSING_TOLERANCE`: a previsão para no primeiro passo depois da linha, e num passo o disco anda uns 8; 10 de folga chegam. `SLOW` é um disco a deslizar devagar, que não é remate nem se está a ir embora.
 
 ### Os auxiliares da FSM
@@ -42,7 +43,7 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
 def _moving(x: float, y: float, vx: float, vy: float, paddle: PaddleState | None = None) -> HockeyState:
     """The puck anywhere, moving; the right seat's paddle as given, or on its spot."""
     paddles = (PaddleState(LEFT_GUARD_X, CENTRE_Y, 0.0), paddle or _right_paddle())
-    return HockeyState(0, HockeyEvent(0), PuckState(x, y, vx, vy), paddles, (0, 0))
+    return HockeyState(0, HockeyEvent(0), (0, 0), Outcome.PLAYING, PuckState(x, y, vx, vy), paddles)
 
 
 class CountingLookAhead(LookAhead):
@@ -200,7 +201,7 @@ class CountingLookAhead(LookAhead):
     def test_with_the_real_paddle_it_reaches_the_puck_height_within_a_second_without_overshooting(
         self,
     ) -> None:
-        """The same steps as HockeySimulation.update, on one paddle that starts away from its spot.
+        """The same steps as HockeySimulation._play, on one paddle that starts away from its spot.
         FAR alone is not enough: it is a whole number of full-speed ticks, and a stick too strong
         for the paddle's speed would land on the target by chance instead of overshooting."""
         for distance in START_DISTANCES:
@@ -223,7 +224,7 @@ class CountingLookAhead(LookAhead):
 ```
 
 - Os testes de cima veem um comando de cada vez. Este vê o comportamento: a IA decide, o taco anda, a IA volta a decidir a partir de onde o taco ficou. É assim que se apanha um controlador que oscila, o que nenhum comando isolado mostra.
-- Usa o `Paddle` e o `PhysicsWorld` verdadeiros, pelos mesmos passos do `HockeySimulation.update`: o taco lê a intenção, a física move-o e o taco prende-se à sua metade. Não usa o `HockeySimulation` inteiro porque, no jogo, o taco começa já no sítio de guarda e o disco não se mexe: a IA não tinha nada para fazer.
+- Usa o `Paddle` e o `PhysicsWorld` verdadeiros, pelos mesmos passos do `_play` do `HockeySimulation`: o taco lê a intenção, a física move-o e o taco prende-se à sua metade. Não usa o `HockeySimulation` inteiro porque, no jogo, o taco começa já no sítio de guarda e o disco não se mexe: a IA não tinha nada para fazer.
 - Em cada tick verifica que o taco nunca passa da altura do disco. No fim, a menos de uma unidade, ainda na sua linha e com o stick largado.
 - **Porque quatro distâncias.** A primeira versão partia só de 200 unidades. Para ver se o teste apanhava mesmo um controlador mal afinado, mudou-se `EASE_DISTANCE` para 5, abaixo dos 6,7 que o taco anda num tick, e o teste passou na mesma. A razão: 200 são exatamente 30 ticks à velocidade máxima (30 × 6,67), e o taco caía em cima do alvo por coincidência, sem chegar a passar dele. Com 203, 15 e 4 unidades isso já não acontece: com `EASE_DISTANCE` a 5 ou a 6 o teste falha em três das quatro, e com 7 passa. Esta técnica de estragar o código de propósito para ver se o teste falha chama-se teste de mutação (fora dos slides).
 - O mesmo método, aplicado depois ao resto da IA, encontrou três mudanças que os testes deixavam passar: o limite de baixo encostado à parede, a linha do lugar 0 desviada 5 unidades, e ler sempre o taco do lugar 1. Os dois testes de cima foram reforçados, e as três passaram a falhar (verificado numa cópia do código).
