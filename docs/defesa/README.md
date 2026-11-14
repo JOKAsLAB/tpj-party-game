@@ -143,7 +143,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [ ] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs
 - [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca
 - [ ] UDP: estado dos três minijogos
-- [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o socket entra com a #19
+- [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); o socket entra com a #19
 - [X] Protocolo binário com `struct`: comandos e estado do hóquei, com os tamanhos medidos
 - [ ] MTU e envio de diferenças: a grelha da Pinta
 

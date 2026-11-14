@@ -70,8 +70,9 @@ Medido com `python -m tools.measure_tick` num portátil, com Python 3.14.7 e pyg
 | Memória temporária por tick | 648 bytes |
 | Memória retida depois de 10 000 ticks | 0,5 KiB, sem fuga |
 | Desenho de um frame, fora do ecrã | 50 a 52,5 µs |
+| O primeiro `advance` do convidado depois de 60 s de pausa | 0,2 ms; 11,4 ms se lesse a fila toda |
 
-Com estes valores, criar um estado imutável novo em cada tick (ADR 0008) não precisa de otimização. A explicação está em [docs/defesa/codigo/tools/measure_tick.md](docs/defesa/codigo/tools/measure_tick.md).
+Com estes valores, criar um estado imutável novo em cada tick (ADR 0008) não precisa de otimização. A explicação está em [docs/defesa/codigo/tools/measure_tick.md](docs/defesa/codigo/tools/measure_tick.md). O `advance` do convidado mediu-se a 2026-11-14 com `timeit`, com 3600 datagramas na fila; a explicação está em [docs/defesa/codigo/party/net/remote_state.md](docs/defesa/codigo/party/net/remote_state.md).
 
 ## Defesa e decisões
 

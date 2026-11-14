@@ -1,0 +1,511 @@
+import random
+import struct
+import unittest
+from collections.abc import Iterable
+
+from party.core.interpolation import lerp
+from party.minigames.hockey.state import HockeyEvent, HockeyState, PaddleState, PuckState
+from party.net.match import MATCH_HEADER, match_header
+from party.net.remote_state import (
+    CHECK_SAMPLES,
+    JUMP_LAG_TICKS,
+    MAX_READ_PER_TICK,
+    PLAYOUT_DELAY_TICKS,
+    RemoteStates,
+    StateSender,
+)
+
+MATCH: int = 7
+
+# The bad network, seeded so every run sees the same losses, repeats and delays.
+SEED: int = 20
+NETWORK_TICKS: int = 18_000  # five minutes of play
+LOSS: float = 0.05  # one datagram in twenty never arrives; the hotspot lost 0 to 2% (ADR 0007)
+REPEAT: float = 0.01  # one in a hundred of those sent comes twice
+SHORT_DELAYS: tuple[int, ...] = (0, 0, 0, 1, 2, 3)  # half arrive late, so they swap places; 3 ticks is too late
+VERY_LATE: float = 0.002  # one copy in five hundred is held back by the network...
+VERY_LATE_TICKS: tuple[int, int] = (10, 30)  # ...for 10 to 30 ticks, up to half a second
+FIRST_ON_TIME: int = 2  # the first states come on time: one starts the drawing and the next moves it, 3 ticks behind
+
+# This PC's own trouble, on a perfect network.
+SLOW_FRAME: float = 0.01  # one frame in a hundred is slow, and its ticks run with the next frame's
+DRIFT_EVERY: int = 1000  # this PC's clock gains or loses a tick every 1000 ticks
+
+
+def _state(tick: int, events: HockeyEvent = HockeyEvent(0)) -> HockeyState:
+    """The only place that builds a state, so a change to HockeyState's fields (#14) is made once.
+    The puck's x is the tick, so the drawn x says which moment of the match is on screen."""
+    paddle = PaddleState(0.0, 0.0, 0.0)
+    return HockeyState(tick, events, PuckState(float(tick), 0.0, 0.0, 0.0), (paddle, paddle), (0, 0))
+
+
+def _guest() -> RemoteStates[HockeyState]:
+    return RemoteStates(HockeyState, MATCH)
+
+
+def _send(guest: RemoteStates[HockeyState], ticks: Iterable[int], match: int = MATCH) -> None:
+    sender = StateSender(match)
+    for tick in ticks:
+        guest.receive(sender.datagram(_state(tick)))
+
+
+def _run(guest: RemoteStates[HockeyState], ticks: range, lost: Iterable[int] = ()) -> list[int]:
+    """One host tick per guest tick: each state is sent and taken in its own tick, except the lost
+    ones. Returns the ticks the playout passed."""
+    missing = set(lost)
+    passed: list[int] = []
+    for tick in ticks:
+        if tick not in missing:
+            _send(guest, [tick])
+        passed.extend(state.tick for state in guest.advance())
+    return passed
+
+
+def _drawn_x(guest: RemoteStates[HockeyState], alpha: float) -> float:
+    frame = guest.frame(alpha)
+    if frame is None:
+        raise AssertionError("nothing to draw")
+    previous, current, between = frame
+    return lerp(previous.puck.x, current.puck.x, between)
+
+
+def _frame_ticks(guest: RemoteStates[HockeyState], alpha: float) -> tuple[int, int, float]:
+    """The ticks of the two states to draw between, and where between them."""
+    frame = guest.frame(alpha)
+    if frame is None:
+        raise AssertionError("nothing to draw")
+    previous, current, between = frame
+    return previous.tick, current.tick, between
+
+
+class StateSenderTest(unittest.TestCase):
+    def test_a_datagram_is_the_match_number_then_the_packed_state(self) -> None:
+        state = _state(42, HockeyEvent.GOAL)
+        datagram = StateSender(MATCH).datagram(state)
+        self.assertEqual(len(datagram), MATCH_HEADER.size + HockeyState.packed_size())
+        self.assertTrue(datagram.startswith(match_header(MATCH)))
+        self.assertEqual(HockeyState.unpack(datagram[MATCH_HEADER.size:]), state)
+
+    def test_a_match_number_that_does_not_fit_a_byte_is_refused_on_both_sides(self) -> None:
+        for number in (-1, 256):
+            with self.subTest(number=number):
+                with self.assertRaises(ValueError):
+                    StateSender(number)
+                with self.assertRaises(ValueError):
+                    RemoteStates(HockeyState, number)
+
+
+class PlayoutTest(unittest.TestCase):
+    def test_nothing_to_draw_before_the_first_state(self) -> None:
+        guest = _guest()
+        self.assertEqual(list(guest.advance()), [])
+        self.assertIsNone(guest.frame(0.5))
+
+    def test_the_first_state_is_drawn_still_until_the_playout_reaches_it(self) -> None:
+        guest = _guest()
+        _run(guest, range(100, 100 + PLAYOUT_DELAY_TICKS))
+        self.assertEqual(guest.frame(0.5), (_state(100), _state(100), 0.0))
+        _run(guest, range(100 + PLAYOUT_DELAY_TICKS, 100 + PLAYOUT_DELAY_TICKS + 1))
+        self.assertEqual(_drawn_x(guest, 0.5), 100.5)
+        self.assertEqual(guest.holds, 0)
+
+    def test_on_time_the_guest_draws_the_delay_behind_the_newest(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 30))
+        for alpha in (0.0, 0.25, 0.99):
+            self.assertAlmostEqual(_drawn_x(guest, alpha), 29 - PLAYOUT_DELAY_TICKS + alpha)
+        self.assertEqual((guest.holds, guest.skips, guest.late), (0, 0, 0))
+
+    def test_each_state_is_passed_once_in_tick_order(self) -> None:
+        guest = _guest()
+        passed = _run(guest, range(0, 30))
+        self.assertEqual(passed, list(range(0, 30 - PLAYOUT_DELAY_TICKS)))
+
+    def test_two_lost_in_a_row_cost_nothing(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        for tick in range(20, 40):
+            _run(guest, range(tick, tick + 1), lost=[25, 26])
+            self.assertAlmostEqual(_drawn_x(guest, 0.5), tick - PLAYOUT_DELAY_TICKS + 0.5)
+        self.assertEqual(guest.holds, 0)
+
+    def test_three_lost_in_a_row_hold_the_picture_for_one_tick(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        _run(guest, range(20, 23), lost=[20, 21, 22])
+        self.assertEqual(guest.holds, 1)
+        self.assertEqual(guest.frame(0.5), (_state(19), _state(19), 0.0))
+        _run(guest, range(23, 24))
+        self.assertEqual(guest.holds, 1)
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), 23 - PLAYOUT_DELAY_TICKS + 0.5)  # from 19 to 23, over the gap
+
+    def test_the_frame_gives_the_two_states_around_the_drawn_moment(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 30), lost=[28])
+        self.assertEqual(_frame_ticks(guest, 0.5), (26, 27, 0.5))
+        _run(guest, range(30, 31))
+        self.assertEqual(_frame_ticks(guest, 0.5), (27, 29, 0.25))  # over the gap: a quarter of the way from 27 to 29
+
+    def test_the_first_states_set_the_delay_from_the_newest_of_them(self) -> None:
+        guest = _guest()
+        _send(guest, [0, 1])
+        guest.advance()
+        self.assertEqual(_frame_ticks(guest, 0.5), (0, 0, 0.0))  # the oldest stays on screen until it is reached
+        _run(guest, range(2, 4))
+        self.assertEqual(_frame_ticks(guest, 0.5), (0, 1, 0.5))
+
+    def test_the_first_states_in_a_slow_frame_wait_for_a_newer_state(self) -> None:
+        guest = _guest()
+        _send(guest, range(0, 5))  # the first frame was slow: it runs its 5 ticks in a row, and the first takes all
+        for _ in range(5):
+            guest.advance()
+        self.assertEqual(_frame_ticks(guest, 0.5), (1, 2, 0.0))  # 3 behind the newest, and alpha does not move it
+        _run(guest, range(5, 7))
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), 6 - PLAYOUT_DELAY_TICKS + 0.5)
+        self.assertEqual((guest.late, guest.holds, guest.waits), (0, 0, 0))
+
+    def test_after_a_stall_the_late_states_are_dropped_and_the_picture_goes_on_at_once(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        _run(guest, range(20, 25), lost=range(20, 25))  # held back by the network...
+        _send(guest, range(20, 25))  # ...and let go together, with the state of tick 25
+        _run(guest, range(25, 26))
+        self.assertEqual((guest.late, guest.holds), (3, 1))  # 20 to 22 came after their tick was drawn
+        self.assertAlmostEqual(_drawn_x(guest, 0.0), 25 - PLAYOUT_DELAY_TICKS)
+        self.assertEqual((guest.skips, guest.waits), (0, 0))
+
+    def test_a_burst_of_ticks_in_one_frame_keeps_the_delay(self) -> None:
+        for ticks in (2, 4, 8, 15):  # a slow frame runs its ticks in a row: 15 at most, 250 ms
+            with self.subTest(ticks=ticks):
+                guest = _guest()
+                _run(guest, range(0, 20))
+                _send(guest, range(20, 20 + ticks))  # the states that came during the slow frame
+                for _ in range(ticks):
+                    guest.advance()
+                last = 20 + ticks - 1
+                self.assertAlmostEqual(_drawn_x(guest, 0.0), last - PLAYOUT_DELAY_TICKS)
+                _run(guest, range(last + 1, last + 6), lost=[last + 1, last + 2])
+                self.assertEqual((guest.holds, guest.skips, guest.waits), (0, 0, 0))
+
+    def test_a_lower_frame_rate_keeps_the_delay(self) -> None:
+        # this PC draws every 2 or 3 ticks: each frame takes the states of its ticks together, then runs them.
+        # By hand: the first frame sets the delay from its newest state, and its other ticks stand still until
+        # the next frame brings a newer one; from then on, each frame's oldest state comes 3 ticks ahead
+        for per_frame in (2, 3):
+            with self.subTest(per_frame=per_frame):
+                guest = _guest()
+                ticks = (2 * CHECK_SAMPLES + 1) * per_frame
+                for first in range(0, ticks, per_frame):
+                    _send(guest, range(first, first + per_frame))
+                    for _ in range(per_frame):
+                        guest.advance()
+                self.assertAlmostEqual(_drawn_x(guest, 0.0), ticks - 1 - PLAYOUT_DELAY_TICKS)
+                self.assertEqual((guest.waits, guest.skips, guest.holds), (0, 0, 0))
+
+    def test_when_this_pc_stands_still_the_picture_jumps_and_passes_no_old_state(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        sender = StateSender(MATCH)
+        newest = 20 + JUMP_LAG_TICKS + 5
+        for tick in range(20, newest + 1):  # they came while this PC stood still
+            events = HockeyEvent.GOAL if tick == 21 else HockeyEvent(0)
+            guest.receive(sender.datagram(_state(tick, events)))
+        self.assertEqual(list(guest.advance()), [])  # not even the old goal: it would sound late
+        self.assertEqual(guest.skips, 1)
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), newest - PLAYOUT_DELAY_TICKS)  # still until a newer state comes
+        # then only the next tick's state, none from before the jump
+        self.assertEqual(_run(guest, range(newest + 1, newest + 2)), [newest + 1 - PLAYOUT_DELAY_TICKS])
+
+    def test_after_this_pc_stood_still_the_rest_of_its_burst_waits_for_a_newer_state(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        newest = 20 + JUMP_LAG_TICKS + 5
+        _send(guest, range(20, newest + 1))  # they came while this PC stood still
+        for _ in range(15):  # then its loop runs the ticks it owes in a row, 15 at most, and only the first takes states
+            guest.advance()
+        self.assertEqual(guest.skips, 1)
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), newest - PLAYOUT_DELAY_TICKS)  # not 11 ticks past the newest
+        _run(guest, range(newest + 1, newest + 3))
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), newest + 2 - PLAYOUT_DELAY_TICKS + 0.5)
+        self.assertEqual((guest.late, guest.holds, guest.waits), (0, 0, 0))
+
+    def test_after_a_start_over_a_repeat_does_not_move_the_picture(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        newest = 20 + JUMP_LAG_TICKS + 5
+        _send(guest, range(20, newest + 1))  # they came while this PC stood still
+        guest.advance()
+        _send(guest, [newest])  # the network repeats the newest: that says nothing about time moving on
+        guest.advance()
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), newest - PLAYOUT_DELAY_TICKS)
+        self.assertEqual(guest.late, 1)
+
+    def test_after_a_long_pause_only_the_newest_datagrams_are_read(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        for _ in range(600):  # ten seconds queued while the game was paused, broken so that reading one shows
+            guest.receive(b"")
+        guest.receive(b"")  # the oldest of the newest MAX_READ_PER_TICK, so it is read
+        _send(guest, range(20, 20 + MAX_READ_PER_TICK - 1))
+        guest.advance()
+        self.assertEqual(guest.dropped, 1)  # the 600 before it were thrown away unread
+        self.assertAlmostEqual(_drawn_x(guest, 0.0), 20 + MAX_READ_PER_TICK - 2 - PLAYOUT_DELAY_TICKS)
+
+    def test_a_jump_needs_more_states_than_the_longest_frame_brings(self) -> None:
+        for count, skips in ((15, 0), (16, 0), (17, 1)):  # by hand: 15 in a 250 ms frame; 17 is the first to jump
+            with self.subTest(count=count):
+                guest = _guest()
+                _run(guest, range(0, 20))
+                _send(guest, range(20, 20 + count))
+                guest.advance()
+                self.assertEqual(guest.skips, skips)
+
+    def test_a_jump_in_the_middle_of_a_wait_starts_over(self) -> None:
+        # By hand: on time, the first check is in tick 30. Then each state comes 2 ticks later, 31 in tick 33,
+        # so the next 30 samples are all 1 tick ahead, and the check in tick 62 waits 2 ticks: one is left
+        guest = _guest()
+        _run(guest, range(0, 1 + CHECK_SAMPLES))
+        for tick in range(1 + CHECK_SAMPLES, 3 + 2 * CHECK_SAMPLES):
+            if tick >= 3 + CHECK_SAMPLES:
+                _send(guest, [tick - 2])
+            guest.advance()
+        self.assertEqual(guest.waits, 1)
+        newest = 2 * CHECK_SAMPLES + JUMP_LAG_TICKS + 5
+        _send(guest, range(1 + 2 * CHECK_SAMPLES, newest + 1))  # they came while this PC stood still
+        guest.advance()
+        self.assertEqual(guest.skips, 1)
+        _run(guest, range(newest + 1, newest + 3))
+        self.assertAlmostEqual(_drawn_x(guest, 0.0), newest + 2 - PLAYOUT_DELAY_TICKS)  # no wait left over
+
+    def test_a_start_over_starts_the_check_over(self) -> None:
+        # By hand: 29 samples on time, then this PC stood still, and the jump came in the tick of the 30th. The
+        # next two states are lost, so from the third on each comes 5 ticks ahead, and the 30th of them skips 2.
+        # With the old samples kept, the first after the jump would end their window, and nothing would skip yet
+        guest = _guest()
+        _run(guest, range(0, CHECK_SAMPLES))
+        newest = CHECK_SAMPLES + JUMP_LAG_TICKS + 5
+        _send(guest, range(CHECK_SAMPLES, newest + 1))  # they came while this PC stood still
+        guest.advance()
+        self.assertEqual(guest.skips, 1)
+        _run(guest, range(newest + 1, newest + 3 + CHECK_SAMPLES), lost=[newest + 1, newest + 2])
+        self.assertEqual(guest.skips, 2)
+        self.assertAlmostEqual(_drawn_x(guest, 0.0), newest + 2 + CHECK_SAMPLES - PLAYOUT_DELAY_TICKS)
+
+    def test_after_the_host_stood_still_the_picture_goes_on_at_once(self) -> None:
+        guest = _guest()
+        passed = _run(guest, range(0, 20))
+        for _ in range(100):  # the host stood still, so its ticks did not move on, but this PC's did
+            passed += [state.tick for state in guest.advance()]
+        _send(guest, [21, 20])  # its first two after, swapped by the network: it starts over from 21
+        passed += [state.tick for state in guest.advance()]
+        self.assertEqual(guest.frame(0.5), (_state(19), _state(19), 0.0))  # drawn moment back at 18: 19 stays still
+        passed += _run(guest, range(22, 30))
+        self.assertEqual(passed, list(range(0, 20)) + list(range(21, 30 - PLAYOUT_DELAY_TICKS)))  # 19 only once
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), 29 - PLAYOUT_DELAY_TICKS + 0.5)
+        self.assertEqual((guest.skips, guest.holds, guest.late), (1, 1, 1))  # 21 is where it started over: not late
+
+    def test_after_the_host_stood_still_it_starts_over_from_the_newest_of_its_burst(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        for _ in range(30):  # the host stood still for half a second...
+            guest.advance()
+        _send(guest, range(20, 35))  # ...then ran the ticks it owed in one frame, 15 at most: all of them came late
+        guest.advance()
+        self.assertEqual((guest.skips, guest.late), (1, 14))  # 20 to 33 are late; 34 is where it started over
+        self.assertAlmostEqual(_drawn_x(guest, 0.0), 34 - PLAYOUT_DELAY_TICKS)  # by hand: from 34, the newest
+        self.assertEqual(_run(guest, range(35, 38)), [34])  # 31 to 33 came too late to keep
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), 37 - PLAYOUT_DELAY_TICKS + 0.5)
+
+    def test_the_host_starts_it_over_after_standing_still_22_ticks(self) -> None:
+        # By hand: after tick 19 the drawn moment is 16. Standing still S ticks, the state after 19 is due in
+        # tick 20, and in the tick it comes back it is S - 3 overdue: 18 with 21, 19 with 22, past the 18 allowed
+        for still, skips in ((21, 0), (22, 1)):
+            with self.subTest(still=still):
+                guest = _guest()
+                _run(guest, range(0, 20))
+                for _ in range(still):
+                    guest.advance()
+                _send(guest, range(20, 35))  # the ticks it ran in a row when it came back
+                guest.advance()
+                self.assertEqual(guest.skips, skips)
+
+    def test_an_old_straggler_with_a_late_state_does_not_start_it_over(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 50), lost=[47, 48, 49])  # three lost in a row: the picture holds on 46
+        _send(guest, [47, 25])  # 47 comes 3 ticks late, with a copy of 25 that the network held for 25 ticks
+        guest.advance()
+        self.assertEqual(guest.skips, 0)  # the host never stood still: the state after 46 is only a tick overdue
+        _run(guest, range(51, 55))
+        self.assertAlmostEqual(_drawn_x(guest, 0.0), 54 - PLAYOUT_DELAY_TICKS)
+
+    def test_a_slower_network_makes_it_wait_and_a_faster_one_skip(self) -> None:
+        # change: how many ticks later than before each state comes; acts: the tick whose check mends the delay.
+        # By hand: a check comes every 30 ticks with a state, late ones too: in ticks 30, 60 and 90, but with +2
+        # no state comes in 40 and 41, so 62 and 92, and with +5 none in 40 to 44, so 65 and 95. The first check
+        # after the change still has samples from before it, 3 ahead, so only the next one acts. With -2, tick 40
+        # brings 40 to 42, and the nearest of them is 3 ahead. With +5, each state comes after its tick is drawn,
+        # so the picture holds from tick 42 until the wait gives the delay back.
+        for change, waits, skips, holds, acts in ((2, 1, 0, 0, 92), (-2, 0, 1, 0, 90), (5, 1, 0, 1, 95)):
+            with self.subTest(change=change):
+                guest = _guest()
+                passed = _run(guest, range(0, 40))
+                coming = 40
+                last = 40 + 3 * CHECK_SAMPLES - 1
+                for tick in range(40, last + 1):
+                    while coming <= tick - change:
+                        _send(guest, [coming])
+                        coming += 1
+                    passed += [state.tick for state in guest.advance()]
+                    if tick == acts - 1:
+                        self.assertEqual((guest.waits, guest.skips), (0, 0))
+                    if tick == acts:
+                        self.assertEqual((guest.waits, guest.skips), (waits, skips))
+                        still = _drawn_x(guest, 0.5) == _drawn_x(guest, 0.0)
+                        self.assertEqual(still, waits == 1)  # while it waits, alpha does not move the picture
+                self.assertEqual((guest.waits, guest.skips, guest.holds), (waits, skips, holds))
+                self.assertAlmostEqual(_drawn_x(guest, 0.0), last - change - PLAYOUT_DELAY_TICKS)
+                if change < PLAYOUT_DELAY_TICKS:  # none came late, so all passed, those the skip jumps too
+                    self.assertEqual(passed, list(range(passed[-1] + 1)))
+
+
+class FilterTest(unittest.TestCase):
+    def test_late_and_repeated_states_are_counted_and_not_drawn(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        drawn = _drawn_x(guest, 0.5)
+        _send(guest, [10, 19])  # 10 is behind the playout; 19 is already kept
+        self.assertEqual([state.tick for state in guest.advance()], [17])
+        self.assertEqual(guest.late, 2)
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), drawn + 1)
+
+    def test_a_state_that_comes_when_its_tick_is_drawn_is_late(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 23), lost=[20])  # after tick 22, the drawn moment is 19
+        _send(guest, [20])  # it comes in the tick that draws 20
+        self.assertEqual(list(guest.advance()), [])
+        self.assertEqual(guest.late, 1)
+
+    def test_at_the_start_a_state_older_than_the_one_on_screen_is_late(self) -> None:
+        guest = _guest()
+        _send(guest, [1])
+        guest.advance()
+        _send(guest, [0])  # came after the first one
+        guest.advance()
+        self.assertEqual(guest.late, 1)
+        self.assertEqual(guest.frame(0.5), (_state(1), _state(1), 0.0))  # the picture does not go back to 0
+
+    def test_states_out_of_order_are_drawn_in_tick_order(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        guest.advance()  # tick 20: its state is late
+        _send(guest, [21, 20])  # tick 21: it comes after the next one
+        passed = [state.tick for state in guest.advance()]
+        passed += _run(guest, range(22, 24))
+        self.assertEqual(passed, [18, 19, 20])
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), 23 - PLAYOUT_DELAY_TICKS + 0.5)
+        self.assertEqual((guest.late, guest.holds), (0, 0))
+
+    def test_long_late_states_that_come_with_fresh_ones_are_late(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        _run(guest, range(20, 50), lost=range(20, 50))  # the network held them for half a second...
+        _send(guest, range(20, 51))  # ...and let them go together, with the fresh ones
+        self.assertEqual(list(guest.advance()), [])  # their events would sound too late
+        self.assertEqual((guest.late, guest.skips), (28, 0))  # 20 to 47; the host did not stand still
+        self.assertAlmostEqual(_drawn_x(guest, 0.0), 50 - PLAYOUT_DELAY_TICKS)
+
+    def test_a_late_state_from_the_match_before_does_not_freeze_the_new_one(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 10))
+        _send(guest, [5000], match=MATCH - 1)
+        _run(guest, range(10, 20))
+        self.assertEqual(guest.other_match, 1)
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), 19 - PLAYOUT_DELAY_TICKS + 0.5)
+        self.assertEqual(guest.holds, 0)
+
+    def test_datagrams_that_do_not_unpack_are_dropped_and_counted(self) -> None:
+        good = StateSender(MATCH).datagram(_state(5))
+        body = MATCH_HEADER.size + HockeyState.packed_size() - HockeyState.BODY.size  # the puck's x starts the body
+        not_a_number = good[:body] + struct.pack("!f", float("nan")) + good[body + 4:]
+        other_minigame = good[:MATCH_HEADER.size] + bytes([99]) + good[MATCH_HEADER.size + 1:]
+        guest = _guest()
+        for datagram in (b"", good[:MATCH_HEADER.size], good[:-1], good + b"\x00", not_a_number, other_minigame):
+            guest.receive(datagram)
+        guest.advance()
+        self.assertEqual(guest.dropped, 6)
+        self.assertIsNone(guest.frame(0.5))
+
+
+class LongRunTest(unittest.TestCase):
+    def test_on_a_bad_network_exactly_the_states_that_come_in_time_are_passed(self) -> None:
+        """Five minutes of a bad network: losses, repeats, delays of up to half a second, and
+        datagrams out of order. The drawn moment only moves forward, never extrapolates, and passes
+        each state once if its first copy came before its tick was drawn, and never otherwise."""
+        rng = random.Random(SEED)
+        guest = _guest()
+        sender = StateSender(MATCH)
+        in_flight: dict[int, list[bytes]] = {}  # arrival tick: the datagrams that arrive then
+        first_delay: dict[int, int] = {}  # tick: the delay of its first copy to arrive
+        passed: list[int] = []
+        drawn = -1.0
+        for tick in range(NETWORK_TICKS):
+            if tick < FIRST_ON_TIME:  # so the delay starts at exactly 3 ticks, which the count at the end takes
+                in_flight.setdefault(tick, []).append(sender.datagram(_state(tick)))
+                first_delay[tick] = 0
+            elif rng.random() >= LOSS:
+                copies = 2 if rng.random() < REPEAT else 1
+                for _ in range(copies):
+                    delay = rng.randint(*VERY_LATE_TICKS) if rng.random() < VERY_LATE else rng.choice(SHORT_DELAYS)
+                    in_flight.setdefault(tick + delay, []).append(sender.datagram(_state(tick)))
+                    first_delay[tick] = min(delay, first_delay.get(tick, delay))
+            arriving = in_flight.pop(tick, [])
+            rng.shuffle(arriving)
+            for datagram in arriving:
+                guest.receive(datagram)
+            passed.extend(state.tick for state in guest.advance())
+            for alpha in (0.0, 0.5):
+                frame = guest.frame(alpha)
+                if frame is None:
+                    continue
+                previous, current, between = frame
+                self.assertTrue(0.0 <= between < 1.0)
+                now = lerp(previous.puck.x, current.puck.x, between)
+                self.assertGreaterEqual(now, drawn)
+                drawn = now
+            self.assertLessEqual(tick - drawn, JUMP_LAG_TICKS + VERY_LATE_TICKS[1])
+        self.assertEqual(passed, sorted(set(passed)))
+        drawn_by_the_end = range(NETWORK_TICKS - PLAYOUT_DELAY_TICKS)
+        in_time = [tick for tick in drawn_by_the_end if first_delay.get(tick, PLAYOUT_DELAY_TICKS) < PLAYOUT_DELAY_TICKS]
+        self.assertEqual([tick for tick in passed if tick in drawn_by_the_end], in_time)
+
+    def test_slow_frames_and_a_drifting_clock_keep_the_delay(self) -> None:
+        """Five minutes on a perfect network, with this PC's frames sometimes slow, so their ticks run
+        in a row with the next frame's, and its clock a tick fast or slow every DRIFT_EVERY ticks.
+        The picture never stops, and it stays within a tick of the delay."""
+        for drift in (-1, 0, 1):
+            with self.subTest(drift=drift):
+                rng = random.Random(SEED)
+                guest = _guest()
+                sender = StateSender(MATCH)
+                owed = 0  # ticks this PC still has to run
+                for tick in range(NETWORK_TICKS):
+                    guest.receive(sender.datagram(_state(tick)))
+                    owed += 1
+                    if tick % DRIFT_EVERY == DRIFT_EVERY - 1:
+                        owed += drift
+                    if rng.random() < SLOW_FRAME:
+                        continue
+                    for _ in range(owed):
+                        guest.advance()
+                    owed = 0
+                    if tick >= CHECK_SAMPLES:
+                        self.assertLessEqual(abs(_drawn_x(guest, 0.0) - (tick - PLAYOUT_DELAY_TICKS)), 1)
+                self.assertEqual(guest.holds, 0)
+                if drift == 0:
+                    self.assertEqual((guest.waits, guest.skips), (0, 0))
+                else:
+                    self.assertGreater(guest.waits + guest.skips, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
