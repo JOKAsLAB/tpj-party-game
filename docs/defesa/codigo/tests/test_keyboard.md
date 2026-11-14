@@ -1,6 +1,6 @@
 # `tests/test_keyboard.py`
 
-Testa o controlador de teclado (`party/core/keyboard.py`) sem janela: dá-lhe teclas com `press` e `release`, chama o `poll` e compara os comandos que saem. São 18 testes: os eixos, o carregar, os casos estranhos das teclas, o alt-tab e o mapa de teclas.
+Testa o controlador de teclado (`party/core/keyboard.py`) sem janela: dá-lhe teclas com `press` e `release`, chama o `poll` e compara os comandos que saem. São 22 testes: os eixos, o carregar, os casos estranhos das teclas, o alt-tab, as teclas já premidas ao voltar ao jogo e o mapa de teclas.
 
 ## O código, bloco a bloco
 
@@ -126,6 +126,40 @@ class KeyboardControllerTest(unittest.TestCase):
 - O segundo cobre a outra ordem possível: o sistema manda o `KEYUP` do espaço antes da perda de foco, no mesmo frame. O `Release` estava na fila e o `let_go` tira-o, por isso não há lançamento. Não sabemos que ordem o SDL usa. Os dois testes cobrem as duas.
 - O terceiro prova a ordem da fila: o `Neutral` vem primeiro, e a tecla premida depois dele conta.
 
+### Voltar a jogar com teclas já premidas
+
+**Problema:** ao começar ou voltar da pausa, as teclas de movimento que o jogador já segura têm de contar logo, e a de carregar não.
+
+```python
+    def test_movement_and_turning_keys_held_as_play_starts_count_at_once(self) -> None:
+        self.keyboard.let_go()  # as play stops, before the menu
+        self.keyboard.hold_pressed({pygame.K_w, pygame.K_d, pygame.K_e}.__contains__)
+        commands = self.poll()
+        self.assertEqual(commands, [Neutral(1), Move(1, 1.0, -1.0), Aim(1, 1.0)])
+
+    def test_a_charge_key_held_as_play_starts_neither_charges_nor_shoots(self) -> None:
+        self.keyboard.hold_pressed({pygame.K_SPACE}.__contains__)
+        self.assertEqual(self.poll(1), [])
+        self.keyboard.release(pygame.K_SPACE)
+        self.assertEqual(self.poll(2), [])
+
+    def test_a_key_held_as_play_starts_stops_when_it_goes_up(self) -> None:
+        self.keyboard.hold_pressed({pygame.K_d}.__contains__)
+        self.assertEqual(self.poll(1), [Move(1, 1.0, 0.0)])
+        self.keyboard.release(pygame.K_d)
+        self.assertEqual(self.poll(2), [Move(2, 0.0, 0.0)])
+
+    def test_keys_held_as_play_starts_without_an_action_are_ignored(self) -> None:
+        self.keyboard.hold_pressed({pygame.K_RETURN, BACK_KEY}.__contains__)
+        self.assertEqual(self.poll(), [])
+```
+
+- O `hold_pressed` recebe uma função que diz se uma tecla está em baixo. Aqui é o `__contains__` de um conjunto: a tecla está em baixo se estiver no conjunto. No jogo, quem responde é o SDL ([`keyboard.md`](../party/core/keyboard.md)).
+- O primeiro faz o que o ecrã do jogo faz: o `let_go` ao parar e o `hold_pressed` ao voltar, com o W, o D e o E em baixo. No primeiro tick sai o `Neutral` da pausa e logo a seguir o `Move` (direita e cima) e o `Aim`: o taco anda sem o jogador ter de largar e voltar a premir.
+- O segundo prova que o Espaço em baixo não carrega ao voltar, e que, quando sobe, também não lança.
+- O terceiro prova que uma tecla destas é largada como as outras: o D sobe e o taco para.
+- O quarto prova que as teclas que não são deste jogador (o Enter com que se confirmou, o Esc) não contam.
+
 ### O mapa de teclas
 
 ```python
@@ -146,7 +180,7 @@ class KeyBindingsTest(unittest.TestCase):
             KeyBindings(charge=pygame.K_w)
 
     def test_the_keys_the_game_keeps_are_refused(self) -> None:
-        for name, key in {"quit": QUIT_KEY, "debug": DEBUG_KEY}.items():
+        for name, key in {"back": BACK_KEY, "debug": DEBUG_KEY}.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 KeyBindings(charge=key)
 ```
@@ -154,7 +188,7 @@ class KeyBindingsTest(unittest.TestCase):
 - Com as setas, o Enter e a vírgula e o ponto, os comandos são os mesmos. O A deixa de fazer alguma coisa.
 - O `Charge` vem antes do `Move`, embora a seta tenha sido premida antes do Enter: no `poll`, a fila sai primeiro e os eixos depois. Para a intenção, a ordem entre um `Charge` e um `Move` não importa, porque escrevem campos diferentes.
 - A mesma tecla em duas ações é recusada quando o mapa se cria, e não a meio do jogo.
-- O Esc (`QUIT_KEY`) e o F3 (`DEBUG_KEY`) também são recusados, porque a `app.py` trata deles (sair e o modo de debug) antes de o teclado os ver. O `subTest` dá um nome a cada caso.
+- O Esc (`BACK_KEY`) e o F3 (`DEBUG_KEY`) também são recusados, porque o teclado nunca os vê: o Esc é dos ecrãs (no jogo abre a pausa), e o F3 liga o modo de debug na `app.py`, antes do fluxo. O `subTest` dá um nome a cada caso.
 
 ## Matéria usada
 
@@ -171,3 +205,4 @@ Fora dos slides: `subTest`, `setUp` e a igualdade das dataclasses.
 1. **Como testam o teclado sem carregar em teclas?** Chamam `press` e `release` com os códigos do pygame. O controlador não lê o teclado: recebe as teclas de quem o usa.
 2. **Como sabem que um toque rápido não se perde?** Pelo `test_a_tap_shorter_than_a_frame_still_shoots`: premir e largar antes do `poll` dá `Charge` e `Release`, e a intenção fica com `released`. O mesmo toque no D não dá nada, e há um teste a dizê-lo (`test_a_movement_tap_between_two_ticks_moves_nothing`): os eixos não passam pela fila.
 3. **E o alt-tab?** Três testes: o `Neutral` limpa a intenção e os `KEYUP` atrasados não fazem nada; um `KEYUP` mesmo antes da perda de foco não lança; as teclas premidas depois contam. O efeito no taco testa-se no `tests/test_app.py`.
+4. **E uma tecla que já estava premida quando se volta da pausa?** Se for de movimento, conta logo; se for a de carregar, não carrega nem lança. Há um teste para cada caso, na secção «Voltar a jogar com teclas já premidas» (ADR 0024).

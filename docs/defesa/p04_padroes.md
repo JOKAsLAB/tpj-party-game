@@ -107,6 +107,7 @@ A terceira tem duas soluções. Com passo variável, cada frame multiplica as ve
 
 - `party/core/loop.py`: o `FixedStep` (o acumulador) e o `GameLoop` (input e update, tick a tick). Explicação em [`codigo/party/core/loop.md`](codigo/party/core/loop.md).
 - `party/app.py`: a janela, a fila de eventos, o relógio e o render, uma vez por frame. Explicação em [`codigo/party/app.md`](codigo/party/app.md).
+- `party/screens.py`: o ecrã do jogo, que entrega cada frame à partida. Explicação em [`codigo/party/screens.md`](codigo/party/screens.md).
 
 ```python
     def advance(self, frame_ns: int) -> int:
@@ -117,19 +118,35 @@ A terceira tem duas soluções. Com passo variável, cada frame multiplica as ve
         return ticks
 ```
 
+O ciclo da janela passa cada frame ao ecrã que estiver aberto (o padrão State, mais abaixo):
+
 ```python
-        while running:
+        while not flow.finished:
             for event in pygame.event.get():  # never waits: the game keeps moving without input
-                ...
+                if not switch_debug(event, renderer):
+                    handle_event(event, flow)
             now = time.perf_counter_ns()
-            loop.advance(now - last)
+            update_screen(flow, now - last)  # the match advances only on its own screen
             last = now
-            renderer.draw(screen, loop.previous, loop.current, loop.alpha)
+            flow.screen.draw(window)
             pygame.display.flip()  # Double Buffer (P4 p.23): the finished frame goes on screen at once
             clock.tick(MAX_FPS)
 ```
 
-As três exigências: o `event.get()` não bloqueia; o `clock.tick(120)` controla o ritmo do desenho; o acumulador separa o tempo de jogo (ticks de 1/60 s, arredondados a 16 666 666 ns) do tempo real (frames do tamanho que tiverem).
+O `switch_debug` fica com o F3 do modo de debug, e os outros eventos vão para o fluxo pelo `handle_event` ([`app.md`](codigo/party/app.md)). O `update_screen` chama o `update` do ecrã aberto. No ecrã do jogo, o `update` avança a partida e o `draw` desenha-a:
+
+```python
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        loop = self._loop()
+        loop.advance(frame_ns)
+        return None if loop.current.outcome is Outcome.PLAYING else FlowEvent.MATCH_ENDED
+
+    def draw(self, surface: pygame.Surface) -> None:
+        loop = self._loop()
+        self._renderer.draw(surface, loop.previous, loop.current, loop.alpha)
+```
+
+As três exigências: o `event.get()` não bloqueia; o `clock.tick(120)` controla o ritmo do desenho; o acumulador separa o tempo de jogo (ticks de 1/60 s, arredondados a 16 666 666 ns) do tempo real (frames do tamanho que tiverem). Nos menus e na pausa, o `update` do ecrã não avança a partida, e o tempo do jogo fica parado.
 
 ### Porquê assim, e o que ficou de fora
 
@@ -538,3 +555,52 @@ Medido com o `measure_tick` a 2026-11-11, antes e depois da base, no mesmo PC: o
 5. **A base não acaba enorme?** É o risco do padrão. Por isso só entra uma operação quando um minijogo a usa; hoje são quatro.
 6. **Porque é que a base não toca sons, como o `play_sound` do slide?** Porque o minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas tem de tocar os mesmos sons; por isso o som vai sair dos eventos do estado.
 7. **O que impede um minijogo de fugir ao sandbox, redefinindo o `update`?** O `@final`: o `update`, o `initial_state` e as quatro operações estão marcados, e o Pyright recusa quem os redefina. O Python não o verifica a correr, por isso não custa nada.
+
+## State (pp.20–22)
+
+### O conceito
+
+- **A definição** (P4 p.20): um objeto muda de comportamento quando o seu estado interno muda, e parece mudar de classe.
+- **O diagrama** (p.21): uma heroína que, de pé, salta com o B e se agacha com a seta para baixo, e que no ar mergulha. Cada estado só aceita certas entradas.
+- **Um estado de cada vez** (p.22): um só campo com o estado atual e um `if/elif` por estado. Com uma flag por situação, nada impede duas de estarem ligadas ao mesmo tempo, parado e a andar (P5 p.5).
+- **O padrão em si:** cada estado é um objeto com os mesmos métodos, e quem guarda o estado entrega-lhe o trabalho. A mesma chamada faz coisas diferentes consoante o estado, sem nenhum `if` sobre qual é (P5 p.21). A P5 mostra-o em código (pp.20–24), com uma classe base de métodos vazios. O exemplo pequeno está em [`p05_fsm.md`](p05_fsm.md), no fluxo do jogo.
+
+### Onde está no nosso código
+
+- `party/screens.py`: a base `Screen`, com os métodos vazios, e um objeto por ecrã do fluxo. Explicação em [`codigo/party/screens.md`](codigo/party/screens.md).
+- `party/app.py`: o `handle_event` entrega cada tecla ao ecrã aberto, sem perguntar qual é ([`codigo/party/app.md`](codigo/party/app.md)):
+
+```python
+    elif event.type == pygame.KEYDOWN:
+        meaning = flow.screen.key_down(event.key)
+        if meaning is not None:
+            flow.fire(meaning)
+```
+
+A mesma tecla, o Esc, em cada ecrã:
+
+| Ecrã | O Esc |
+|---|---|
+| Escolher minijogo, Escolher modo | volta um ecrã |
+| Menu principal | leva a escolha para Sair, sem sair |
+| Jogo | abre a pausa |
+| Pausa | volta ao jogo |
+| Fim | vai ao menu principal, depois de meio segundo |
+
+### Porquê assim, e o que ficou de fora
+
+- **Ficou de fora o `if/elif` da p.22.** Com sete ecrãs e seis métodos (premir e largar teclas, tempo, desenho, entrar e sair), cada método teria sete ramos, e um ecrã novo obrigava a mexer em todos. Com objetos, o código de cada ecrã está num sítio, e um ecrã novo é uma classe nova.
+- **Ficou de fora cada estado devolver o seguinte**, como no livro que a P4 segue (Nystrom, *Game Programming Patterns*, P4 p.2). Os nossos objetos dizem só o que aconteceu (um `FlowEvent`), e a tabela do DFA decide para onde se vai, num só sítio (P5 p.16; ver [`p05_fsm.md`](p05_fsm.md)).
+- Os menus que só diferem nas opções são objetos da mesma classe, `MenuScreen`. Só os ecrãs com comportamento próprio são subclasses.
+
+### O que dizer na defesa
+
+- "Cada ecrã é um objeto com os mesmos métodos. A janela chama `flow.screen.key_down(tecla)` sem saber que ecrã está aberto: o Esc recua num menu, abre a pausa no jogo e leva a escolha para Sair no menu principal."
+- "Os objetos dizem o que aconteceu, e a tabela do DFA diz para onde se vai."
+
+### Perguntas que o júri pode fazer
+
+1. **Onde está o State?** Nos ecrãs: um objeto por estado do fluxo, todos com os mesmos métodos, e a janela fala sempre com o que está aberto.
+2. **Qual é a diferença para o `if/elif` da p.22?** Com o `if/elif`, cada método tinha um ramo por ecrã. Com objetos, cada ecrã tem o seu código num sítio.
+3. **Os vossos estados devolvem o estado seguinte?** Não: devolvem o que aconteceu, e a tabela do DFA decide. É a forma da P5 pp.20–24.
+4. **O objeto "parece mudar de classe" (p.20). Onde se vê isso?** No `flow.screen`: a janela chama-o sempre da mesma maneira, e o que ele faz muda quando o fluxo muda de ecrã, como se fosse outro objeto.

@@ -17,6 +17,9 @@ Tudo no jogo acontece num ciclo que se repete 60 vezes por segundo (`TICK_RATE`)
  tecla premida
      │   o pygame põe-na na sua fila de eventos
      ▼
+ ecrã aberto (o do jogo)     party/screens.py            (State; P4. DFA; P5)
+     │   o Esc abre a pausa; as outras teclas vão para o teclado
+     ▼
  KeyboardController          party/core/keyboard.py      (Command, Event Queue; P4)
      │   transforma a tecla num comando: Move(tick, x=-1, y=0)
      ▼
@@ -46,7 +49,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes e `tools/measure_tick`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `screens` → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes e `tools/measure_tick`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -75,12 +78,13 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | Módulo | O que faz | Tópicos |
 |---|---|---|
 | `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
-| `party/app.py` | monta a partida; janela, eventos (as teclas vão para o teclado), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`) (P4) |
+| `party/app.py` | monta a partida e um objeto por ecrã; janela, eventos (as teclas vão para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State (P4); DFA (P5) |
 | `party/core/commands.py` | comandos dos jogadores e o seu formato binário | Command (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
+| `party/core/flow.py` | fluxo do jogo: os ecrãs, os acontecimentos, a tabela de transições e quem a percorre | 5-tuplo, DFA, objetos de estado (P5); State (P4) |
 | `party/core/hud.py` | o que todos os minijogos mostram por cima: o marcador e, no fim, quem ganhou | Double Buffer (P4): só lê o estado |
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
-| `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas | Command, Event Queue (P4) |
+| `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas; as teclas já premidas ao voltar ao jogo | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário; o marcador e o resultado | Double Buffer (P4), protocolo binário (P8) |
@@ -98,6 +102,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
+| `party/screens.py` | um objeto por ecrã: os menus, o jogo (que guarda a partida), a pausa e o fim | State (P4); objetos de estado, ciclo de vida (P5) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 
 ## P2 História e hardware: `p02_hardware.md`
@@ -115,7 +120,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Update Method: o loop chama o `update` do minijogo, e o `_play` do minijogo o de cada taco
 - [X] Double Buffer: `display.flip`, e os estados `previous` e `current` com interpolação
 - [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato e os controladores do teclado e da IA estão explicados; faltam o da rede e o desfazer)
-- [ ] State: fluxo do jogo
+- [X] State: fluxo do jogo, um objeto por ecrã
 - [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse
 - [ ] Component: entidades feitas de componentes, no jogador da Pinta (ADR 0021)
 - [ ] Observer: golo e fim de ronda
@@ -129,7 +134,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P5 Máquinas de estados: `p05_fsm.md`
 
-- [ ] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, jogo, fim, revanche), com δ numa tabela (estado, evento) → estado
+- [X] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, jogo, pausa, fim, revanche), com δ numa tabela (estado, evento) → estado e um objeto por ecrã
 - [ ] NDFA: códigos de teclas no menu, com um conjunto de estados ativos
 - [X] Moore e Mealy: IA do hóquei, em que o alvo depende só do estado e o comando do estado e da posição do taco
 - [X] FSM de um NPC: IA do hóquei com Defender, Atacar e Recuperar

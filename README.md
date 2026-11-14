@@ -32,13 +32,15 @@ pip install -r requirements.txt
 Com o `.venv` ativo, na raiz do repositório:
 
 ```
-python -m party                              # jogar (por agora, o taco da esquerda contra a IA; o disco ainda não se mexe)
-python -m party --smoke 3                    # smoke test: 3 s sem janela real
+python -m party                              # jogar: abre no menu (por agora, o hóquei contra a IA)
+python -m party --smoke 5                    # smoke test: entra numa partida pelo menu e joga 5 s sem janela real
 python -m unittest discover -s tests -t .    # testes
 python -m tools.measure_tick                 # medições do tick e do desenho
 ```
 
 ## Controlos
+
+No jogo:
 
 | Tecla | Ação |
 |---|---|
@@ -46,9 +48,17 @@ python -m tools.measure_tick                 # medições do tick e do desenho
 | Q, E | rodar a pontaria (Pinta e petanca); no hóquei não fazem nada, porque o taco é redondo |
 | Espaço | carregar a força enquanto está premido e lançar ao largar (Pinta e petanca) |
 | F3 | ligar e desligar o modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco |
-| Esc | sair |
+| Esc | pausa |
 
-As teclas estão num mapa (`KeyBindings`, em `party/core/keyboard.py`) e trocam-se sem mexer no resto do código. Ao perder o foco da janela, o jogo pausa e larga todas as teclas.
+Nos menus:
+
+| Tecla | Ação |
+|---|---|
+| ↑, ↓ ou W, S | escolher a opção |
+| Enter ou Espaço | confirmar |
+| Esc | voltar ao ecrã anterior; na pausa, continuar a partida; no menu principal, escolher Sair |
+
+As teclas do jogo estão num mapa (`KeyBindings`, em `party/core/keyboard.py`) e trocam-se sem mexer no resto do código. Ao perder o foco da janela, o jogo abre a pausa e larga todas as teclas, e a partida só continua quando o jogador o escolher.
 
 ## Arquitetura
 
@@ -59,7 +69,9 @@ Um tick passa por quatro partes:
 3. **Minijogo.** Uma simulação pura, com as regras e a física, que no fim de cada tick publica um `State` imutável ([ADR 0008](docs/decisoes/adr_0008_simulacao_e_estado.md)). Os três minijogos herdam do `Minigame`, que lhes dá a física, os eventos e o marcador como operações e acaba a partida quando alguém chega aos pontos da vitória (Subclass Sandbox, [ADR 0021](docs/decisoes/adr_0021_base_dos_minijogos.md)).
 4. **Quem lê o estado.** O desenho, a IA e, no M2, a rede só leem o `State`, nunca o alteram. O desenho interpola entre os dois últimos estados, para o movimento ser suave a qualquer número de FPS.
 
-O pygame só entra na janela, no input e no desenho (`party/app.py`, `party/core/keyboard.py` e os `renderer.py` de cada minijogo). As regras, a física e o game loop testam-se sem ele. A explicação de cada parte, ficheiro a ficheiro, está em [docs/defesa/](docs/defesa/README.md).
+À volta do tick está o fluxo do jogo, do menu à partida, à pausa e ao fim. É um DFA: uma tabela (estado, evento) → estado decide o ecrã seguinte, e um objeto por ecrã decide o que esse ecrã faz (padrão State, [ADR 0024](docs/decisoes/adr_0024_fluxo_do_jogo.md)).
+
+O pygame só entra na janela, no input e no desenho (`party/app.py`, `party/screens.py`, `party/core/keyboard.py` e os `renderer.py` de cada minijogo). As regras, a física, o game loop e a tabela do fluxo testam-se sem ele. A explicação de cada parte, ficheiro a ficheiro, está em [docs/defesa/](docs/defesa/README.md).
 
 ## Medições
 

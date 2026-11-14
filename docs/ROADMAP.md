@@ -47,7 +47,7 @@ M1:
 
 - [X] `Minigame` com Subclass Sandbox (P4), com o marcador e o fim da partida no estado. Primeiro, porque é contrato: o PR adapta o hóquei e é lido pelos dois (ADR 0021)
 - [X] Hóquei: balizas, golos e fim da partida, a 5 golos (`design.md`), com o `_award_point` da base. Faz a frente A, num PR à parte, que o outro lê (ADR 0022)
-- [ ] Fluxo do jogo como DFA, com o padrão State: menu, escolha do minijogo e do modo, pausa, fim com revanche ou sair (P4, P5)
+- [X] Fluxo do jogo como DFA, com o padrão State: menu, escolha do minijogo e do modo, pausa, fim com revanche ou sair (P4, P5) (ADR 0024)
 
 M2 (os eventos, os serviços e a UI vêm do M1, para o hóquei contra a IA fechar a tempo):
 

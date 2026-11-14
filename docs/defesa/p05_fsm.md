@@ -1,6 +1,6 @@
 # P5 Máquinas de estados, no nosso código
 
-**Em resumo:** uma máquina de estados é uma maneira de organizar comportamento: algo está sempre num de poucos "modos", e certos acontecimentos fazem-no mudar de um para outro. No nosso jogo, o adversário do hóquei controlado pelo computador é uma máquina destas, com três modos (defender, atacar, recuperar). Este ficheiro explica a matéria da P5 tal como está no código. Cada tópico entra quando o código entra; por agora há a FSM de um NPC e Moore e Mealy (ADR 0019). O DFA do fluxo do jogo e o NDFA dos códigos de teclas são da frente A.
+**Em resumo:** uma máquina de estados é uma maneira de organizar comportamento: algo está sempre num de poucos "modos", e certos acontecimentos fazem-no mudar de um para outro. No nosso jogo há duas: o adversário do hóquei controlado pelo computador, com três modos (defender, atacar, recuperar), e o fluxo do jogo, que passa do menu à partida, à pausa e ao fim. Este ficheiro explica a matéria da P5 tal como está no código. Cada tópico entra quando o código entra; por agora há a FSM de um NPC e Moore e Mealy (ADR 0019) e o DFA do fluxo do jogo (ADR 0024). O NDFA dos códigos de teclas entra com o #40.
 
 Os slides são os da P5, "Finite State Machines", de Diogo Gomes (36 páginas).
 
@@ -118,3 +118,99 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
 1. **Qual é a diferença entre Moore e Mealy?** Moore: saída = g(estado). Mealy: saída = g(estado, entrada).
 2. **Onde está cada uma na vossa IA?** O alvo de cada modo é Moore; o comando que a IA manda, que depende também de onde está o taco, é Mealy.
 3. **E o som na transição?** É o exemplo clássico de Mealy (a porta trancada, P5 p.15), e entra quando houver som (M4).
+
+## O fluxo do jogo: um DFA com objetos de estado (pp.7–10, 16–24)
+
+### O conceito
+
+- O 5-tuplo (P5 p.7) e o DFA (p.8) estão explicados na secção da IA, acima. O fluxo do jogo usa-os por inteiro: Q, Σ, δ e q₀ estão todos escritos no código.
+- **O F, os estados de aceitação** (p.7), só faz sentido num *reconhecedor*, uma máquina que lê uma palavra e diz se a aceita. O slide avisa que acabar o jogo não é o mesmo que aceitar uma palavra. Num fluxo de jogo, a saída é um estado **terminal** (nenhuma regra sai dele), mas não de aceitação.
+- **A δ completa** (p.8): cada par (estado, entrada) tem um resultado, nem que seja um laço. Num jogo, escreve-se com a regra «evento não tratado → fica», o `dict.get` da p.17.
+- **As duas formas juntas** (p.16 e pp.20–24): a tabela diz para onde se vai, e os objetos de estado dizem o que se faz em cada estado. Um só sítio muda o estado atual (p.16): o `change`, que faz o `exit` do antigo, a troca e o `enter` do novo, e que não faz nada num laço (p.22).
+- **O ciclo de vida** (p.19): o `enter` corre uma vez ao entrar, seja qual for o caminho; o `update`, em cada tick; o `exit`, uma vez ao sair.
+
+Um exemplo pequeno, fora do nosso código (testado), à maneira das pp.22–24:
+
+```python
+class Screen:
+    def enter(self) -> None:
+        pass
+
+    def exit(self) -> None:
+        pass
+
+
+class Game(Screen):
+    def enter(self) -> None:
+        print("o relógio anda")
+
+    def exit(self) -> None:
+        print("o relógio para")
+
+
+delta = {
+    ("menu", "jogar"): "jogo",
+    ("jogo", "esc"): "pausa",
+    ("pausa", "esc"): "jogo",
+}
+screens = {"menu": Screen(), "jogo": Game(), "pausa": Screen()}
+current = "menu"
+for event in ["jogar", "esc", "foco", "esc"]:
+    target = delta.get((current, event), current)   # sem regra, fica
+    if target != current:                           # um laço não sai nem entra
+        screens[current].exit()
+        current = target
+        screens[current].enter()
+print(current)
+# o relógio anda
+# o relógio para
+# o relógio anda
+# jogo
+```
+
+O «foco» não tem regra na pausa: é um laço, e nada corre.
+
+### Onde está no nosso código
+
+- `party/core/flow.py`: Q (`ScreenId`), Σ (`FlowEvent`), q₀ (`START`), δ (`TRANSITIONS` e `next_screen`) e o executor (`Flow`). Explicação linha a linha em [`codigo/party/core/flow.md`](codigo/party/core/flow.md), com a tabela inteira em português.
+- `party/screens.py`: um objeto por estado (`Screen` e as subclasses). Em [`codigo/party/screens.md`](codigo/party/screens.md).
+- `party/app.py`: o `build_flow`, que dá a cada estado o seu objeto, e o ciclo que entrega as teclas e os frames ao ecrã aberto. Em [`codigo/party/app.md`](codigo/party/app.md).
+
+O único sítio que muda o estado, como o `change` da p.22:
+
+```python
+    def _change(self, target: ScreenId) -> None:
+        """Exit the old screen, switch, enter the new one (P5 p.22). A self-loop runs neither, so an
+        event that a screen ignores never restarts it."""
+        if target is self._current:
+            return
+        self._screens[self._current].exit()
+        self._current = target
+        self._screens[target].enter()
+```
+
+- Q = {Menu principal, Escolher minijogo, Escolher modo, Jogo, Pausa, Fim, Saída}; Σ = {jogar, escolheu, contra a IA, voltar, perdeu o foco, a partida acabou, continuar, revanche, menu principal, sair}; q₀ = Menu principal; o F não se aplica.
+- São 7 × 10 = 70 pares (estado, evento): 20 na tabela e 50 laços. Todos têm resultado. Um teste verifica os 50 laços e outro as 20 regras, e assim os 70 estão todos verificados ([`codigo/tests/test_flow.md`](codigo/tests/test_flow.md)).
+
+### Porquê assim, e o que ficou de fora
+
+- **A tabela e os objetos juntos**, e não só a tabela, como na IA (ADR 0019). Os ecrãs fazem coisas muito diferentes (desenhar menus, correr a partida, escurecer o jogo na pausa), e um objeto por ecrã evita um `if` sobre o ecrã em cada método. Com a tabela, todas as transições leem-se num sítio e testam-se sem pygame (ADR 0024).
+- **Ficou de fora cada objeto devolver o estado seguinte**, como no livro que a P4 segue ([`p04_padroes.md`](p04_padroes.md), State): espalhava as transições pelas classes, contra a regra da p.16.
+- **Q é um `Enum`**, e não os próprios objetos como nas pp.23–24, para a tabela não precisar de pygame.
+- **A partida fica fora de Q**, no objeto do ecrã do jogo: o DFA só se lembra do estado, e a partida tem de sobreviver à pausa.
+- **«Perdeu o foco» é um símbolo à parte** de «voltar»: só o jogo tem regra para ele, e num menu um alt-tab não recua um ecrã.
+- Os estados da rede (criar ou procurar sala, lobby) entram com o #18 e o #19. Uma FSM hierárquica (p.36) não faz falta com sete estados.
+
+### O que dizer na defesa
+
+- "O fluxo do jogo é um DFA: Q são os sete ecrãs, Σ os dez acontecimentos, δ uma tabela com a regra 'sem regra, fica', e q₀ o menu principal. O F não se aplica, porque não é um reconhecedor: a saída é terminal."
+- "Juntamos as duas formas da P5: a tabela decide para onde se vai, e cada ecrã é um objeto com enter, exit e o seu comportamento. Só o change muda o estado, e um laço não reentra."
+
+### Perguntas que o júri pode fazer
+
+1. **O vosso fluxo é um DFA completo?** Sim. Os 50 pares que não estão na tabela dão o próprio estado, e há um teste que os verifica todos. Outro confirma as 20 regras da tabela, nem mais nem menos.
+2. **Qual é o F?** Não se aplica: o fluxo não lê palavras para as aceitar. A saída é terminal, e a P5 p.7 distingue as duas coisas.
+3. **Para que querem objetos, se já têm a tabela?** A tabela só diz o próximo estado. O que cada ecrã faz com as teclas, com o tempo e com o desenho está no objeto dele.
+4. **Onde fica a partida quando se vai à pausa?** No objeto do ecrã do jogo, fora de Q. O `exit` do jogo para o relógio, e o `enter` retoma-o.
+5. **A IA também é uma FSM. Porque é que é diferente?** A IA tem três estados que só mudam o alvo do taco, e chega-lhe a tabela. O fluxo tem ecrãs com comportamentos muito diferentes, e aí os objetos pagam-se.
+6. **Se o DFA só se lembra do estado, onde ficam a opção escolhida num menu e o meio segundo do fim?** No objeto de cada ecrã, que os põe a zero no `enter`. É o «pôr um temporizador a zero» do ciclo de vida (P5 p.19). O DFA diz em que ecrã se está; o que um ecrã guarda enquanto está aberto é dele.
