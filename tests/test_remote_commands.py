@@ -6,7 +6,8 @@ from party.core.commands import Aim, Charge, Command, Move, Neutral, PlayerInten
 from party.core.loop import TICK_NS, FixedStep, GameLoop
 from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
-from party.net.remote_commands import MATCH_HEADER, MATCH_NUMBERS, RESEND_TICKS, CommandSender, NetworkController
+from party.net.match import MATCH_HEADER, MATCH_NUMBERS
+from party.net.remote_commands import RESEND_TICKS, CommandSender, NetworkController
 
 STATE: HockeyState = HockeySimulation().initial_state()  # the controller never reads it; any will do
 MATCH: int = 1  # the match number that both sides agree in the lobby; any will do

@@ -1,7 +1,6 @@
 """The guest's commands to the host over UDP, repeated in every datagram (ADR 0026)."""
 
 import queue
-import struct
 from collections import deque
 from collections.abc import Sequence
 from typing import Any
@@ -9,20 +8,10 @@ from typing import Any
 from party.core.commands import Aim, Command, Move, Neutral, unpack_command
 from party.core.loop import TICK_RATE
 from party.core.state import State
+from party.net.match import MATCH_HEADER, match_header
 
 RESEND_TICKS: int = TICK_RATE  # each datagram repeats the last second of one-off commands (ADR 0026)
 NO_TICK: int = -1  # before the first tick; every real tick is 0 or more
-MATCH_HEADER: struct.Struct = struct.Struct("!B")  # the match number, first in every datagram
-MATCH_NUMBERS: int = 256**MATCH_HEADER.size  # all that the header holds: 0 to 255 in one byte
-
-
-def _match_header(match_number: int) -> bytes:
-    """The match number in bytes, to start every datagram of that match. After a rematch, ticks
-    start again from 0, so the tick alone cannot tell a late datagram from the match before. The
-    lobby must give each match a number different from the one before, in a new room too."""
-    if not 0 <= match_number < MATCH_NUMBERS:
-        raise ValueError(f"match number must be in [0, {MATCH_NUMBERS - 1}], got {match_number}")
-    return MATCH_HEADER.pack(match_number)
 
 
 class CommandSender:
@@ -37,7 +26,7 @@ class CommandSender:
     __slots__ = ("_header", "_recent", "_move", "_aim", "_parts", "_last_tick")
 
     def __init__(self, match_number: int) -> None:
-        self._header: bytes = _match_header(match_number)
+        self._header: bytes = match_header(match_number)
         self._recent: deque[tuple[int, bytes]] = deque()  # (tick, packed) of the one-off commands
         self._move: bytes = b""  # the current Move, packed; empty until the first one
         self._aim: bytes = b""  # the current Aim, packed; empty until the first one
@@ -98,7 +87,7 @@ class NetworkController:
     __slots__ = ("_header", "_inbox", "_commands", "_unpacked", "_newest_tick", "other_match", "dropped")
 
     def __init__(self, match_number: int) -> None:
-        self._header: bytes = _match_header(match_number)  # every datagram of this match starts with it
+        self._header: bytes = match_header(match_number)  # every datagram of this match starts with it
         self._inbox: queue.SimpleQueue[bytes] = queue.SimpleQueue()
         self._commands: list[Command] = []  # reused by every poll
         self._unpacked: list[Command] = []  # one datagram's commands before the filter; reused
