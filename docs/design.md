@@ -162,4 +162,4 @@ A e B são os dois PCs. TCP: abrir a ligação e trocar uma mensagem. Sem respos
 
 ## Ordem de trabalho
 
-Marcos, datas, tarefas e o que se corta se o tempo apertar estão no `docs/ROADMAP.md`.
+Marcos, datas e o que se corta se o tempo apertar estão no `docs/ROADMAP.md`. As tarefas são as issues do GitHub (ADR 0023).
