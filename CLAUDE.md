@@ -41,7 +41,7 @@
 
 ## Arquitetura
 
-- Ver `docs/design.md`, secções "Motor" e "Rede". O PC que cria a sala é o anfitrião e corre a simulação (por confirmar antes do M2).
+- Ver `docs/design.md`, secções "Motor" e "Rede". O PC que cria a sala é o anfitrião e corre a simulação; os comandos de tempo real vão por UDP (ADR 0026).
 - O minijogo é uma simulação pura: recebe comandos, avança um tick e publica um `State` imutável, que o desenho, a IA e a rede leem (ADR 0008).
 
 ## Regras de código
