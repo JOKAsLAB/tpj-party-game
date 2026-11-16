@@ -2,7 +2,7 @@
 
 Party game 2D em rede, em Python com pygame-ce, para a cadeira de Tópicos de Programação para Jogos do Mestrado em Desenvolvimento de Jogos Digitais da Universidade de Aveiro (2026/27). Tem três minijogos de arena vista de cima, hóquei no gelo, Pinta a arena e petanca, que se jogam contra outro PC na rede ou contra a IA.
 
-Estado: em desenvolvimento (M1, motor). O plano está no [docs/ROADMAP.md](docs/ROADMAP.md).
+Estado: em desenvolvimento. O M1, motor e hóquei contra a IA, está fechado; segue-se o M2, hóquei em rede. Os marcos estão no [docs/ROADMAP.md](docs/ROADMAP.md) e as tarefas nas issues.
 
 ## Grupo
 
@@ -14,7 +14,7 @@ Estado: em desenvolvimento (M1, motor). O plano está no [docs/ROADMAP.md](docs/
 Está toda em [docs/](docs/):
 
 - [design.md](docs/design.md): o jogo, os minijogos, o motor, a rede e onde entra cada tópico da matéria.
-- [ROADMAP.md](docs/ROADMAP.md): marcos, datas e tarefas.
+- [ROADMAP.md](docs/ROADMAP.md): marcos, datas, regras de trabalho e ordem de corte.
 - [decisoes/](docs/decisoes/): decisões de desenho e de arquitetura, uma por ficheiro.
 - [defesa/](docs/defesa/): a matéria da cadeira explicada tal como está no código.
 
