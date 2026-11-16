@@ -20,7 +20,8 @@ mesmo PC. Controlo por teclado. O tema é livre; na defesa avaliam-se os tópico
 - Controlos: mover e apontar nos três; carregar a força enquanto a tecla está premida na Pinta e na
   petanca.
 - Modo em rede e modo contra a IA em todos, com a mesma arquitetura: o anfitrião simula, o estado
-  segue por UDP e o controlo por TCP; a IA entra como mais um controlador.
+  e os comandos de tempo real seguem por UDP, e o lobby, a revanche e os turnos da petanca por TCP
+  (ADR 0026); a IA entra como mais um controlador.
 
 ## 1. Hóquei no gelo (tempo real, UDP)
 
@@ -123,12 +124,13 @@ nos créditos do README.
 |---|---|
 | P8 pp.4, 10, 13, 18–19: multicast, classe D, TTL | o anfitrião anuncia a sala e o minijogo por multicast; ninguém escreve IPs |
 | P8 pp.14–17: sockets, TCP, estados | lobby, revanche e os lançamentos da petanca |
-| P8 pp.11 e 20: UDP | estado dos três minijogos (na petanca, enquanto as bolas voam e rolam) |
+| P8 pp.11 e 20: UDP | estado dos três minijogos (na petanca, enquanto as bolas voam e rolam) e comandos do hóquei e da Pinta, repetidos em cada datagrama (ADR 0026) |
 | P8 p.20: protocolo binário | mensagens com `struct` em vez de texto |
 
-Proposta de autoridade: o PC que cria a sala é o anfitrião e corre a simulação. O outro envia
+Autoridade (ADR 0026): o PC que cria a sala é o anfitrião e corre a simulação. O outro envia
 comandos e recebe o estado. Assim há uma só versão da verdade sobre golos, área pintada e bolas
-mais perto do bolim.
+mais perto do bolim. O preço é o atraso do convidado, que vê o seu taco com um RTT de atraso, mais
+a espera do estado e a interpolação; as contas e as alternativas estão no ADR.
 
 Factos verificados:
 - O `mc_client.py` do docente não corre no Windows: `bind` ao endereço do grupo dá WinError 10049;
@@ -157,7 +159,7 @@ A e B são os dois PCs. TCP: abrir a ligação e trocar uma mensagem. Sem respos
 | P3, coesão, acoplamento, herança | todo o código; README com diagrama | é critério de qualidade, não feature |
 | P9, subsistemas de um engine | README: que módulo faz de rendering, física, som, IA e rede | |
 | P11, engines e bibliotecas | README: porquê PyGame/SDL | |
-| P8 p.21, previsão no cliente | não entra | é tema de investigação dos slides, não matéria |
+| P8 p.21, "predictive state updates" (poupar dados) | não entra | é tema de investigação dos slides, não matéria. A previsão no cliente também não entra, e não está nos slides |
 | Ficha, vídeo | não entra | só se o docente o exigir |
 
 ## Ordem de trabalho
