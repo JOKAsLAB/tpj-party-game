@@ -153,7 +153,7 @@ O teste círculo-polígono trabalha "do ponto de vista do polígono": roda o cen
 
 - **Um módulo só para a narrow phase** (ADR 0013). O mundo não sabe de formas; o `collide` não sabe de impulsos. O GJK da petanca entra no mesmo módulo.
 - **No referencial do polígono**, e não com os cantos rodados para o mundo, que criava uma lista de cantos por par e por tick.
-- **Sem broad phase.** Com 7 corpos no hóquei são 15 pares por tick; a broad phase faz falta na Pinta (frente A).
+- **Sem broad phase.** Com 7 corpos no hóquei são 15 pares por tick; a broad phase faz falta na Pinta.
 - **Paredes como corpos**, e não uma regra que prende o disco à arena: o mesmo impulso serve para paredes e tacos, e as balizas são aberturas entre retângulos (ADR 0022).
 
 ### Números

@@ -6,8 +6,8 @@
 
 - **O que é:** um party game 2D para dois jogadores, com três minijogos de arena vista de cima: hóquei, Pinta a arena e petanca. Escolhe-se o minijogo e o modo (contra a IA ou em rede, entre dois PCs), joga-se, e no fim há revanche ou sair (`docs/design.md`).
 - **Para que serve, na cadeira:** cada minijogo carrega tópicos diferentes da matéria, sem repetir. O hóquei monta o motor e a física, a Pinta leva ECS, A* e geração procedural, a petanca leva GJK, MINIMAX e MCTS. As listas por aula, abaixo, dizem onde está cada tópico.
-- **Onde está:** hoje joga-se o hóquei contra a IA até aos 5 golos. O disco desliza, ressalta nos tacos e nas paredes e entra nas balizas; depois de cada golo, o mundo para 1 s e serve quem sofreu. O que falta está no `docs/ROADMAP.md`.
-- **Como está dividido:** em duas frentes. A frente A tem o motor (`party/app.py` e `party/core/`), a rede e a Pinta; a frente B tem a física (`party/physics/`), o hóquei e a petanca (ADR 0011). Na defesa, cada um explica também a frente do outro.
+- **Onde está:** hoje joga-se o hóquei contra a IA até aos 5 golos. O disco desliza, ressalta nos tacos e nas paredes e entra nas balizas; depois de cada golo, o mundo para 1 s e serve quem sofreu. O que falta são as issues do GitHub, por milestone; os marcos estão no `docs/ROADMAP.md`.
+- **Como está dividido:** ninguém é dono de nada. Cada tarefa é uma issue do GitHub, e quem tem tempo pega na seguinte (ADR 0023). Na defesa, os dois explicam tudo, também o que não escreveram.
 
 ## O caminho de um tick
 
@@ -56,7 +56,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 
 - Cada tópico acaba com **"O que dizer na defesa"**: lê-o em voz alta até o conseguires dizer sem olhar.
 - Cada ficheiro acaba com **perguntas que o docente pode fazer**: tapa a resposta e responde primeiro.
-- Nas simulações da defesa, cada um explica a frente do outro.
+- Nas simulações da defesa, cada um explica sobretudo o que o outro escreveu.
 
 ## Como esta pasta está organizada
 

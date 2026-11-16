@@ -1,6 +1,6 @@
 # P10 IA, no nosso código
 
-**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019). A geração procedural e o A* são da Pinta (frente A); o MINIMAX, o MCTS e a rede neuronal são da petanca.
+**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019). A geração procedural e o A* são da Pinta; o MINIMAX, o MCTS e a rede neuronal são da petanca.
 
 Os slides são os da P10, "Artificial Intelligence in Games", de Diogo Gomes (15 páginas).
 

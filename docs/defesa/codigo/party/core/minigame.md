@@ -174,7 +174,7 @@ class Minigame[S: State[Any], E: IntFlag](ABC):
 - **O primeiro a chegar a `points_to_win` ganha, e a partida acaba nesse ponto.** Os pontos que vierem depois, mesmo no mesmo tick, já não contam. Assim, o vencedor é sempre o do primeiro ponto da vitória, e o marcador nunca passa de `points_to_win`, que cabe num byte.
 - Numa primeira versão, os pontos seguintes contavam. Com `points_to_win` a 255, dois pontos no tick da vitória davam 256, que não cabe no byte, e o erro só aparecia mais tarde, ao fazer o estado. O teste `test_points_after_the_win_do_not_count` reproduz esse caso.
 - **Dois pontos de vitória no mesmo tick:** ganha o que o minijogo marcou primeiro, e a ordem é do minijogo. No hóquei não acontece, porque há um disco e no máximo um golo por tick. Um minijogo que percorresse os lugares sempre pela mesma ordem dava esses empates sempre ao lugar 0. Quando um minijogo puder ter pontos ao mesmo tempo, decide-os pelas suas regras.
-- **Porque é que o `_award_point` entrou na base um PR antes das balizas?** Porque é contrato, e um contrato muda num PR à parte, lido pelos dois (ADR 0011). A regra do ADR 0021 é que uma operação só entra na base quando um minijogo a usa: o primeiro uso é o `_score_goal` do hóquei, que veio no PR das balizas (`simulation.md`).
+- **Porque é que o `_award_point` entrou na base um PR antes das balizas?** Porque é contrato, e um contrato muda num PR à parte, lido pelos dois (ADR 0011, regra que o ADR 0023 mantém). A regra do ADR 0021 é que uma operação só entra na base quando um minijogo a usa: o primeiro uso é o `_score_goal` do hóquei, que veio no PR das balizas (`simulation.md`).
 
 ## Números
 
