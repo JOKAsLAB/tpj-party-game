@@ -4,7 +4,7 @@ from collections.abc import Sequence
 import pygame
 
 from party.core.commands import Aim, Charge, Command, Move, Neutral, PlayerIntent, Release
-from party.core.keyboard import QUIT_KEY, KeyBindings, KeyboardController
+from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyBindings, KeyboardController
 from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
 
@@ -135,6 +135,28 @@ class KeyboardControllerTest(unittest.TestCase):
         self.assertEqual(commands, [Neutral(1), Move(1, 1.0, 0.0)])
         self.assertEqual(_intent_after(commands).move_x, 1.0)
 
+    def test_movement_and_turning_keys_held_as_play_starts_count_at_once(self) -> None:
+        self.keyboard.let_go()  # as play stops, before the menu
+        self.keyboard.hold_pressed({pygame.K_w, pygame.K_d, pygame.K_e}.__contains__)
+        commands = self.poll()
+        self.assertEqual(commands, [Neutral(1), Move(1, 1.0, -1.0), Aim(1, 1.0)])
+
+    def test_a_charge_key_held_as_play_starts_neither_charges_nor_shoots(self) -> None:
+        self.keyboard.hold_pressed({pygame.K_SPACE}.__contains__)
+        self.assertEqual(self.poll(1), [])
+        self.keyboard.release(pygame.K_SPACE)
+        self.assertEqual(self.poll(2), [])
+
+    def test_a_key_held_as_play_starts_stops_when_it_goes_up(self) -> None:
+        self.keyboard.hold_pressed({pygame.K_d}.__contains__)
+        self.assertEqual(self.poll(1), [Move(1, 1.0, 0.0)])
+        self.keyboard.release(pygame.K_d)
+        self.assertEqual(self.poll(2), [Move(2, 0.0, 0.0)])
+
+    def test_keys_held_as_play_starts_without_an_action_are_ignored(self) -> None:
+        self.keyboard.hold_pressed({pygame.K_RETURN, BACK_KEY}.__contains__)
+        self.assertEqual(self.poll(), [])
+
 
 class KeyBindingsTest(unittest.TestCase):
     def test_remapped_keys_give_the_same_commands(self) -> None:
@@ -152,9 +174,10 @@ class KeyBindingsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             KeyBindings(charge=pygame.K_w)
 
-    def test_the_quit_key_is_refused(self) -> None:
-        with self.assertRaises(ValueError):
-            KeyBindings(charge=QUIT_KEY)
+    def test_the_keys_the_game_keeps_are_refused(self) -> None:
+        for name, key in {"back": BACK_KEY, "debug": DEBUG_KEY}.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                KeyBindings(charge=key)
 
 
 if __name__ == "__main__":
