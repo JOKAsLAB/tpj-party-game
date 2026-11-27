@@ -10,13 +10,13 @@ from typing import Any, Protocol
 
 from party.core.loop import NANOSECONDS_PER_SECOND
 from party.core.state import MinigameId
+from party.net.lobby import VERSION  # one version for the whole protocol: rooms of another are ignored
 
 GROUP: str = "239.255.42.99"  # class D (P8 p.4), in the local scope 239.255.0.0/16 (RFC 2365)
 PORT: int = 50000
 TTL: int = 1  # the first router drops the announcement, so it stays on this network (P8 p.10)
 ANY_INTERFACE: str = "0.0.0.0"  # the system picks the network card; only when the PC lists none
 MAGIC: bytes = b"TPJR"  # first in every announcement: datagrams of other programs are ignored
-VERSION: int = 1  # an older game ignores the rooms of a newer one, which it could not join
 ANNOUNCEMENT: struct.Struct = struct.Struct("!4sBB")  # magic, version, minigame: 6 bytes
 MAX_DATAGRAM: int = 65535  # bytes: no UDP datagram is bigger, so none fails to fit the buffer
 MAX_READS_PER_FRAME: int = 32  # a flood on the port cannot hold the loop; the rest waits a frame

@@ -36,7 +36,7 @@ DRIFT_EVERY: int = 1000  # this PC's clock gains or loses a tick every 1000 tick
 def _state(tick: int, events: HockeyEvent = HockeyEvent(0)) -> HockeyState:
     """The only place that builds a state, so a change to HockeyState's fields (#14) is made once.
     The puck's x is the tick, so the drawn x says which moment of the match is on screen."""
-    paddle = PaddleState(0.0, 0.0, 0.0)
+    paddle = PaddleState(0.0, 0.0)
     return HockeyState(
         tick, events, (0, 0), Outcome.PLAYING, PuckState(float(tick), 0.0, 0.0, 0.0), (paddle, paddle)
     )

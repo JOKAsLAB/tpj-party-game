@@ -358,7 +358,7 @@ O texto do formato diz o que vem e por que ordem:
 - Os dois PCs têm de combinar a ordem dos bytes; o `!` fixa a da rede, a mesma do protótipo e dos protocolos da internet.
 - `pack` transforma valores em bytes; `unpack` faz o contrário. `unpack_from(data, offset)` lê a partir de uma posição, sem copiar o resto: serve para ler vários comandos seguidos no mesmo pacote.
 - `.size` diz quantos bytes o formato ocupa: é assim que o código sabe quanto ler.
-- É o protocolo binário da P8 p.20. A alternativa, mandar texto (JSON), é mais legível mas maior: o estado do hóquei tem 59 bytes em binário e 224 em JSON (medido; `p08_rede.md`).
+- É o protocolo binário da P8 p.20. A alternativa, mandar texto (JSON), é mais legível mas maior: o estado do hóquei tem 51 bytes em binário e 199 em JSON (medido; `p08_rede.md`).
 
 ## Números especiais: NaN, infinito e float32
 

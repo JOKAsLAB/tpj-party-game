@@ -2,7 +2,7 @@ import math
 import struct
 import unittest
 
-from party.core.state import SCORE_MAX, Outcome
+from party.core.state import NO_TICK, SCORE_MAX, Outcome, check_tick
 from party.minigames.hockey.state import (
     POWERUP_KIND_MAX,
     HockeyEvent,
@@ -13,7 +13,7 @@ from party.minigames.hockey.state import (
 )
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
-HOCKEY_STATE_BYTES: int = 59  # 10 of header and 49 of body; changing the format changes this
+HOCKEY_STATE_BYTES: int = 51  # 10 of header and 41 of body; changing the format changes this
 OUTCOME_OFFSET: int = 9  # the last byte of the header
 PUCK_X_OFFSET: int = 10  # first float after the header
 
@@ -27,7 +27,7 @@ def _state(
         tick=1234,
         events=events,
         puck=PuckState(puck_x, 300.25, -12.5, 6.0),
-        paddles=(PaddleState(100.0, 250.5, 0.5), PaddleState(700.0, 350.75, -1.5)),
+        paddles=(PaddleState(100.0, 250.5), PaddleState(700.0, 350.75)),
         powerup=PowerUpState(powerup_kind, 200.5, 150.25),
         score=score,
         outcome=Outcome.SEAT_0_WON,
@@ -103,6 +103,13 @@ class HockeyStateTest(unittest.TestCase):
         for event in HockeyEvent:
             with self.subTest(event=event):
                 self.assertTrue(HockeyState.EVENT_BITS & event)
+
+
+class NoTickTest(unittest.TestCase):
+    def test_no_tick_is_below_every_real_tick(self) -> None:
+        self.assertLess(NO_TICK, 0)  # real ticks count from 0
+        with self.assertRaises(ValueError):
+            check_tick(NO_TICK)
 
 
 if __name__ == "__main__":

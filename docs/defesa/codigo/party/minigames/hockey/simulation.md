@@ -290,11 +290,11 @@ def _stop_at_edge(velocity: float, position: float, low: float, high: float, dt:
 ```python
     def snapshot(self) -> PaddleState:
         body = self.body
-        return PaddleState(body.x, body.y, body.angle)
+        return PaddleState(body.x, body.y)
 ```
 
 - A fotografia imutável do taco, para o `State` do tick (ADR 0008). Cria um objeto por taco por tick; o custo está medido em `loop.md`.
-- O ângulo continua no `PaddleState`, agora sempre 0. Tirá-lo mudava o formato do estado que vai pela rede, que é um contrato (ADR 0008, `state.md`). Isso fica para um PR à parte, lido pelos dois.
+- Só o centro: o taco é redondo e não roda, por isso o ângulo do corpo fica sempre 0 e não vai para o estado. Saiu na #14, num PR de contrato à parte, lido pelos dois, porque mudou o formato que vai pela rede ([`state.md`](state.md)).
 
 ### `HockeySimulation`: montar a arena
 

@@ -38,6 +38,7 @@ from typing import ClassVar, Self
 
 ```python
 MAX_TICK: int = 2**32 - 1  # the tick travels as an unsigned 32-bit integer
+NO_TICK: int = -1  # "none yet": before the first tick, since every real tick is 0 or more
 SCORE_MAX: int = 255  # each player's score travels as one unsigned byte
 
 # minigame id, tick, event bits, the two scores and the outcome; network byte order
@@ -55,6 +56,8 @@ class MinigameId(IntEnum):
 ```
 
 - **O tick** conta os passos da simulação desde o início do minijogo. Viaja em 4 bytes sem sinal, por isso vai de 0 a 2³² − 1 (cerca de 4,3 mil milhões). A 60 ticks por segundo, dá para mais de dois anos de jogo seguido.
+- **`NO_TICK`** quer dizer "ainda nenhum": é o valor de quem guarda o último tick que viu e ainda não viu nenhum. Os ticks verdadeiros começam no 0, por isso o -1 fica antes de todos, e a comparação `tick > visto` aceita logo o primeiro. Nunca viaja, e o `check_tick` recusa-o. Vive aqui, ao lado do `MAX_TICK`, porque é sobre o tick, e porque o usam dois módulos da rede: o `remote_commands.py` e o `remote_state.py` ([explicação](../net/remote_state.md)). Estava no `remote_commands.py` e mudou-se para aqui na #14, quando apareceu o segundo uso. Ficou de lado o `party/net/match.py`, que os dois módulos da rede já importam: trata do número da partida, e não do tick. Um valor especial que fica no lugar de "nada" chama-se **sentinela**; não vem dos slides.
+  - **Porque -1 e não `None`?** Com `None`, o atributo passava a `int | None`, e cada comparação tinha de perguntar primeiro se já há tick. Com -1 fica sempre um `int`, e a comparação de sempre serve.
 - **`check_tick`** confirma que o tick cabe nesses 4 bytes. Serve os estados e os comandos (o `commands.py` importa-a daqui). Sem ela, um tick negativo só dava erro mais tarde, no `pack`, com um `struct.error` em vez de um `ValueError` claro.
 - **O cabeçalho** (`_HEADER`) é o mesmo em todos os estados, como o cabeçalho de um jornal (nome, data, número):
   - `B`, 1 byte: o minijogo;
@@ -212,9 +215,9 @@ class State[E: IntFlag](ABC):
         return cls._from_body(header, cls.BODY.unpack_from(data, _HEADER.size))
 ```
 
-- **Tamanho fixo por minijogo:** o cabeçalho mais o corpo (59 bytes no hóquei). Não é preciso um campo com o tamanho, e um pacote com o tamanho errado rejeita-se logo, antes de ler um byte.
+- **Tamanho fixo por minijogo:** o cabeçalho mais o corpo (51 bytes no hóquei). Não é preciso um campo com o tamanho, e um pacote com o tamanho errado rejeita-se logo, antes de ler um byte.
 - **`*self.score`** espalha os dois números do marcador pelos dois `B` do cabeçalho ([bases: Funções](../../../bases.md#funções)).
-- **Binário e não texto:** a P8 p.20 recomenda protocolos binários, por serem menores e se fragmentarem menos. Em JSON, o mesmo estado do hóquei tem 224 bytes, contra 59 (medido a 2026-11-11 com o estado de exemplo dos testes; `../../../p08_rede.md`), e teria de ser interpretado a cada pacote.
+- **Binário e não texto:** a P8 p.20 recomenda protocolos binários, por serem menores e se fragmentarem menos. Em JSON, o mesmo estado do hóquei tem 199 bytes, contra 51 (medido a 2026-11-27 com o estado de exemplo dos testes; `../../../p08_rede.md`), e teria de ser interpretado a cada pacote.
 - **`Outcome(outcome)`** converte o byte no valor com nome. Um byte que não corresponde a nenhum (3, por exemplo) dá `ValueError`, como um bit de evento desconhecido.
 - **`unpack` é um `classmethod`:** chama-se na classe (`HockeyState.unpack(dados)`), porque ainda não há objeto: é ele que o vai criar ([bases: classmethod](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Quem chama já sabe que minijogo se está a jogar (escolheu-se no lobby), e o id no cabeçalho confirma-o.
 - `unpack_from(data, _HEADER.size)` lê o corpo a partir do byte 10, sem copiar os bytes.
@@ -241,7 +244,7 @@ Fora dos slides: Template Method, `Self`, `IntEnum`, o `~` dos `IntFlag` no Pyth
 
 1. **Porque é que o desenho lê um `State` e não as entidades do jogo?** Porque, em rede, o PC que não é anfitrião não tem entidades: só recebe o estado. Se o desenho lesse as entidades, teria de haver um segundo desenho para esse PC (ADR 0008).
 2. **Onde está o Double Buffer?** Na ideia: o minijogo atualiza o seu mundo e só no fim do tick faz o `State` que os outros leem, por isso ninguém vê o mundo a meio (P4 p.23). No slide os dois buffers trocam-se; aqui faz-se uma cópia nova por tick.
-3. **Uma cópia por tick não custa memória?** Custa um objeto pequeno por tick: no hóquei, o disco, os dois tacos e o power-up, mais o marcador e o resultado. Medido com o `measure_tick`: 680 bytes de memória temporária por tick, libertados no tick seguinte. Na Pinta, com centenas de gotas, mede-se antes de decidir.
+3. **Uma cópia por tick não custa memória?** Custa um objeto pequeno por tick: no hóquei, o disco, os dois tacos e o power-up, mais o marcador e o resultado. Medido com o `measure_tick` a 2026-11-27: 664 bytes de memória temporária por tick, libertados no tick seguinte (680 antes de o ângulo dos tacos sair, na #14). Na Pinta, com centenas de gotas, mede-se antes de decidir.
 4. **Porque é que o estado é imutável?** Porque o desenho, a IA e a rede o leem. Se um deles o pudesse mudar, os outros veriam valores que o jogo nunca teve.
 5. **Porque tamanho fixo?** Valida-se só pelo tamanho, não precisa de campo de comprimento e lê-se sempre da mesma maneira. O preço é mandar sempre tudo, mesmo o que não mudou. Serve o hóquei e a petanca; a Pinta manda só as diferenças (P8 p.20), que têm tamanho variável, e o contrato muda nessa altura (limitação escrita no ADR 0008).
 6. **Para que serve o id do minijogo no cabeçalho?** Para rejeitar um pacote de outro minijogo em vez de o ler como se fosse deste.
@@ -249,4 +252,5 @@ Fora dos slides: Template Method, `Self`, `IntEnum`, o `~` dos `IntFlag` no Pyth
 8. **Que erro apanharam os testes aqui?** O `~` de um `IntFlag` só inverte os bits definidos, por isso a verificação de eventos desconhecidos dava sempre 0. O teste falhou, e a correção foi passar para `int` antes de inverter.
 9. **Porque é que o `State` é genérico nos eventos?** Para o som e o desenho escreverem `HockeyEvent.GOAL in state.events` com o tipo verificado antes de correr. Com `events: int`, cada leitor teria de converter à mão, e um evento de outro minijogo só dava erro (ou silêncio) quando o programa corresse. O genérico não muda nada em execução: a conversão no `_from_body` continua a ser precisa (ADR 0009).
 10. **Porque é que o marcador e o resultado estão no cabeçalho, e não no corpo de cada minijogo?** Porque os três minijogos os têm, e o outro PC tem de saber que a partida acabou só pelo estado que recebe. Assim, o fluxo de ecrãs e o marcador leem-nos da mesma maneira em qualquer minijogo (ADR 0021). O cabeçalho cresceu 3 bytes, de 7 para 10, mas o estado do hóquei só cresceu 1, de 58 para 59, porque os 2 bytes do marcador saíram do corpo.
-11. **Porque é que os campos comuns se passam por posição?** Porque seguem a ordem do formato na rede, e porque custou menos: medimos 680 bytes de memória temporária por tick por posição, contra 736 na primeira versão, com o marcador e o resultado só por nome (`kw_only`).
+11. **Porque é que os campos comuns se passam por posição?** Porque seguem a ordem do formato na rede, e porque custou menos: medimos a 2026-11-11 680 bytes de memória temporária por tick por posição, contra 736 na primeira versão, com o marcador e o resultado só por nome (`kw_only`).
+12. **Porque é que o `NO_TICK` está neste ficheiro, se nunca vai pela rede?** Porque é uma regra do tick, como o `MAX_TICK`: os ticks verdadeiros vão de 0 a `MAX_TICK`, e o `NO_TICK` fica antes de todos. Os dois módulos da rede que guardam "o último tick visto" importam-no daqui, e assim o "ainda nenhum" está escrito num sítio só.
