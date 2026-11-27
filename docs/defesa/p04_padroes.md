@@ -613,6 +613,7 @@ A mesma tecla, o Esc, em cada ecrã:
 | Ecrã | O Esc |
 |---|---|
 | Escolher minijogo, Escolher modo | volta um ecrã |
+| Criar sala, Procurar sala | volta à escolha do modo e fecha o socket |
 | Menu principal | leva a escolha para Sair, sem sair |
 | Jogo | abre a pausa |
 | Pausa | volta ao jogo |
@@ -620,7 +621,7 @@ A mesma tecla, o Esc, em cada ecrã:
 
 ### Porquê assim, e o que ficou de fora
 
-- **Ficou de fora o `if/elif` da p.22.** Com sete ecrãs e seis métodos (premir e largar teclas, tempo, desenho, entrar e sair), cada método teria sete ramos, e um ecrã novo obrigava a mexer em todos. Com objetos, o código de cada ecrã está num sítio, e um ecrã novo é uma classe nova.
+- **Ficou de fora o `if/elif` da p.22.** Com nove ecrãs e seis métodos (premir e largar teclas, tempo, desenho, entrar e sair), cada método teria nove ramos, e um ecrã novo obrigava a mexer em todos. Com objetos, o código de cada ecrã está num sítio, e um ecrã novo é uma classe nova: os dois ecrãs das salas da #18 entraram sem mexer nos outros.
 - **Ficou de fora cada estado devolver o seguinte**, como no livro que a P4 segue (Nystrom, *Game Programming Patterns*, P4 p.2). Os nossos objetos dizem só o que aconteceu (um `FlowEvent`), e a tabela do DFA decide para onde se vai, num só sítio (P5 p.16; ver [`p05_fsm.md`](p05_fsm.md)).
 - Os menus que só diferem nas opções são objetos da mesma classe, `MenuScreen`. Só os ecrãs com comportamento próprio são subclasses.
 

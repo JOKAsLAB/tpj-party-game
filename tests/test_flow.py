@@ -51,6 +51,12 @@ class TransitionTableTest(unittest.TestCase):
         self.assertIs(next_screen(ScreenId.CHOOSE_MODE, FlowEvent.BACK), ScreenId.CHOOSE_MINIGAME)
         self.assertIs(next_screen(ScreenId.CHOOSE_MINIGAME, FlowEvent.BACK), ScreenId.MAIN_MENU)
 
+    def test_a_room_is_made_or_found_from_the_mode_and_back_returns_there(self) -> None:
+        self.assertIs(next_screen(ScreenId.CHOOSE_MODE, FlowEvent.HOST), ScreenId.HOST_ROOM)
+        self.assertIs(next_screen(ScreenId.CHOOSE_MODE, FlowEvent.FIND), ScreenId.FIND_ROOM)
+        for room in (ScreenId.HOST_ROOM, ScreenId.FIND_ROOM):
+            self.assertIs(next_screen(room, FlowEvent.BACK), ScreenId.CHOOSE_MODE, room)
+
     def test_back_pauses_a_match_and_resumes_it(self) -> None:
         self.assertIs(next_screen(ScreenId.PLAYING, FlowEvent.BACK), ScreenId.PAUSED)
         self.assertIs(next_screen(ScreenId.PAUSED, FlowEvent.BACK), ScreenId.PLAYING)
@@ -82,8 +88,8 @@ class TransitionTableTest(unittest.TestCase):
                 if (screen, event) not in TRANSITIONS:
                     self.assertIs(next_screen(screen, event), screen, (screen, event))
 
-    def test_the_table_holds_these_twenty_rules_and_no_other(self) -> None:
-        """With the self-loops above, every one of the 70 pairs (state, event) is checked: a rule
+    def test_the_table_holds_these_twenty_six_rules_and_no_other(self) -> None:
+        """With the self-loops above, every one of the 108 pairs (state, event) is checked: a rule
         too many fails here, one too few fails here and in the tests of the paths."""
         leaving = {(screen, FlowEvent.QUIT): ScreenId.EXIT for screen in ScreenId if screen is not ScreenId.EXIT}
         self.assertEqual(TRANSITIONS, leaving | {
@@ -92,6 +98,10 @@ class TransitionTableTest(unittest.TestCase):
             (ScreenId.CHOOSE_MINIGAME, FlowEvent.BACK): ScreenId.MAIN_MENU,
             (ScreenId.CHOOSE_MODE, FlowEvent.VS_AI): ScreenId.PLAYING,
             (ScreenId.CHOOSE_MODE, FlowEvent.BACK): ScreenId.CHOOSE_MINIGAME,
+            (ScreenId.CHOOSE_MODE, FlowEvent.HOST): ScreenId.HOST_ROOM,
+            (ScreenId.CHOOSE_MODE, FlowEvent.FIND): ScreenId.FIND_ROOM,
+            (ScreenId.HOST_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+            (ScreenId.FIND_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
             (ScreenId.PLAYING, FlowEvent.BACK): ScreenId.PAUSED,
             (ScreenId.PLAYING, FlowEvent.FOCUS_LOST): ScreenId.PAUSED,
             (ScreenId.PLAYING, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,

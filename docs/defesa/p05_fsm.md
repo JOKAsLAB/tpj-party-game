@@ -199,8 +199,8 @@ O único sítio que muda o estado, como o `change` da p.22:
         self._screens[target].enter()
 ```
 
-- Q = {Menu principal, Escolher minijogo, Escolher modo, Jogo, Pausa, Fim, Saída}; Σ = {jogar, escolheu, contra a IA, voltar, perdeu o foco, a partida acabou, continuar, revanche, menu principal, sair}; q₀ = Menu principal; o F não se aplica.
-- São 7 × 10 = 70 pares (estado, evento): 20 na tabela e 50 laços. Todos têm resultado. Um teste verifica os 50 laços e outro as 20 regras, e assim os 70 estão todos verificados ([`codigo/tests/test_flow.md`](codigo/tests/test_flow.md)).
+- Q = {Menu principal, Escolher minijogo, Escolher modo, Criar sala, Procurar sala, Jogo, Pausa, Fim, Saída}; Σ = {jogar, escolheu, contra a IA, criar sala, procurar sala, voltar, perdeu o foco, a partida acabou, continuar, revanche, menu principal, sair}; q₀ = Menu principal; o F não se aplica.
+- São 9 × 12 = 108 pares (estado, evento): 26 na tabela e 82 laços. Todos têm resultado. Um teste verifica os 82 laços e outro as 26 regras, e assim os 108 estão todos verificados ([`codigo/tests/test_flow.md`](codigo/tests/test_flow.md)).
 
 ### Porquê assim, e o que ficou de fora
 
@@ -209,16 +209,17 @@ O único sítio que muda o estado, como o `change` da p.22:
 - **Q é um `Enum`**, e não os próprios objetos como nas pp.23–24, para a tabela não precisar de pygame.
 - **A partida fica fora de Q**, no objeto do ecrã do jogo: o DFA só se lembra do estado, e a partida tem de sobreviver à pausa.
 - **«Perdeu o foco» é um símbolo à parte** de «voltar»: só o jogo tem regra para ele, e num menu um alt-tab não recua um ecrã.
-- Os estados da rede (criar ou procurar sala, lobby) entram com o #18 e o #19. Uma FSM hierárquica (p.36) não faz falta com sete estados.
+- Criar e procurar sala entraram com a #18; o lobby entra com a #19. Uma FSM hierárquica (p.36) não faz falta com nove estados.
+- **Os estados das salas não têm regra para «perdeu o foco»:** um alt-tab deixa a sala aberta, a anunciar ou a ouvir. O enter de cada um abre a rede e o exit fecha-a (p.19), e o fluxo corre o exit em qualquer saída, até ao fechar a janela.
 
 ### O que dizer na defesa
 
-- "O fluxo do jogo é um DFA: Q são os sete ecrãs, Σ os dez acontecimentos, δ uma tabela com a regra 'sem regra, fica', e q₀ o menu principal. O F não se aplica, porque não é um reconhecedor: a saída é terminal."
+- "O fluxo do jogo é um DFA: Q são os nove ecrãs, Σ os doze acontecimentos, δ uma tabela com a regra 'sem regra, fica', e q₀ o menu principal. O F não se aplica, porque não é um reconhecedor: a saída é terminal."
 - "Juntamos as duas formas da P5: a tabela decide para onde se vai, e cada ecrã é um objeto com enter, exit e o seu comportamento. Só o change muda o estado, e um laço não reentra."
 
 ### Perguntas que o júri pode fazer
 
-1. **O vosso fluxo é um DFA completo?** Sim. Os 50 pares que não estão na tabela dão o próprio estado, e há um teste que os verifica todos. Outro confirma as 20 regras da tabela, nem mais nem menos.
+1. **O vosso fluxo é um DFA completo?** Sim. Os 82 pares que não estão na tabela dão o próprio estado, e há um teste que os verifica todos. Outro confirma as 26 regras da tabela, nem mais nem menos.
 2. **Qual é o F?** Não se aplica: o fluxo não lê palavras para as aceitar. A saída é terminal, e a P5 p.7 distingue as duas coisas.
 3. **Para que querem objetos, se já têm a tabela?** A tabela só diz o próximo estado. O que cada ecrã faz com as teclas, com o tempo e com o desenho está no objeto dele.
 4. **Onde fica a partida quando se vai à pausa?** No objeto do ecrã do jogo, fora de Q. O `exit` do jogo para o relógio, e o `enter` retoma-o.
