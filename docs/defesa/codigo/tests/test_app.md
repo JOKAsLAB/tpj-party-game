@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. São 16 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. São 21 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -9,6 +9,9 @@
 **Problema:** os testes precisam dos eventos da janela sem janela, e de uma maneira curta de carregar numa tecla.
 
 ```python
+LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
+HOST_IP: str = "192.168.1.50"  # the other PC, which made a room
+HOST_PORT: int = 61000  # whatever port the host's announcements leave from
 FOCUS_LOST: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSLOST)
 FOCUS_GAINED: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSGAINED)
 WINDOW_CLOSED: pygame.event.Event = pygame.event.Event(pygame.QUIT)
@@ -26,6 +29,7 @@ def _tap(flow: Flow[Screen], key: int) -> None:
 
 - `pygame.event.Event(tipo, campos…)` cria um evento igual aos que o SDL entrega. Não precisa de janela nem de `pygame.init()`.
 - O `_tap` é um toque: a tecla desce e sobe, e os dois eventos passam pelo `handle_event`, como no jogo.
+- O `LOCAL_IP` é a placa deste PC nos testes das salas; o `HOST_IP` e o `HOST_PORT` são de onde vem o anúncio do outro PC. A porta não conta para nada, mas o socket entrega sempre um endereço com porta.
 - O `WATCHED_TICKS` é quanto tempo o teste da IA observa. A IA vê cada estado com um tick de atraso, e dez ticks chegam e sobram para ela reagir, se fosse reagir.
 
 **Problema:** cada teste precisa do jogo montado como na `app.py`, e muitos precisam de começar já numa partida.
@@ -34,6 +38,7 @@ def _tap(flow: Flow[Screen], key: int) -> None:
 class AppTest(unittest.TestCase):
     def setUp(self) -> None:
         self.down: set[int] = set()  # the keys SDL would say are down
+        self.sockets: list[FakeSocket] = []  # every socket the room screens opened, in order
         self._assemble(hockey_against_ai)
 
     def _assemble(self, make_match: Callable[[KeyboardController], GameLoop[HockeyState]]) -> None:
@@ -41,7 +46,24 @@ class AppTest(unittest.TestCase):
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
             KeyboardController(), make_match, HockeyRenderer(), Hud(), self.down.__contains__
         )
-        self.flow: Flow[Screen] = build_flow(self.playing)
+        self.flow: Flow[Screen] = build_flow(self.playing, self._announcer, self._finder)
+
+    def _announcer(self) -> RoomAnnouncer:
+        """The host's network, on a socket that never touches the real one."""
+        self.sockets.append(FakeSocket())
+        return RoomAnnouncer(MinigameId.HOCKEY, self.sockets[-1], (LOCAL_IP,))
+
+    def _finder(self) -> RoomFinder:
+        self.sockets.append(FakeSocket())
+        return RoomFinder(self.sockets[-1], (LOCAL_IP,))
+
+    def _choose_mode(self, option: int) -> None:
+        """From the main menu to the mode, then the option that many lines down."""
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_RETURN)  # Hóquei
+        for _ in range(option):
+            _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)
 
     def _match(self) -> GameLoop[HockeyState]:
         loop = self.playing.match
@@ -60,7 +82,9 @@ class AppTest(unittest.TestCase):
             update_screen(self.flow, TICK_NS)
 ```
 
-- O `_assemble` monta o jogo com as mesmas peças do `run`: o ecrã do jogo e o `build_flow` à volta dele. A única diferença é a pergunta das teclas premidas, que aqui é um conjunto que o teste controla (`self.down`, vazio).
+- O `_assemble` monta o jogo com as mesmas peças do `run`: o ecrã do jogo e o `build_flow` à volta dele. Há duas diferenças: a pergunta das teclas premidas, que aqui é um conjunto que o teste controla (`self.down`, vazio), e a rede das salas.
+- **A rede das salas:** o `_announcer` e o `_finder` são as funções que os ecrãs das salas chamam ao entrar. Fazem o anúncio e a procura verdadeiros, mas sobre um `FakeSocket` ([`doubles.md`](doubles.md)), e guardam cada socket em `self.sockets`, pela ordem em que abriu. Assim, o teste vê o que saiu, põe anúncios para ler e confirma que o socket fechou.
+- O `_choose_mode` leva do menu principal ao modo e escolhe a opção que está tantas linhas abaixo: 1 é «Criar sala», 2 é «Procurar sala».
 - O `setUp` monta-o com a partida a sério, o hóquei contra a IA (`hockey_against_ai`). O teste do fim monta-o outra vez com uma partida que acaba logo (bloco da revanche).
 - O `_start_match` faz o que o jogador faz: três Enter, Jogar, Hóquei e Contra a IA. Devolve a partida criada.
 - O `_tick` corre frames de um tick pelo `update_screen`, o passo de cada frame do `run` ([`app.md`](../party/app.md)). Assim, a partida só anda se o jogo estiver mesmo no ecrã do jogo, e o que o ecrã disser (a partida acabou) chega ao fluxo como no jogo.
@@ -212,6 +236,59 @@ class AppTest(unittest.TestCase):
 - Passado o meio segundo em que o fim ignora as teclas, o Enter escolhe a Revanche. O jogo volta ao ecrã do jogo com outra partida, no tick 0. Prova que a opção «Revanche» está ligada ao `new_match` do mesmo ecrã do jogo.
 - É o caminho inteiro que o M1 pede (menu, partida até ao fim, revanche), sem janela. Sem o `fire` do `update_screen`, o jogo ficava no ecrã do jogo depois de alguém ganhar, e este teste falha.
 
+### As salas: criar, procurar e fechar
+
+**Problema:** as opções novas do modo têm de levar aos ecrãs das salas sem estragar o caminho para a partida, e cada ecrã tem de abrir a rede ao entrar e fechá-la em qualquer saída.
+
+```python
+    def test_against_the_ai_stays_the_first_mode_so_three_enters_still_play(self) -> None:
+        """The smoke test goes into a match with three Enters (README, how to run)."""
+        mode = self.flow.screens[ScreenId.CHOOSE_MODE]
+        if not isinstance(mode, MenuScreen):
+            raise AssertionError("the mode screen is not a menu")
+        self.assertEqual([item.label for item in mode.items], ["Contra a IA", "Criar sala", "Procurar sala"])
+
+    def test_making_a_room_announces_it_until_esc_goes_back_to_the_mode(self) -> None:
+        self._choose_mode(1)  # Criar sala
+        self.assertIs(self.flow.current, ScreenId.HOST_ROOM)
+        update_screen(self.flow, TICK_NS)
+        self.assertEqual(len(self.sockets[0].sent), 1)  # announced on the first frame
+        _tap(self.flow, BACK_KEY)
+        self.assertIs(self.flow.current, ScreenId.CHOOSE_MODE)
+        self.assertTrue(self.sockets[0].closed)
+
+    def test_finding_rooms_lists_the_one_announced(self) -> None:
+        self._choose_mode(2)  # Procurar sala
+        self.assertIs(self.flow.current, ScreenId.FIND_ROOM)
+        self.sockets[0].inbox.append((pack_announcement(MinigameId.HOCKEY), (HOST_IP, HOST_PORT)))
+        update_screen(self.flow, TICK_NS)
+        screen = self.flow.screens[ScreenId.FIND_ROOM]
+        if not isinstance(screen, FindRoomScreen) or screen.network is None:
+            raise AssertionError("no room finder open")
+        self.assertEqual(screen.network.rooms, (Room(HOST_IP, MinigameId.HOCKEY),))
+
+    def test_closing_the_window_on_a_room_screen_closes_its_socket(self) -> None:
+        self._choose_mode(2)
+        handle_event(WINDOW_CLOSED, self.flow)
+        self.assertTrue(self.flow.finished)
+        self.assertTrue(self.sockets[0].closed)
+
+    def test_each_visit_to_a_room_screen_opens_a_new_socket(self) -> None:
+        self._choose_mode(1)
+        _tap(self.flow, BACK_KEY)
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # Criar sala again
+        self.assertEqual(len(self.sockets), 2)
+        self.assertEqual([sock.closed for sock in self.sockets], [True, False])
+```
+
+- **«Contra a IA» continua em primeiro.** O smoke test entra numa partida com três Enter, e uma opção nova à frente levava-o a uma sala. O teste fixa a ordem das três opções. O `isinstance` confirma que o ecrã do modo é um menu antes de ler as opções, e o Pyright fica a saber o tipo.
+- **Criar sala:** no primeiro frame sai um anúncio pelo socket. O Esc volta ao modo, e o socket fica fechado: o `exit` do ecrã correu.
+- **Procurar sala:** o teste põe um anúncio do hóquei na caixa do socket, como se viesse do outro PC, e corre um frame. A lista da procura passa a ter a sala, com o IP de onde veio. O anúncio é feito pelo `pack_announcement` do jogo, o mesmo que o anfitrião manda ([`rooms.md`](../party/net/rooms.md)).
+- **Fechar a janela num ecrã de sala** leva ao EXIT e fecha o socket: para o fluxo, fechar a janela é uma saída como as outras, e o `exit` do ecrã corre na mesma.
+- **Cada visita abre um socket novo:** entrar, sair e voltar a entrar dá dois sockets, o primeiro fechado e o segundo aberto. Assim, as placas de rede leem-se outra vez, e quem ligou o Wi-Fi entretanto passa a anunciar por ele.
+- Estes testes passam pela `app.py` inteira: o menu, a tabela, o `enter` e o `exit` dos ecrãs, e a rede das salas. O formato do anúncio e a lista testam-se à parte, no [`test_rooms.md`](test_rooms.md); o que os ecrãs mostram, no [`test_screens.md`](test_screens.md).
+
 ### Nenhuma opção é um beco sem saída
 
 **Problema:** uma opção sem regra na tabela corria a sua ação (por exemplo, criar uma partida) e deixava o jogador no mesmo ecrã, sem resposta.
@@ -228,7 +305,7 @@ class AppTest(unittest.TestCase):
 - Percorre os ecrãs do jogo montado (`flow.screens`) e, nos menus, cada opção (`items`).
 - Para cada uma, pergunta à tabela para onde leva o símbolo dela a partir daquele ecrã. Se a resposta for o próprio ecrã, é um laço: a opção não leva a lado nenhum, e o teste diz qual (o terceiro argumento do `assertIsNot` é a mensagem de erro).
 - O `isinstance` deixa de fora os ecrãs que não são menus: o jogo e a saída.
-- Quando entrar o modo «Em rede» (#18 e #19), uma opção nova sem a regra dela falha aqui.
+- As opções «Criar sala» e «Procurar sala» da #18 passaram por aqui: sem as regras delas na tabela, este teste falhava. O mesmo vale para as opções que vierem.
 
 ### O F3, fora do fluxo
 
@@ -275,8 +352,10 @@ class SwitchDebugTest(unittest.TestCase):
 | DFA: os caminhos do jogador e os laços | P5 pp.7–8 | os testes do menu, da pausa e do foco |
 | State: o Esc pausa no jogo e retoma na pausa | P4 pp.20–22 | `test_esc_pauses_a_match_and_esc_again_resumes_it` |
 | Um tick: as transições e depois o trabalho do estado | P5 p.23 | o `_tick`, pelo `update_screen`; o fim da partida |
+| Ciclo de vida: o exit corre em qualquer saída | P5 p.19 | o socket fecha no Esc e ao fechar a janela |
+| Recetor e emissor de multicast | P8 pp.18–19 | criar sala manda um anúncio; procurar sala ouve-o |
 
-Fora dos slides: eventos sintéticos do pygame para testar sem janela; o duplo de teste (`won_at_once`).
+Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos de teste (`won_at_once` e `FakeSocket`).
 
 ## Perguntas que o docente pode fazer
 
@@ -287,3 +366,5 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; o duplo d
 5. **Como testam a revanche sem jogar uma partida até ao fim?** Com uma partida que a esquerda ganha no primeiro tick. O resto é o caminho do jogo, pelo mesmo `handle_event` e o mesmo `update_screen` do `run`: o fim aparece, e o Enter, meio segundo depois, começa outra partida.
 6. **Como sabem que nenhuma opção dos menus fica sem efeito?** Um teste percorre todas as opções de todos os menus e pergunta à tabela para onde leva cada uma. Nenhuma pode dar o próprio ecrã.
 7. **Como sabem que o F3 nunca chega ao fluxo?** O `switch_debug` devolve `True` para o F3, a descer e a subir, e o `run` só chama o `handle_event` quando ele devolve `False`. Os testes do `SwitchDebugTest` provam os dois lados: o F3 fica, e os outros eventos seguem.
+8. **Como testam as salas sem rede?** O `build_flow` recebe as funções que abrem a rede, e os testes dão-lhe umas que usam o `FakeSocket`. O anúncio e a procura são os do jogo; só o socket é de mentira. Num PC, também correram com sockets verdadeiros: a procura encontrou o anfitrião no primeiro frame.
+9. **Porque é que «Contra a IA» tem de ser a primeira opção?** Porque o smoke test entra numa partida com três Enter. Um teste fixa a ordem, e uma opção nova à frente fazia-o falhar antes de estragar o smoke test.
