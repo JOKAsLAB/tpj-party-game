@@ -8,6 +8,7 @@ from unittest import mock
 
 from party.core.state import MinigameId
 from party.net.link import (
+    ANY_ADDRESS,
     CLOSE_WAIT_S,
     CONNECT_TIMEOUT_S,
     LOBBY_PORT,
@@ -32,6 +33,7 @@ from party.net.lobby import (
 )
 
 LOOPBACK: str = "127.0.0.1"  # both ends on this PC: real sockets, no network needed
+OTHER_LOOPBACK: str = "127.0.0.2"  # another of this PC's IPs, as a second network card is
 ANY_FREE_PORT: int = 0  # the system picks one
 UDP_PORT: int = 50123  # carried in the messages only; nothing listens on it
 GUEST_UDP_PORT: int = 50124  # the same, for the guest
@@ -123,6 +125,19 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(self._receive(host, 1), [Join(UDP_PORT)])
         host.send(Welcome(MinigameId.HOCKEY, UDP_PORT))
         self.assertEqual(self._receive(guest, 1), [Welcome(MinigameId.HOCKEY, UDP_PORT)])
+
+    def test_each_side_knows_the_other_pcs_ip(self) -> None:
+        guest = self._link(connect(LOOPBACK, self.listener.port))
+        host = self._accept()
+        self.assertEqual(guest.peer_ip, LOOPBACK)  # the one it dialled
+        self.assertEqual(host.peer_ip, LOOPBACK)  # the one the accept saw
+
+    @unittest.skipIf(sys.platform == "darwin", "macOS answers only on 127.0.0.1 unless told otherwise")
+    def test_the_host_knows_which_of_its_ips_the_guest_dialled(self) -> None:
+        guest = self._link(connect(OTHER_LOOPBACK, self.listener.port))
+        host = self._accept()
+        self.assertEqual(host.local_ip, OTHER_LOOPBACK)  # its UDP port binds there
+        self.assertEqual(guest.local_ip, ANY_ADDRESS)  # the guest needs none
 
     def test_a_message_cut_in_two_sends_arrives_once_whole(self) -> None:
         guest = self._raw_guest()

@@ -123,7 +123,9 @@ class FakeLink:
     as on the wire, into the other side's queue, and closing one side tells the other, as the end
     of a TCP stream does."""
 
-    def __init__(self) -> None:
+    def __init__(self, peer_ip: str = SOME_PC_IP, local_ip: str = ANY_ADDRESS) -> None:
+        self.peer_ip: str = peer_ip  # the other end's PC
+        self.local_ip: str = local_ip  # this end's PC, as the other end dialled it
         self.peer: FakeLink | None = None
         self.inbox: list[Message | LinkEvent] = []
         self.sent: list[Message] = []
@@ -149,6 +151,7 @@ class FakeLink:
 ```
 
 - Cumpre o contrato `Link` do lobby (`send`, `poll` e `close`) sem herdar dele, e o lobby não nota a diferença ([`lobby.md`](../party/net/lobby.md)). No jogo, quem o cumpre é o `TcpLink` ([`link.md`](../party/net/link.md)).
+- Cumpre também o `PeerLink` da sala, que junta ao `Link` dois IP ([`session.md`](../party/net/session.md)). O `peer_ip` é o IP do PC do outro lado, para a sala apontar a porta UDP; por defeito é o `SOME_PC_IP`. O `local_ip` é o IP deste lado que o outro marcou, onde o anfitrião abre a porta; por defeito é o `ANY_ADDRESS`, todas as placas, como no convidado verdadeiro ([`link.md`](../party/net/link.md)). Um teste que precise de outros dá-os ao criar a ligação.
 - Duas ligações de mentira apontam uma para a outra (`peer`). O que um lado manda vai para a caixa de entrada (`inbox`) do outro.
 - A mensagem passa a bytes e volta (`unpack_from(pack(message), 0)`), como na rede. Assim, um teste também apanha uma mensagem que não sobrevivesse à viagem.
 - `sent` guarda o que este lado mandou, para os testes conferirem.
@@ -160,9 +163,10 @@ class FakeLink:
 
 ### Quem espera pelo convidado e a porta UDP: `FakeListener` e `FakePort`
 
-**Problema:** o ecrã de criar sala espera por uma ligação, e a sala abre uma porta UDP. Os testes têm de fazer chegar um convidado quando querem e de ver se a porta fechou.
+**Problema:** o ecrã de criar sala espera por uma ligação, e a sala abre uma porta UDP. Os testes têm de fazer chegar um convidado quando querem, de ver para onde a porta foi apontada e o que mandou, de lhe pôr datagramas para ler e de ver se fechou.
 
 ```python
+SOME_PC_IP: str = "192.168.1.77"  # a fake PC's IP, where a test does not say another
 FIRST_UDP_PORT: int = 50200  # the first port a fake network gives; each one after is one more
 ```
 
@@ -186,11 +190,28 @@ class FakeListener:
 
 
 class FakePort:
-    """A room's UDP port with no socket."""
+    """A room's UDP port with no socket: it writes down what it sends, and hands out, once, the
+    datagrams a test puts in `inbox`."""
 
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, ip: str = ANY_ADDRESS) -> None:
         self.port: int = port
+        self.ip: str = ip  # the network card it was bound to; ANY_ADDRESS for every card
+        self.peer: tuple[str, int] | None = None  # where it was aimed
+        self.sent: list[bytes] = []
+        self.inbox: list[bytes] = []
         self.closed: bool = False
+
+    def aim(self, peer: tuple[str, int]) -> None:
+        self.peer = peer
+
+    def send(self, datagram: bytes) -> None:
+        if self.peer is None:
+            raise RuntimeError("no other PC to send to: aim the port first")
+        self.sent.append(datagram)
+
+    def receive(self) -> list[bytes]:
+        received, self.inbox = self.inbox, []
+        return received
 
     def close(self) -> None:
         self.closed = True
@@ -198,7 +219,12 @@ class FakePort:
 
 - O `FakeListener` cumpre o contrato `Listener` da sala ([`session.md`](../party/net/session.md)). O teste põe uma ligação em `arrived`, e o `accept` seguinte entrega-a. Sem ninguém à espera, o `accept` devolve `None`, como o verdadeiro num frame em que não chegou ninguém.
 - **Depois do primeiro `accept`, fecha-se.** O verdadeiro faz o mesmo: uma sala tem um convidado (ADR 0029). Os testes conferem `closed` para saber se a sala ainda escuta.
-- O `FakePort` cumpre o contrato `DatagramPort`: um número e um `close` que só regista.
+- O `FakePort` cumpre o contrato `DatagramPort` da sala e o `MatchPort` da partida ([`remote_match.md`](../party/net/remote_match.md)), sem socket.
+- `ip` guarda a placa em que a porta abriu, para o teste conferir que a do anfitrião abriu no IP que o convidado marcou ([`test_session.md`](test_session.md)). Não manda nada a lado nenhum: é só o registo.
+- `aim` guarda o endereço em `peer`, para o teste conferir a que IP e porta a sala a apontou. Antes disso, o `send` dá `RuntimeError`, como a verdadeira ([`datagrams.md`](../party/net/datagrams.md)).
+- `send` só junta o datagrama a `sent`. O `receive` entrega o que o teste pôs em `inbox` e esvazia-o, como uma leitura verdadeira que já tirou os datagramas da fila. É a mesma troca numa linha do `poll` do `FakeLink`.
+- Não perde nem troca nada. As perdas e as trocas de ordem fazem-se nos testes da partida, que passam os datagramas de uma porta para a outra à mão ([`test_remote_match.md`](test_remote_match.md)).
+- `SOME_PC_IP` é um IP de mentira para os PCs e as ligações em que o teste não diz outro. É de uma rede privada (192.168.x.x), como as de casa.
 - `FIRST_UDP_PORT` é a primeira porta que a rede de mentira dá. Cada porta seguinte soma 1, e assim as portas de um PC são todas diferentes e o teste sabe qual é qual.
 
 ### A rede de um PC: `FakeRoomNetwork`
@@ -212,7 +238,8 @@ class FakeRoomNetwork:
     connection it starts is one end of a pair; the other end, in `far_ends`, is the host's, for the
     test to hand to a listener or to speak through itself."""
 
-    def __init__(self) -> None:
+    def __init__(self, ip: str = SOME_PC_IP) -> None:
+        self.ip: str = ip  # this PC's, as the host it connects to sees it
         self.ports: list[FakePort] = []
         self.listeners: list[FakeListener] = []
         self.links: list[FakeLink] = []  # this PC's end of each connection it started
@@ -222,10 +249,10 @@ class FakeRoomNetwork:
         self.port_taken: bool = False  # another game on this PC listens on the lobby's port
         self.refused: bool = False  # nobody listens where this PC connects
 
-    def open_port(self) -> FakePort:
+    def open_port(self, ip: str) -> FakePort:
         if self.no_ports:
             raise OSError("no socket")
-        self.ports.append(FakePort(FIRST_UDP_PORT + len(self.ports)))
+        self.ports.append(FakePort(FIRST_UDP_PORT + len(self.ports), ip))
         return self.ports[-1]
 
     def listen(self) -> FakeListener:
@@ -236,7 +263,7 @@ class FakeRoomNetwork:
 
     def connect(self, ip: str) -> FakeLink:
         """This PC's end of a new connection to `ip`, with the thread's report already queued."""
-        near, far = FakeLink(), FakeLink()
+        near, far = FakeLink(peer_ip=ip), FakeLink(peer_ip=self.ip, local_ip=ip)
         near.peer, far.peer = far, near
         near.inbox.append(LinkEvent.REFUSED if self.refused else LinkEvent.CONNECTED)
         self.links.append(near)
@@ -248,6 +275,7 @@ class FakeRoomNetwork:
 - **Um objeto destes é a rede de um PC.** Um teste com dois PCs cria dois. As três funções (`open_port`, `listen`, `connect`) têm a forma das verdadeiras e entregam-se no lugar delas.
 - **As listas** guardam tudo o que este PC abriu, pela ordem: as portas, quem escuta, as ligações. O teste lê-as para conferir, por exemplo, que a porta da primeira sala fechou e a da segunda está aberta.
 - **`connect` cria as duas pontas de uma ligação.** A de perto (`near`) é a deste PC e é a que a função devolve. A de longe (`far`) é a do anfitrião e fica em `far_ends`. O teste entrega-a a quem escuta do outro lado, ou fala ele próprio por ela, para fazer de um convidado que não segue as regras.
+- **Cada ponta sabe o IP do outro lado**, como o `TcpLink`. A de perto fica com o IP a que este PC ligou; a de longe, com o IP deste PC (`ip`), que é o que o `accept` do anfitrião veria. A de longe sabe também o seu próprio IP, o que este PC marcou (`local_ip=ip`), como o socket que o `accept` verdadeiro devolve. O `open_port` recebe a placa e entrega-a à porta, para o teste a conferir. Um teste dá IPs diferentes aos dois PCs para conferir que cada porta aponta ao outro, e não a si própria.
 - A linha do `near.inbox.append` põe logo na caixa o que a thread verdadeira diria: `CONNECTED`, ou `REFUSED` se o teste ligou `refused`. No jogo, essa notícia chega algum tempo depois; aqui chega no primeiro `poll`.
 - **As três falhas:** `no_ports` faz o `open_port` dar `OSError`, como um sistema que recusa o socket. `port_taken` faz o `listen` falhar, como quando outro jogo neste PC já tem uma sala. `refused` faz a ligação ser recusada, como uma sala que já fechou.
 - `self.ports[-1]` é o último da lista, o que acabou de entrar.
@@ -273,3 +301,4 @@ Fora dos slides: os duplos de teste, a composição em vez da herança, o `repla
 5. **Como é que dois PCs se encontram dentro de um teste?** Cada PC tem a sua `FakeRoomNetwork`. Quando um liga, ela cria as duas pontas de uma ligação de mentira, e o teste entrega a ponta de longe a quem escuta no outro PC. O que um lado manda aparece na caixa do outro, depois de passar a bytes e voltar.
 6. **A ligação de mentira não esconde os problemas das threads?** Esconde, e é de propósito: aqui testam-se as regras, com a ordem dos frames decidida pelo teste. A thread, a fila e os sockets testam-se com ligações verdadeiras no [`test_link.md`](test_link.md).
 7. **Porque é que o `FakeListener` se fecha depois do primeiro `accept`?** Para se portar como o verdadeiro: uma sala tem um convidado, e depois do primeiro o anfitrião deixa de escutar (ADR 0029). Um duplo mais permissivo deixava passar um ecrã que contasse com um segundo `accept`.
+8. **Porque é que o `FakePort` não perde datagramas, se o UDP perde?** Porque cada peça de mentira faz uma coisa. A porta só regista e entrega; quem decide o que se perde, se repete ou troca de ordem é o teste da partida, que leva os datagramas de uma porta para a outra. Assim, cada teste diz no próprio corpo que rede está a simular.

@@ -1,6 +1,6 @@
 # P8 Rede, no nosso código
 
-A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há as salas anunciadas por multicast (#18), o lobby por TCP, com os ecrãs até ao início da partida (#19), o formato binário das mensagens, das interfaces do M1, e, do M2, a repetição dos comandos do convidado e o estado desenhado com atraso.
+A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há as salas anunciadas por multicast (#18), o lobby por TCP, com os ecrãs até ao início da partida (#19), o formato binário das mensagens, das interfaces do M1, e, do M2, a repetição dos comandos do convidado, o estado desenhado com atraso e a partida em rede, que os põe a circular pela porta UDP da sala (passo 3a da #19; o ecrã vem no 3b).
 
 ## Salas por multicast (pp.4, 10, 13 e 18–20)
 
@@ -57,7 +57,7 @@ E quem procura entra no grupo em cada placa:
 
 - **Broadcast**, que ficou de fora: todos os PCs da rede leem cada anúncio para o deitar fora, e a P8 manda usar multicast. A decisão está no ADR 0028.
 - **Só a placa que o sistema escolhe**, que ficou de fora: num PC com uma placa virtual, a sala ficava invisível sem erro nenhum.
-- **Uma thread à espera no `recvfrom`**, que ficou de fora: precisava de uma fila entre as duas threads. Num ecrã de menu, ler uma vez por frame chega. A thread entra com o TCP do lobby (#19), onde o `recv` espera.
+- **Uma thread à espera no `recvfrom`**, que ficou de fora: precisava de uma fila entre as duas threads. Num ecrã de menu, ler uma vez por frame chega. A thread entra com o TCP do lobby (#19), onde o `recv` espera. A porta UDP da partida também se lê assim, uma vez por frame, sem thread (ADR 0031).
 
 ### Números
 
@@ -215,7 +215,7 @@ E o anfitrião é o árbitro: com os dois sins, escolhe o número da partida e m
 ```
 
 - O `ANY_PORT` é 0: o `bind` à porta 0 pede ao sistema uma porta livre, e o `getsockname` diz qual. Assim, dois jogos no mesmo PC não disputam a mesma porta UDP. O UDP não tem ligação (p.11): para mandar para esta porta, o outro PC só precisa do IP, que já tem, e deste número, que o lobby lhe dá.
-- **Ainda falta:** a partida em rede (passo 3 da #19), com os comandos e o estado a passar pela porta UDP, e a revanche em rede. O lobby para em «A partida vai começar…» (ADR 0030).
+- **Ainda falta:** o ecrã da partida em rede e a revanche (passo 3b da #19). A partida em si já existe, com os comandos e o estado a passar pela porta UDP (secção "Partida em rede", abaixo), mas o lobby ainda para em «A partida vai começar…» (ADR 0030).
 
 ### Porquê assim, e a alternativa
 
@@ -294,7 +294,7 @@ O anfitrião não lê o estado, por isso o exemplo passa `None` no lugar dele. O
 ```
 
 - A marca de água (`_newest_tick`) é o tick mais recente que já entrou. Fica fixa durante o datagrama, porque um tick pode ter vários comandos, como um `Charge` e um `Release`.
-- **Ainda falta:** o socket UDP já abre com a sala, no lobby (passo 2 da #19), e o número da porta vai no `Join` e no `Welcome`; falta a thread que recebe e quem manda um datagrama em cada tick, no passo 3.
+- **Quem manda e quem recebe:** o `GuestMatch` manda um datagrama em cada tick, e o `HostMatch` lê a porta da sala uma vez por frame e passa cada datagrama ao `NetworkController` (secção "Partida em rede", abaixo).
 
 ### Porquê assim, e a alternativa
 
@@ -368,11 +368,11 @@ O `replace` faz cópias do estado inicial com outro tick ([bases: Dataclasses](b
 ```
 
 - `_least` e `_most` são a menor e a maior distância a que os estados chegaram à frente do momento desenhado, nesses 30 ticks. Todas acima dos 3 ticks: a rede ficou mais rápida, ou o relógio do convidado mais lento, e o desenho salta o que sobra, `_least − 3` ticks. Todas abaixo: o contrário, e o desenho espera o que falta, `3 − _most` ticks. Misturadas, não faz nada: um estado atrasado sozinho não mexe na reserva.
-- Se um dos PCs parar (alt-tab, janela arrastada, pausa), o convidado recomeça 3 ticks atrás do estado mais recente e não toca os sons dos estados velhos. Depois fica parado até chegar um estado mais novo: um frame lento corre os ticks em atraso seguidos, e só o primeiro traz estados, por isso andar nos outros levava o desenho para lá deles.
-- Quando é o anfitrião que para, há uma zona morta. Se a janela dele ficou presa, volta com uma rajada dos ticks em atraso, até 15: parado 3 a 16 ticks, a imagem do convidado para e segue logo que ele volta; parado 17 a 21, a rajada não chega, os estados seguintes chegam todos tarde, e a imagem fica parada mais 0,50 a 1,05 s, até a verificação esperar. Depois de uma pausa não há rajada, porque o loop não corre o tempo em pausa, e o mesmo vale para uma rede que fica de repente mais lenta: 3 a 21 ticks sem estados deixam a imagem parada mais 0,50 a 1,28 s. A partir de 22, nos dois casos, o convidado recomeça. Ficou assim, e o ensaio da #23 diz se faz falta mais.
+- Se um dos PCs parar (alt-tab, janela arrastada), o convidado recomeça 3 ticks atrás do estado mais recente e não toca os sons dos estados velhos. Depois fica parado até chegar um estado mais novo: um frame lento corre os ticks em atraso seguidos, e só o primeiro traz estados, por isso andar nos outros levava o desenho para lá deles.
+- Quando é o anfitrião que para, há uma zona morta. Se a janela dele ficou presa, volta com uma rajada dos ticks em atraso, até 15: parado 3 a 16 ticks, a imagem do convidado para e segue logo que ele volta; parado 17 a 21, a rajada não chega, os estados seguintes chegam todos tarde, e a imagem fica parada mais 0,50 a 1,05 s, até a verificação esperar. Sem rajada, como numa rede que fica de repente mais lenta, 3 a 21 ticks sem estados deixam a imagem parada mais 0,50 a 1,28 s. Em rede não há pausa (ADR 0031), por isso um anfitrião parado volta sempre com a rajada. A partir de 22, nos dois casos, o convidado recomeça. Ficou assim, e o ensaio da #23 diz se faz falta mais.
 - A reserva é de 3 ticks ou mais. Se o estado a seguir a um recomeço se atrasar, o desenho fica parado esse tempo e a reserva fica maior. Numa rede perfeita, a verificação baixa-a em quase 1 s. Numa rede com jitter, não a baixa, porque nunca vê meio segundo de estados todos adiantados. Custa 16,7 ms por tick a mais no desenho, e protege de mais perdas.
 - O `frame` entrega ao desenho dois estados e onde desenhar entre eles, como o loop no jogo local (Double Buffer, P4 p.23). O desenho do hóquei não muda para jogar em rede.
-- **Ainda falta:** a thread que recebe, que entra com a partida em rede (passo 3 da #19; o socket UDP já abre com a sala), e o loop do convidado que chama o `advance` e o `frame` (#23).
+- **Quem manda e quem recebe:** o `HostMatch` manda um estado por tick; o `GuestMatch` lê a porta uma vez por frame, chama o `advance` em cada tick e o `frame` no fim do frame (secção "Partida em rede", abaixo). Os números desta secção medem-se outra vez entre dois PCs no ensaio da #23.
 
 ### Porquê assim, e a alternativa
 
@@ -392,9 +392,9 @@ O `replace` faz cópias do estado inicial com outro tick ([bases: Dataclasses](b
 | Anfitrião | Montar o datagrama de um tick | 0,3 µs |
 | Convidado | Receber, guardar e escolher o que desenhar, por tick | 3,7 a 3,9 µs |
 | Convidado | Só o `frame`, por frame | 0,1 µs |
-| Convidado | O primeiro `advance` depois de 60 s de pausa | 0,2 ms; 11,4 ms se lesse a fila toda |
+| Convidado | O primeiro `advance` com 3600 datagramas na fila | 0,2 ms; 11,4 ms se lesse a fila toda |
 
-Os bytes foram medidos com o próprio código a 2026-11-27, com o estado de 51 bytes, já sem o ângulo dos tacos (#14). Com o estado de 59 bytes eram 60, e a 2026-11-13, antes dos power-ups e do cabeçalho do ADR 0021, 50; os bytes por segundo são contas, não medidos na rede. Os tempos mediram-se a 2026-11-13, ainda com o estado antigo, no mesmo portátil (`timeit`, o melhor de 5 corridas de 200 000); o do convidado varia entre as medições feitas, e a de 2026-11-14, depois das correções, deu 3,9 µs. O `advance` depois de 60 s de pausa mediu-se a 2026-11-14, com 3600 datagramas na fila (o melhor de 5). Um tick tem 16,7 ms.
+Os bytes foram medidos com o próprio código a 2026-11-27, com o estado de 51 bytes, já sem o ângulo dos tacos (#14). Com o estado de 59 bytes eram 60, e a 2026-11-13, antes dos power-ups e do cabeçalho do ADR 0021, 50; os bytes por segundo são contas, não medidos na rede. Os tempos mediram-se a 2026-11-13, ainda com o estado antigo, no mesmo portátil (`timeit`, o melhor de 5 corridas de 200 000); o do convidado varia entre as medições feitas, e a de 2026-11-14, depois das correções, deu 3,9 µs. O `advance` com 3600 datagramas na fila mediu-se a 2026-11-14 (o melhor de 5): eram os de 60 s de pausa, quando ainda se previa pausa em rede. Um tick tem 16,7 ms.
 
 O atraso do taco do convidado são contas com as medianas do RTT do hotspot (8,7 a 41,8 ms, ADR 0007): meio tick de espera, em média, em três sítios (o convidado a ler a tecla, o anfitrião a aplicar o comando e o convidado a receber o estado, 3 × 8 ms), o RTT, a espera do envio do estado (nenhuma a 60 por segundo; 17 ms a 30) e a reserva (50 ms). Dá 84 a 117 ms, sem a folga para o jitter e sem contar o próprio ecrã. O ensaio da #23 vai medi-lo a sério.
 
@@ -409,5 +409,152 @@ O atraso do taco do convidado são contas com as medianas do RTT do hotspot (8,7
 3. **O que acontece se a reserva acabar?** A imagem para no último estado, e o contador `holds` sobe. O momento desenhado continua a andar: quando os estados voltam, os que chegaram tarde vão fora, e a imagem segue logo no sítio certo. O ensaio da #23 vai contar quantas vezes isto acontece no hotspot.
 4. **Porque não extrapolar?** Quem extrapola não conhece as colisões: o disco atravessava a parede e voltava para trás quando chegasse o estado verdadeiro.
 5. **Os relógios dos dois PCs não se desalinham?** Desalinham, devagar, e a rede também muda de ritmo. O convidado não lê o relógio do anfitrião: de meio em meio segundo, vê a distância a que os estados chegaram e salta ou espera o que for preciso para voltar aos 3 ticks.
-6. **E se um dos PCs parar?** Se for o convidado, os estados acumulam-se e o mais recente fica muito à frente; se for o anfitrião, os estados voltam muito atrasados. Nos dois casos o convidado recomeça 3 ticks atrás do mais recente e fica parado até chegar um mais novo, e os eventos dos estados velhos não se tocam, porque um som atrasado é pior do que nenhum. Se o anfitrião parar 17 a 21 ticks e voltar com uma rajada, ou 3 a 21 ticks e voltar sem ela, depois de uma pausa, não recomeça: a imagem fica parada mais 0,50 a 1,05 s com rajada, e até 1,28 s sem ela, até a verificação esperar. É a zona morta, e o ensaio da #23 diz se pede mais.
+6. **E se um dos PCs parar?** Se for o convidado, os estados acumulam-se e o mais recente fica muito à frente; se for o anfitrião, os estados voltam muito atrasados. Nos dois casos o convidado recomeça 3 ticks atrás do mais recente e fica parado até chegar um mais novo, e os eventos dos estados velhos não se tocam, porque um som atrasado é pior do que nenhum. Se o anfitrião parar 17 a 21 ticks e voltar com uma rajada, ou se a rede atrasar os estados 3 a 21 ticks, sem rajada, não recomeça: a imagem fica parada mais 0,50 a 1,05 s com rajada, e até 1,28 s sem ela, até a verificação esperar. É a zona morta, e o ensaio da #23 diz se pede mais.
 7. **Isto está nos slides?** O UDP e o protocolo binário estão (pp.11 e 20). A reserva e a interpolação dos estados recebidos não: vêm de Fiedler e de Gambetta, citados no ADR 0027. O acerto da reserva e os recomeços são nossos. A previsão no cliente, que esconderia o atraso do taco, também não entra, e a p.21 só lista os "predictive state updates" entre os temas de investigação.
+
+## Partida em rede (p.11; Expanded pp.27–28, 30 e 43)
+
+### O conceito
+
+As peças das duas secções anteriores já empacotam comandos e estados sem tocar num socket. Falta pô-las a circular: alguém tem de ler a porta UDP, entregar cada datagrama a quem o trata, correr os ticks e mandar o que sai deles. É isso a partida em rede.
+
+Cada PC tem o seu papel. O anfitrião é a **autoridade**: corre o minijogo e decide o que acontece. O convidado só propõe, com os seus comandos, e desenha o que o anfitrião publica. A P8 Expanded p.30 diz isto mesmo: o cliente propõe, o servidor decide e publica o estado. Como na regra de um jogo de tabuleiro por correspondência: um dos dois guarda o tabuleiro verdadeiro, e o outro só manda as jogadas e recebe fotografias.
+
+Em cada frame, os dois fazem o mesmo, por esta ordem:
+
+1. **Ler a porta**, sem esperar, até 30 datagramas. A P8 Expanded p.28 pede sockets que não bloqueiam e "um orçamento fixo de leitura antes do tick".
+2. **Entregar** cada datagrama: no anfitrião, ao controlador do convidado; no convidado, à reserva dos estados.
+3. **Correr os ticks** que o frame vale, e mandar: o anfitrião, um estado por tick; o convidado, os comandos de cada tick.
+
+Falta uma coisa: saber quando o outro PC saiu. O UDP não tem ligação (P8 p.11), por isso não há ligação que caia: um PC que fechou o jogo, ou saiu da rede, simplesmente deixa de mandar. O único sinal é o **silêncio**. Quanto silêncio conta como queda é uma decisão de política, como diz a P8 Expanded p.43 sobre os timeouts. Aqui são 3 s.
+
+Para o silêncio querer dizer alguma coisa, os dois têm de falar sempre. O anfitrião manda um estado em cada tick. O convidado, num tick sem comandos, manda só o número da partida, um byte. É um **datagrama de presença**: diz "continuo aqui".
+
+```python
+from typing import Any
+
+from party.core.commands import Command
+from party.core.loop import TICK_NS
+from party.core.state import State
+from party.minigames.hockey.simulation import HockeySimulation
+from party.net.remote_match import GuestMatch, HostMatch
+from tests.doubles import FakePort
+
+
+class Idle:
+    def poll(self, tick: int, state: State[Any]) -> list[Command]:
+        return []
+
+
+host_port, guest_port = FakePort(50200), FakePort(50201)
+host_port.aim(("192.168.1.98", 50201))
+guest_port.aim(("192.168.1.50", 50200))
+host = HostMatch(HockeySimulation(), Idle(), host_port, match_number=1)
+guest = GuestMatch(Idle(), HockeySimulation().initial_state(), guest_port, match_number=1)
+for _ in range(10):
+    host.advance(TICK_NS)
+    guest.advance(TICK_NS)
+    guest_port.inbox.extend(host_port.sent)  # the network, with nothing lost
+    host_port.sent.clear()
+    host_port.inbox.extend(guest_port.sent)
+    guest_port.sent.clear()
+assert host.current.tick == 10
+assert (guest.previous.tick, guest.current.tick) == (6, 7)
+```
+
+Dez frames de um tick. As portas de mentira ([`doubles.md`](codigo/tests/doubles.md)) fazem de rede sem perdas: no fim de cada frame, o que um mandou passa para o outro. O anfitrião vai no tick 10. O convidado já recebeu até ao 9 (o 10 só chega no frame seguinte) e desenha entre o 6 e o 7, três ticks atrás, por causa da reserva.
+
+### Onde está no nosso código
+
+- **A porta**, em `party/net/datagrams.py` ([explicação](codigo/party/net/datagrams.md)). O `UdpPort` lê sem bloquear, no máximo 30 por frame, e só aceita datagramas do outro PC:
+
+```python
+        for _ in range(MAX_READ_PER_FRAME):
+            try:
+                data, source = self._sock.recvfrom(MAX_DATAGRAM)
+            except BlockingIOError:
+                break  # nothing more for now
+            except ConnectionResetError:
+                # Windows reports here, once per send, that an earlier send of ours found no port at
+                # the other end; what comes after still arrives (measured). Silence is what says the
+                # other PC is gone (ADR 0031), so this is only counted.
+                self.resets += 1
+                continue
+            except OSError as error:
+                if error.errno != errno.EMSGSIZE:
+                    # no other failure is expected here, and it may repeat on every read: stop for this frame
+                    self.read_failures += 1
+                    break
+                # Windows (WinError 10040, which Python reports as EMSGSIZE): bigger than MAX_DATAGRAM, and
+                # already out of the queue (measured)
+                self.dropped += 1
+                continue
+            if source != self._peer:
+                self.strangers += 1
+                continue
+            received.append(data)
+```
+
+- O `BlockingIOError` é a resposta de um socket sem bloquear quando não há nada: acabou a leitura deste frame. O `ConnectionResetError` e o datagrama grande demais (`EMSGSIZE`) são do Windows, medidos neste portátil (ADR 0031), e cada um conta num contador em vez de parar o jogo, como a p.28 pede («Record dropped or delayed messages rather than freezing the simulation»). Um erro que não se espera conta em `read_failures` e acaba a leitura deste frame, porque se pode repetir em cada tentativa.
+- No anfitrião, a porta abre no IP que o convidado marcou, e não em todas as placas. Num PC com duas placas na mesma rede, o sistema podia mandar os estados pela outra, e o convidado deitava-os fora pelo filtro da origem ([explicação](codigo/party/net/datagrams.md)).
+- **A sala**, em `party/net/session.py` ([explicação](codigo/party/net/session.md)), aponta a porta ao outro PC quando o lobby abre: o IP vem da ligação TCP, e a porta UDP vem no `Join` ou no `Welcome`.
+- **A partida**, em `party/net/remote_match.py` ([explicação](codigo/party/net/remote_match.md)). O `HostMatch` tem um `GameLoop`, com o teclado no lugar 0 e o jogador do outro PC no lugar 1, como mais um controlador (Command, P4 pp.3–7):
+
+```python
+    def advance(self, frame_ns: int) -> int:
+        received = self._port.receive()
+        for datagram in received:
+            self._guest.receive(datagram)
+        self._silence.update(bool(received), frame_ns)
+        ticks = self._loop.advance(frame_ns)
+        for state in self._loop.frame_states:
+            self._port.send(self._sender.datagram(state))
+        return ticks
+```
+
+- O `GuestMatch` não corre minijogo. Tem o seu próprio passo fixo, e em cada tick manda os comandos do teclado, ou o datagrama de presença:
+
+```python
+            self._port.send(self._sender.datagram(self._tick, commands) or self._alive)
+```
+
+- O `or` devolve o primeiro valor verdadeiro: se o `CommandSender` devolver `b""` (nada a dizer), manda o `_alive`, só com o número da partida.
+- **O silêncio**, no `PeerSilence` do mesmo ficheiro: soma a duração de cada frame sem datagramas e põe a zero quando chega algum. Aos 3 s (`PEER_SILENCE_NS`), a ligação caiu, e fica caída.
+- Os dois lados leem como o `GameLoop`: `previous`, `current`, `alpha` e `frame_states`. O ecrã que desenha uma partida não precisa de saber qual das três tem (passo 3b).
+
+### Porquê assim, e a alternativa
+
+- **Alternativa: uma thread à espera no `recvfrom`**, como a do TCP do lobby. Ficou de fora (ADR 0031). No UDP, cada datagrama chega inteiro, e uma leitura vazia custa 1,7 µs, por isso a thread não poupava nada ao loop. Só trazia uma fila entre duas threads. A thread do TCP existe porque o `connect` e o `recv` esperam e uma mensagem pode chegar aos bocados.
+- **Alternativa: um modo de rede dentro do `GameLoop`**. Ficou de fora: enchia de `if` o loop que joga contra a IA. O `HostMatch` tem um loop, em vez de ser um (composição), e o loop não mudou.
+- **Alternativa: ver a queda pelo `ConnectionResetError`.** Só existe no Windows, e só quando o outro PC continua na rede com a porta fechada. Um PC que desliga o Wi-Fi não responde nada.
+- **Alternativa: ver a queda só pelo TCP do lobby.** O TCP só dá pela queda quando um envio esgota os reenvios, o que pode levar muito mais do que 3 s, e durante a partida não se manda nada por TCP.
+- **Porquê 3 s?** A 60 datagramas por segundo, são 180 perdidos seguidos: nenhuma rede que se jogue perde tanto. Mais curto, um PC com a janela arrastada caía mais depressa. Fica para o ensaio da #23 confirmar.
+
+### Números
+
+| O quê | Valor |
+|---|---|
+| Ler a porta sem nada lá | 1,7 µs |
+| `sendto` de um datagrama de 52 bytes | 4,1 µs |
+| Datagramas lidos por frame, no máximo (`MAX_READ_PER_FRAME`) | 30 |
+| Silêncio até «A ligação caiu.» (`PEER_SILENCE_NS`) | 3 s, 180 datagramas |
+| Datagrama de presença | 1 byte de dados, 29 no datagrama IP |
+| Frame do anfitrião, com um tick e um datagrama do convidado, sem sockets | 89,5 µs, dos quais 78,3 µs são o tick do hóquei |
+| Frame do convidado, com um tick e um estado do anfitrião, sem sockets | 8,7 µs |
+
+A leitura vazia e o `sendto` mediram-se no Windows 11, neste portátil, a 2026-11-27. Os frames mediram-se no mesmo dia, com as portas de mentira (`timeit`, o melhor de 5 corridas de 20 000). O tick do hóquei mediu-se à parte, com um `GameLoop` e dois jogadores parados, por isso a diferença, cerca de 11 µs, é só uma ordem de grandeza do que a rede junta. Um frame tem 16,7 ms. Os 30 por frame são o dobro dos ticks de um frame no máximo (15, com o limite de 250 ms do loop): cobre uma rajada depois de um frame lento, e o resto fica no buffer do sistema para o frame seguinte.
+
+### O que dizer na defesa
+
+"Os dois PCs leem a porta UDP uma vez por frame, sem bloquear e no máximo 30 datagramas, como a P8 Expanded p.28 pede. O anfitrião é a autoridade: corre o minijogo, recebe o jogador do outro PC como mais um controlador e manda um estado por tick. O convidado manda os comandos de cada tick, ou só o número da partida, e desenha os estados com reserva. Como o UDP não tem ligação, a queda vê-se pelo silêncio: 3 s sem nada do outro PC."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque não uma thread para ler a porta, como no lobby?** Porque no UDP não há nada para esperar: cada datagrama chega inteiro, e uma leitura vazia custa 1,7 µs. A thread do lobby existe porque o `connect` e o `recv` do TCP bloqueiam. Com tudo na thread do loop, não há fila partilhada nem locks (ADR 0031).
+2. **Como sabem que o outro PC saiu, se o UDP não tem ligação?** Pelo silêncio. Os dois mandam em todos os ticks, até o convidado parado, com o datagrama de presença. 3 s sem nada é uma queda. A p.43 diz que o prazo é uma decisão de política.
+3. **Porque é que o convidado manda um datagrama mesmo sem comandos?** Para o anfitrião distinguir um jogador parado de um PC que saiu. Custa 29 bytes por tick.
+4. **E se outro PC na rede mandar datagramas para a porta?** A porta só aceita os do IP e da porta do outro PC; os outros contam em `strangers` e vão fora. Mas cada um gasta uma das 30 leituras do frame. Quem mandar sem parar deixa os datagramas do outro jogador por ler na fila do sistema, e ao fim de 3 s a partida dá a ligação por caída: pode fingir uma queda. Também não é autenticação: quem forjar o endereço de origem passa. Para um jogo numa rede local, chega (ADR 0031); contra quem ataca de propósito, era preciso autenticar e limitar cada remetente.
+5. **Porque ler no máximo 30 por frame?** Para um frame nunca pagar uma fila inteira. Depois de uma janela presa, podem estar centenas à espera. Lê-se o dobro do que um frame no limite precisa, e o resto fica para o frame seguinte, no buffer do sistema operativo. O buffer é uma fila, e a porta tira primeiro os mais velhos. Por isso, depois de uma janela presa no convidado, cada frame traz 30 estados antigos, e o convidado recomeça várias vezes, uma por frame, até apanhar o mais recente. O ensaio da #23 diz se isto se nota.
+6. **O que é o `ConnectionResetError` no UDP, se não há ligação?** É o Windows a contar que um envio anterior chegou a uma porta fechada: o outro PC respondeu com um ICMP "porta inalcançável". Chega na leitura seguinte, um por envio, e os datagramas que vêm atrás chegam na mesma. Conta em `resets`, e a leitura continua. Medido neste portátil a 2026-11-27.
+7. **Porque é que a partida continua depois do fim?** Para o fim chegar ao convidado mesmo que se percam estados: o anfitrião continua a mandar o estado final em cada tick até o ecrã mudar (ADR 0031).
+8. **Há pausa em rede?** Não. O relógio do outro PC não para, e uma pausa só de um lado deixava o outro à espera. O Esc abre um menu por cima da partida, que continua (ADR 0031; o menu vem no passo 3b).

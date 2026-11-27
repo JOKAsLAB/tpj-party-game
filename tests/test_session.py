@@ -2,6 +2,7 @@ import unittest
 
 from party.core.loop import TICK_NS
 from party.core.state import MinigameId
+from party.net.link import ANY_ADDRESS
 from party.net.lobby import GuestLobby, HostLobby, Lobby, LobbyEvent, MatchNumbers
 from party.net.session import RoomSession
 from tests.doubles import FakeLink, FakeRoomNetwork
@@ -67,6 +68,36 @@ class RoomSessionTest(unittest.TestCase):
         self.first.host(self.second_net.far_ends[0])
         self.assertIsInstance(self.first.lobby, HostLobby)
         self.assertEqual(_lobby(self.first).udp_port, self.first_net.ports[0].port)
+
+    def test_the_hosts_port_binds_to_the_ip_the_guest_dialled_and_the_guests_to_every_card(self) -> None:
+        self.second.join(HOST_IP)
+        self.first.host(self.second_net.far_ends[0])
+        self.assertEqual(self.first_net.ports[0].ip, HOST_IP)  # its states leave from where the guest expects them
+        self.assertEqual(self.second_net.ports[0].ip, ANY_ADDRESS)
+
+    def test_once_the_two_know_each_other_each_port_is_aimed_at_the_other_pc(self) -> None:
+        self.second_net.ip = GUEST_IP
+        self._meet(self.first, self.second, self.second_net)
+        host_port, guest_port = self.first_net.ports[0], self.second_net.ports[0]
+        self.assertEqual(host_port.peer, (GUEST_IP, guest_port.port))
+        self.assertEqual(guest_port.peer, (HOST_IP, host_port.port))
+        self.assertIs(self.first.port, host_port)
+        self.assertIs(self.second.port, guest_port)
+
+    def test_before_the_two_know_each_other_the_port_is_not_aimed(self) -> None:
+        self.second.join(HOST_IP)
+        self.first.host(self.second_net.far_ends[0])
+        self.assertIsNone(self.first_net.ports[0].peer)
+        self.assertIsNone(self.second_net.ports[0].peer)
+
+    def test_only_the_host_side_hosts(self) -> None:
+        self.assertFalse(self.first.hosting)
+        self._meet(self.first, self.second, self.second_net)
+        self.assertTrue(self.first.hosting)
+        self.assertFalse(self.second.hosting)
+        self.first.leave()
+        self.assertFalse(self.first.hosting)
+        self.assertIsNone(self.first.port)
 
     def test_the_guest_side_dials_the_rooms_ip(self) -> None:
         self.second.join(HOST_IP)

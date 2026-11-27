@@ -455,7 +455,7 @@ class Lobby(ABC):
 - Quando a partida começa, os dois sins voltam a falso, e o lobby fica outra vez à espera, agora para a revanche. Por isso, a primeira partida e cada revanche passam pelo mesmo caminho.
 - Cada mensagem confere-se com o estado antes de mudar alguma coisa (P8 Expanded p.42). Uma mensagem fora do sítio, como um `Start` sem os dois sins, quer dizer que do outro lado não está este jogo, e o lobby acaba.
 - O lobby só corre na thread do jogo. A thread da ligação só mete coisas numa fila (Event Queue, P4 pp.34–35; [`link.md`](link.md)), por isso nenhum destes atributos precisa de cadeado.
-- `udp_port` é a porta onde este PC recebe os datagramas do outro, e `peer_udp_port` a do outro PC, que se fica a saber ao entrar. O passo 3 da #19 vai usá-las para abrir o UDP.
+- `udp_port` é a porta onde este PC recebe os datagramas do outro, e `peer_udp_port` a do outro PC, que se fica a saber ao entrar. A sala usa a `peer_udp_port` para apontar a sua porta ao outro PC ([explicação](session.md)).
 - `minigame` é o que a sala joga. O anfitrião sabe-o desde o início; o convidado fica a sabê-lo no `Welcome`, por isso começa em `None`.
 - `match_number` é o número da última partida que começou neste lobby. O convidado usa-o para recusar um `Start` com o mesmo número.
 - `_numbers` é o `MatchNumbers` do jogo, que vem de fora, para passar de sala em sala. Os dois lados recebem-no.
@@ -732,7 +732,7 @@ class GuestLobby(Lobby):
 
 ## Limites conhecidos
 
-- **Depois de se conhecerem, uma queda sem aviso não se vê logo.** Se o Wi-Fi do outro PC cair, nenhum lado recebe o fim da ligação. Enquanto ninguém mandar nada, o lobby continua à espera. Só quando um envio esgota os reenvios do TCP é que a ligação dá erro e o lobby acaba; isto não se mediu. O prazo de 5 s só vale antes de os dois se conhecerem, porque à espera do sim o silêncio é normal (P8 Expanded p.43: um timeout é uma decisão de política). Durante a partida, os datagramas param, e o passo 3 da #19 pode dar por isso.
+- **Depois de se conhecerem, uma queda sem aviso não se vê logo.** Se o Wi-Fi do outro PC cair, nenhum lado recebe o fim da ligação. Enquanto ninguém mandar nada, o lobby continua à espera. Só quando um envio esgota os reenvios do TCP é que a ligação dá erro e o lobby acaba; isto não se mediu. O prazo de 5 s só vale antes de os dois se conhecerem, porque à espera do sim o silêncio é normal (P8 Expanded p.43: um timeout é uma decisão de política). Durante a partida, os datagramas param, e a partida dá por isso ao fim de 3 s de silêncio ([explicação](remote_match.md)).
 - **O lobby não sabe se há uma partida a decorrer.** Um `Ready` que chegue a meio da partida conta para a revanche. Este jogo só vai mandar o sim no fim da partida: o «Revanche» em rede entra com a partida, no passo 3 da #19 (ADR 0030).
 - **O sim não se retira.** Quem se arrepende sai da sala (ADR 0029).
 - **Quem o usa:** a sala (`RoomSession`) e os ecrãs das salas e do lobby (passo 2 da #19) chamam o `update`, o `ready` e o `leave`, e a `app.py` sorteia o primeiro número ([`session.md`](session.md), [`screens.md`](../screens.md)). Falta a partida em rede (passo 3), que usa as portas UDP e o número.
