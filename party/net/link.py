@@ -138,8 +138,8 @@ class LobbyListener:
             return None
         try:
             conn, _ = self._sock.accept()
-        except BlockingIOError:
-            return None  # nobody yet
+        except (BlockingIOError, ConnectionError):
+            return None  # nobody yet, or a caller gone before the accept: the room keeps listening
         conn.setblocking(True)  # Windows hands it over without blocking, like the listener, though Python says it blocks
         self.close()
         return TcpLink(conn, None)
