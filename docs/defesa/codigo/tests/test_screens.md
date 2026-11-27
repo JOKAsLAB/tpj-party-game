@@ -1,6 +1,6 @@
 # `tests/test_screens.py`
 
-**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. São 43 testes.
+**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. São 79 testes.
 
 ## O código, bloco a bloco
 
@@ -11,6 +11,12 @@
 ```python
 SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))
 LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
+HOST_IP: str = "192.168.1.50"  # the other PC, when it is the one with the room
+HOST_PORT: int = 61000  # whatever port a host's announcements leave from
+HOST_UDP_PORT: int = 50300  # where a host played by the test takes datagrams; any will do
+FIRST_NUMBER: int = 41  # this PC's first match number; the game draws it at random
+OTHER_FIRST_NUMBER: int = 200  # the other PC's own
+HOCKEY: str = MINIGAME_NAMES[MinigameId.HOCKEY]
 MATCH_COLOUR: tuple[int, int, int] = (40, 160, 90)  # what the stand-in for the match paints
 EXACT: tuple[int, int, int, int] = (1, 1, 1, 255)  # a mask threshold that keeps only the exact colour
 
@@ -34,7 +40,10 @@ class _Painted(Screen):
         surface.fill(MATCH_COLOUR)
 ```
 
-- O `SIZE` é o tamanho da janela do jogo, que é o da arena. O `LOCAL_IP` é a placa deste PC nos testes das salas.
+- O `SIZE` é o tamanho da janela do jogo, que é o da arena. O `LOCAL_IP` é a placa deste PC nos testes das salas; o `HOST_IP` e o `HOST_PORT` são o outro PC, quando é ele que tem a sala, e a porta de onde saem os anúncios dele.
+- O `HOST_UDP_PORT` é a porta UDP que um anfitrião feito pelo teste diz ter. Qualquer uma serve: neste passo a porta só se combina, e nenhum datagrama passa por ela.
+- O `FIRST_NUMBER` e o `OTHER_FIRST_NUMBER` são os primeiros números de partida de cada PC. No jogo saem ao calhas; aqui são fixos e diferentes, para o teste saber de que PC veio o número de uma partida.
+- O `HOCKEY` é o nome que o ecrã mostra para o hóquei, «Hóquei».
 - **`_SpyKeyboard`** é o controlador de teclado verdadeiro, com uma lista onde aponta cada tecla que recebe antes de fazer o que faz sempre (o `super().press`). Em testes, chama-se *espião* a um objeto assim: funciona como o verdadeiro e deixa ver o que lhe pediram. Serve para provar que o Esc nunca chega ao teclado.
 - **`_Painted`** faz de jogo por baixo da pausa e do fim: pinta tudo de uma cor. Assim, o teste sabe exatamente que cor devia estar por baixo.
 - O `EXACT` é a tolerância das máscaras de cor: só conta a cor exata. É o mesmo truque dos testes do HUD.
@@ -369,7 +378,7 @@ class MatchOverScreenTest(unittest.TestCase):
 
 ### Os ecrãs das salas: os auxiliares
 
-**Problema:** os testes das salas precisam de uma rede que não abre e de uma maneira de ver se o painel cabe na janela.
+**Problema:** os testes das salas precisam de uma rede que não abre, de uma maneira de ver se o painel cabe na janela, da janela que um ecrã devia mostrar e de uma sala com a rede de mentira.
 
 ```python
 def _no_network() -> RoomAnnouncer:
@@ -381,27 +390,99 @@ def _fits(surface: pygame.Surface) -> bool:
     width, height = surface.get_size()
     edges = ((0, height // 2), (width - 1, height // 2), (width // 2, 0), (width // 2, height - 1))
     return all(surface.get_at(point)[:3] == MENU_BACKGROUND for point in edges)
+
+
+def _window_with(title: str, lines: Sequence[str], hint: str = BACK_HINT, choices: int = 0, chosen: int = 0) -> bytes:
+    """The pixels of a window where a panel screen shows these lines, above the way out. With
+    `choices`, the first that many lines can be chosen, and the one at `chosen` is."""
+    surface = pygame.Surface(SIZE)
+    surface.fill(MENU_BACKGROUND)
+    panel = render_panels(title, (*lines, hint), choices > 0, choices)[chosen]
+    surface.blit(panel, ((SIZE[0] - panel.get_width()) / 2, (SIZE[1] - panel.get_height()) / 2))
+    return pygame.image.tobytes(surface, "RGB")
+
+
+def _drawn(screen: Screen) -> bytes:
+    surface = pygame.Surface(SIZE)
+    screen.draw(surface)
+    return pygame.image.tobytes(surface, "RGB")
+
+
+def _session(net: FakeRoomNetwork, first_number: int = FIRST_NUMBER) -> RoomSession:
+    """The room of a PC whose ports and connections are `net`'s."""
+    return RoomSession(MinigameId.HOCKEY, MatchNumbers(first_number), net.open_port, net.connect)
+
+
+def _lobby(session: RoomSession) -> Lobby:
+    lobby = session.lobby
+    if lobby is None:
+        raise AssertionError("in no room")
+    return lobby
 ```
 
 - O `_no_network` faz o que o `open_announcer` faz num PC sem nenhuma placa de rede: dá `OSError` em vez de abrir.
 - O `_fits` olha para quatro píxeis, a meio de cada borda da janela. O painel está centrado, por isso, se for largo ou alto demais, tapa pelo menos um deles. Se os quatro ainda têm a cor do fundo, o painel coube. O `[:3]` deixa de fora o canal alfa da cor que o `get_at` devolve.
-- O `_window_with` desenha a janela que um ecrã de sala devia mostrar com aquelas linhas, com o painel dos menus, e devolve os píxeis. Os testes do conteúdo comparam-na, píxel a píxel, com o que o ecrã desenhou. As linhas esperadas estão escritas à mão («Hóquei», «e mais 3»), para o teste não concordar com uma constante errada.
+- O `_window_with` desenha a janela que um ecrã de painel devia mostrar com aquelas linhas, com o painel dos menus, e devolve os píxeis. Os testes do conteúdo comparam-na, píxel a píxel, com o que o ecrã desenhou. As linhas esperadas estão escritas à mão («Hóquei», «e mais 3»), para o teste não concordar com uma constante errada.
+- O `hint` é a última linha, a da saída: por omissão a das salas («Esc: voltar»), e no lobby a dele («Esc: sair da sala»). O `choices` diz quantas das primeiras linhas se podem escolher, e o `chosen` qual está escolhida. Com `choices` a 0, há um painel só, sem nenhuma escolhida. É assim que a lista de salas se compara com a escolha num sítio certo.
+- O `_drawn` desenha um ecrã numa imagem e devolve os bytes dos píxeis. É o do `FindRoomScreenTest`, agora para qualquer ecrã.
+- O `_session` faz a sala de um PC com a rede de mentira de `net` ([`doubles.md`](doubles.md)). Cada teste com dois PCs faz duas, cada uma com a sua rede.
+- O `_lobby` devolve o lobby de uma sala, ou falha o teste se não houver nenhum. Serve para o Pyright saber que o resultado não é `None`, sem um `assert`.
 - O `MinigameNamesTest` confirma que cada `MinigameId` tem nome. Quando o M3 juntar a Pinta ao `core/state.py`, um anúncio dela sem nome rebentava a lista de quem procura; assim, falha um teste antes.
+
+### O painel com só algumas linhas escolhíveis: `RenderPanelsTest`
+
+**Problema:** na lista de salas, só as salas se escolhem; a linha «e mais 3» e a da saída não. O painel dos menus tem de saber escolher só as primeiras linhas.
+
+```python
+class RenderPanelsTest(unittest.TestCase):
+    def test_only_the_first_lines_can_be_chosen_when_a_count_is_given(self) -> None:
+        panels = render_panels("T", ("a", "b", "c"), choices=2)
+        self.assertEqual(len(panels), 2)
+        self.assertNotEqual(pygame.image.tobytes(panels[0], "RGB"), pygame.image.tobytes(panels[1], "RGB"))
+        for panel in panels:
+            self.assertGreater(_pixels(panel, CHOSEN_COLOUR).count(), 0)
+
+    def test_with_no_line_to_choose_there_is_one_panel_with_none_chosen(self) -> None:
+        panels = render_panels("T", ("a", "b"), choices=0)
+        self.assertEqual(len(panels), 1)
+        self.assertEqual(_pixels(panels[0], CHOSEN_COLOUR).count(), 0)
+
+    def test_every_panel_of_a_list_has_the_same_size(self) -> None:
+        """The chosen line's marker fits in the margin, so moving the choice moves nothing else."""
+        sizes = {panel.get_size() for panel in render_panels("T", ("a", "bbbbbbbb", "c"), choices=2)}
+        self.assertEqual(len(sizes), 1)
+```
+
+- O `render_panels` faz um painel por cada linha que se pode escolher, já desenhado com essa linha escolhida ([`screens.md`](../party/screens.md)). Com `choices=2`, de três linhas só as duas primeiras se escolhem: há dois painéis, diferentes, e cada um tem a cor da escolha.
+- **Sem linhas para escolher**, há um painel só, sem a cor da escolha. É o caso da lista sem salas.
+- **Todos os painéis da mesma lista têm o mesmo tamanho.** O marcador «>» cabe na margem, por isso mudar a escolha não mexe no resto. Se o painel mudasse de tamanho, o texto saltava ao carregar nas setas. As linhas têm comprimentos diferentes de propósito, para o teste apanhar um painel que se ajustasse à linha escolhida.
 
 ### Criar sala: `HostRoomScreenTest`
 
-**Problema:** o ecrã do anfitrião tem de abrir a rede só enquanto está aberto, anunciar a cada frame que toca, aguentar a falta de rede e não prometer opções que não tem.
+**Problema:** o ecrã do anfitrião tem de abrir a rede só enquanto está aberto, anunciar a cada frame que toca, aguentar a falta de rede e não prometer opções que não tem. E tem de esperar pelo convidado, aceitá-lo só se ele disser quem é, e passar ao lobby com a sala.
 
 ```python
 class HostRoomScreenTest(unittest.TestCase):
     def setUp(self) -> None:
         self.sockets: list[FakeSocket] = []
         self.addresses: tuple[str, ...] = (LOCAL_IP,)
-        self.host: HostRoomScreen = HostRoomScreen(self._announcer)
+        self.net: FakeRoomNetwork = FakeRoomNetwork()
+        self.session: RoomSession = _session(self.net)
+        self.host: HostRoomScreen = HostRoomScreen(self._announcer, self.net.listen, self.session)
+        self.guest_net: FakeRoomNetwork = FakeRoomNetwork()  # the other PC's
 
     def _announcer(self) -> RoomAnnouncer:
         self.sockets.append(FakeSocket())
         return RoomAnnouncer(MinigameId.HOCKEY, self.sockets[-1], self.addresses)
+
+    def _guest_connects(self) -> RoomSession:
+        """Another PC picks this room: its connection waits at the listener for the next accept."""
+        guest = _session(self.guest_net, OTHER_FIRST_NUMBER)
+        guest.join(LOCAL_IP)
+        self.net.listeners[-1].arrived.append(self.guest_net.far_ends[-1])
+        return guest
+
+    ...
 
     def test_the_network_is_open_only_while_the_screen_is_on(self) -> None:
         self.assertIsNone(self.host.network)
@@ -413,13 +494,130 @@ class HostRoomScreenTest(unittest.TestCase):
 ```
 
 - O ecrã recebe o `_announcer`, que faz o anúncio verdadeiro sobre um `FakeSocket` ([`doubles.md`](doubles.md)) e guarda o socket em `self.sockets`. As placas são as de `self.addresses`, que um teste muda antes de entrar.
+- Recebe também a espera pelo convidado (`self.net.listen`) e a sala deste PC (`self.session`), as duas sobre a rede de mentira `self.net`. O `guest_net` é a rede do outro PC.
+- O `_guest_connects` faz de outro PC que escolheu esta sala: cria a sala dele, começa a ligar-se a este PC, e entrega a ponta deste lado à última espera aberta, para o próximo `accept` a apanhar. Devolve a sala do convidado, para o teste a fazer avançar.
 - Antes do `enter` não há rede; depois há; depois do `exit` já não há, e o socket está fechado. É o ciclo de vida da P5 p.19 aplicado à rede.
+- O `...` marca um corte: no ficheiro, os testes da espera pelo convidado, explicados a seguir, vêm antes deste.
+
+**Problema:** a sala só pode escutar enquanto o ecrã está aberto, e só passa ao lobby com um convidado que disse quem é, sem o frame do `accept` lhe gastar o prazo.
+
+```python
+    def test_it_listens_for_the_guest_only_while_the_screen_is_on(self) -> None:
+        self.host.enter()
+        self.assertEqual([listener.closed for listener in self.net.listeners], [False])
+        self.host.exit()
+        self.assertEqual([listener.closed for listener in self.net.listeners], [True])
+
+    def test_a_guest_that_says_who_it_is_opens_the_lobby(self) -> None:
+        self.host.enter()
+        guest = self._guest_connects()
+        self.assertIsNone(self.host.update(TICK_NS))  # accepted
+        guest.update(TICK_NS)  # connected: its Join goes out
+        self.assertIs(self.host.update(TICK_NS), FlowEvent.JOINED)
+        self.host.exit()  # the flow moves on to the lobby
+        self.assertTrue(_lobby(self.session).joined)  # the room goes with it
+        self.assertFalse(self.net.ports[0].closed)
+        self.assertTrue(self.sockets[0].closed)  # a full room is no longer announced
+
+    def test_the_frame_of_the_accept_does_not_count_for_the_guests_deadline(self) -> None:
+        """Most of that frame went by before the connection was there (the lobby's contract)."""
+        self.host.enter()
+        guest = self._guest_connects()
+        self.host.update(JOIN_TIMEOUT_NS)  # a frame as long as the whole deadline
+        guest.update(TICK_NS)
+        self.assertIs(self.host.update(TICK_NS), FlowEvent.JOINED)
+```
+
+- **A espera pelo convidado** segue o ecrã, como o anúncio: abre no `enter` e fecha no `exit`.
+- **Um convidado que diz quem é abre o lobby.** No primeiro frame, o anfitrião aceita a ligação e não diz nada ao fluxo. O convidado liga-se e manda quem é. No frame seguinte, o anfitrião lê-o e devolve `JOINED`, e o fluxo passa ao lobby. O `exit` do ecrã não fecha a sala, porque os dois já se conhecem: o lobby continua com ela, e a porta UDP fica aberta. O anúncio fecha, porque uma sala cheia já não se anuncia.
+- **O frame do `accept` não conta para o prazo do convidado.** O teste dá a esse frame um tempo igual ao prazo inteiro (`JOIN_TIMEOUT_NS`, 5 s). Se contasse, o convidado caía antes de ter tempo de dizer quem é. Quase todo esse frame passou antes de a ligação existir, por isso o primeiro `update` do lobby é só no frame seguinte.
+
+**Problema:** um convidado calado, um que sai no frame em que entrou, ou um anfitrião que sai a meio da entrada não podem prender a sala nem deixar ligações abertas.
+
+```python
+    def test_a_guest_that_stays_silent_is_dropped_and_the_room_takes_another(self) -> None:
+        self.host.enter()
+        self._guest_connects()  # its Join never goes out
+        self.host.update(TICK_NS)
+        self.assertIsNone(self.host.update(JOIN_TIMEOUT_NS))
+        self.assertIsNone(self.session.lobby)
+        self.assertTrue(self.guest_net.far_ends[0].closed)
+        self.assertTrue(self.net.ports[0].closed)
+        self.assertEqual([listener.closed for listener in self.net.listeners], [True, False])
+        guest = self._guest_connects()
+        self.host.update(TICK_NS)
+        guest.update(TICK_NS)
+        self.assertIs(self.host.update(TICK_NS), FlowEvent.JOINED)
+
+    def test_a_guest_gone_in_the_frame_it_joined_does_not_open_an_empty_lobby(self) -> None:
+        self.host.enter()
+        guest = self._guest_connects()
+        self.host.update(TICK_NS)
+        guest.update(TICK_NS)  # its Join goes out
+        guest.leave()  # and it gives up before the welcome reaches it
+        self.assertIsNone(self.host.update(TICK_NS))
+        self.assertIsNone(self.session.lobby)
+        self.assertEqual([listener.closed for listener in self.net.listeners], [True, False])
+
+    def test_leaving_with_a_guest_half_way_in_drops_it(self) -> None:
+        self.host.enter()
+        self._guest_connects()
+        self.host.update(TICK_NS)
+        self.host.exit()
+        self.assertIsNone(self.session.lobby)
+        self.assertTrue(self.guest_net.far_ends[0].closed)
+        self.assertTrue(self.net.ports[0].closed)
+```
+
+- **Um convidado calado cai, e a sala aceita outro.** A ligação chega, mas o convidado nunca diz quem é. Ao fim do prazo, a sala do anfitrião fecha a ligação e a porta UDP, e abre uma espera nova: a primeira fechou ao aceitar, porque cada sala tem um convidado só. Um segundo convidado entra normalmente.
+- **Um convidado que sai no frame em que disse quem é não abre um lobby vazio.** O convidado manda quem é e sai logo, antes de receber a resposta. No mesmo frame, o anfitrião lê as duas coisas. Só conta como entrada se a sala ainda estiver aberta no fim do frame, por isso o fluxo não passa ao lobby, e a sala volta a esperar (ADR 0030). Sem esta regra, o anfitrião entrava num lobby que já tinha acabado.
+- **Sair com um convidado a meio da entrada** fecha a ligação dele e a porta UDP: os dois ainda não se conheciam, por isso não há lobby para onde levar a sala.
+
+**Problema:** sem a porta do lobby, ou sem a porta UDP, a sala não serve a ninguém, e o ecrã tem de o dizer em vez de a anunciar.
+
+```python
+    def test_a_second_room_on_the_same_pc_says_so_and_is_not_announced(self) -> None:
+        self.net.port_taken = True
+        surface = pygame.Surface(SIZE)
+        self.host.enter()
+        self.host.update(TICK_NS)
+        self.host.draw(surface)
+        self.assertEqual(pygame.image.tobytes(surface, "RGB"), _window_with(HOST_TITLE, ROOM_TAKEN))
+        self.assertTrue(_fits(surface))
+        self.assertTrue(self.sockets[0].closed)
+        self.assertEqual(self.sockets[0].sent, [])
+        self.assertIs(self.host.key_down(BACK_KEY), FlowEvent.BACK)
+
+    def test_once_the_other_room_closes_this_pc_can_host_again(self) -> None:
+        self.net.port_taken = True
+        self.host.enter()
+        self.host.exit()
+        self.net.port_taken = False
+        self.host.enter()
+        self.assertEqual(_drawn(self.host), _window_with(HOST_TITLE, (HOCKEY, WAITING, f"Este PC: {LOCAL_IP}")))
+
+    def test_with_no_udp_port_for_the_guest_it_says_there_is_no_network(self) -> None:
+        self.host.enter()
+        self._guest_connects()
+        self.net.no_ports = True
+        self.host.update(TICK_NS)
+        self.assertIsNone(self.host.network)
+        self.assertTrue(self.guest_net.far_ends[0].closed)
+        self.assertEqual(_drawn(self.host), _window_with(HOST_TITLE, NO_NETWORK))
+```
+
+- **Uma segunda sala no mesmo PC:** a porta do lobby já está ocupada por outro jogo neste PC (`port_taken`). O ecrã diz «Este PC já tem uma sala.», o painel cabe, e o anúncio fecha sem ter mandado nada: ninguém conseguia entrar, por isso a sala não se anuncia. O Esc volta. A regra de um anfitrião por PC é do ADR 0029.
+- **Quando a outra sala fecha, este PC volta a poder criar uma.** Ao entrar outra vez no ecrã, o aviso desaparece e o ecrã mostra o normal: o minijogo, a espera e o IP.
+- **Sem porta UDP para dar ao convidado:** a ligação chegou, mas o sistema recusa a porta UDP (`no_ports`). Sem ela, o lobby não tinha o que dizer ao convidado. O ecrã fecha a ligação dele, fica sem rede e diz «Sem rede.».
+
+**Problema:** sem placa de rede ao entrar, ou com a rede a falhar depois, o ecrã tem de desenhar, deixar voltar e não ficar com o socket aberto.
 
 ```python
     def test_with_no_network_it_still_draws_and_goes_back(self) -> None:
-        host = HostRoomScreen(_no_network)
+        host = HostRoomScreen(_no_network, self.net.listen, self.session)
         host.enter()
         self.assertIsNone(host.network)
+        self.assertEqual(self.net.listeners, [])  # nobody could find the room, so nobody is waited for
         host.update(TICK_NS)
         host.draw(pygame.Surface(SIZE))
         self.assertIs(host.key_down(BACK_KEY), FlowEvent.BACK)
@@ -432,7 +630,7 @@ class HostRoomScreenTest(unittest.TestCase):
         self.assertTrue(self.sockets[0].closed)
 ```
 
-- **Sem rede ao entrar**, o ecrã fica sem rede, corre um frame, desenha e deixa voltar com o Esc. Nada rebenta.
+- **Sem rede ao entrar**, o ecrã fica sem rede, corre um frame, desenha e deixa voltar com o Esc. Nada rebenta. Também não abre a espera pelo convidado: sem anúncio, ninguém encontrava a sala.
 - **A rede que cai depois:** o teste desliga a única placa a meio, e o anúncio seguinte dá `OSError`. O ecrã fecha o socket e fica sem rede, e o próximo desenho diz «Sem rede».
 - Os outros testes: o primeiro frame manda um anúncio; o Esc devolve `BACK` e o Enter, as setas e o D não fazem nada; nenhum píxel tem a cor da escolha, porque o ecrã não tem opções; com cinco IPs, o ecrã mostra o minijogo, a espera e só os três primeiros; e com oito IPs (cinco a mais do que o `MAX_ADDRESSES_SHOWN`), escritos com os números mais largos, o painel ainda cabe. Sem o limite, oito linhas saíam da janela e o teste falhava: confirmámo-lo pondo o limite a 1000, só na memória.
 
@@ -467,8 +665,278 @@ class HostRoomScreenTest(unittest.TestCase):
 
 - O `_drawn` desenha o ecrã numa imagem e devolve os bytes dos píxeis (`tobytes`). Duas imagens iguais dão os mesmos bytes, e assim o teste compara o que se vê sem saber o texto.
 - Um frame sem nada novo desenha o mesmo; um anúncio muda o desenho no frame seguinte; e uma sala calada durante o prazo sai, e o ecrã volta a ser igual ao vazio, com «À procura de salas…».
-- **O conteúdo:** com nove salas, o ecrã mostra seis linhas «Hóquei · IP», pela ordem em que se ouviram, e a linha «e mais 3».
-- **O último teste** põe dezasseis salas, dez a mais do que o `MAX_ROOMS_SHOWN`, com os IPs mais largos. O painel cabe, e nenhum píxel tem a cor da escolha: entrar numa sala só chega com a #19. Sem o limite, o painel saía da janela e o teste falhava (confirmado como no anfitrião).
+- **O conteúdo:** com nove salas, o ecrã mostra seis linhas «Hóquei · IP», pela ordem em que se ouviram, e a linha «e mais 3». Só as seis salas se escolhem (`choices=MAX_ROOMS_SHOWN`), e a primeira está escolhida.
+- **O teste do tamanho** põe dezasseis salas, dez a mais do que o `MAX_ROOMS_SHOWN`, com os IPs mais largos. O painel cabe. Sem o limite, o painel saía da janela e o teste falhava (confirmado como no anfitrião).
+
+**Problema:** o jogador escolhe uma sala com as setas e entra com o Enter. A escolha tem de ficar na sala certa quando a lista muda, e só as salas que se veem se escolhem.
+
+```python
+    def _hear(self, *ips: str) -> None:
+        for ip in ips:
+            self._announce(ip)
+        self.find.update(TICK_NS)
+
+    def _rooms(self, *last_numbers: int) -> list[str]:
+        return [f"Hóquei · 10.0.0.{n}" for n in last_numbers]
+
+    def test_with_no_room_nothing_looks_chosen_and_enter_and_the_arrows_do_nothing(self) -> None:
+        surface = pygame.Surface(SIZE)
+        self.find.draw(surface)
+        self.assertEqual(_pixels(surface, CHOSEN_COLOUR).count(), 0)
+        for key in (pygame.K_RETURN, pygame.K_DOWN, pygame.K_UP):
+            self.assertIsNone(self.find.key_down(key))
+        self.assertEqual(self.net.dialled, [])
+
+    def test_the_first_room_heard_is_the_chosen_one(self) -> None:
+        self._hear("10.0.0.1", "10.0.0.2")
+        self.assertEqual(self._drawn(), _window_with(FIND_TITLE, self._rooms(1, 2), choices=2, chosen=0))
+
+    def test_down_and_up_move_the_choice_and_go_round(self) -> None:
+        self._hear("10.0.0.1", "10.0.0.2")
+        for key, chosen in ((pygame.K_DOWN, 1), (pygame.K_DOWN, 0), (pygame.K_UP, 1), (pygame.K_UP, 0)):
+            self.assertIsNone(self.find.key_down(key))
+            self.assertEqual(self._drawn(), _window_with(FIND_TITLE, self._rooms(1, 2), choices=2, chosen=chosen))
+
+    def test_enter_joins_the_chosen_room(self) -> None:
+        self._hear("10.0.0.1", "10.0.0.2")
+        self.find.key_down(pygame.K_DOWN)
+        self.assertIs(self.find.key_down(pygame.K_RETURN), FlowEvent.JOIN)
+        self.assertEqual(self.net.dialled, ["10.0.0.2"])
+        self.assertIsNotNone(self.session.lobby)
+```
+
+- O `_hear` põe um anúncio por cada IP na caixa do socket e corre um frame, para a lista os ler. O `_rooms` escreve as linhas que a lista deve mostrar para esses IPs.
+- **Sem salas**, nada parece escolhido, e o Enter e as setas não fazem nada: ninguém ligou para lado nenhum (`dialled` vazio).
+- **A primeira sala ouvida é a escolhida.** O teste compara a janela inteira com a que tem duas salas escolhíveis e a primeira escolhida.
+- **As setas mudam a escolha e dão a volta:** a seta para baixo na última sala volta à primeira, e a seta para cima na primeira vai à última. O `%` (resto da divisão) faz a volta no código ([`screens.md`](../party/screens.md)).
+- **O Enter entra na sala escolhida:** devolve `JOIN`, liga para o IP dessa sala, e a sala deste PC já tem um lobby, a começar.
+
+**Problema:** a lista muda sozinha, e a escolha tem de ficar na sua sala, nunca numa linha que não se vê, e um Enter sem porta UDP não pode deixar o jogo a meio de entrar.
+
+```python
+    def test_only_the_rooms_shown_can_be_chosen(self) -> None:
+        self._hear(*(f"10.0.0.{n}" for n in range(1, MAX_ROOMS_SHOWN + 4)))
+        self.find.key_down(pygame.K_UP)  # round from the first to the last one shown
+        self.find.key_down(pygame.K_RETURN)
+        self.assertEqual(self.net.dialled, [f"10.0.0.{MAX_ROOMS_SHOWN}"])
+
+    def test_the_choice_stays_on_its_room_when_an_earlier_one_leaves_the_list(self) -> None:
+        self._hear("10.0.0.1")
+        self._announce("10.0.0.2")
+        self._announce("10.0.0.3")
+        self.find.update(ROOM_TIMEOUT_NS - TICK_NS)  # the first room is about to be dropped
+        self.find.key_down(pygame.K_DOWN)
+        self.find.key_down(pygame.K_DOWN)  # the third room
+        self.find.update(TICK_NS)  # the first one leaves the list
+        self.assertEqual(self._drawn(), _window_with(FIND_TITLE, self._rooms(2, 3), choices=2, chosen=1))
+        self.find.key_down(pygame.K_RETURN)
+        self.assertEqual(self.net.dialled, ["10.0.0.3"])
+
+    def test_when_the_chosen_room_leaves_the_first_one_is_chosen(self) -> None:
+        self._hear("10.0.0.1", "10.0.0.2", "10.0.0.3")
+        self.find.key_down(pygame.K_DOWN)  # the second room
+        self._announce("10.0.0.1")
+        self._announce("10.0.0.3")  # the other two go on announcing
+        self.find.update(ROOM_TIMEOUT_NS - TICK_NS)
+        self.find.update(TICK_NS)  # the second room has been silent too long
+        self.assertEqual(self._drawn(), _window_with(FIND_TITLE, self._rooms(1, 3), choices=2, chosen=0))
+
+    def test_a_join_with_no_udp_port_says_there_is_no_network(self) -> None:
+        self._hear("10.0.0.1")
+        self.net.no_ports = True
+        self.assertIsNone(self.find.key_down(pygame.K_RETURN))
+        self.assertIsNone(self.find.network)
+        self.assertTrue(self.sockets[0].closed)
+        self.assertEqual(self._drawn(), _window_with(FIND_TITLE, NO_NETWORK))
+```
+
+- **Só as salas que se veem se escolhem.** Com nove salas, a seta para cima na primeira vai à sexta, a última que se vê, e não à nona, que está escondida no «e mais 3».
+- **A escolha fica na sua sala quando uma de cima sai da lista.** A primeira sala está quase a sair (o prazo menos um tick); o jogador escolhe a terceira; a primeira sai. A escolha continua na terceira sala, que agora é a segunda linha, e o Enter liga para ela. Se a escolha fosse guardada como número de linha, passava a apontar para outra sala, e o jogador entrava na errada. Por isso o ecrã guarda o IP da sala escolhida.
+- **Quando a sala escolhida sai, a escolha volta à primeira.** As outras duas continuam a anunciar-se; a escolhida cala-se e sai. A escolha não fica numa sala que já não existe.
+- **Entrar sem porta UDP** diz «Sem rede.»: o sistema recusa a porta, o Enter não leva a lado nenhum, e a procura fecha.
+
+### A entrar na sala: `JoiningScreenTest`
+
+**Problema:** entre escolher a sala e o lobby, o convidado espera pela ligação e pela resposta do anfitrião. O ecrã tem de passar ao lobby quando ela chega, dizer quando não deu, e deixar desistir sem deixar a ligação aberta.
+
+```python
+class JoiningScreenTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.net: FakeRoomNetwork = FakeRoomNetwork()
+        self.session: RoomSession = _session(self.net)
+        self.joining: JoiningScreen = JoiningScreen(self.session)
+
+    def _pick_a_room(self) -> None:
+        """What the list of rooms does on Enter, just before the flow moves here."""
+        self.session.join(HOST_IP)
+        self.joining.enter()
+
+    def test_it_says_it_is_connecting_and_enter_does_nothing(self) -> None:
+        self._pick_a_room()
+        self.assertEqual(_drawn(self.joining), _window_with(JOIN_TITLE, (JOINING,)))
+        self.assertIsNone(self.joining.key_down(pygame.K_RETURN))
+
+    def test_the_hosts_welcome_opens_the_lobby(self) -> None:
+        self._pick_a_room()
+        self.assertIsNone(self.joining.update(TICK_NS))  # connected: the Join goes out
+        self.net.far_ends[0].send(Welcome(MinigameId.HOCKEY, HOST_UDP_PORT))
+        self.assertIs(self.joining.update(TICK_NS), FlowEvent.JOINED)
+        self.joining.exit()  # the flow moves on to the lobby
+        self.assertTrue(_lobby(self.session).joined)  # and the room goes with it
+        self.assertFalse(self.net.ports[0].closed)
+```
+
+- O `_pick_a_room` faz o que a lista faz no Enter: começa a ligação ao anfitrião e o fluxo entra neste ecrã.
+- **O ecrã diz «A ligar à sala…»**, e o Enter não faz nada: não há nada para escolher.
+- **A resposta do anfitrião abre o lobby.** No primeiro frame, a ligação fica pronta e o convidado diz quem é. O teste faz de anfitrião: manda o `Welcome` pela outra ponta da ligação, com o minijogo e a porta UDP dele. No frame seguinte, o ecrã devolve `JOINED`. O `exit` não fecha a sala, porque os dois já se conhecem: o lobby continua com ela.
+
+**Problema:** a entrada pode falhar de duas maneiras, a sala já não estar lá ou o anfitrião nunca responder, e o jogador tem de saber e de poder voltar.
+
+```python
+    def test_a_room_that_is_gone_says_so_and_esc_goes_back(self) -> None:
+        self.net.refused = True
+        self._pick_a_room()
+        self.assertIsNone(self.joining.update(TICK_NS))
+        surface = pygame.Surface(SIZE)
+        self.joining.draw(surface)
+        self.assertEqual(pygame.image.tobytes(surface, "RGB"), _window_with(JOIN_TITLE, JOIN_FAILED))
+        self.assertTrue(_fits(surface))
+        self.assertIs(self.joining.key_down(BACK_KEY), FlowEvent.BACK)
+
+    def test_a_host_that_never_answers_fails_the_join(self) -> None:
+        self._pick_a_room()
+        self.joining.update(TICK_NS)  # connected, and the Join goes out
+        self.assertIsNone(self.joining.update(JOIN_TIMEOUT_NS))
+        self.assertEqual(_drawn(self.joining), _window_with(JOIN_TITLE, JOIN_FAILED))
+```
+
+- **Uma sala que já fechou:** ninguém atende a ligação (`refused`). O ecrã diz «Não deu para entrar.» e porquê, o painel cabe, e o Esc volta à lista.
+- **Um anfitrião que nunca responde:** a ligação abre, mas o `Welcome` não chega. Ao fim do prazo, o ecrã diz o mesmo. Sem prazo, o convidado ficava preso neste ecrã.
+
+**Problema:** quem desiste a meio da ligação não pode deixar uma ligação a fazer-se por trás.
+
+```python
+    def test_giving_up_ends_the_connection_under_way(self) -> None:
+        self._pick_a_room()
+        self.joining.update(TICK_NS)
+        self.assertIs(self.joining.key_down(BACK_KEY), FlowEvent.BACK)
+        self.joining.exit()
+        self.assertIsNone(self.session.lobby)
+        self.assertTrue(self.net.links[0].closed)
+        self.assertTrue(self.net.ports[0].closed)
+```
+
+- **Desistir acaba a ligação a meio:** o Esc volta à lista, e o `exit` fecha a ligação e a porta UDP, porque os dois ainda não se conheciam.
+- Os outros dois testes: voltar depois de uma entrada falhada também liberta a porta UDP; e uma nova tentativa, depois de uma falhada, volta a mostrar «A ligar à sala…», sem o aviso da tentativa anterior.
+
+### O lobby: `LobbyScreenTest`
+
+**Problema:** no lobby, cada jogador diz que sim com o Enter, e o outro tem de o ver. Com os dois, o anfitrião começa a partida nos dois PCs. O Esc sai da sala, e o outro lado tem de saber porquê.
+
+```python
+class LobbyScreenTest(unittest.TestCase):
+    def setUp(self) -> None:
+        """Two PCs in the same room, each on its lobby screen: `here` is the guest's, `there` the
+        host's."""
+        self.here_net: FakeRoomNetwork = FakeRoomNetwork()
+        self.there_net: FakeRoomNetwork = FakeRoomNetwork()
+        self.guest: RoomSession = _session(self.here_net, OTHER_FIRST_NUMBER)
+        self.host: RoomSession = _session(self.there_net)
+        self.guest.join(HOST_IP)
+        self.host.host(self.here_net.far_ends[0])
+        self.guest.update(TICK_NS)
+        self.host.update(TICK_NS)
+        self.guest.update(TICK_NS)
+        self.here: LobbyScreen = LobbyScreen(self.guest)
+        self.there: LobbyScreen = LobbyScreen(self.host)
+        self.here.enter()
+        self.there.enter()
+
+    def _lines(self, *lines: str) -> bytes:
+        return _window_with(LOBBY_TITLE, lines, LOBBY_HINT)
+
+    def _both_say_yes(self) -> None:
+        self.here.key_down(pygame.K_RETURN)
+        self.there.update(TICK_NS)
+        self.there.key_down(pygame.K_RETURN)
+        self.here.update(TICK_NS)
+```
+
+- O `setUp` põe dois PCs na mesma sala, sem os ecrãs de antes: o convidado liga-se, o anfitrião recebe a outra ponta da ligação, e três `update` chegam para os dois se conhecerem (o convidado diz quem é, o anfitrião responde, o convidado lê). Depois, cada um tem o seu ecrã de lobby: `here` é o do convidado e `there` o do anfitrião.
+- O `_lines` é a janela que o lobby devia mostrar com aquelas linhas, com a dica dele por baixo («Esc: sair da sala»).
+- O `_both_say_yes` faz os dois dizerem que sim: o convidado carrega no Enter, o anfitrião lê-o e carrega no Enter, e o convidado lê a resposta.
+
+**Problema:** cada jogador tem de ver o seu «sim» e o do outro, os dois «sim» têm de começar a mesma partida, e um Enter depois do início não pode contar.
+
+```python
+    def test_it_shows_the_minigame_and_that_nobody_said_yes_yet(self) -> None:
+        for screen in (self.here, self.there):
+            self.assertEqual(_drawn(screen), self._lines(HOCKEY, YOU_WAITING, OTHER_WAITING))
+
+    def test_enter_is_this_players_yes_and_the_other_side_sees_it(self) -> None:
+        self.assertIsNone(self.here.key_down(pygame.K_RETURN))
+        self.assertEqual(_drawn(self.here), self._lines(HOCKEY, YOU_READY, OTHER_WAITING))
+        self.assertIsNone(self.there.update(TICK_NS))
+        self.assertEqual(_drawn(self.there), self._lines(HOCKEY, YOU_WAITING, OTHER_READY))
+
+    ...
+
+    def test_with_both_yeses_the_host_starts_the_match_on_both_sides(self) -> None:
+        self._both_say_yes()
+        for screen in (self.here, self.there):
+            self.assertEqual(_drawn(screen), self._lines(HOCKEY, MATCH_STARTING))
+        self.assertEqual(_lobby(self.host).match_number, FIRST_NUMBER)
+        self.assertEqual(_lobby(self.guest).match_number, FIRST_NUMBER)
+
+    def test_after_the_start_another_enter_is_not_a_yes_to_the_rematch(self) -> None:
+        """The lobby would take it for one (its contract): the screen reads no more of its keys."""
+        self._both_say_yes()
+        for screen in (self.here, self.there):
+            self.assertIsNone(screen.key_down(pygame.K_RETURN))
+        self.assertFalse(_lobby(self.host).local_ready)
+        self.assertFalse(_lobby(self.guest).local_ready)
+        self.assertEqual(self.here_net.links[0].sent.count(Ready()), 1)
+        self.assertEqual(self.here_net.far_ends[0].sent.count(Ready()), 1)
+```
+
+- **Ao entrar**, os dois ecrãs mostram o minijogo e que ninguém disse que sim ainda.
+- **O Enter é o «sim» deste jogador**, e o outro lado vê-o no frame seguinte: o convidado vê «Tu: a postos», e o anfitrião vê «Outro jogador: a postos».
+- **Com os dois «sim», o anfitrião começa a partida nos dois lados.** Os dois ecrãs mostram «A partida vai começar…», e os dois lobbies têm o número de partida do anfitrião. O passo 2 da #19 acaba aqui: a partida em rede é o passo 3 (ADR 0030).
+- **Depois do início, outro Enter não é um «sim» à revanche.** O lobby aceitava-o como um «sim» à partida seguinte, porque é assim o contrato dele ([`lobby.md`](../party/net/lobby.md)). Por isso o ecrã deixa de ler as teclas do lobby. O teste confirma que nenhum dos dois ficou «a postos» outra vez e que cada lado mandou um só `Ready`.
+- Um teste a mais, no lugar do `...`, confirma que um frame sem nada novo desenha o mesmo, como na lista de salas.
+
+**Problema:** cada jogador tem de poder sair da sala com o Esc, e o outro tem de saber se ele saiu ou se a ligação caiu.
+
+```python
+    def test_esc_leaves_the_room_and_the_other_side_is_told(self) -> None:
+        self.assertIs(self.here.key_down(BACK_KEY), FlowEvent.BACK)
+        self.assertIsNone(self.guest.lobby)
+        self.assertTrue(self.here_net.ports[0].closed)
+        self.there.update(TICK_NS)
+        self.assertEqual(_drawn(self.there), self._lines(OTHER_LEFT))
+
+    def test_a_connection_that_falls_is_said_and_esc_still_leaves(self) -> None:
+        self.here_net.links[0].close()  # the guest's Wi-Fi fell: the stream ends with no Leave
+        self.there.update(TICK_NS)
+        self.assertEqual(_drawn(self.there), self._lines(CONNECTION_LOST))
+        self.assertIsNone(self.there.key_down(pygame.K_RETURN))
+        self.assertFalse(_lobby(self.host).local_ready)
+        self.assertIs(self.there.key_down(BACK_KEY), FlowEvent.BACK)
+        self.assertIsNone(self.host.lobby)
+        self.assertTrue(self.there_net.ports[0].closed)
+
+    ...
+
+    def test_with_no_room_it_says_the_connection_fell(self) -> None:
+        self.guest.leave()
+        self.here.enter()
+        self.assertEqual(_drawn(self.here), self._lines(CONNECTION_LOST))
+```
+
+- **O Esc sai da sala, e o outro lado sabe:** o convidado volta, sem sala e com a porta UDP fechada. O anfitrião, no frame seguinte, mostra «O outro jogador saiu.».
+- **Uma ligação que cai:** o Wi-Fi do convidado foi abaixo, e a ligação acaba sem aviso de saída. O anfitrião mostra «A ligação caiu.», o Enter já não é um «sim», e o Esc continua a sair e a fechar a porta UDP. Sem ninguém do outro lado, um «sim» não serviria para nada.
+- **Sem sala**, o ecrã diz que a ligação caiu, em vez de rebentar. Não acontece no jogo, porque o fluxo só entra no lobby com uma sala, mas o ecrã não depende disso.
+- O teste no lugar do `...` desenha cada texto do lobby, do início à saída do outro, e confirma que o painel cabe sempre na janela.
 
 ## Matéria usada
 
@@ -478,8 +946,10 @@ class HostRoomScreenTest(unittest.TestCase):
 | Ciclo de vida: enter e exit | P5 p.19 | a escolha volta à primeira opção; o jogo para e retoma; o fim espera de novo; a sala abre e fecha a rede |
 | O DFA só se lembra do estado | P5 p.7 | a partida continua no ecrã do jogo depois do `exit` |
 | Command: as teclas viram comandos | P4 pp.3–7 | o D chega ao taco pelo teclado; o Esc não |
+| Cliente e servidor TCP: o servidor espera e aceita, o cliente liga-se | P8 pp.14–17 | `HostRoomScreenTest` aceita o convidado; `JoiningScreenTest` liga-se e espera a resposta |
+| Ciclo de vida: o exit corre em qualquer saída | P5 p.19 | a espera pelo convidado fecha no `exit`; a ligação a meio fecha ao desistir |
 
-Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_Painted`, e o `won_at_once` e o `FakeSocket` de [`doubles.md`](doubles.md)), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
+Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_Painted`, e o `won_at_once`, o `FakeSocket` e o `FakeRoomNetwork` de [`doubles.md`](doubles.md)), os prazos do lobby (ADR 0029), a regra de a sala só contar como entrada se ainda estiver aberta no fim do frame (ADR 0030), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
 
 ## Perguntas que o docente pode fazer
 
@@ -492,3 +962,7 @@ Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_Painted`, 
 7. **Como sabem que um teste apanha o erro que diz apanhar?** Estragando o código de propósito, só na memória, e vendo o teste falhar. Fizemo-lo para os testes do marcador, do Esc, das opções do fim, do passo de cada frame e da tabela.
 8. **Como sabem que a lista de salas cabe na janela?** O teste põe mais salas do que se mostram, com os IPs mais largos que existem, desenha e confirma que as quatro bordas da janela ficaram com a cor do fundo. O painel está centrado, por isso um painel grande demais tapava uma delas.
 9. **O que acontece num PC sem rede?** O ecrã recebe um `OSError` ao abrir, fica sem rede e mostra «Sem rede». O teste corre um frame, desenha e volta com o Esc, sem rebentar.
+10. **Porque é que a escolha da lista guarda o IP e não o número da linha?** Porque as salas entram e saem da lista. Se uma sala de cima sai, a linha escolhida passava a ser outra sala, e o Enter entrava na errada. Um teste prova-o: a primeira sala sai e o Enter ainda liga para a que o jogador escolheu.
+11. **E se o convidado se ligar e nunca disser quem é?** Tem um prazo de 5 s (`JOIN_TIMEOUT_NS`). Ao fim dele, o anfitrião fecha a ligação e volta a esperar por outro convidado. O frame em que a ligação chegou não conta, porque quase todo ele passou antes de a ligação existir.
+12. **O que impede um segundo Enter no lobby de contar como «sim» à revanche?** O ecrã deixa de ler as teclas do lobby assim que a partida começa. O lobby, sozinho, aceitava-o, porque o «sim» seguinte é o da partida seguinte. Um teste carrega no Enter depois do início e confirma que cada lado só mandou um `Ready`.
+13. **Como testam o lobby dos dois lados?** Com duas salas, uma de cada PC, ligadas por uma ligação de mentira: o que um lado manda chega ao outro. O teste carrega nas teclas de um ecrã e vê o que o outro desenha no frame seguinte.

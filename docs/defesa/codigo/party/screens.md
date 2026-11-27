@@ -347,6 +347,8 @@ class PanelScreen(Screen, ABC):
 - O `(*self._text(), self._hint)` faz um tuplo com as linhas e a dica no fim: o `*` espalha as linhas lá dentro, como espalha os argumentos de uma função ([bases: Funções](../../bases.md#funções)).
 - `choices > 0` diz ao `render_panels` se há linhas para escolher, e `choices` diz quantas. Sem nenhuma, sai um painel só, e `_chosen_line` dá 0, que é esse painel.
 
+**Problema:** o `draw` precisa de saber, de cada ecrã, o texto, se mudou, quantas linhas se escolhem e qual está escolhida, e a maior parte dos ecrãs só tem texto.
+
 ```python
     @abstractmethod
     def _text(self) -> Sequence[str]:
@@ -367,7 +369,7 @@ class PanelScreen(Screen, ABC):
 ```
 
 - São os quatro ganchos que as filhas preenchem. O `_text` é obrigatório (`@abstractmethod`). Os outros três têm resposta por omissão: o texto nunca muda, e nenhuma linha se escolhe.
-- É o *Template Method* do menu outra vez (fora dos slides): o `draw` tem os passos fixos, e cada filha diz só o que é seu. O ecrã «A entrar» e o lobby preenchem o `_text` e o `_version`. A lista de salas preenche os quatro.
+- É o *Template Method* do menu outra vez (fora dos slides): o `draw` tem os passos fixos, e cada filha diz só o que é seu. O ecrã «A entrar» e o lobby preenchem o `_text` e o `_version`. Na lista de salas, o `_text` vem do `RoomScreen`, e a lista preenche os outros três.
 
 ### A base das salas: `RoomNetwork` e `RoomScreen`
 
@@ -381,6 +383,7 @@ class RoomNetwork(Protocol):
 
     def close(self) -> None: ...
 
+...
 
 class RoomScreen[N: RoomNetwork](PanelScreen):
     """A screen with the network on only while it is on: `enter` opens it and `exit` closes it (P5
@@ -413,6 +416,7 @@ class RoomScreen[N: RoomNetwork](PanelScreen):
             self._network = None
 ```
 
+- No ficheiro, o `PanelScreen` fica entre o `RoomNetwork` e o `RoomScreen`; o `...` marca o corte.
 - O `RoomNetwork` é um contrato (`Protocol`): o ecrã só precisa de dar o tempo do frame à rede (`update`) e de a fechar (`close`). O `RoomAnnouncer` e o `RoomFinder` de [`rooms.md`](net/rooms.md) cumprem-no sem herdar dele ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)). O ecrã depende do contrato, e não das classes da rede.
 - `RoomScreen[N: RoomNetwork]` é genérica ([bases: Genéricos](../../bases.md#genéricos)). O `N` é o tipo da rede de cada ecrã: no anfitrião é o `RoomAnnouncer`, em quem procura é o `RoomFinder`. Assim, cada filha lê os atributos da sua rede (os IPs, as salas) sem perguntar que rede é.
 - Herda do `PanelScreen`, que lhe dá o painel, a dica e o Esc. Continua abstrata: falta-lhe o `_lines`, que cada filha escreve. O `super().__init__(title)` e o `super().enter()` correm primeiro a parte da base.
@@ -420,6 +424,8 @@ class RoomScreen[N: RoomNetwork](PanelScreen):
 - **O `enter` abre e o `exit` fecha**, as ações de entrada e de saída da P5 p.19. O fluxo corre o `exit` em qualquer saída: no Esc e também ao fechar a janela, que é o `QUIT` para o EXIT ([`flow.md`](core/flow.md)). Assim nunca fica um socket aberto, nem um anfitrião a anunciar uma sala que já não existe. Cada visita abre um socket novo, e as placas de rede leem-se outra vez.
 - Um `OSError` ao abrir (por exemplo, nenhuma placa de rede ligada) deixa a rede a `None`, e o painel diz «Sem rede». O jogo não rebenta.
 - O `network` deixa os testes ver a rede aberta. É só de leitura.
+
+**Problema:** a rede pode falhar a meio, com o ecrã aberto (o Wi-Fi desliga-se), e o ecrã tem de o dizer sem rebentar.
 
 ```python
     def update(self, frame_ns: int) -> FlowEvent | None:
@@ -496,6 +502,8 @@ class HostRoomScreen(RoomScreen[RoomAnnouncer]):
 - O `exit` corre em todas as saídas, o Esc e o fecho da janela. É o contrato do lobby: toda a saída de uma sala chama o `leave` ([`lobby.md`](net/lobby.md), limites).
 - Ao passar para o lobby, o anúncio também fecha. Uma sala cheia deixa de aparecer na lista dos outros PCs, ao fim dos 5 s em que uma sala calada sai da lista.
 
+**Problema:** em cada frame, o anfitrião tem de ver se chegou alguém e, se já há alguém ligado, dar-lhe o tempo para dizer quem é, sem deixar o frame do `accept` comer esse tempo.
+
 ```python
     def update(self, frame_ns: int) -> FlowEvent | None:
         super().update(frame_ns)
@@ -528,11 +536,13 @@ class HostRoomScreen(RoomScreen[RoomAnnouncer]):
 - **Cada frame faz uma de duas coisas.** Se já há um convidado ligado (`session.lobby` existe), o ecrã recebe-o (`_greet`). Se não, vê se chegou alguém (`accept`).
 - O `accept` lê-se uma vez por frame e não espera: devolve a ligação que chegou, ou `None`. É a forma da P8 Expanded p.28, sockets que não bloqueiam lidos uma vez por tick ([`link.md`](net/link.md)).
 - `session.host(link)` cria o lado do anfitrião do lobby, com a porta UDP deste PC. A partir daqui, o convidado tem 5 s para mandar o `Join`.
-- **No frame do `accept`, o lobby não recebe `update`.** Esse frame passou quase todo antes de a ligação existir, e o tempo dele não pode contar para o prazo do convidado. O primeiro `update` é o do frame seguinte, pelo `_greet`. Era o terceiro ponto do contrato deixado pelo passo 1.
+- **No frame do `accept`, o lobby não recebe `update`.** Esse frame passou quase todo antes de a ligação existir, e o tempo dele não pode contar para o prazo do convidado. O primeiro `update` é o do frame seguinte, pelo `_greet`. É um dos pontos do contrato que o passo 1 deixou aos ecrãs ([`lobby.md`](net/lobby.md), «O contrato, e onde os ecrãs o cumprem»).
 - Se este PC não tiver porta UDP para dar, o `host` dá `OSError`, e o ecrã mostra «Sem rede».
 - **`_greet`** dá um frame ao lobby e olha para o resultado. Se os dois já se conhecem (`joined`), devolve `JOINED`, e a tabela leva ao lobby. Se a sala acabou (`ended`), o convidado ficou calado 5 s, saiu, ou não era este jogo: o ecrã larga-o e volta a escutar. A sala continua anunciada, à espera de outro.
 - **Um convidado que entra e sai no mesmo frame não abre o lobby.** O `joined` da sala só é verdadeiro se o lobby ainda estiver aberto no fim do frame ([`session.md`](net/session.md)). Nesse caso, o `ended` está posto, e o ecrã volta a escutar.
 - Enquanto um convidado está a entrar, ninguém escuta. Um segundo convidado que ligue nesse intervalo é recusado, e o ecrã dele diz «Não deu para entrar».
+
+**Problema:** a porta do lobby pode já estar ocupada por outro jogo neste PC, e o ecrã tem de o dizer em vez de anunciar uma sala onde ninguém entra.
 
 ```python
     def _start_listening(self) -> None:
@@ -604,6 +614,8 @@ class FindRoomScreen(RoomScreen[RoomFinder]):
 - Se este PC não tiver porta UDP ou socket para ligar, o `join` dá `OSError`: o ecrã mostra «Sem rede» e fica onde está.
 - Ao passar para «A entrar», o fluxo corre o `exit` deste ecrã, e o socket da procura fecha. Quem desistir volta com um socket novo e a lista vazia, que se enche de novo com os anúncios seguintes. A escolha fica guardada entre visitas.
 
+**Problema:** o painel tem de mostrar as salas ouvidas, marcar a escolhida e redesenhar só quando a lista muda, com a escolha guardada pelo IP e não pela linha.
+
 ```python
     def _rooms(self) -> tuple[Room, ...]:
         return () if self._network is None else self._network.rooms
@@ -674,7 +686,7 @@ class JoiningScreen(PanelScreen):
 
 - É o ecrã do estado `JOINING` do fluxo ([`flow.md`](core/flow.md) explica porque é um estado).
 - **Não abre rede nenhuma**, por isso herda do `PanelScreen` e não do `RoomScreen`. A ligação começou no ecrã anterior e vive na sala.
-- **`update`** dá o frame à sala, que o passa ao lobby. Os prazos contam-se lá: a ligação tem 5 s para se fazer, e o anfitrião tem 5 s para responder. Quando os dois se conhecem, o ecrã devolve `JOINED`, e a tabela leva ao lobby.
+- **`update`** dá o frame à sala, que o passa ao lobby. Há dois prazos, contados em sítios diferentes. A ligação tem 5 s para se fazer, e quem os conta é o socket, na thread do `connect` ([`link.md`](net/link.md)). Depois, o anfitrião tem 5 s para responder, e esses conta-os o lobby, com o tempo dos frames que este `update` lhe dá ([`lobby.md`](net/lobby.md)). Quando os dois se conhecem, o ecrã devolve `JOINED`, e a tabela leva ao lobby.
 - **`_text`** mostra «A ligar à sala…» enquanto nada acabou. Se a sala acabou (`ended`), mostra «Não deu para entrar.» e as duas causas mais prováveis: a sala fechou ou está cheia.
 - O ecrã não volta sozinho à lista depois de falhar. O jogador lê a mensagem e sai com o Esc.
 - `_version` passa de 0 a 1 quando a sala acaba, e o painel refaz-se uma vez.
@@ -725,10 +737,12 @@ class LobbyScreen(PanelScreen):
 - **O Esc sai da sala e volta atrás.** O `leave` avisa o outro PC e fecha a ligação e a porta. A tabela leva à escolha do modo.
 - **O `leave` está no Esc, e não no `exit`.** No passo 3, o fluxo vai sair deste ecrã para a partida com a sala aberta, e um `leave` no `exit` fechava-a. O fecho da janela também não fica esquecido: o `run` da `app.py` chama o `leave` à saída ([`app.md`](app.md)).
 - **O Enter é o «sim» deste jogador.** Não se retira: um segundo Enter não muda nada, e quem se arrepende sai da sala (ADR 0029). No anfitrião, o `ready` que junta os dois «sim» começa a partida.
-- **Depois de a partida começar, o Enter deixa de contar** (`_started`). Para o lobby, um «sim» depois do início já é o «sim» à revanche. Era o segundo ponto do contrato deixado pelo passo 1.
+- **Depois de a partida começar, o Enter deixa de contar** (`_started`). Para o lobby, um «sim» depois do início já é o «sim» à revanche. É outro dos pontos do contrato que o passo 1 deixou aos ecrãs ([`lobby.md`](net/lobby.md)).
 - `_started` vê se o lobby já tem número de partida. Antes da primeira partida, é `None`.
 - `if self._session.update(frame_ns):` é verdadeiro quando a lista de acontecimentos não vem vazia. Uma lista vazia conta como falso.
 - **O `update` devolve sempre `None`:** neste passo, o lobby não leva a mais nenhum ecrã. A passagem para a partida entra com o passo 3 da #19.
+
+**Problema:** o painel do lobby tem de dizer, numa só leitura, se a sala acabou e porquê, se a partida vai começar, ou quem já disse que sim.
 
 ```python
     def _text(self) -> Sequence[str]:
@@ -756,7 +770,7 @@ class LobbyScreen(PanelScreen):
 - `lobby.minigame is None` só acontece num convidado antes do `Welcome`, e a este ecrã só se chega depois. A pergunta fica para o verificador de tipos e para um caso que não devia acontecer não rebentar o jogo.
 - **A partida começou:** o minijogo e «A partida vai começar…». O ecrã fica aqui até ao passo 3.
 - **À espera:** o minijogo, o estado deste jogador e o do outro. «Tu: Enter para começar» diz também a tecla. O estado lê-se nas palavras, e não numa cor.
-- Depois de a sala acabar, o ecrã fica com a mensagem e a dica «Esc: sair da sala». Só o Esc limpa a sala.
+- Depois de a sala acabar, o ecrã fica com a mensagem e a dica «Esc: sair da sala». Só sair do ecrã limpa a sala: o Esc, aqui, ou o fechar da janela, no `finally` do `run` ([`app.md`](app.md)).
 
 ### O desenho de um minijogo e o estado das teclas
 

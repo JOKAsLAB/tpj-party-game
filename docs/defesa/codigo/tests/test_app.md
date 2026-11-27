@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. São 21 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, até ao lobby, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. São 27 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -9,6 +9,9 @@
 **Problema:** os testes precisam dos eventos da janela sem janela, e de uma maneira curta de carregar numa tecla.
 
 ```python
+FIRST_NUMBER: int = 41  # a PC's first match number; the game draws it at random
+OTHER_FIRST_NUMBER: int = 200  # the other PC's own
+
 LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
 HOST_IP: str = "192.168.1.50"  # the other PC, which made a room
 HOST_PORT: int = 61000  # whatever port the host's announcements leave from
@@ -29,6 +32,7 @@ def _tap(flow: Flow[Screen], key: int) -> None:
 
 - `pygame.event.Event(tipo, campos…)` cria um evento igual aos que o SDL entrega. Não precisa de janela nem de `pygame.init()`.
 - O `_tap` é um toque: a tecla desce e sobe, e os dois eventos passam pelo `handle_event`, como no jogo.
+- O `FIRST_NUMBER` e o `OTHER_FIRST_NUMBER` são os primeiros números de partida de cada PC. No jogo, saem ao calhas ([`app.md`](../party/app.md)); aqui são fixos, para o teste saber que número a partida deve ter. São diferentes, para se ver de que PC veio o número.
 - O `LOCAL_IP` é a placa deste PC nos testes das salas; o `HOST_IP` e o `HOST_PORT` são de onde vem o anúncio do outro PC. A porta não conta para nada, mas o socket entrega sempre um endereço com porta.
 - O `WATCHED_TICKS` é quanto tempo o teste da IA observa. A IA vê cada estado com um tick de atraso, e dez ticks chegam e sobram para ela reagir, se fosse reagir.
 
@@ -46,7 +50,13 @@ class AppTest(unittest.TestCase):
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
             KeyboardController(), make_match, HockeyRenderer(), Hud(), self.down.__contains__
         )
-        self.flow: Flow[Screen] = build_flow(self.playing, self._announcer, self._finder)
+        self.net: FakeRoomNetwork = FakeRoomNetwork()
+        self.session: RoomSession = RoomSession(
+            MinigameId.HOCKEY, MatchNumbers(FIRST_NUMBER), self.net.open_port, self.net.connect
+        )
+        self.flow: Flow[Screen] = build_flow(
+            self.playing, self._announcer, self._finder, self.net.listen, self.session
+        )
 
     def _announcer(self) -> RoomAnnouncer:
         """The host's network, on a socket that never touches the real one."""
@@ -84,6 +94,7 @@ class AppTest(unittest.TestCase):
 
 - O `_assemble` monta o jogo com as mesmas peças do `run`: o ecrã do jogo e o `build_flow` à volta dele. Há duas diferenças: a pergunta das teclas premidas, que aqui é um conjunto que o teste controla (`self.down`, vazio), e a rede das salas.
 - **A rede das salas:** o `_announcer` e o `_finder` são as funções que os ecrãs das salas chamam ao entrar. Fazem o anúncio e a procura verdadeiros, mas sobre um `FakeSocket` ([`doubles.md`](doubles.md)), e guardam cada socket em `self.sockets`, pela ordem em que abriu. Assim, o teste vê o que saiu, põe anúncios para ler e confirma que o socket fechou.
+- **A sala:** o `RoomSession` é o mesmo do jogo, montado como no `run`, mas sobre um `FakeRoomNetwork` ([`doubles.md`](doubles.md)): as portas UDP, as esperas pelo convidado e as ligações são de mentira, e o duplo guarda cada uma, para o teste ver se fechou.
 - O `_choose_mode` leva do menu principal ao modo e escolhe a opção que está tantas linhas abaixo: 1 é «Criar sala», 2 é «Procurar sala».
 - O `setUp` monta-o com a partida a sério, o hóquei contra a IA (`hockey_against_ai`). O teste do fim monta-o outra vez com uma partida que acaba logo (bloco da revanche).
 - O `_start_match` faz o que o jogador faz: três Enter, Jogar, Hóquei e Contra a IA. Devolve a partida criada.
@@ -280,6 +291,23 @@ class AppTest(unittest.TestCase):
         _tap(self.flow, pygame.K_RETURN)  # Criar sala again
         self.assertEqual(len(self.sockets), 2)
         self.assertEqual([sock.closed for sock in self.sockets], [True, False])
+
+    def test_making_a_room_listens_for_the_guest_until_esc(self) -> None:
+        self._choose_mode(1)  # Criar sala
+        self.assertEqual([listener.closed for listener in self.net.listeners], [False])
+        _tap(self.flow, BACK_KEY)
+        self.assertEqual([listener.closed for listener in self.net.listeners], [True])
+
+    def test_closing_the_window_while_joining_ends_the_connection(self) -> None:
+        self._choose_mode(2)  # Procurar sala
+        self.sockets[0].inbox.append((pack_announcement(MinigameId.HOCKEY), (HOST_IP, HOST_PORT)))
+        update_screen(self.flow, TICK_NS)
+        _tap(self.flow, pygame.K_RETURN)  # the room
+        self.assertIs(self.flow.current, ScreenId.JOINING)
+        handle_event(WINDOW_CLOSED, self.flow)
+        self.assertTrue(self.flow.finished)
+        self.assertTrue(self.net.links[0].closed)
+        self.assertTrue(self.net.ports[0].closed)
 ```
 
 - **«Contra a IA» continua em primeiro.** O smoke test entra numa partida com três Enter, e uma opção nova à frente levava-o a uma sala. O teste fixa a ordem das três opções. O `isinstance` confirma que o ecrã do modo é um menu antes de ler as opções, e o Pyright fica a saber o tipo.
@@ -287,6 +315,8 @@ class AppTest(unittest.TestCase):
 - **Procurar sala:** o teste põe um anúncio do hóquei na caixa do socket, como se viesse do outro PC, e corre um frame. A lista da procura passa a ter a sala, com o IP de onde veio. O anúncio é feito pelo `pack_announcement` do jogo, o mesmo que o anfitrião manda ([`rooms.md`](../party/net/rooms.md)).
 - **Fechar a janela num ecrã de sala** leva ao EXIT e fecha o socket: para o fluxo, fechar a janela é uma saída como as outras, e o `exit` do ecrã corre na mesma.
 - **Cada visita abre um socket novo:** entrar, sair e voltar a entrar dá dois sockets, o primeiro fechado e o segundo aberto. Assim, as placas de rede leem-se outra vez, e quem ligou o Wi-Fi entretanto passa a anunciar por ele.
+- **Criar sala também espera pelo convidado:** ao entrar, abre-se uma espera TCP (`listeners`, aberta); o Esc fecha-a. Sem isto, a porta do lobby ficava ocupada e a sala seguinte não a conseguia abrir.
+- **Fechar a janela enquanto se liga** acaba a ligação: o convidado escolheu a sala e está no `JOINING`; fechar a janela leva ao EXIT, o `exit` do ecrã de espera vê que os dois ainda não se conhecem e sai da sala. A ligação TCP e a porta UDP ficam fechadas. No lobby, o mesmo caminho passa pelo `finally` do `run`, que não tem teste ([`app.md`](../party/app.md)).
 - Estes testes passam pela `app.py` inteira: o menu, a tabela, o `enter` e o `exit` dos ecrãs, e a rede das salas. O formato do anúncio e a lista testam-se à parte, no [`test_rooms.md`](test_rooms.md); o que os ecrãs mostram, no [`test_screens.md`](test_screens.md).
 
 ### Nenhuma opção é um beco sem saída
@@ -306,6 +336,106 @@ class AppTest(unittest.TestCase):
 - Para cada uma, pergunta à tabela para onde leva o símbolo dela a partir daquele ecrã. Se a resposta for o próprio ecrã, é um laço: a opção não leva a lado nenhum, e o teste diz qual (o terceiro argumento do `assertIsNot` é a mensagem de erro).
 - O `isinstance` deixa de fora os ecrãs que não são menus: o jogo e a saída.
 - As opções «Criar sala» e «Procurar sala» da #18 passaram por aqui: sem as regras delas na tabela, este teste falhava. O mesmo vale para as opções que vierem.
+
+### Dois PCs, do anúncio ao lobby: `RoomOnTwoPcsTest`
+
+**Problema:** cada ecrã testa-se sozinho no [`test_screens.md`](test_screens.md), mas o caminho completo só se vê com dois jogos a falar um com o outro: o anfitrião cria a sala, o convidado ouve-a, escolhe-a, liga-se, e os dois chegam ao lobby.
+
+```python
+class _Pc:
+    """One PC's game, put together as `run` does it, with a network of its own."""
+
+    def __init__(self, first_number: int) -> None:
+        self.sockets: list[FakeSocket] = []  # the announcer's and the finder's, in the order they opened
+        self.net: FakeRoomNetwork = FakeRoomNetwork()
+        self.session: RoomSession = RoomSession(
+            MinigameId.HOCKEY, MatchNumbers(first_number), self.net.open_port, self.net.connect
+        )
+        playing: PlayingScreen[HockeyState] = PlayingScreen(
+            KeyboardController(), hockey_against_ai, HockeyRenderer(), Hud()
+        )
+        self.flow: Flow[Screen] = build_flow(playing, self._announcer, self._finder, self.net.listen, self.session)
+```
+
+- O `_Pc` é um jogo inteiro, montado como no `run`, com a sua rede de mentira. O teste cria dois: o anfitrião e o convidado. O `_announcer`, o `_finder` e o `choose_mode` são os do `AppTest`, repetidos para cada PC. O `match_number` diz o número da partida que o lobby deste PC começou, ou `None`.
+
+**Problema:** cada teste precisa de dois PCs já ligados pela mesma rede de mentira, um na sala e outro na lista, e de os fazer avançar frame a frame.
+
+```python
+    def setUp(self) -> None:
+        self.host: _Pc = _Pc(FIRST_NUMBER)
+        self.guest: _Pc = _Pc(OTHER_FIRST_NUMBER)
+        self.host.choose_mode(1)  # Criar sala
+        self.guest.choose_mode(2)  # Procurar sala
+        self.guest.sockets[0].inbox.append((pack_announcement(MinigameId.HOCKEY), (HOST_IP, HOST_PORT)))
+        self._frames(1)
+        _tap(self.guest.flow, pygame.K_RETURN)  # the room heard
+        self.host.net.listeners[0].arrived.append(self.guest.net.far_ends[0])
+
+    def _frames(self, count: int) -> None:
+        for _ in range(count):
+            update_screen(self.guest.flow, TICK_NS)
+            update_screen(self.host.flow, TICK_NS)
+```
+
+- O `setUp` leva os dois até ao momento em que o convidado escolheu a sala. O anúncio do anfitrião chega à procura do convidado, como no `AppTest`, e o Enter escolhe-o.
+- **A ligação sem socket:** o `FakeRoomNetwork` do convidado criou as duas pontas da ligação ao chamar o `connect`. A última linha entrega a ponta do anfitrião à espera dele (`arrived`), como se o TCP a tivesse aceitado. Daqui em diante, o que um lado manda chega ao outro ([`doubles.md`](doubles.md)).
+- O `_frames` corre frames nos dois PCs, primeiro o convidado e depois o anfitrião.
+
+**Problema:** o caminho inteiro, do anúncio ao lobby e aos dois «sim», tem de funcionar com os ecrãs e a tabela verdadeiros, e não só com cada peça à parte.
+
+```python
+    def test_picking_the_room_takes_both_pcs_to_the_lobby(self) -> None:
+        self.assertIs(self.guest.flow.current, ScreenId.JOINING)
+        self.assertEqual(self.guest.net.dialled, [HOST_IP])
+        self._frames(3)  # connected, and the Join; accepted, and the Welcome; the guest reads it
+        self.assertIs(self.host.flow.current, ScreenId.LOBBY)
+        self.assertIs(self.guest.flow.current, ScreenId.LOBBY)
+        self.assertTrue(self.host.sockets[0].closed)  # a full room is no longer announced
+        self.assertTrue(self.guest.sockets[0].closed)  # and the guest stopped looking for rooms
+
+    def test_both_yeses_start_the_same_match_on_both_pcs(self) -> None:
+        self._frames(3)
+        _tap(self.guest.flow, pygame.K_RETURN)
+        self._frames(1)
+        self.assertIsNone(self.host.match_number())  # one yes is not enough
+        _tap(self.host.flow, pygame.K_RETURN)
+        self._frames(1)
+        self.assertEqual([self.host.match_number(), self.guest.match_number()], [FIRST_NUMBER, FIRST_NUMBER])
+```
+
+- **Escolher a sala leva os dois ao lobby.** O convidado ligou para o IP de onde veio o anúncio (`dialled`). Três frames chegam: no primeiro, o convidado liga-se e diz quem é, e o anfitrião aceita a ligação; no segundo, o anfitrião lê quem é e responde; no terceiro, o convidado lê a resposta. Os dois estão no `LOBBY`, o anúncio do anfitrião parou (a sala está cheia) e a procura do convidado fechou.
+- **Os dois «sim» começam a mesma partida nos dois PCs.** Um «sim» só não chega: o anfitrião ainda não começou nada. Com os dois, os dois lobbies têm o mesmo número de partida, e é o do anfitrião (`FIRST_NUMBER`), não o do convidado: quem arbitra é o anfitrião (ADR 0029).
+
+**Problema:** cada lado tem de poder desistir, e o outro tem de ficar num ecrã que faça sentido: o anfitrião sabe que o outro saiu, e a sala volta a aceitar convidados.
+
+```python
+    def test_the_guest_leaving_goes_back_to_the_mode_and_the_host_is_told(self) -> None:
+        self._frames(3)
+        _tap(self.guest.flow, BACK_KEY)
+        self.assertIs(self.guest.flow.current, ScreenId.CHOOSE_MODE)
+        self.assertIsNone(self.guest.session.lobby)
+        self._frames(1)
+        self.assertIs(self.host.flow.current, ScreenId.LOBBY)  # it stays, to say why
+        self.assertIs(self.host.session.ended, LobbyEvent.OTHER_LEFT)
+        _tap(self.host.flow, BACK_KEY)
+        self.assertIs(self.host.flow.current, ScreenId.CHOOSE_MODE)
+        self.assertIsNone(self.host.session.lobby)
+        self.assertTrue(self.host.net.ports[0].closed)
+
+    def test_giving_up_the_join_goes_back_to_the_list_and_the_room_takes_another_guest(self) -> None:
+        self._frames(1)  # connected, and accepted
+        _tap(self.guest.flow, BACK_KEY)
+        self.assertIs(self.guest.flow.current, ScreenId.FIND_ROOM)
+        self.assertTrue(self.guest.net.ports[0].closed)
+        self._frames(1)
+        self.assertIs(self.host.flow.current, ScreenId.HOST_ROOM)
+        self.assertEqual([listener.closed for listener in self.host.net.listeners], [True, False])
+```
+
+- **O convidado sai do lobby com o Esc:** volta ao modo e já não está em sala nenhuma. O anfitrião fica no lobby, para mostrar porquê: o outro jogador saiu (`OTHER_LEFT`). Só o Esc dele o leva ao modo, e aí a porta UDP fecha.
+- **O convidado desiste a meio da ligação:** volta à lista, e a porta UDP dele fecha. O anfitrião, que já tinha aceitado a ligação, vê-a cair antes de o convidado dizer quem é, e continua na sala à espera de outro. Por isso há duas esperas TCP: a primeira fechou ao aceitar a ligação, porque cada sala tem um convidado só, e a segunda abriu quando essa ligação caiu ([`screens.md`](../party/screens.md)).
+- Estes quatro testes são o único sítio onde dois fluxos falam um com o outro. O protocolo do lobby testa-se sozinho no [`test_lobby.md`](test_lobby.md), e com sockets verdadeiros no [`test_link.md`](test_link.md).
 
 ### O F3, fora do fluxo
 
@@ -354,8 +484,9 @@ class SwitchDebugTest(unittest.TestCase):
 | Um tick: as transições e depois o trabalho do estado | P5 p.23 | o `_tick`, pelo `update_screen`; o fim da partida |
 | Ciclo de vida: o exit corre em qualquer saída | P5 p.19 | o socket fecha no Esc e ao fechar a janela |
 | Recetor e emissor de multicast | P8 pp.18–19 | criar sala manda um anúncio; procurar sala ouve-o |
+| Cliente e servidor TCP: o servidor espera, o cliente liga-se | P8 pp.14–17 | `RoomOnTwoPcsTest`: o anfitrião espera, o convidado liga para o IP do anúncio |
 
-Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos de teste (`won_at_once` e `FakeSocket`).
+Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos de teste (`won_at_once`, `FakeSocket` e `FakeRoomNetwork`); dois jogos inteiros ligados sem socket.
 
 ## Perguntas que o docente pode fazer
 
@@ -368,3 +499,5 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos
 7. **Como sabem que o F3 nunca chega ao fluxo?** O `switch_debug` devolve `True` para o F3, a descer e a subir, e o `run` só chama o `handle_event` quando ele devolve `False`. Os testes do `SwitchDebugTest` provam os dois lados: o F3 fica, e os outros eventos seguem.
 8. **Como testam as salas sem rede?** O `build_flow` recebe as funções que abrem a rede, e os testes dão-lhe umas que usam o `FakeSocket`. O anúncio e a procura são os do jogo; só o socket é de mentira. Num PC, também correram com sockets verdadeiros: a procura encontrou o anfitrião no primeiro frame.
 9. **Porque é que «Contra a IA» tem de ser a primeira opção?** Porque o smoke test entra numa partida com três Enter. Um teste fixa a ordem, e uma opção nova à frente fazia-o falhar antes de estragar o smoke test.
+10. **Como testam dois PCs sem dois PCs?** Montam dois jogos inteiros no mesmo teste, cada um com a sua rede de mentira, e entregam a ponta da ligação de um à espera do outro. Os frames correm nos dois, e os fluxos chegam os dois ao lobby. Com sockets verdadeiros, o lobby testa-se no `test_link`; entre dois PCs a sério, falta o ensaio da #23.
+11. **Quem escolhe o número da partida?** O anfitrião, que arbitra. Um teste dá números diferentes aos dois PCs e confirma que a partida fica com o do anfitrião nos dois.
