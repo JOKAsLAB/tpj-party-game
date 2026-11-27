@@ -49,7 +49,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `screens` → `app` → `__main__`; depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick` e `tools/measure_own_goals`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `screens` → `app` → `__main__`; depois a rede (`remote_commands`, `lobby`, `link`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick` e `tools/measure_own_goals`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -97,6 +97,9 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/powerups.py` | tipos de power-up e calendário, lidos de `powerups.json` | Type Object, Bytecode (P4) |
 | `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes com as bocas das balizas, obstáculos, choques do disco, golos, pausa e serviço, disco parado, power-ups, fotografia do tick | Subclass Sandbox, Update Method, Bytecode (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
+| `party/net/link.py` | a ligação TCP do lobby: uma thread por ligação, que mete o que chega numa fila lida uma vez por frame; o socket do anfitrião que espera pelo convidado | sockets e TCP (P8); Event Queue (P4); trabalhadores (P7) |
+| `party/net/lobby.py` | as regras do lobby, sem rede: as cinco mensagens, o corte do fluxo em mensagens, o anfitrião árbitro dos dois sins e o número de cada partida | TCP, framing, validação, protocolo binário (P8) |
+| `party/net/remote_commands.py` | os comandos do convidado por UDP, repetidos em cada datagrama, e o filtro do anfitrião pelo tick e pelo número da partida | Command, Event Queue (P4); UDP, protocolo binário (P8) |
 | `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição e atrito | Newton, convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, pares e impulsos | Game Loop (P4); Newton, deteção contínua (P6) |
 | `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
@@ -125,7 +128,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse
 - [ ] Component: entidades feitas de componentes, no jogador da Pinta (ADR 0021)
 - [ ] Observer: golo e fim de ronda
-- [ ] Event Queue: mensagens da rede num `queue.Queue` (em parte: a fila do teclado e a caixa de entrada dos comandos da rede estão explicadas; falta a thread de rede)
+- [X] Event Queue: a fila do teclado; a thread da ligação TCP do lobby mete as mensagens numa `SimpleQueue`, e o loop tira-as uma vez por frame; a caixa de entrada dos comandos da rede
 - [ ] Service Locator: áudio e rede, com `NullAudio` nos testes
 - [ ] Singleton: não se usa, e o ficheiro explica porquê
 - [X] Type Object: obstáculos e power-ups do hóquei em JSON
@@ -155,12 +158,12 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [ ] Event loop: o game loop consome os eventos PyGame
 - [ ] Eventos próprios com `pygame.event.custom_type()`: golo e fim de ronda
-- [ ] Eventos da rede: a thread de rede alimenta o loop por uma fila
+- [ ] Eventos da rede: a thread de rede alimenta o loop por uma fila (em parte: a thread do lobby está explicada no `p04_padroes.md`, na Event Queue, e em `codigo/party/net/link.md`; falta o `p07_eventos.md`)
 
 ## P8 Rede: `p08_rede.md`
 
 - [ ] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs
-- [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca
+- [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca (em parte: a camada TCP do lobby, sem ecrãs, com o framing, a thread, o prazo e o anfitrião árbitro, está explicada; faltam os ecrãs e a petanca)
 - [ ] UDP: estado dos três minijogos
 - [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o socket entra com a #19
 - [X] Protocolo binário com `struct`: comandos e estado do hóquei, com os tamanhos medidos
