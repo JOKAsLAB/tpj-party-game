@@ -1,8 +1,8 @@
 # `tests/test_session.py`
 
-**Em resumo:** estes testes põem duas salas a falar uma com a outra, como se fossem dois PCs, sem um único socket. Provam que a sala abre e fecha a ligação e a porta juntas, que os dois lados se encontram e começam a mesma partida, que o fim de uma sala fica guardado até se sair dela, e que nada fica aberto quando um passo falha.
+**Em resumo:** estes testes põem duas salas a falar uma com a outra, como se fossem dois PCs, sem um único socket. Provam que a sala abre e fecha a ligação e a porta juntas, que os dois lados se encontram e apontam a porta UDP um ao outro, que começam a mesma partida, que o fim de uma sala fica guardado até se sair dela, e que nada fica aberto quando um passo falha.
 
-São 15 testes. Correm com `python -m unittest tests.test_session`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). O código testado está explicado em [`session.md`](../party/net/session.md).
+São 19 testes. Correm com `python -m unittest tests.test_session`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). O código testado está explicado em [`session.md`](../party/net/session.md).
 
 ## O código, bloco a bloco
 
@@ -29,7 +29,7 @@ def _refuses(ip: str) -> FakeLink:
     raise OSError("no socket to connect with")
 ```
 
-- Os dois IPs são só texto: nenhum teste liga a lado nenhum. Servem para conferir que a sala ligou ao IP que lhe deram.
+- Os dois IPs são só texto: nenhum teste liga a lado nenhum. Servem para conferir que a sala ligou ao IP que lhe deram e que cada porta UDP ficou apontada ao IP do outro PC.
 - Os primeiros números de partida são diferentes de propósito, 41 e 200. No jogo, cada PC sorteia o seu. Os testes conferem que a partida fica com o do anfitrião.
 - `FRAME_NS` é a duração de um frame, igual a um tick do jogo, em nanossegundos ([bases: Tempo em nanossegundos](../../bases.md#tempo-em-nanossegundos)).
 - `_lobby` devolve o lobby de uma sala e falha com uma mensagem clara se não houver. Também serve o verificador de tipos: `session.lobby` pode ser `None`, e depois desta função já não é.
@@ -106,6 +106,12 @@ class RoomSessionTest(unittest.TestCase):
         self.assertIsInstance(self.first.lobby, HostLobby)
         self.assertEqual(_lobby(self.first).udp_port, self.first_net.ports[0].port)
 
+    def test_the_hosts_port_binds_to_the_ip_the_guest_dialled_and_the_guests_to_every_card(self) -> None:
+        self.second.join(HOST_IP)
+        self.first.host(self.second_net.far_ends[0])
+        self.assertEqual(self.first_net.ports[0].ip, HOST_IP)  # its states leave from where the guest expects them
+        self.assertEqual(self.second_net.ports[0].ip, ANY_ADDRESS)
+
     def test_the_guest_side_dials_the_rooms_ip(self) -> None:
         self.second.join(HOST_IP)
         self.assertEqual(self.second_net.dialled, [HOST_IP])
@@ -115,8 +121,45 @@ class RoomSessionTest(unittest.TestCase):
 
 - **Fora de uma sala**, o `update` e o `ready` não devolvem nada, e o `leave` não faz nada: nenhuma porta se abriu. É o que deixa todas as saídas chamar o `leave` sem perguntar.
 - **O anfitrião** fica com um `HostLobby`, o lado que arbitra. O lobby leva a porta UDP que a rede deste PC abriu.
+- **A placa de cada porta.** A ponta da ligação que o anfitrião aceita sabe o IP que o convidado marcou, `HOST_IP` (`local_ip`, [`doubles.md`](doubles.md)). A porta do anfitrião abre nesse IP; a do convidado, em todas as placas (`ANY_ADDRESS`, importado do `link.py`). A porta de mentira guarda em `ip` onde abriu. Um mutante confirma: com o anfitrião a abrir em todas as placas, o teste falha. A razão das duas escolhas está em [`session.md`](../party/net/session.md), no `host` e no `join`.
 - **O convidado** liga ao IP da sala (`dialled`), fica com um `GuestLobby` e com a sua própria porta.
 - `assertIsInstance` confere a classe do objeto.
+
+### A porta apontada e o papel
+
+**Problema:** a partida em rede precisa da porta UDP já apontada ao outro PC, e só depois de os dois se conhecerem, porque antes disso falta a porta UDP do outro. O ecrã também tem de saber se este PC é o anfitrião, para criar a partida certa.
+
+```python
+    def test_once_the_two_know_each_other_each_port_is_aimed_at_the_other_pc(self) -> None:
+        self.second_net.ip = GUEST_IP
+        self._meet(self.first, self.second, self.second_net)
+        host_port, guest_port = self.first_net.ports[0], self.second_net.ports[0]
+        self.assertEqual(host_port.peer, (GUEST_IP, guest_port.port))
+        self.assertEqual(guest_port.peer, (HOST_IP, host_port.port))
+        self.assertIs(self.first.port, host_port)
+        self.assertIs(self.second.port, guest_port)
+
+    def test_before_the_two_know_each_other_the_port_is_not_aimed(self) -> None:
+        self.second.join(HOST_IP)
+        self.first.host(self.second_net.far_ends[0])
+        self.assertIsNone(self.first_net.ports[0].peer)
+        self.assertIsNone(self.second_net.ports[0].peer)
+
+    def test_only_the_host_side_hosts(self) -> None:
+        self.assertFalse(self.first.hosting)
+        self._meet(self.first, self.second, self.second_net)
+        self.assertTrue(self.first.hosting)
+        self.assertFalse(self.second.hosting)
+        self.first.leave()
+        self.assertFalse(self.first.hosting)
+        self.assertIsNone(self.first.port)
+```
+
+- **O primeiro** dá ao segundo PC o IP `GUEST_IP`. A rede de mentira põe esse IP na ponta da ligação que o anfitrião recebe, como o `accept` verdadeiro faz ([`doubles.md`](doubles.md)). Depois de se conhecerem, a porta do anfitrião aponta ao IP do convidado e à porta UDP dele, que veio no `Join`; a do convidado aponta ao IP da sala e à porta UDP do anfitrião, que veio no `Welcome`. O `peer` é o endereço a que a porta de mentira foi apontada.
+- O IP do convidado mudou de propósito: com os dois PCs no IP por defeito da rede de mentira, o teste não via se a porta do anfitrião usou o IP certo.
+- `assertIs` confere que a sala dá a própria porta que abriu, e não uma cópia. É essa que a partida vai ler.
+- **O segundo** para antes da conversa de entrada. Nenhuma porta está apontada: o anfitrião ainda não sabe a porta UDP do convidado, nem o convidado a do anfitrião.
+- **O terceiro** confere o papel. Só o PC que recebeu o convidado é anfitrião. Depois de sair, deixa de o ser, e a sala já não tem porta.
 
 ### Encontrar-se e começar a partida
 
@@ -261,8 +304,9 @@ class RoomSessionTest(unittest.TestCase):
 | Singleton: um só objeto, com acesso global | P4 pp.18–19 | não se usa: duas `RoomSession` fazem de dois PCs no mesmo teste |
 | TCP para o que tem de chegar, UDP para o resto | P8 p.20 | cada sala tem uma ligação e uma porta, e os testes veem as duas abrir e fechar |
 | Conferir cada mensagem com o estado da conversa | P8 Expanded p.42 | o `Start` só chega com os dois «sim»; o número da partida não se repete |
+| UDP sem ligação: o endereço do outro diz-se a cada envio | P8 p.11 | a porta só fica apontada quando os dois já se conhecem |
 
-Fora dos slides: os duplos de teste (`FakeRoomNetwork`, `FakeLink`), o `assertRaises`, o `assertIsInstance` e o tempo dado à mão ao `update`.
+Fora dos slides: os duplos de teste (`FakeRoomNetwork`, `FakeLink`, `FakePort`), o `assertRaises`, o `assertIsInstance`, o `assertIs` e o tempo dado à mão ao `update`.
 
 ## O que dizer na defesa
 
@@ -276,3 +320,4 @@ Fora dos slides: os duplos de teste (`FakeRoomNetwork`, `FakeLink`), o `assertRa
 3. **O que prova o teste dos papéis trocados?** Que o número da partida nunca se repete, mesmo quando o convidado de uma sala é o anfitrião da seguinte. O contador vive na sala, que dura o jogo todo, e o convidado acompanha o número que recebe.
 4. **Porque é que distinguir «saiu» de «a ligação caiu» merece um teste?** Porque o jogador vê frases diferentes, e a diferença está só em ter chegado ou não um `Leave` antes do fim da ligação.
 5. **Estes testes apanham erros de rede a sério?** Não. Provam a lógica da sala. Os sockets verdadeiros testam-se no [`test_link.md`](test_link.md) e no [`test_datagrams.md`](test_datagrams.md), e os dois PCs no ensaio da #23.
+6. **Porque se aponta a porta só depois do `Join` e do `Welcome`, e não logo no `host` ou no `join`?** Porque falta a porta UDP do outro, que só vem nessas mensagens. O IP já se sabe antes: o convidado tem o da sala, e o anfitrião tem o do convidado, que vem da ligação TCP. O teste `test_before_the_two_know_each_other_the_port_is_not_aimed` prova que antes não há meio endereço.

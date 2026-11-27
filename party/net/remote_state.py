@@ -12,7 +12,7 @@ from party.net.match import MATCH_HEADER, match_header
 PLAYOUT_DELAY_TICKS: int = 3  # drawn 3 ticks (50 ms) behind the newest state: 2 lost in a row cost nothing (ADR 0027)
 CHECK_SAMPLES: int = 30  # ticks with a state between two checks of the delay: half a second
 JUMP_LAG_TICKS: int = PLAYOUT_DELAY_TICKS + MAX_FRAME_NS // TICK_NS  # more than the longest frame's ticks explain
-MAX_READ_PER_TICK: int = 2 * JUMP_LAG_TICKS  # more come only after a long pause, and the start over keeps the newest
+MAX_READ_PER_TICK: int = 2 * JUMP_LAG_TICKS  # more come only after a stop, and the start over keeps the newest
 
 
 class StateSender:
@@ -39,9 +39,9 @@ class RemoteStates[S: State[Any]]:
     nearer, it waits. When one of the two PCs stood still, it starts over from the newest state,
     and the drawn moment stands still until a newer one comes. UDP loses, repeats and reorders
     datagrams (P8 p.11); each state carries its tick, so the buffer keeps them in tick order, each
-    once. The network thread only queues each datagram; `advance` takes them in the game loop's
-    thread (Event Queue, P4 pp.34-35), so nothing needs a lock. A new match needs a new object and
-    a new match number."""
+    once. The match reads the room's port once per frame and only queues each datagram; `advance`
+    takes them in the tick (Event Queue, P4 pp.34-35). It all runs in the game loop's thread (ADR
+    0031), so nothing needs a lock. A new match needs a new object and a new match number."""
 
     __slots__ = (
         "_state_type", "_header", "_inbox", "_buffer", "_passed", "_started", "_playout", "_handed",
@@ -75,14 +75,14 @@ class RemoteStates[S: State[Any]]:
         self.skips: int = 0  # times it skipped: the states came earlier, or one of the PCs stood still
 
     def receive(self, datagram: bytes) -> None:
-        """Queue one datagram; safe to call from the network thread."""
+        """Queue one datagram, read from the room's port; the next advance takes it."""
         self._inbox.put(datagram)
 
     def advance(self) -> Sequence[S]:
         """Once per tick: move the drawn moment on, take the datagrams queued before this call, and
         mend the delay when the states say so. Returns the states the drawn moment passed, oldest
         first, each once, for their events. When it starts over, it passes none of those it skips,
-        as they are too old to play. After a long pause, it reads only the newest
+        as they are too old to play. After this PC stood still, it reads only the newest
         MAX_READ_PER_TICK datagrams. The list is reused on the next advance: copy it to keep it."""
         passed = self._passed
         passed.clear()
@@ -90,7 +90,7 @@ class RemoteStates[S: State[Any]]:
             self._playout += self._rate
         overdue = self._playout - self._seen - 1  # ticks since the state after the newest that came was due
         queued = self._inbox.qsize()  # only this thread takes, so they are all still there
-        for _ in range(queued - MAX_READ_PER_TICK):  # after a long pause: the start over would skip them anyway
+        for _ in range(queued - MAX_READ_PER_TICK):  # after a stop: the start over would skip them anyway
             self._inbox.get_nowait()
         nearest: int | None = None  # the least ticks ahead among the states that came this tick
         for _ in range(min(queued, MAX_READ_PER_TICK)):

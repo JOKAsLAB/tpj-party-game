@@ -74,14 +74,15 @@ class CommandSender:
 
 class NetworkController:
     """Host side: the other PC's player as one more controller (Command, P4 pp.3-7), so the
-    minigame gets its commands the same way as the keyboard's and the AI's. The network thread
-    only queues each datagram and returns; `poll` takes them later, in the game loop's thread and
-    in arrival order (Event Queue, P4 pp.34-35), so the filter needs no lock. UDP does not resend
-    what it loses (P8 p.11), and a datagram can also come twice or out of order; every datagram
-    repeats the last second, and each command carries its tick, so the host takes only those newer
-    than the newest it has taken: each once, in the order they were made. A new match needs a new
-    controller and a new match number: its ticks start again, and a late datagram from the match
-    before, with higher ticks, would hold back every command of the new one."""
+    minigame gets its commands the same way as the keyboard's and the AI's. The match reads the
+    room's port once per frame and only queues each datagram; `poll` takes them later, in the
+    tick, in arrival order (Event Queue, P4 pp.34-35). It all runs in the game loop's thread
+    (ADR 0031), so the filter needs no lock. UDP does not resend what it loses (P8 p.11), and a
+    datagram can also come twice or out of order; every datagram repeats the last second, and
+    each command carries its tick, so the host takes only those newer than the newest it has
+    taken: each once, in the order they were made. A new match needs a new controller and a new
+    match number: its ticks start again, and a late datagram from the match before, with higher
+    ticks, would hold back every command of the new one."""
 
     __slots__ = ("_header", "_inbox", "_commands", "_unpacked", "_newest_tick", "other_match", "dropped")
 
@@ -95,7 +96,7 @@ class NetworkController:
         self.dropped: int = 0  # datagrams thrown away whole because something in them was invalid
 
     def receive(self, datagram: bytes) -> None:
-        """Queue one datagram; safe to call from the network thread."""
+        """Queue one datagram, read from the room's port; the next poll takes it."""
         self._inbox.put(datagram)
 
     def poll(self, tick: int, state: State[Any]) -> list[Command]:

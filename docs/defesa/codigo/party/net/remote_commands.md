@@ -152,14 +152,15 @@ class CommandSender:
 ```python
 class NetworkController:
     """Host side: the other PC's player as one more controller (Command, P4 pp.3-7), so the
-    minigame gets its commands the same way as the keyboard's and the AI's. The network thread
-    only queues each datagram and returns; `poll` takes them later, in the game loop's thread and
-    in arrival order (Event Queue, P4 pp.34-35), so the filter needs no lock. UDP does not resend
-    what it loses (P8 p.11), and a datagram can also come twice or out of order; every datagram
-    repeats the last second, and each command carries its tick, so the host takes only those newer
-    than the newest it has taken: each once, in the order they were made. A new match needs a new
-    controller and a new match number: its ticks start again, and a late datagram from the match
-    before, with higher ticks, would hold back every command of the new one."""
+    minigame gets its commands the same way as the keyboard's and the AI's. The match reads the
+    room's port once per frame and only queues each datagram; `poll` takes them later, in the
+    tick, in arrival order (Event Queue, P4 pp.34-35). It all runs in the game loop's thread
+    (ADR 0031), so the filter needs no lock. UDP does not resend what it loses (P8 p.11), and a
+    datagram can also come twice or out of order; every datagram repeats the last second, and
+    each command carries its tick, so the host takes only those newer than the newest it has
+    taken: each once, in the order they were made. A new match needs a new controller and a new
+    match number: its ticks start again, and a late datagram from the match before, with higher
+    ticks, would hold back every command of the new one."""
 
     __slots__ = ("_header", "_inbox", "_commands", "_unpacked", "_newest_tick", "other_match", "dropped")
 
@@ -174,19 +175,20 @@ class NetworkController:
 ```
 
 - É o terceiro controlador, ao lado do teclado e da IA do hóquei. Cumpre o contrato `Controller` ([explicação](../core/controller.md)), por isso o loop pede-lhe os comandos como pede aos outros. É o padrão **Command** (P4 pp.3–7): o minijogo executa pedidos sem saber de onde vêm.
-- `_inbox` é a caixa de entrada. Os datagramas vão chegar por uma **thread** de rede, que corre ao mesmo tempo que o jogo: é como um segundo trabalhador dentro do mesmo programa. A `SimpleQueue` é uma fila feita para isso: um trabalhador mete, o outro tira, e nunca se atropelam (em inglês, *thread-safe*). A classe e as threads não vêm dos slides.
-- A ideia vem: é o padrão **Event Queue** (P4 pp.34–35). Quem envia mete o pedido numa fila e volta logo ao que estava a fazer; quem trata dos pedidos tira-os mais tarde, pela ordem em que chegaram. O teclado já usa o mesmo padrão para as teclas ([explicação](../core/keyboard.md)), e o `docs/design.md` (secção Motor) previa que "a thread de rede mete mensagens num `queue.Queue`".
+- `_inbox` é a caixa de entrada. Os datagramas chegam da porta UDP da sala, que a partida lê uma vez por frame, antes dos ticks ([explicação](remote_match.md)). A `SimpleQueue` é uma fila: o primeiro a entrar é o primeiro a sair.
+- A `SimpleQueue` foi escolhida para uma **thread** de rede, que corresse ao mesmo tempo que o jogo, como um segundo trabalhador dentro do mesmo programa. Com ela, um trabalhador mete, o outro tira, e nunca se atropelam (em inglês, *thread-safe*). Desde o ADR 0031 essa thread não existe: a porta lê-se na thread do loop. A fila ficou, porque continua certa e trocá-la por outra não traz ganho medido. A classe e as threads não vêm dos slides.
+- A ideia vem: é o padrão **Event Queue** (P4 pp.34–35). Quem envia mete o pedido numa fila e volta logo ao que estava a fazer; quem trata dos pedidos tira-os mais tarde, pela ordem em que chegaram. O teclado já usa o mesmo padrão para as teclas ([explicação](../core/keyboard.md)).
 - `_header` é o número desta partida, em bytes. Todos os datagramas desta partida começam por ele.
 - `_newest_tick` é a **marca de água**: o tick mais recente que o anfitrião já aceitou. Tudo o que tiver esse tick ou um mais antigo já entrou, ou já não vale.
 - Há dois contadores, públicos, para o modo de debug e para os testes. O `other_match` conta os datagramas de outra partida, que são normais durante um momento em cada revanche. O `dropped` conta os que trazem lixo, que nunca deviam aparecer. Com um só contador, o modo de debug não distinguia uma revanche de um erro.
 
 ### `receive` e `poll`: quem mete e quem tira
 
-**Problema:** a thread de rede tem de entregar os datagramas sem mexer no estado do controlador, que o loop está a usar.
+**Problema:** quem lê a porta tem de entregar os datagramas sem mexer no filtro, que só deve correr no tick, pela ordem de chegada.
 
 ```python
     def receive(self, datagram: bytes) -> None:
-        """Queue one datagram; safe to call from the network thread."""
+        """Queue one datagram, read from the room's port; the next poll takes it."""
         self._inbox.put(datagram)
 
     def poll(self, tick: int, state: State[Any]) -> list[Command]:
@@ -200,9 +202,9 @@ class NetworkController:
         return self._commands
 ```
 
-- `receive` é a única coisa que a thread de rede faz: mete o datagrama na fila e volta a escutar. Não lê nem filtra nada.
+- `receive` mete o datagrama na fila e volta. Não lê nem filtra nada. Quem o chama é o `HostMatch`, por cada datagrama que leu da porta, uma vez por frame e antes dos ticks ([explicação](remote_match.md)).
 - `poll` corre no loop, uma vez por tick ([explicação](../core/loop.md)). Tira da fila os datagramas que lá estavam quando começou, pela ordem de chegada, e passa cada um pelo `_take`. Como só o loop mexe no filtro, não é preciso um cadeado (*lock*) à volta dele.
-- Porque só os que lá estavam? `qsize()` diz quantos há no início. Os que chegarem entretanto ficam para o tick seguinte. Assim, mesmo que chegassem datagramas sem parar, o `poll` acabava sempre, e o jogo não ficava preso.
+- Porque só os que lá estavam? `qsize()` diz quantos há no início. Com uma thread de rede, os que chegassem entretanto ficavam para o tick seguinte, e o `poll` acabava sempre. Hoje nada chega a meio de um `poll`, porque quem mete e quem tira correm na mesma thread. O limite contra uma enxurrada passou para a porta, que lê no máximo 30 datagramas por frame ([explicação](datagrams.md)).
 - `get_nowait` tira da fila sem ficar à espera. Aqui nunca falha, porque só esta thread tira: os datagramas contados no início continuam lá.
 - O `tick` e o `state` não se usam, porque o anfitrião aplica os comandos no tick em que chegam. Estão lá porque o contrato os pede; o teclado também não lê o estado.
 - Devolve sempre a mesma lista, esvaziada no início, como os outros controladores.
@@ -258,9 +260,9 @@ class NetworkController:
 
 - **Um corte de rede de mais de um segundo** perde os comandos de um só toque feitos durante o corte. O `Move` e o `Aim` voltam no primeiro datagrama que chegar. Uma carga começada antes do corte pode ficar ligada no anfitrião até ao `Charge`, `Release` ou `Neutral` seguinte.
 - **Depois de um pico de rede**, chegam vários datagramas juntos, e os comandos deles aplicam-se no mesmo tick. No hóquei não se nota. Na Pinta, uma carga feita durante o pico pode sair mais curta no anfitrião, e dois disparos no mesmo pico viram um só, porque a intenção só guarda um sim ou não para o disparo em cada tick (teste `test_two_shots_in_one_poll_reach_the_minigame_as_one`). O ensaio da #23 vai dizer se se nota.
-- **A marca de água só sobe.** Um datagrama desta partida com um tick alto calaria o convidado até os ticks dele lá chegarem. O caso provável era a revanche, e esse resolve-o o número da partida. Dentro da mesma partida, o `CommandSender` só manda o tick atual do convidado, e a thread de rede vai aceitar só datagramas do endereço dele (#19).
-- **Em pausa ou no menu**, ninguém chama o `poll`, e os datagramas juntam-se na fila, 60 por segundo. Ao voltar, entravam todos no mesmo tick. Quem fizer a pausa, na #11, tem de esvaziar a fila ou criar um controlador novo.
-- **Ainda falta a rede a sério:** o socket UDP já abre com a sala ([`datagrams.md`](datagrams.md)); a thread que chama o `receive` e quem chama o `datagram` em cada tick entram com a partida em rede, no passo 3 da #19. O lobby já combina o número de cada partida, por TCP, e muda-o de uma partida para a seguinte, também numa sala nova ([explicação](lobby.md)). A thread só vai aceitar datagramas do endereço do convidado: o número diz de que partida é o datagrama, não quem o mandou.
+- **A marca de água só sobe.** Um datagrama desta partida com um tick alto calaria o convidado até os ticks dele lá chegarem. O caso provável era a revanche, e esse resolve-o o número da partida. Dentro da mesma partida, o `CommandSender` só manda o tick atual do convidado, e a porta da sala só aceita datagramas do endereço dele ([explicação](datagrams.md)).
+- **Em rede não há pausa** (ADR 0031): a partida lê a porta em todos os frames, e o loop chama o `poll` em todos os ticks, por isso a fila nunca junta mais do que o que chega entre dois ticks. Num frame mais curto do que um tick não corre `poll`, e o que a porta leu espera pelo tick do frame seguinte. Fora da partida, ninguém lê a porta, e os datagramas esperam no buffer do sistema operativo, não nesta fila. Uma partida nova cria um controlador novo, com outro número, e esses datagramas velhos ficam de fora no `other_match`.
+- **O filtro confia no endereço de origem.** A porta só aceita o IP e a porta do outro PC, mas não autentica os datagramas: um PC na mesma rede que forje esse endereço passa (ADR 0031). O número da partida diz de que partida é o datagrama, não quem o mandou.
 
 Os tamanhos dos datagramas e o tempo que cada lado gasta por tick estão no [`p08_rede.md`](../../../p08_rede.md), na secção "Comandos por UDP, repetidos".
 
@@ -281,7 +283,7 @@ Fora dos slides: `deque`, a classe `SimpleQueue` (o padrão que ela serve é o E
 - **UDP com repetição:** "Os comandos do convidado vão por UDP, como a P8 p.20 manda para o tempo real. Cada datagrama repete os comandos do último segundo, por isso um pacote perdido custa um tick, 16,7 ms, e nunca uma espera por reenvio, como no TCP."
 - **Marca de água:** "Cada comando leva o seu tick. O anfitrião guarda o tick mais recente que já aceitou e só deixa entrar comandos mais novos. Assim, um repetido não entra duas vezes, e um atrasado não entra fora de ordem."
 - **Mesmo contrato:** "No anfitrião, o jogador do outro PC é um controlador, como o teclado e a IA. O minijogo não sabe que ele está noutro PC: é o padrão Command da P4."
-- **Event Queue:** "A thread de rede só mete os datagramas numa fila e volta a escutar. O loop tira-os no seu tick, pela ordem de chegada. É o Event Queue da P4, o mesmo do teclado, e é por isso que o filtro não precisa de lock."
+- **Event Queue:** "A partida lê a porta uma vez por frame e só mete os datagramas numa fila. O controlador tira-os no tick, pela ordem de chegada. É o Event Queue da P4, o mesmo do teclado. Tudo corre na thread do loop, por isso o filtro não precisa de lock."
 - **Número da partida:** "Na revanche, os ticks voltam ao 0. Por isso cada datagrama leva à frente o número da partida, combinado no lobby, e o anfitrião deita fora os de outra partida. Sem isso, um datagrama atrasado da partida anterior podia rematar na partida nova ou calar o convidado."
 
 ## Perguntas que o docente pode fazer
@@ -293,11 +295,11 @@ Fora dos slides: `deque`, a classe `SimpleQueue` (o padrão que ela serve é o E
 5. **A p.20 diz "send only differences". Porque mandam o `Move` em todos os datagramas?** Mandar só as diferenças exige um canal que não perca nada: em UDP, um `Move` perdido nunca mais chegava. O `Move` tem 13 bytes, e repeti-lo sai mais barato do que tornar o canal fiável.
 6. **Porque é que a marca de água fica fixa durante um datagrama?** Porque um tick pode ter vários comandos, como um `Charge` e um `Release` no mesmo tick. Se a marca subisse logo com o primeiro, o segundo ficava de fora.
 7. **O que acontece se chegar lixo pela rede?** O datagrama inteiro vai fora e fica contado no `dropped`. O jogo continua.
-8. **Porque não precisam de lock, se há duas threads?** Porque a thread de rede só mete datagramas numa fila feita para duas threads (`SimpleQueue`), como no Event Queue da P4 pp.34–35. Quem lê e filtra é sempre o loop, numa thread só.
+8. **Porque não precisam de lock?** Porque há uma só thread: a partida lê a porta e o controlador filtra, os dois no loop (ADR 0031). A `SimpleQueue` vem de quando se previa uma thread de rede. Continua a ser uma fila certa, e trocá-la não trazia ganho medido.
 9. **E se a rede cortar mais de um segundo?** Os comandos de um só toque desse intervalo perdem-se, e o `Move` e o `Aim` voltam no primeiro datagrama que chegar. O ensaio da #23 vai medir quantas vezes isto acontece no hotspot.
 10. **Dois disparos seguidos do convidado saem sempre os dois?** Se chegarem em ticks diferentes, sim. Se chegarem no mesmo tick, depois de um pico de rede, contam como um, porque a intenção só guarda um sim ou não para o disparo em cada tick. É um limite conhecido, com teste. O hóquei não dispara; a Pinta sim.
 11. **E se chegar um datagrama atrasado da partida anterior?** Fica de fora e conta no `other_match`, porque traz outro número de partida. Sem o número, os comandos dele corriam na partida nova (um `Release` velho era um remate que ninguém fez), e a marca de água subia para o tick alto dele, calando o convidado até os ticks da partida nova lá chegarem: com o tick 5000, 83 s. Está no teste `test_late_datagrams_from_the_match_before_are_skipped_and_counted`.
 12. **Porque chega um byte para o número da partida?** O número só tem de ser diferente nas partidas cujos datagramas ainda podem chegar. Somando 1 em cada partida, as 255 anteriores têm todas outro número, e no hotspot o p95 do RTT chegou aos 400 ms (ADR 0007). Custa 1 byte por datagrama, ao lado dos 28 dos cabeçalhos UDP e IP.
 13. **Porque não recusar só os comandos com um tick muito à frente do anfitrião?** Precisava de relógios de tick alinhados, e os dois afastam-se: um alt-tab conta no máximo 250 ms, e a pausa não conta ticks. Precisava também de uma tolerância afinada, e deixava passar datagramas velhos com ticks perto dos atuais. O número da partida é exato e não depende dos relógios.
 14. **Quem garante que o número muda de partida para partida?** O `MatchNumbers` do lobby, em `party/net/lobby.py`: começa num número ao calhas e cada partida leva o seguinte, também numa sala nova, porque o mesmo objeto passa de sala em sala ([explicação](lobby.md)). A regra está na docstring do `match_header`, em `party/net/match.py`.
-15. **O número impede que outro PC mande comandos?** Não. Diz de que partida é o datagrama, não quem o mandou. Isso fica para a thread de rede, que só vai aceitar o endereço do convidado (#19).
+15. **O número impede que outro PC mande comandos?** Não. Diz de que partida é o datagrama, não quem o mandou. Isso fica para a porta da sala, que só aceita datagramas do endereço do outro PC, mas sem os autenticar ([explicação](datagrams.md)).
