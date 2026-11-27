@@ -38,13 +38,13 @@ DRIFT_EVERY: int = 1000  # this PC's clock gains or loses a tick every 1000 tick
 def _state(tick: int, events: HockeyEvent = HockeyEvent(0)) -> HockeyState:
     """The only place that builds a state, so a change to HockeyState's fields (#14) is made once.
     The puck's x is the tick, so the drawn x says which moment of the match is on screen."""
-    paddle = PaddleState(0.0, 0.0, 0.0)
+    paddle = PaddleState(0.0, 0.0)
     return HockeyState(
         tick, events, (0, 0), Outcome.PLAYING, PuckState(float(tick), 0.0, 0.0, 0.0), (paddle, paddle)
     )
 ```
 
-- Faz um estado do hóquei para um tick. É o único sítio dos testes que chama o construtor do `HockeyState`, porque esse construtor vai mudar: a #14 tira o ângulo dos tacos.
+- Faz um estado do hóquei para um tick. É o único sítio dos testes que chama o construtor do `HockeyState`, porque esse construtor muda com o formato: mudou na #14, quando o ângulo dos tacos saiu, e assim só esta linha teve de mudar.
 - Os quatro primeiros campos são o cabeçalho de qualquer estado: o tick, os eventos, o marcador e o resultado ([ADR 0021](../../../decisoes/adr_0021_base_dos_minijogos.md)). Aqui o marcador fica a 0–0 e a partida a decorrer (`Outcome.PLAYING`). O power-up fica com o valor por defeito, sem power-up no gelo.
 - O truque está no `x` do disco: é o próprio tick. No tick 20, o disco está em x = 20. Assim, o `x` que o convidado desenha diz que momento do jogo está no ecrã: 17,5 quer dizer "a meio caminho entre o tick 17 e o 18".
 - Com o disco a andar sempre ao mesmo ritmo, a interpolação por cima de um buraco dá o mesmo `x` que daria sem buraco. Os testes podem por isso exigir o valor exato, também quando se perdem estados.

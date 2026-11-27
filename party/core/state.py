@@ -8,6 +8,7 @@ from enum import IntEnum, IntFlag
 from typing import ClassVar, Self
 
 MAX_TICK: int = 2**32 - 1  # the tick travels as an unsigned 32-bit integer
+NO_TICK: int = -1  # "none yet": before the first tick, since every real tick is 0 or more
 SCORE_MAX: int = 255  # each player's score travels as one unsigned byte
 
 # minigame id, tick, event bits, the two scores and the outcome; network byte order

@@ -31,9 +31,10 @@ class PuckState:
 
 @dataclass(frozen=True, slots=True)
 class PaddleState:
+    """Only the centre: a round paddle looks the same at every angle (ADR 0020)."""
+
     x: float
     y: float
-    angle: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +60,7 @@ class HockeyState(State[HockeyEvent]):
         HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_PADDLE | HockeyEvent.PUCK_HIT_WALL | HockeyEvent.POWERUP_TAKEN
         | HockeyEvent.SERVE
     )
-    BODY = struct.Struct("!4f6fB2f")  # puck x y vx vy, two paddles x y angle, power-up kind x y
+    BODY = struct.Struct("!4f4fB2f")  # puck x y vx vy, two paddles x y, power-up kind x y
 
     def _validate(self) -> None:
         if not NO_POWERUP <= self.powerup.kind <= POWERUP_KIND_MAX:
@@ -72,20 +73,20 @@ class HockeyState(State[HockeyEvent]):
         left, right = self.paddles
         return (
             puck.x, puck.y, puck.vx, puck.vy,
-            left.x, left.y, left.angle,
-            right.x, right.y, right.angle,
+            left.x, left.y,
+            right.x, right.y,
             self.powerup.kind, self.powerup.x, self.powerup.y,
         )
 
     @classmethod
     def _from_body(cls, header: Header, values: tuple[float | int, ...]) -> Self:
-        px, py, pvx, pvy, lx, ly, la, rx, ry, ra, kind, ux, uy = values
+        px, py, pvx, pvy, lx, ly, rx, ry, kind, ux, uy = values
         return cls(
             header.tick,
             HockeyEvent(header.events),
             header.score,
             header.outcome,
             PuckState(px, py, pvx, pvy),
-            (PaddleState(lx, ly, la), PaddleState(rx, ry, ra)),
+            (PaddleState(lx, ly), PaddleState(rx, ry)),
             PowerUpState(int(kind), ux, uy),
         )

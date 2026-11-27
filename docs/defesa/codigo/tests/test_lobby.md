@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes provam as regras do lobby sem rede nenhuma. Uma ligação falsa leva as mensagens de um lado ao outro, e o teste decide o que chega, quando e por que ordem, também os casos que uma rede real raramente dá. O tempo também é o teste que o dá: o prazo de 5 s prova-se sem esperar 5 s.
 
-São 49 testes: 9 das mensagens, 6 do leitor que corta o fluxo, 30 do lobby e 4 dos números de partida. Correm com `python -m unittest tests.test_lobby`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
+São 50 testes: 10 das mensagens, 6 do leitor que corta o fluxo, 30 do lobby e 4 dos números de partida. Correm com `python -m unittest tests.test_lobby`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
 
 ## O código, bloco a bloco
 
@@ -21,6 +21,7 @@ LONG_SILENCE_NS: int = 10 * JOIN_TIMEOUT_NS  # a player who takes long to say ye
 EVERY_MESSAGE: tuple[Message, ...] = (Join(UDP_PORT), Welcome(MinigameId.HOCKEY, UDP_PORT), Ready(), Start(7), Leave())
 EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 2, Leave: 1}
 UNKNOWN_TYPE: int = 0  # no message starts with it
+STATE_BYTES_AND_VERSION: tuple[int, int] = (51, 2)  # a new state format raises VERSION: change both here
 ```
 
 - As portas e os números são valores quaisquer, com nome. As duas portas do lobby são diferentes, para um teste ver que cada lado ficou com a porta do outro, e não com a sua.
@@ -30,6 +31,7 @@ UNKNOWN_TYPE: int = 0  # no message starts with it
 - `EVERY_MESSAGE` tem uma mensagem de cada tipo, para os testes que passam por todas.
 - `EXPECTED_SIZES` são os tamanhos escritos à mão, e não tirados do módulo: se o módulo tivesse um formato errado, um teste que usasse o mesmo formato concordava com ele.
 - `UNKNOWN_TYPE` é um byte que não é de nenhuma mensagem.
+- `STATE_BYTES_AND_VERSION` junta o tamanho do estado do hóquei e a versão do protocolo que o fala. Estão juntos de propósito: quem mudar um tem de olhar para o outro.
 
 ### As mensagens: `MessageTest`
 
@@ -55,6 +57,10 @@ class MessageTest(unittest.TestCase):
         for magic, version in ((b"HTTP", VERSION), (MAGIC, VERSION + 1)):
             with self.subTest(magic=magic, version=version), self.assertRaises(ValueError):
                 unpack_from(JOIN.pack(MessageType.JOIN, magic, version, UDP_PORT), 0)
+
+    def test_a_new_state_format_comes_with_a_new_version(self) -> None:
+        """With the same version, an old game would join and drop every state of the new size."""
+        self.assertEqual((HockeyState.packed_size(), VERSION), STATE_BYTES_AND_VERSION)
 
     def test_unknown_type_is_refused(self) -> None:
         with self.assertRaises(ValueError):
@@ -87,6 +93,7 @@ class MessageTest(unittest.TestCase):
 - `test_sizes`: cada mensagem tem o tamanho esperado, de 1 a 8 bytes.
 - `test_a_message_is_read_at_its_offset`: com um `Ready` e um `Start` seguidos, o `Start` lê-se a partir do byte 1. É o que o leitor do fluxo faz.
 - `test_join_of_another_program_or_version_is_refused`: um `Join` com a marca `HTTP`, como mandaria outro programa, ou com outra versão, dá erro.
+- `test_a_new_state_format_comes_with_a_new_version`: o tamanho do estado do hóquei e a versão têm de ser os dois escritos à mão. Se alguém mudar o formato do estado e não subir a `VERSION`, este teste falha e lembra-o. Sem isso, um PC com o jogo antigo entrava na sala, e o convidado deitava fora todos os estados por terem o tamanho errado, com o ecrã parado. Entrou na #14, e verificou-se que falha com a versão 1.
 - `test_unknown_type_is_refused` e `test_unknown_minigame_is_refused`: um tipo ou um minijogo que não existem dão erro. O `Welcome` com o minijogo 0 faz-se com o `struct` à mão, porque o jogo nunca o criaria.
 - `test_ports_out_of_range_are_refused`: as portas 0 e 65536 dão erro, no `Join` e no `Welcome`.
 - `test_port_zero_on_the_wire_is_refused`: a porta 0 também dá erro quando vem da rede, e não só quando o jogo cria a mensagem.

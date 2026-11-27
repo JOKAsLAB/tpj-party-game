@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from party.core.loop import MAX_FRAME_NS, TICK_NS
-from party.core.state import State
+from party.core.state import NO_TICK, State
 from party.net.match import MATCH_HEADER, match_header
 
 PLAYOUT_DELAY_TICKS: int = 3  # drawn 3 ticks (50 ms) behind the newest state: 2 lost in a row cost nothing (ADR 0027)
@@ -57,7 +57,7 @@ class RemoteStates[S: State[Any]]:
         self._passed: list[S] = []  # reused by every advance
         self._started: bool = False  # the first states set the drawn moment
         self._playout: int = 0  # the tick drawn at alpha 0
-        self._handed: int = -1  # advance passed the states up to this tick, or skipped them; -1: none yet
+        self._handed: int = NO_TICK  # advance passed the states up to this tick, or skipped them
         self._rate: int = 1  # ticks the drawn moment moves in this tick: 1, or 0 while it waits or stands still
         self._waits_left: int = 0  # ticks still to wait, to give the delay back
         self._standing: bool = False  # started over, and no newer state since: the drawn moment stands still
@@ -65,7 +65,7 @@ class RemoteStates[S: State[Any]]:
         self._samples: int = 0  # ticks with a state since the last check
         self._least: int = 0  # the least ticks ahead of the drawn moment that a state came, since the last check
         self._most: int = 0  # and the most
-        self._seen: int = -1  # the newest tick of a state that came, kept or late; -1: none yet
+        self._seen: int = NO_TICK  # the newest tick of a state that came, kept or late
         self._resume: S | None = None  # in this tick, the newest late state, if it is newer than all kept
         self.other_match: int = 0  # datagrams from another match, normal for a moment around a rematch
         self.dropped: int = 0  # datagrams thrown away because something in them was invalid

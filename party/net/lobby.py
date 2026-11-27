@@ -15,7 +15,7 @@ from party.core.state import MinigameId
 from party.net.match import MATCH_NUMBERS
 
 MAGIC: bytes = b"TPJL"  # first in the guest's first message: a connection from another program is dropped
-VERSION: int = 1  # a guest of another version is dropped, since the two could not play together
+VERSION: int = 2  # a guest of another version is dropped, since the two could not play together
 MIN_PORT: int = 1  # port 0 means "any" to the system, so it is never where the other PC sends
 MAX_PORT: int = 65535  # a port has 16 bits
 # From the connection to the join. Connecting and one message took 60 to 277 ms on the hotspot

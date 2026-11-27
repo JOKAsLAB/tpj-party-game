@@ -59,13 +59,14 @@ class PuckState:
 
 @dataclass(frozen=True, slots=True)
 class PaddleState:
+    """Only the centre: a round paddle looks the same at every angle (ADR 0020)."""
+
     x: float
     y: float
-    angle: float
 ```
 
 - O disco leva a posição e a velocidade. A velocidade serve à IA, que prevê a trajetória simulando a física para a frente (`design.md`); com a posição só, não sabia para onde o disco vai.
-- O taco leva a posição e o ângulo, em radianos, porque roda para apontar. A velocidade do taco não vai: nada a lê por agora.
+- O taco leva só a posição. É redondo e não roda (ADR 0020), e um círculo é igual em todos os ângulos. Até à #14 levava também o ângulo, sempre 0: o estado ficou 8 bytes mais pequeno, e ninguém pode ler um ângulo que não existe. A velocidade do taco não vai: nada a lê por agora.
 - São imutáveis pela mesma razão que o estado: fazem parte dele.
 
 ### `PowerUpState`: o power-up no gelo
@@ -100,7 +101,7 @@ class HockeyState(State[HockeyEvent]):
         HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_PADDLE | HockeyEvent.PUCK_HIT_WALL | HockeyEvent.POWERUP_TAKEN
         | HockeyEvent.SERVE
     )
-    BODY = struct.Struct("!4f6fB2f")  # puck x y vx vy, two paddles x y angle, power-up kind x y
+    BODY = struct.Struct("!4f4fB2f")  # puck x y vx vy, two paddles x y, power-up kind x y
 ```
 
 - `State[HockeyEvent]` diz que os eventos do hóquei são `HockeyEvent`: o `events` do `HockeyState` tem esse tipo, e o pyright aceita `HockeyEvent.GOAL in state.events` sem conversões.
@@ -109,8 +110,8 @@ class HockeyState(State[HockeyEvent]):
 - O marcador (`score`) estava aqui e passou para a base, com o resultado (`outcome`), porque os três minijogos os têm (ADR 0021).
 - `powerup` tem um valor por omissão, o gelo vazio. Assim, quem cria estados sem power-ups (os testes do game loop e da IA) não o tem de escrever (ADR 0018).
 - `EVENT_BITS` junta todos os eventos. O teste `test_every_event_has_a_known_bit` falha se alguém acrescentar um evento e se esquecer de o pôr aqui.
-- `BODY`: `4f` são os 4 `float` do disco, `6f` os 3 de cada taco, `B` o tipo do power-up e `2f` a sua posição. São 16 + 24 + 1 + 8 = 49 bytes, e com os 10 do cabeçalho o estado tem **59 bytes**, medidos com `HockeyState.packed_size()`. O estado inteiro tinha 49 bytes antes dos power-ups, e 58 antes de o marcador passar para o cabeçalho.
-- Pela rede: 59 bytes de dados, mais 8 do cabeçalho UDP (P8 p.12) e 20 do IP (P8 p.6), dão 87 bytes por pacote, longe dos 1500 do MTU da Ethernet (P8 p.7). A 30 pacotes por segundo são cerca de 2,6 kB/s, contas feitas a partir do tamanho e não medidas na rede.
+- `BODY`: o primeiro `4f` são os 4 `float` do disco, o segundo os 2 de cada taco (x e y), `B` o tipo do power-up e `2f` a sua posição. São 16 + 16 + 1 + 8 = 41 bytes, e com os 10 do cabeçalho o estado tem **51 bytes**, medidos com `HockeyState.packed_size()`. O estado inteiro tinha 49 bytes antes dos power-ups, 58 antes de o marcador passar para o cabeçalho e 59 antes de o ângulo dos tacos sair (#14).
+- Pela rede: 51 bytes de dados, mais 8 do cabeçalho UDP (P8 p.12) e 20 do IP (P8 p.6), dão 79 bytes por pacote, longe dos 1500 do MTU da Ethernet (P8 p.7). O datagrama leva ainda à frente o byte do número da partida ([`remote_state.md`](../../net/remote_state.md)): 80 bytes, e a 60 estados por segundo (ADR 0027) cerca de 4,8 kB/s, contas feitas a partir do tamanho e não medidas na rede.
 - O power-up vai em todos os estados, mesmo quando não há (tipo 0), porque o formato tem tamanho fixo (ADR 0008). São 9 bytes que às vezes não dizem nada; mandar campos opcionais pedia um formato de tamanho variável, que só compensa na Pinta.
 - `float32` (`f`) tem cerca de 7 algarismos significativos. Numa arena de 1000 píxeis, o erro anda pelos 0,0001 píxeis, invisível. O erro também não se acumula: até ao M2, o PC que recebe só desenha. Se entrar a previsão do taco, ele simula só o seu taco e corrige-o a cada estado do anfitrião, que repõe os valores. O `float64` (`d`) dobrava o tamanho sem ganho. Está fora dos slides.
 
@@ -135,8 +136,8 @@ class HockeyState(State[HockeyEvent]):
         left, right = self.paddles
         return (
             puck.x, puck.y, puck.vx, puck.vy,
-            left.x, left.y, left.angle,
-            right.x, right.y, right.angle,
+            left.x, left.y,
+            right.x, right.y,
             self.powerup.kind, self.powerup.x, self.powerup.y,
         )
 ```
@@ -148,19 +149,19 @@ class HockeyState(State[HockeyEvent]):
 ```python
     @classmethod
     def _from_body(cls, header: Header, values: tuple[float | int, ...]) -> Self:
-        px, py, pvx, pvy, lx, ly, la, rx, ry, ra, kind, ux, uy = values
+        px, py, pvx, pvy, lx, ly, rx, ry, kind, ux, uy = values
         return cls(
             header.tick,
             HockeyEvent(header.events),
             header.score,
             header.outcome,
             PuckState(px, py, pvx, pvy),
-            (PaddleState(lx, ly, la), PaddleState(rx, ry, ra)),
+            (PaddleState(lx, ly), PaddleState(rx, ry)),
             PowerUpState(int(kind), ux, uy),
         )
 ```
 
-- O contrário do anterior, pela mesma ordem. Desempacotar em 13 nomes dá erro se vierem mais ou menos valores.
+- O contrário do anterior, pela mesma ordem. Desempacotar em 11 nomes dá erro se vierem mais ou menos valores.
 - O `header` é o cabeçalho que o `unpack` da base já leu: o tick, os eventos, o marcador e o resultado. O hóquei só os passa ao estado, pela ordem dos campos.
 - `HockeyEvent(header.events)` transforma o número que chegou outra vez num `HockeyEvent`. Sem isso, no anfitrião `events` seria um `HockeyEvent` e no outro PC um `int`, e `HockeyEvent.GOAL in state.events` dava `TypeError` só no outro PC. O teste `test_decoded_events_work_like_the_hosts` verifica isto.
 - O `struct` já devolve o tipo do power-up como `int`; o `int()` é para o verificador de tipos, que só sabe que os valores são `float | int`.
@@ -171,7 +172,7 @@ class HockeyState(State[HockeyEvent]):
 |---|---|---|
 | Saídas de Mealy e de Moore | P5 pp.14–15 | `HockeyEvent`: o som sai na transição |
 | Protocolo binário | P8 p.20 | `BODY` |
-| MTU, cabeçalhos IP e UDP | P8 pp.6–7, p.12 | 59 bytes de dados, 87 no fio |
+| MTU, cabeçalhos IP e UDP | P8 pp.6–7, p.12 | 51 bytes de estado, 80 no datagrama IP com o byte da partida |
 | Type Object, o objeto com tipo | P4 pp.30–31 | `PowerUpState.kind` |
 | Double Buffer | P4 p.23 | estado imutável (ver `party/core/state.md`) |
 
@@ -179,7 +180,7 @@ Fora dos slides: `IntFlag`, a precisão do `float32`, as contas de banda.
 
 ## Perguntas que o docente pode fazer
 
-1. **Quantos bytes tem um estado do hóquei, e cabe num pacote?** 59 bytes de dados (10 de cabeçalho e 49 de corpo), 87 com os cabeçalhos UDP (8, P8 p.12) e IP (20, p.6). O MTU da Ethernet é 1500 (p.7), por isso nunca se fragmenta.
+1. **Quantos bytes tem um estado do hóquei, e cabe num pacote?** 51 bytes de estado (10 de cabeçalho e 41 de corpo). O datagrama leva à frente o byte do número da partida e ainda os cabeçalhos UDP (8, P8 p.12) e IP (20, p.6): 80 bytes ao todo. O MTU da Ethernet é 1500 (p.7), por isso nunca se fragmenta.
 2. **Porque `float32` e não `float64`?** Metade do tamanho, e a precisão chega: o erro é de décimas de milésima de píxel. O PC que recebe só desenha, ou, com previsão, corrige o seu taco a cada estado, por isso o erro não se acumula.
 3. **Para que servem os eventos, se o outro PC já recebe as posições?** Para o som e os efeitos. Com as posições só, ele teria de adivinhar que houve um choque. É uma saída de Mealy (P5 pp.14–15).
 4. **Porque bits e não uma lista de eventos?** Tamanho fixo, sem limite a gerir, e dois choques no mesmo tick dão um som só. Juntam-se vários ticks com um `|`.
@@ -187,3 +188,4 @@ Fora dos slides: `IntFlag`, a precisão do `float32`, as contas de banda.
 6. **Porque é que o disco leva a velocidade e os tacos não?** A IA precisa da velocidade do disco para prever onde ele vai. A dos tacos ninguém lê por agora; entra quando fizer falta.
 7. **O que acontece se trocarem a ordem dos campos no `_body_values`?** O `struct` não dá erro, porque são todos `float`, e o jogo desenha os objetos no sítio errado. O teste de ida e volta compara o estado inteiro e apanha isso.
 8. **Porque é que o power-up vai em todos os estados, mesmo quando não há?** Porque o formato tem tamanho fixo (ADR 0008): o tipo 0 quer dizer "nenhum". São 9 bytes; um formato de tamanho variável só compensa na Pinta.
+9. **Porque tiraram o ângulo dos tacos, se eram só 8 bytes?** Porque o formato descreve o jogo. O taco é redondo e não roda (ADR 0020), por isso o ângulo era sempre 0: um campo que nada lê, e que um dia alguém leria como se valesse alguma coisa. Os 8 bytes a menos (59 para 51) vêm por acréscimo. Mudar o formato obrigou a subir a versão do protocolo, para dois jogos de versões diferentes não se juntarem ([`lobby.md`](../../net/lobby.md)).

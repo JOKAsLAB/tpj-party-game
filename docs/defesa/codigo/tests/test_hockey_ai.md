@@ -76,7 +76,7 @@ CORNERED: tuple[tuple[int, float, float, float, float], ...] = (  # as in BY_A_W
 
 def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
     """The puck on the centre line at `puck_y`, the AI's paddle as given, the other one at its start."""
-    other = PaddleState(LEFT_GUARD_X if seat == 1 else RIGHT_GUARD_X, CENTRE_Y, 0.0)
+    other = PaddleState(LEFT_GUARD_X if seat == 1 else RIGHT_GUARD_X, CENTRE_Y)
     paddles = (other, paddle) if seat == 1 else (paddle, other)
     return HockeyState(
         0, HockeyEvent(0), (0, 0), Outcome.PLAYING, PuckState(ARENA_WIDTH / 2, puck_y, 0.0, 0.0), paddles
@@ -104,7 +104,7 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
 ```python
 def _moving(x: float, y: float, vx: float, vy: float, paddle: PaddleState | None = None) -> HockeyState:
     """The puck anywhere, moving; the right seat's paddle as given, or on its spot."""
-    paddles = (PaddleState(LEFT_GUARD_X, CENTRE_Y, 0.0), paddle or _right_paddle())
+    paddles = (PaddleState(LEFT_GUARD_X, CENTRE_Y), paddle or _right_paddle())
     return HockeyState(0, HockeyEvent(0), (0, 0), Outcome.PLAYING, PuckState(x, y, vx, vy), paddles)
 
 
@@ -138,8 +138,8 @@ def _facing_rival(
 ) -> HockeyState:
     """The puck anywhere, moving; the AI's paddle on its spot, and the rival's on its own guard
     line at `rival_y`. The puck's x and vx are written for the right seat, and mirrored for seat 0."""
-    ai_paddle = PaddleState(_for_seat(seat, RIGHT_GUARD_X), CENTRE_Y, 0.0)
-    rival = PaddleState(_for_seat(seat, LEFT_GUARD_X), rival_y, 0.0)
+    ai_paddle = PaddleState(_for_seat(seat, RIGHT_GUARD_X), CENTRE_Y)
+    rival = PaddleState(_for_seat(seat, LEFT_GUARD_X), rival_y)
     paddles = (rival, ai_paddle) if seat == 1 else (ai_paddle, rival)
     puck = PuckState(_for_seat(seat, x), y, GOAL_SIDE[seat] * vx, vy)
     return HockeyState(0, events, (0, 0), Outcome.PLAYING, puck, paddles)
@@ -153,8 +153,8 @@ Para os testes que precisam do taco da IA fora do seu sítio, há um terceiro:
 ```python
 def _placed(seat: int, puck: PuckState, paddle: tuple[float, float]) -> HockeyState:
     """The puck as given, the AI's paddle at `paddle`, and the rival's on its spot."""
-    ai_paddle = PaddleState(paddle[0], paddle[1], 0.0)
-    rival = PaddleState(LEFT_GUARD_X if seat == 1 else RIGHT_GUARD_X, CENTRE_Y, 0.0)
+    ai_paddle = PaddleState(paddle[0], paddle[1])
+    rival = PaddleState(LEFT_GUARD_X if seat == 1 else RIGHT_GUARD_X, CENTRE_Y)
     paddles = (rival, ai_paddle) if seat == 1 else (ai_paddle, rival)
     return HockeyState(0, NO_EVENTS, (0, 0), Outcome.PLAYING, puck, paddles)
 ```
@@ -636,7 +636,7 @@ class HockeyAIRallyTest(unittest.TestCase):
                 low_x, high_x = (PUCK_RADIUS, guard_x) if seat == 0 else (guard_x, ARENA_WIDTH - PUCK_RADIUS)
                 own_goals = 0
                 for _ in range(RALLIES):
-                    x, y = _spot_clear_of(PaddleState(guard_x, CENTRE_Y, 0.0), low_x, high_x, rng)
+                    x, y = _spot_clear_of(PaddleState(guard_x, CENTRE_Y), low_x, high_x, rng)
                     if _own_goal(seat, *_rally(seat, _at_rest(x, y), RandomPlayer(rng))):
                         own_goals += 1
                 self.assertEqual(own_goals, 0)
