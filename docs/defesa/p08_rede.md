@@ -1,6 +1,6 @@
 # P8 Rede, no nosso código
 
-A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há as salas anunciadas por multicast (#18), o formato binário das mensagens, das interfaces do M1, e, do M2, a repetição dos comandos do convidado e o estado desenhado com atraso.
+A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há as salas anunciadas por multicast (#18), a camada TCP do lobby, ainda sem ecrãs (#19), o formato binário das mensagens, das interfaces do M1, e, do M2, a repetição dos comandos do convidado e o estado desenhado com atraso.
 
 ## Salas por multicast (pp.4, 10, 13 e 18–20)
 
@@ -130,6 +130,118 @@ Os 59 e os 224 foram medidos a 2026-11-11 com o estado de exemplo dos testes (`t
 3. **Alguma mensagem se fragmenta?** Não. A maior é o estado do hóquei, com um datagrama IP de 87 bytes, e o MTU da Ethernet é 1500 (p.7).
 4. **Porque `!` no formato?** É a ordem de bytes da rede (big-endian), a convenção dos protocolos, e não tem bytes de enchimento. O protótipo do M0 usa a mesma.
 5. **E mandar só as diferenças (p.20)?** No hóquei o estado é pequeno e manda-se inteiro. As diferenças entram na Pinta, onde a grelha do chão não caberia inteira num pacote.
+
+## Lobby por TCP (pp.11 e 14–17; Expanded pp.11, 15, 23–25, 28, 42 e 43)
+
+### O conceito
+
+Um **socket** é a ponta de uma ligação: o programa entrega-lhe dados, e o sistema manda-os pela rede (P8 p.14). Há dois tipos principais: o `SOCK_STREAM`, que é TCP, e o `SOCK_DGRAM`, que é UDP.
+
+O TCP liga dois PCs, como uma chamada telefónica: primeiro liga-se, depois fala-se, e no fim desliga-se. Entrega tudo, sem duplicar e reenviando o que se perde (p.11). Entrega pela ordem, mas como um fluxo de bytes, sem marcar onde acaba cada mensagem (P8 Expanded p.11: «Ordered byte stream», «Boundaries: Application framing»). E a ligação passa por estados (p.15). Os dois lados fazem coisas diferentes:
+
+- **O servidor** prende um socket a uma porta (`bind`), põe-no à escuta (`listen`) e vai buscar cada ligação que chega (`accept`). Depois lê até o outro lado fechar: um `recv` vazio é o fim (p.16, `if not data`). O exemplo da p.16 salta o `bind` e o `listen`; o da P8 Expanded p.24 tem-nos.
+- **O cliente** liga-se ao servidor com `connect`, que fica parado até ser aceite (p.17).
+
+O TCP serve quando cada mensagem tem de chegar, e pela ordem. O preço é que um segmento perdido segura os que vêm atrás até ser reenviado (*head-of-line blocking*). A P8 Expanded p.15 diz que isso se aceita quando a mensagem completa e ordenada pesa mais do que a frescura. É o caso do lobby: um «pronto» perdido deixava os dois à espera, e uns milissegundos a mais não se notam. Na partida é ao contrário, e os comandos vão por UDP (ADR 0026).
+
+Há dois cuidados que o TCP pede:
+
+- **O TCP entrega bytes, e não mensagens.** Um `recv` pode trazer meia mensagem, ou duas e um bocado. Numa sessão que fica aberta, quem recebe tem de saber onde acaba cada mensagem: é o *framing* explícito da P8 Expanded p.25, a cargo da aplicação, como a tabela da p.11 diz. No nosso protocolo, o primeiro byte é o tipo, e o tipo dá o tamanho:
+
+```python
+from party.net.lobby import MessageReader, Ready, Start, pack
+
+reader = MessageReader()
+stream = pack(Ready()) + pack(Start(7))       # 1 + 2 bytes seguidos, como o TCP os entrega
+assert len(stream) == 3
+assert reader.feed(stream[:2]) == [Ready()]   # o Ready inteiro e o primeiro byte do Start
+assert reader.feed(stream[2:]) == [Start(7)]  # o resto do Start
+```
+
+- **O `connect` e o `recv` esperam**, e um frame tem 16,7 ms (P7 Expanded p.22). Quem espera tem de ser outro trabalhador, uma thread, que entrega o que chega ao loop por uma fila (Event Queue, P4 pp.34–35; [`p04_padroes.md`](p04_padroes.md)).
+
+### Onde está no nosso código
+
+- **As regras da conversa**, em `party/net/lobby.py` ([explicação](codigo/party/net/lobby.md)): as cinco mensagens (`Join`, `Welcome`, `Ready`, `Start`, `Leave`), o `MessageReader` que corta o fluxo, e os dois lados, `HostLobby` e `GuestLobby`. Não tem sockets, por isso testa-se sem rede.
+- **A ligação**, em `party/net/link.py` ([explicação](codigo/party/net/link.md)): o `TcpLink`, com uma thread por ligação, e o `LobbyListener`, o socket do anfitrião que espera pelo convidado.
+
+A thread lê até o outro lado fechar, como o servidor da p.16, só mete mensagens inteiras na fila, e nunca deixa a fila passar de 16:
+
+```python
+        while True:
+            try:
+                size = self._sock.recv_into(buffer)
+            except OSError:  # closed by `close`, or the network fell
+                break
+            if size == 0:  # the other side closed: the end of the stream (P8 p.16, "if not data")
+                break
+            try:
+                messages = reader.feed(memoryview(buffer)[:size])
+            except ValueError:  # a message from no version of this game: the rest cannot be read
+                break
+            if self._inbox.qsize() + len(messages) > MAX_QUEUED:
+                break  # more than the game ever sends between two frames: drop them and end
+            for message in messages:
+                self._inbox.put(message)
+        self._inbox.put(LinkEvent.CLOSED)
+```
+
+E o anfitrião é o árbitro: com os dois sins, escolhe o número da partida e manda o `Start`:
+
+```python
+    def _start_if_both(self) -> None:
+        if self.local_ready and self.remote_ready:
+            number = self._numbers.next()
+            if self._send(Start(number)):
+                self._begin(number)
+```
+
+- O convidado liga-se e manda o `Join`, com a marca `TPJL`, a versão e a porta onde recebe o estado. O anfitrião responde com o `Welcome`: o minijogo e a porta onde recebe os comandos.
+- «Começar» e «Revanche» são o mesmo `Ready`. Com os dois, o anfitrião manda o `Start` com o número da partida, que vai à frente de cada datagrama dela (ADR 0026). Cada partida soma 1 ao número (`MatchNumbers`).
+- O número também não se repete numa sala nova, seja quem for o anfitrião dela. Cada PC tem um contador que vive o jogo todo, e o convidado avança o seu a cada `Start` que recebe (`follow`). Depois de uma partida, os dois contadores concordam.
+- Cada mensagem confere-se com o estado do lobby antes de mudar alguma coisa, como a P8 Expanded p.42 pede: um `Start` sem os dois sins, ou com o número da partida anterior, fecha a ligação.
+- O lobby diz ao ecrã como acabou. Antes de os dois se conhecerem, é `FAILED`. Depois, é `OTHER_LEFT` se o outro avisou com um `Leave`, e `CONNECTION_LOST` se a ligação acabou sem aviso ou o outro partiu as regras. É para isso que serve o `Leave`.
+- Antes de os dois se conhecerem, o outro lado tem 5 s para dizer quem é (`JOIN_TIMEOUT_NS`). Um programa que se ligue e fique calado não prende a sala. Depois, não há prazo: um jogador pode levar o tempo que quiser a dizer sim. É a política de timeout da P8 Expanded p.43, e vive no lobby, que recebe a duração de cada frame.
+- A fila entre a thread e o loop tem teto, como a P8 Expanded p.28 pede («Bound receive and send queues»). Um PC com este jogo deixa no máximo 5 coisas entre dois frames; acima de 16 (`MAX_QUEUED`), a thread acaba a ligação.
+- O anfitrião espera pelo convidado com um socket que não bloqueia, lido uma vez por frame, como as salas. Com o convidado na fila do `listen`, o `accept` não tem nada a esperar.
+- **Ainda falta:** os ecrãs e o fluxo (passo 2 da #19) e a partida em rede (passo 3).
+
+### Porquê assim, e a alternativa
+
+- **UDP para o lobby**, que ficou de fora: cada mensagem do lobby tem de chegar, e o TCP já garante isso. Repetir e confirmar por UDP era refazer o TCP.
+- **Um socket sem bloquear, lido uma vez por frame** (P8 Expanded p.28), que ficou de fora para a ligação: o loop tinha de acompanhar um `connect` a meio e juntar os bocados de cada mensagem entre frames. Com a thread, o socket fica na forma dos slides, e o loop só lê uma fila (ADR 0029).
+- **Cada lado começar sozinho, com os dois sins**, que ficou de fora: os sins podiam cruzar-se, e cada lado tinha de chegar ao mesmo número. Com o anfitrião árbitro, há um só número (ADR 0029).
+- **Mensagens em texto, separadas por `\n`**, como o `MOVE 1 0\n` da P8 Expanded p.25, que ficaram de fora: a p.20 manda usar protocolos binários, e com o tamanho no tipo não é preciso separador.
+- **Um prazo no `recv` da thread**, que ficou de fora: no lobby, o prazo é Python puro e testa-se sem esperar 5 s. E a thread teria de saber em que fase está a conversa; assim, só lê bytes, e as regras ficam todas no lobby ([`link.md`](codigo/party/net/link.md)).
+
+### Números
+
+| Mensagem | Bytes |
+|---|---|
+| `Join`: tipo, marca, versão, porta UDP | 8 |
+| `Welcome`: tipo, minijogo, porta UDP | 4 |
+| `Start`: tipo, número da partida | 2 |
+| `Ready`, `Leave`: só o tipo | 1 |
+
+Medido no Windows 11, no loopback, a 2026-11-27: o `close` solta a thread parada no `recv` em 0,5 ms; um `connect` recusado leva 2,0 s; o socket do `accept` herda o modo sem bloquear de quem escuta, embora o Python diga que bloqueia; e, antes da correção, um envio com o `connect` a meio parava o jogo 5,0 s ([`link.md`](codigo/party/net/link.md)). Entre dois PCs, no hotspot, falta ensaiar.
+
+### O que dizer na defesa
+
+- "O lobby vai por TCP, porque cada mensagem tem de chegar e pela ordem, e uns milissegundos não pesam: é o caso em que a P8 Expanded p.15 aceita o fluxo fiável. A partida vai por UDP."
+- "O TCP entrega bytes, não mensagens. O primeiro byte é o tipo, e o tipo dá o tamanho, por isso o `MessageReader` só entrega mensagens inteiras: é o *framing* da P8 Expanded p.25."
+- "O `connect` e o `recv` bloqueiam, por isso cada ligação tem uma thread que mete o que chega numa fila com teto, e o loop tira-a uma vez por frame. O anfitrião é o árbitro: com os dois sins, manda o `Start` com o número da partida, e o convidado avança o seu contador para a sala seguinte não o repetir."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque TCP no lobby e UDP na partida?** No lobby, cada mensagem tem de chegar, e um atraso não se nota. Na partida, um comando atrasado já não serve, e um segmento perdido seguraria os seguintes (P8 Expanded p.15; ADR 0026).
+2. **Como sabe quem recebe onde acaba cada mensagem?** Pelo primeiro byte, que é o tipo, e o tipo dá o tamanho. O `MessageReader` guarda o resto até a mensagem chegar inteira.
+3. **Porque uma thread por ligação?** Porque o `connect` e o `recv` ficam parados, e um frame tem 16,7 ms. A thread espera e mete o que chega numa `SimpleQueue`; o loop tira uma vez por frame.
+4. **Quem decide quando começa a partida?** O anfitrião, que tem a autoridade (ADR 0026). O convidado só começa com o `Start` dele, e os dois ficam com o mesmo número.
+5. **O que acontece se outro programa se ligar à porta?** A primeira mensagem tem de ser um `Join` com a marca e a versão certas. Se não for, a ligação fecha. Se ficar calado, ao fim de 5 s a sala acaba.
+6. **E se o outro PC desaparecer sem fechar a ligação?** Antes de os dois se conhecerem, o prazo de 5 s apanha-o. Depois, enquanto ninguém mandar nada, o lobby não dá por isso: não há prazo, porque à espera do sim o silêncio é normal (P8 Expanded p.43). É um limite conhecido.
+7. **E se o outro lado mandar mensagens sem parar?** A fila nunca passa de 16. Um PC com este jogo deixa no máximo 5 entre dois frames; acima de 16, a thread acaba a ligação. É o «Bound receive and send queues» da P8 Expanded p.28.
+8. **Se fechar a ligação já avisa o outro, para que serve o `Leave`?** O fim da ligação não diz porquê. Com o `Leave`, o ecrã sabe que o outro saiu de propósito (`OTHER_LEFT`); sem ele, foi a rede ou um erro (`CONNECTION_LOST`).
+9. **Porque é que o TCP chega para o convidado exigir o `Ready` do anfitrião antes do `Start`?** Porque o anfitrião manda-os por essa ordem na mesma ligação, e o TCP entrega pela ordem (P8 Expanded p.11). Um `Start` sem o `Ready` antes quer dizer que do outro lado não está este jogo.
 
 ## Comandos por UDP, repetidos (pp.11 e 20)
 
