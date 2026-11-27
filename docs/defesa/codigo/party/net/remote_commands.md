@@ -16,7 +16,6 @@ Aqui, o rádio é o UDP (P8 p.11: não reenvia o que se perde, e é mais rápido
 
 ```python
 import queue
-import struct
 from collections import deque
 from collections.abc import Sequence
 from typing import Any
@@ -24,41 +23,25 @@ from typing import Any
 from party.core.commands import Aim, Command, Move, Neutral, unpack_command
 from party.core.loop import TICK_RATE
 from party.core.state import State
+from party.net.match import MATCH_HEADER, match_header
 
 RESEND_TICKS: int = TICK_RATE  # each datagram repeats the last second of one-off commands (ADR 0026)
 NO_TICK: int = -1  # before the first tick; every real tick is 0 or more
-MATCH_HEADER: struct.Struct = struct.Struct("!B")  # the match number, first in every datagram
-MATCH_NUMBERS: int = 256**MATCH_HEADER.size  # all that the header holds: 0 to 255 in one byte
 ```
 
 - `queue` e `deque` são duas filas da biblioteca padrão do Python, explicadas nos blocos onde se usam. Não vêm dos slides.
 - Dos comandos vêm as classes e o `unpack_command`, que lê um comando de dentro de uns bytes ([explicação](../core/commands.md)). Nenhum contrato muda: este ficheiro só usa o que já existia.
+- Do `match.py` vêm o `MATCH_HEADER`, o formato do número da partida, e o `match_header`, que o passa para bytes ([explicação](match.md)). Explica-se no bloco seguinte.
 - `RESEND_TICKS` é a janela de repetição: durante quantos ticks cada comando se repete. `TICK_RATE` são 60 ticks por segundo ([explicação](../core/loop.md)), por isso a janela é de um segundo. É uma constante com nome, para se afinar num sítio só.
 - `NO_TICK` quer dizer "ainda nenhum". Os ticks verdadeiros começam no 0, por isso o -1 fica antes de todos.
-- `MATCH_HEADER` é o cabeçalho de cada datagrama: um só byte, com o número da partida. O `struct` passa números para bytes com um formato fixo, como nos comandos ([bases: Bytes e struct](../../../bases.md#bytes-e-struct)), e `!B` é um inteiro sem sinal de 1 byte, de 0 a 255. É o protocolo binário da P8 p.20. O nome diz de que cabeçalho se trata, porque os comandos e o estado têm os seus (`_HEADER`).
-- `MATCH_NUMBERS` são os números que cabem nesse cabeçalho: 256 elevado ao número de bytes, ou seja 256, de 0 a 255. Sai do tamanho do `MATCH_HEADER`, para o "um byte" estar escrito num sítio só.
 
-### `_match_header`: o número da partida
+### O número da partida
 
 **Problema:** na revanche, os ticks voltam ao 0. Um datagrama atrasado da partida anterior traz ticks altos, e pelo tick o anfitrião não o distingue dos da partida nova.
 
-```python
-def _match_header(match_number: int) -> bytes:
-    """The match number in bytes, to start every datagram of that match. After a rematch, ticks
-    start again from 0, so the tick alone cannot tell a late datagram from the match before. The
-    lobby must give each match a number different from the one before, in a new room too."""
-    if not 0 <= match_number < MATCH_NUMBERS:
-        raise ValueError(f"match number must be in [0, {MATCH_NUMBERS - 1}], got {match_number}")
-    return MATCH_HEADER.pack(match_number)
-```
-
-- Cada partida tem um número. O anfitrião e o convidado vão combiná-lo no lobby, por TCP, antes de a partida começar (#19). Cada lado dá-o ao criar o seu `CommandSender` ou `NetworkController`.
-- O número tem de mudar de uma partida para a seguinte, também numa sala nova. Nada neste ficheiro o garante: quem o faz é o lobby, e por isso a regra está escrita na docstring.
-- A função passa o número para bytes, uma vez por partida, e os dois lados guardam o resultado.
-- Um número que não cabe num byte dá `ValueError` logo ao criar o objeto, como um tick que não cabe em 4 bytes nos comandos ([explicação](../core/commands.md)). Sem esta verificação, o `struct` dava outro erro, o `struct.error`, e o projeto usa sempre `ValueError` para valores inválidos.
-- Porque é preciso: o convidado continua a mandar datagramas da partida anterior até a revanche lhe chegar, e alguns chegam atrasados. Um `NetworkController` novo não chega, porque esses datagramas chegam depois de ele existir. Com a marca de água no início (-1), os comandos deles corriam na partida nova: um `Release` velho era um remate que ninguém fez. E a marca subia para o tick alto deles, por exemplo 5000, e os comandos da partida nova ficavam todos de fora até os ticks dela lá chegarem: 83 s com o convidado calado.
-- Vai em cada datagrama porque o UDP não tem ligação (P8 p.11: o TCP é "connection oriented", o UDP "stateless"). Não há uma sessão onde dizer o número uma vez só.
-- Porque chega um byte: o número só tem de ser diferente nas partidas cujos datagramas ainda podem chegar. Somando 1 em cada partida, as 255 anteriores têm todas outro número, e no hotspot o p95 do RTT chegou aos 400 ms (ADR 0007). Custa 1 byte em cada datagrama, ao lado dos 28 dos cabeçalhos UDP e IP (P8 pp.6 e 12).
+- Cada datagrama começa pelo número da partida: um byte, feito pelo `match_header`. O formato, a verificação do número e a razão de chegar um byte estão na [explicação do `match.py`](match.md). O número nasceu aqui, nos comandos, e passou para o `match.py` quando o estado também precisou dele (ADR 0027).
+- O anfitrião e o convidado combinam o número no lobby, por TCP, antes de a partida começar (#19; [explicação](lobby.md)). Cada lado dá-o ao criar o seu `CommandSender` ou `NetworkController`, que o guarda já em bytes. O lobby tem de o mudar de uma partida para a seguinte, também numa sala nova.
+- Porque é preciso nos comandos: o convidado continua a mandar datagramas da partida anterior até a revanche lhe chegar, e alguns chegam atrasados. Um `NetworkController` novo não chega, porque esses datagramas chegam depois de ele existir. Com a marca de água no início (-1), os comandos deles corriam na partida nova: um `Release` velho era um remate que ninguém fez. E a marca subia para o tick alto deles, por exemplo 5000, e os comandos da partida nova ficavam todos de fora até os ticks dela lá chegarem: 83 s com o convidado calado.
 - A alternativa que ficou de lado: recusar os comandos com um tick muito à frente do tick do anfitrião. Não mudava o formato, mas precisava de relógios de tick alinhados, e os dois afastam-se: o loop conta um frame longo, como um alt-tab, como no máximo 250 ms, e em pausa não conta ticks ([explicação](../core/loop.md)). Precisava também de uma tolerância afinada à mão, e deixava passar datagramas velhos com ticks perto dos atuais. O número da partida é exato e não depende dos relógios.
 
 ### `CommandSender`: o lado do convidado
@@ -78,7 +61,7 @@ class CommandSender:
     __slots__ = ("_header", "_recent", "_move", "_aim", "_parts", "_last_tick")
 
     def __init__(self, match_number: int) -> None:
-        self._header: bytes = _match_header(match_number)
+        self._header: bytes = match_header(match_number)
         self._recent: deque[tuple[int, bytes]] = deque()  # (tick, packed) of the one-off commands
         self._move: bytes = b""  # the current Move, packed; empty until the first one
         self._aim: bytes = b""  # the current Aim, packed; empty until the first one
@@ -94,7 +77,7 @@ class CommandSender:
 - Os comandos guardam-se já em bytes (`pack`, o protocolo binário da P8 p.20), feitos uma vez, quando o comando nasce. Cada datagrama só junta bytes que já existem.
 - `__slots__` fixa os atributos do objeto, como o `slots=True` das dataclasses ([bases: Dataclasses](../../../bases.md#dataclasses)): gasta menos memória, e um nome mal escrito dá erro em vez de criar um atributo novo.
 - `_parts` é a lista onde se juntam as partes do datagrama. É a mesma em todos os ticks, como a lista do teclado ([explicação](../core/keyboard.md)): não se cria uma lista nova por tick.
-- `_header` é o número da partida, já em bytes, feito uma vez pelo `_match_header`. Vai à frente de cada datagrama.
+- `_header` é o número da partida, já em bytes, feito uma vez pelo `match_header`. Vai à frente de cada datagrama.
 - `_last_tick` é o tick do último datagrama, para o bloco seguinte poder verificar que os ticks sobem.
 
 ### `datagram`: o datagrama de um tick
@@ -182,7 +165,7 @@ class NetworkController:
     __slots__ = ("_header", "_inbox", "_commands", "_unpacked", "_newest_tick", "other_match", "dropped")
 
     def __init__(self, match_number: int) -> None:
-        self._header: bytes = _match_header(match_number)  # every datagram of this match starts with it
+        self._header: bytes = match_header(match_number)  # every datagram of this match starts with it
         self._inbox: queue.SimpleQueue[bytes] = queue.SimpleQueue()
         self._commands: list[Command] = []  # reused by every poll
         self._unpacked: list[Command] = []  # one datagram's commands before the filter; reused
@@ -278,8 +261,7 @@ class NetworkController:
 - **Depois de um pico de rede**, chegam vários datagramas juntos, e os comandos deles aplicam-se no mesmo tick. No hóquei não se nota. Na Pinta, uma carga feita durante o pico pode sair mais curta no anfitrião, e dois disparos no mesmo pico viram um só, porque a intenção só guarda um sim ou não para o disparo em cada tick (teste `test_two_shots_in_one_poll_reach_the_minigame_as_one`). O ensaio da #23 vai dizer se se nota.
 - **A marca de água só sobe.** Um datagrama desta partida com um tick alto calaria o convidado até os ticks dele lá chegarem. O caso provável era a revanche, e esse resolve-o o número da partida. Dentro da mesma partida, o `CommandSender` só manda o tick atual do convidado, e a thread de rede vai aceitar só datagramas do endereço dele (#19).
 - **Em pausa ou no menu**, ninguém chama o `poll`, e os datagramas juntam-se na fila, 60 por segundo. Ao voltar, entravam todos no mesmo tick. Quem fizer a pausa, na #11, tem de esvaziar a fila ou criar um controlador novo.
-- **Ainda falta a rede a sério:** o socket UDP, a thread que chama o `receive` e quem chama o `datagram` em cada tick entram com o lobby (#19) e o fluxo do jogo (#11). O lobby combina o número de cada partida, por TCP, e tem de o mudar de uma partida para a seguinte, também numa sala nova. A thread só vai aceitar datagramas do endereço do convidado: o número diz de que partida é o datagrama, não quem o mandou.
-- **O estado tem o mesmo problema, no outro sentido.** O cabeçalho do `State` leva o minijogo, o tick e os eventos, mas não o número da partida ([explicação](../core/state.md)). Na revanche, um estado atrasado da partida anterior, com um tick alto, pode congelar o ecrã do convidado, se ele guardar só o estado mais recente. O `State` é um contrato, por isso a correção fica para a #20, a do estado em UDP.
+- **Ainda falta a rede a sério:** o socket UDP, a thread que chama o `receive` e quem chama o `datagram` em cada tick entram com os ecrãs do lobby e a partida em rede (#19). O lobby já combina o número de cada partida, por TCP, e muda-o de uma partida para a seguinte, também numa sala nova ([explicação](lobby.md)). A thread só vai aceitar datagramas do endereço do convidado: o número diz de que partida é o datagrama, não quem o mandou.
 
 Os tamanhos dos datagramas e o tempo que cada lado gasta por tick estão no [`p08_rede.md`](../../../p08_rede.md), na secção "Comandos por UDP, repetidos".
 
@@ -318,5 +300,5 @@ Fora dos slides: `deque`, a classe `SimpleQueue` (o padrão que ela serve é o E
 11. **E se chegar um datagrama atrasado da partida anterior?** Fica de fora e conta no `other_match`, porque traz outro número de partida. Sem o número, os comandos dele corriam na partida nova (um `Release` velho era um remate que ninguém fez), e a marca de água subia para o tick alto dele, calando o convidado até os ticks da partida nova lá chegarem: com o tick 5000, 83 s. Está no teste `test_late_datagrams_from_the_match_before_are_skipped_and_counted`.
 12. **Porque chega um byte para o número da partida?** O número só tem de ser diferente nas partidas cujos datagramas ainda podem chegar. Somando 1 em cada partida, as 255 anteriores têm todas outro número, e no hotspot o p95 do RTT chegou aos 400 ms (ADR 0007). Custa 1 byte por datagrama, ao lado dos 28 dos cabeçalhos UDP e IP.
 13. **Porque não recusar só os comandos com um tick muito à frente do anfitrião?** Precisava de relógios de tick alinhados, e os dois afastam-se: um alt-tab conta no máximo 250 ms, e a pausa não conta ticks. Precisava também de uma tolerância afinada, e deixava passar datagramas velhos com ticks perto dos atuais. O número da partida é exato e não depende dos relógios.
-14. **Quem garante que o número muda de partida para partida?** O lobby, que ainda não existe (#19). A regra está na docstring do `_match_header`: um número diferente do da partida anterior, também numa sala nova.
+14. **Quem garante que o número muda de partida para partida?** O `MatchNumbers` do lobby, em `party/net/lobby.py`: começa num número ao calhas e cada partida leva o seguinte, também numa sala nova, porque o mesmo objeto passa de sala em sala ([explicação](lobby.md)). A regra está na docstring do `match_header`, em `party/net/match.py`.
 15. **O número impede que outro PC mande comandos?** Não. Diz de que partida é o datagrama, não quem o mandou. Isso fica para a thread de rede, que só vai aceitar o endereço do convidado (#19).

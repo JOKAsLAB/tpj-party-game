@@ -1,6 +1,6 @@
 # P8 Rede, no nosso código
 
-A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há as salas anunciadas por multicast (#18), a camada TCP do lobby, ainda sem ecrãs (#19), o formato binário das mensagens, das interfaces do M1, e a repetição dos comandos do convidado, do M2.
+A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há as salas anunciadas por multicast (#18), a camada TCP do lobby, ainda sem ecrãs (#19), o formato binário das mensagens, das interfaces do M1, e, do M2, a repetição dos comandos do convidado e o estado desenhado com atraso.
 
 ## Salas por multicast (pp.4, 10, 13 e 18–20)
 
@@ -121,7 +121,7 @@ assert struct.unpack("!BIff", packet) == (1, 812, -1.0, 0.5)
 | `HockeyState` | 59 | 87 |
 | O mesmo `HockeyState` em JSON compacto | 224 | 252 |
 
-Os 59 e os 224 foram medidos a 2026-11-11 com o estado de exemplo dos testes (`tests/test_state.py`), o JSON feito com `json.dumps` e sem espaços. Antes dos power-ups (ADR 0018) eram 49 e 169; antes de o marcador e o resultado passarem para o cabeçalho (ADR 0021), 58 e 212. O JSON sai 3,8 vezes maior, e com números de mais casas decimais seria pior. Tudo fica muito abaixo do MTU de 1500 da Ethernet (p.7): nenhuma mensagem se fragmenta. A 30 estados por segundo, o hóquei gasta cerca de 2,6 kB/s em datagramas IP, contas feitas a partir do tamanho e não medidas na rede. No hotspot (Wi-Fi, ADR 0007) cada pacote leva ainda o enquadramento 802.11, que estas contas não incluem.
+Os 59 e os 224 foram medidos a 2026-11-11 com o estado de exemplo dos testes (`tests/test_state.py`), o JSON feito com `json.dumps` e sem espaços. Antes dos power-ups (ADR 0018) eram 49 e 169; antes de o marcador e o resultado passarem para o cabeçalho (ADR 0021), 58 e 212. O JSON sai 3,8 vezes maior, e com números de mais casas decimais seria pior. Tudo fica muito abaixo do MTU de 1500 da Ethernet (p.7): nenhuma mensagem se fragmenta. A 60 estados por segundo (ADR 0027), com o byte do número da partida, o hóquei gasta cerca de 5,3 kB/s em datagramas IP, contas feitas a partir do tamanho e não medidas na rede. No hotspot (Wi-Fi, ADR 0007) cada pacote leva ainda o enquadramento 802.11, que estas contas não incluem.
 
 ### Perguntas que o júri pode fazer
 
@@ -310,3 +310,90 @@ Os bytes foram medidos a 2026-11-13 com o próprio código, pelo tamanho de cada
 3. **Quanto custa repetir tudo em cada datagrama?** Entre 42 e 61 bytes por datagrama IP, 2,5 a 3,7 kB/s. É da mesma ordem do estado do hóquei, que vai no outro sentido.
 4. **Porque não TCP?** Porque um segmento perdido segura todos os comandos que vêm atrás até ser reenviado. Num jogo em tempo real, isso é o taco parado.
 5. **E na revanche, quando os ticks voltam ao 0?** Cada datagrama traz à frente o número da partida, combinado no lobby, e o anfitrião deita fora os de outra partida. Assim, um datagrama atrasado da partida anterior não bloqueia a nova.
+
+## Estado por UDP, desenhado com atraso (pp.11 e 20)
+
+### O conceito
+
+No outro sentido, o anfitrião manda ao convidado o estado de cada tick, também por UDP (p.20). Um estado perdido não se reenvia: o seguinte, 16,7 ms depois, diz tudo o que o jogo é. O problema é outro: se o convidado desenhar cada estado no instante em que chega, cada pacote perdido ou atrasado dá um solavanco.
+
+A solução é desenhar um pouco atrasado, como um vídeo em direto que guarda uma reserva. O convidado desenha 3 ticks (50 ms) atrás do estado mais recente. Quando um estado se perde, o seguinte já lá está, e o desenho passa do anterior para o seguinte por cima do buraco:
+
+```python
+from dataclasses import replace
+
+from party.minigames.hockey.simulation import HockeySimulation
+from party.minigames.hockey.state import HockeyState
+from party.net.remote_state import RemoteStates, StateSender
+
+host, guest = StateSender(match_number=1), RemoteStates(HockeyState, match_number=1)
+start = HockeySimulation().initial_state()
+for tick in range(10):
+    if tick not in (6, 7):  # dois estados perdem-se
+        guest.receive(host.datagram(replace(start, tick=tick)))
+    guest.advance()
+previous, current, alpha = guest.frame(0.5)
+assert (previous.tick, current.tick, alpha) == (5, 8, 0.5)  # desenha o 6,5, por cima do buraco
+assert guest.holds == 0
+```
+
+O `replace` faz cópias do estado inicial com outro tick ([bases: Dataclasses](bases.md#dataclasses)). No tick 9, o convidado desenha o momento 6,5: o 6 e o 7 perderam-se, por isso desenha entre o 5 e o 8, a meio do caminho. A imagem nunca parou. A reserva e a interpolação entre estados recebidos não estão nos slides: vêm de G. Fiedler, "Snapshot Interpolation", e G. Gambetta, "Entity Interpolation" (ADR 0027).
+
+### Onde está no nosso código
+
+- **No anfitrião:** `StateSender`, em `party/net/remote_state.py` ([explicação](codigo/party/net/remote_state.md)). Cada datagrama é o número da partida e o estado em binário.
+- **No convidado:** `RemoteStates`, no mesmo ficheiro. Guarda os estados por ordem de tick. O momento desenhado anda um tick por tick, no relógio do convidado; se não houver nada à frente, a imagem para no último estado, e nada se inventa. De 30 em 30 ticks com estado, confere a reserva:
+
+```python
+        if self._least > PLAYOUT_DELAY_TICKS:
+            self._playout += self._least - PLAYOUT_DELAY_TICKS
+            self.skips += 1
+        elif self._most < PLAYOUT_DELAY_TICKS:
+            self._waits_left = PLAYOUT_DELAY_TICKS - self._most
+            self.waits += 1
+```
+
+- `_least` e `_most` são a menor e a maior distância a que os estados chegaram à frente do momento desenhado, nesses 30 ticks. Todas acima dos 3 ticks: a rede ficou mais rápida, ou o relógio do convidado mais lento, e o desenho salta o que sobra, `_least − 3` ticks. Todas abaixo: o contrário, e o desenho espera o que falta, `3 − _most` ticks. Misturadas, não faz nada: um estado atrasado sozinho não mexe na reserva.
+- Se um dos PCs parar (alt-tab, janela arrastada, pausa), o convidado recomeça 3 ticks atrás do estado mais recente e não toca os sons dos estados velhos. Depois fica parado até chegar um estado mais novo: um frame lento corre os ticks em atraso seguidos, e só o primeiro traz estados, por isso andar nos outros levava o desenho para lá deles.
+- Quando é o anfitrião que para, há uma zona morta. Se a janela dele ficou presa, volta com uma rajada dos ticks em atraso, até 15: parado 3 a 16 ticks, a imagem do convidado para e segue logo que ele volta; parado 17 a 21, a rajada não chega, os estados seguintes chegam todos tarde, e a imagem fica parada mais 0,50 a 1,05 s, até a verificação esperar. Depois de uma pausa não há rajada, porque o loop não corre o tempo em pausa, e o mesmo vale para uma rede que fica de repente mais lenta: 3 a 21 ticks sem estados deixam a imagem parada mais 0,50 a 1,28 s. A partir de 22, nos dois casos, o convidado recomeça. Ficou assim, e o ensaio da #23 diz se faz falta mais.
+- A reserva é de 3 ticks ou mais. Se o estado a seguir a um recomeço se atrasar, o desenho fica parado esse tempo e a reserva fica maior. Numa rede perfeita, a verificação baixa-a em quase 1 s. Numa rede com jitter, não a baixa, porque nunca vê meio segundo de estados todos adiantados. Custa 16,7 ms por tick a mais no desenho, e protege de mais perdas.
+- O `frame` entrega ao desenho dois estados e onde desenhar entre eles, como o loop no jogo local (Double Buffer, P4 p.23). O desenho do hóquei não muda para jogar em rede.
+- **Ainda falta:** o socket UDP e a thread que recebe, que entram com o lobby (#19), e o loop do convidado que chama o `advance` e o `frame` (#23).
+
+### Porquê assim, e a alternativa
+
+- **Alternativa: interpolar só entre os dois últimos estados**, como no jogo local. A 60 por segundo, o taco do convidado aparece mais cedo, 50 a 84 ms depois da tecla em vez de 84 a 117, mas cada estado perdido ou atrasado dá um solavanco. Ficou de fora. O código faz esta opção com `PLAYOUT_DELAY_TICKS = 1`, e o ensaio da #23 pode comparar as duas.
+- **Alternativa: a mesma reserva, a 30 estados por segundo**, como o ADR 0026 contava. Gasta metade dos bytes, mas os 3 intervalos de reserva passam a 100 ms. Como o convidado não prevê o próprio movimento (ADR 0026), esse atraso sente-se no taco: 150 a 184 ms entre a tecla e o ecrã, contra 84 a 117 ms. Ficou de fora (ADR 0027).
+- **Alternativa: correr ao dobro para recuperar**, quando o desenho fica para trás. Foi a primeira versão. Depois de um frame lento, o loop corre vários ticks seguidos, e essa rajada parecia atraso da rede: o desenho corria quando não devia, e a reserva ia encolhendo. Trocou-se pelo acerto por janelas, que mede a distância a que os estados chegam.
+- **Alternativa: extrapolar** quando falta um estado, e continuar o movimento. Fiedler mostra que falha quando há colisões: o disco atravessava a parede e voltava para trás.
+- **Alternativa: TCP.** Um segmento perdido segura os que vêm atrás até ser reenviado, e a imagem parava à espera de um estado que já não interessa.
+- **O número da partida à frente, e não dentro do `State`:** é da rede, não do jogo. Dentro do `State`, o contrato mudava e o minijogo teria de o receber só para o pôr em cada tick.
+
+### Números
+
+| Lado | O quê | Valor |
+|---|---|---|
+| Os dois | Datagrama do estado do hóquei: número da partida e estado | 60 bytes de dados, 88 no datagrama IP |
+| Os dois | A 60 estados por segundo | 5,3 kB/s |
+| Anfitrião | Montar o datagrama de um tick | 0,3 µs |
+| Convidado | Receber, guardar e escolher o que desenhar, por tick | 3,7 a 3,9 µs |
+| Convidado | Só o `frame`, por frame | 0,1 µs |
+| Convidado | O primeiro `advance` depois de 60 s de pausa | 0,2 ms; 11,4 ms se lesse a fila toda |
+
+Os bytes foram medidos com o próprio código a 2026-11-27, com o estado de 59 bytes (a 2026-11-13, antes dos power-ups e do cabeçalho do ADR 0021, o datagrama tinha 50); os bytes por segundo são contas, não medidos na rede. Os tempos mediram-se a 2026-11-13, ainda com o estado antigo, no mesmo portátil (`timeit`, o melhor de 5 corridas de 200 000); o do convidado varia entre as medições feitas, e a de 2026-11-14, depois das correções, deu 3,9 µs. O `advance` depois de 60 s de pausa mediu-se a 2026-11-14, com 3600 datagramas na fila (o melhor de 5). Um tick tem 16,7 ms. Os bytes mudam com a cadeia, que junta o placar e o fim da partida ao cabeçalho, e com a #14, que tira o ângulo dos tacos.
+
+O atraso do taco do convidado são contas com as medianas do RTT do hotspot (8,7 a 41,8 ms, ADR 0007): meio tick de espera, em média, em três sítios (o convidado a ler a tecla, o anfitrião a aplicar o comando e o convidado a receber o estado, 3 × 8 ms), o RTT, a espera do envio do estado (nenhuma a 60 por segundo; 17 ms a 30) e a reserva (50 ms). Dá 84 a 117 ms, sem a folga para o jitter e sem contar o próprio ecrã. O ensaio da #23 vai medi-lo a sério.
+
+### O que dizer na defesa
+
+"O anfitrião manda o estado de cada tick por UDP. O convidado desenha 3 ticks atrás do mais recente, como um vídeo em direto com reserva. Assim, perder dois estados seguidos não se nota: o desenho passa do anterior para o seguinte por cima do buraco. Se a reserva acabar, a imagem para, e nunca se inventa onde o disco está. De meio em meio segundo, o convidado acerta a reserva pela distância a que os estados chegam. O estado vai a 60 por segundo e não a 30, porque o convidado não prevê o próprio taco, e a reserva custa-lhe metade do atraso."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque é que o estado não se repete, como os comandos?** Porque cada estado substitui o anterior por inteiro. Um comando de um só toque tem de contar uma vez; um estado velho já não interessa.
+2. **Porque 3 ticks de atraso?** Para aguentar dois estados perdidos seguidos, como recomenda Fiedler. Cada tick a mais custa 16,7 ms no taco do convidado.
+3. **O que acontece se a reserva acabar?** A imagem para no último estado, e o contador `holds` sobe. O momento desenhado continua a andar: quando os estados voltam, os que chegaram tarde vão fora, e a imagem segue logo no sítio certo. O ensaio da #23 vai contar quantas vezes isto acontece no hotspot.
+4. **Porque não extrapolar?** Quem extrapola não conhece as colisões: o disco atravessava a parede e voltava para trás quando chegasse o estado verdadeiro.
+5. **Os relógios dos dois PCs não se desalinham?** Desalinham, devagar, e a rede também muda de ritmo. O convidado não lê o relógio do anfitrião: de meio em meio segundo, vê a distância a que os estados chegaram e salta ou espera o que for preciso para voltar aos 3 ticks.
+6. **E se um dos PCs parar?** Se for o convidado, os estados acumulam-se e o mais recente fica muito à frente; se for o anfitrião, os estados voltam muito atrasados. Nos dois casos o convidado recomeça 3 ticks atrás do mais recente e fica parado até chegar um mais novo, e os eventos dos estados velhos não se tocam, porque um som atrasado é pior do que nenhum. Se o anfitrião parar 17 a 21 ticks e voltar com uma rajada, ou 3 a 21 ticks e voltar sem ela, depois de uma pausa, não recomeça: a imagem fica parada mais 0,50 a 1,05 s com rajada, e até 1,28 s sem ela, até a verificação esperar. É a zona morta, e o ensaio da #23 diz se pede mais.
+7. **Isto está nos slides?** O UDP e o protocolo binário estão (pp.11 e 20). A reserva e a interpolação dos estados recebidos não: vêm de Fiedler e de Gambetta, citados no ADR 0027. O acerto da reserva e os recomeços são nossos. A previsão no cliente, que esconderia o atraso do taco, também não entra, e a p.21 só lista os "predictive state updates" entre os temas de investigação.
