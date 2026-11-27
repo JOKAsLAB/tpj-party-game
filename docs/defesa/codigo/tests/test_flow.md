@@ -1,6 +1,6 @@
 # `tests/test_flow.py`
 
-**Em resumo:** testa a tabela do fluxo do jogo e quem a percorre, sem janela e sem pygame. Verifica os caminhos que o jogador faz, que a tabela tem as regras do desenho e nenhuma outra, que um acontecimento sem regra deixa o jogo onde está, e que nenhum ecrã fica inalcançável. São 18 testes.
+**Em resumo:** testa a tabela do fluxo do jogo e quem a percorre, sem janela e sem pygame. Verifica os caminhos que o jogador faz, que a tabela tem as regras do desenho e nenhuma outra, que um acontecimento sem regra deixa o jogo onde está, e que nenhum ecrã fica inalcançável. São 19 testes.
 
 ## O código, bloco a bloco
 
@@ -64,6 +64,12 @@ def _flow() -> tuple[Flow[_Recorder], list[str]]:
         self.assertIs(next_screen(ScreenId.CHOOSE_MODE, FlowEvent.BACK), ScreenId.CHOOSE_MINIGAME)
         self.assertIs(next_screen(ScreenId.CHOOSE_MINIGAME, FlowEvent.BACK), ScreenId.MAIN_MENU)
 
+    def test_a_room_is_made_or_found_from_the_mode_and_back_returns_there(self) -> None:
+        self.assertIs(next_screen(ScreenId.CHOOSE_MODE, FlowEvent.HOST), ScreenId.HOST_ROOM)
+        self.assertIs(next_screen(ScreenId.CHOOSE_MODE, FlowEvent.FIND), ScreenId.FIND_ROOM)
+        for room in (ScreenId.HOST_ROOM, ScreenId.FIND_ROOM):
+            self.assertIs(next_screen(room, FlowEvent.BACK), ScreenId.CHOOSE_MODE, room)
+
     def test_back_pauses_a_match_and_resumes_it(self) -> None:
         self.assertIs(next_screen(ScreenId.PLAYING, FlowEvent.BACK), ScreenId.PAUSED)
         self.assertIs(next_screen(ScreenId.PAUSED, FlowEvent.BACK), ScreenId.PLAYING)
@@ -89,9 +95,9 @@ def _flow() -> tuple[Flow[_Recorder], list[str]]:
             self.assertIs(next_screen(screen, FlowEvent.QUIT), ScreenId.EXIT, screen)
 ```
 
-- Cada teste lê como uma frase do que o jogador faz: do menu à partida são três escolhas, o Esc recua um ecrã nos menus, abre e fecha a pausa no jogo, a pausa leva ao menu, e o fim oferece a revanche ou o menu.
+- Cada teste lê como uma frase do que o jogador faz: do menu à partida são três escolhas, o Esc recua um ecrã nos menus, do modo cria-se ou procura-se uma sala e o Esc volta ao modo, o Esc abre e fecha a pausa no jogo, a pausa leva ao menu, e o fim oferece a revanche ou o menu.
 - O `assertIs` compara a identidade. Os membros de um `Enum` são únicos, por isso é a comparação certa ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
-- **Perder o foco** só pausa no jogo. O ciclo percorre os outros seis ecrãs e confirma que ficam onde estão. O terceiro argumento do `assertIs` é a mensagem em caso de falha: diz que ecrã falhou.
+- **Perder o foco** só pausa no jogo. O ciclo percorre os outros oito ecrãs e confirma que ficam onde estão. Nos ecrãs das salas, isto quer dizer que um alt-tab deixa a sala aberta. O terceiro argumento do `assertIs` é a mensagem em caso de falha: diz que ecrã falhou.
 - **Sair** leva ao EXIT de todos os ecrãs, incluindo do próprio EXIT, que fica onde está.
 
 ### A tabela é um DFA completo e sem becos
@@ -106,8 +112,8 @@ def _flow() -> tuple[Flow[_Recorder], list[str]]:
                 if (screen, event) not in TRANSITIONS:
                     self.assertIs(next_screen(screen, event), screen, (screen, event))
 
-    def test_the_table_holds_these_twenty_rules_and_no_other(self) -> None:
-        """With the self-loops above, every one of the 70 pairs (state, event) is checked: a rule
+    def test_the_table_holds_these_twenty_six_rules_and_no_other(self) -> None:
+        """With the self-loops above, every one of the 108 pairs (state, event) is checked: a rule
         too many fails here, one too few fails here and in the tests of the paths."""
         leaving = {(screen, FlowEvent.QUIT): ScreenId.EXIT for screen in ScreenId if screen is not ScreenId.EXIT}
         self.assertEqual(TRANSITIONS, leaving | {
@@ -116,6 +122,10 @@ def _flow() -> tuple[Flow[_Recorder], list[str]]:
             (ScreenId.CHOOSE_MINIGAME, FlowEvent.BACK): ScreenId.MAIN_MENU,
             (ScreenId.CHOOSE_MODE, FlowEvent.VS_AI): ScreenId.PLAYING,
             (ScreenId.CHOOSE_MODE, FlowEvent.BACK): ScreenId.CHOOSE_MINIGAME,
+            (ScreenId.CHOOSE_MODE, FlowEvent.HOST): ScreenId.HOST_ROOM,
+            (ScreenId.CHOOSE_MODE, FlowEvent.FIND): ScreenId.FIND_ROOM,
+            (ScreenId.HOST_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+            (ScreenId.FIND_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
             (ScreenId.PLAYING, FlowEvent.BACK): ScreenId.PAUSED,
             (ScreenId.PLAYING, FlowEvent.FOCUS_LOST): ScreenId.PAUSED,
             (ScreenId.PLAYING, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,
@@ -134,11 +144,11 @@ def _flow() -> tuple[Flow[_Recorder], list[str]]:
         self.assertEqual(_reachable(START), set(ScreenId))
 ```
 
-- **Os laços:** percorre os 70 pares e, para os 50 que não estão na tabela, confirma que o resultado é o próprio ecrã. É a regra «sem regra, fica» da P5 pp.8 e 17. Com ela, a função δ tem resultado em todos os pares, e o fluxo é um DFA.
-- **As 20 regras, nem mais nem menos:** a tabela tem de ser igual, regra a regra, à que o teste escreve: as 6 de sair e as 14 dos caminhos, que são as do `design.md`. Junto com o teste dos laços, os 70 pares ficam todos verificados. Sem este teste, uma regra a mais (por exemplo, da pausa para o fim) não fazia falhar nada, porque os outros testes só olham para os pares que conhecem.
+- **Os laços:** percorre os 108 pares e, para os 82 que não estão na tabela, confirma que o resultado é o próprio ecrã. É a regra «sem regra, fica» da P5 pp.8 e 17. Com ela, a função δ tem resultado em todos os pares, e o fluxo é um DFA.
+- **As 26 regras, nem mais nem menos:** a tabela tem de ser igual, regra a regra, à que o teste escreve: as 8 de sair e as 18 dos caminhos, que são as do `design.md`. Junto com o teste dos laços, os 108 pares ficam todos verificados. A #18 acrescentou quatro regras (criar e procurar sala, e o voltar de cada uma), e o teste mudou com elas. Sem este teste, uma regra a mais (por exemplo, da pausa para o fim) não fazia falhar nada, porque os outros testes só olham para os pares que conhecem.
 - O `|` junta os dois dicionários num só, como no `flow.py` ([`flow.md`](../party/core/flow.md)). As regras de sair escrevem-se com o mesmo dicionário por compreensão, e o teste do sair confirma-as uma a uma.
 - **O EXIT é terminal:** nenhuma regra da tabela parte dele.
-- **Nenhum ecrã inalcançável:** a partir do menu principal chega-se aos sete ecrãs. Um ecrã que ninguém alcança seria código morto. O contrário, que de qualquer ecrã se chega à saída, já o garante o teste do sair.
+- **Nenhum ecrã inalcançável:** a partir do menu principal chega-se aos nove ecrãs. Um ecrã que ninguém alcança seria código morto. O contrário, que de qualquer ecrã se chega à saída, já o garante o teste do sair.
 
 ### O executor
 
@@ -191,7 +201,7 @@ def _flow() -> tuple[Flow[_Recorder], list[str]]:
 |---|---|---|
 | Q, Σ, δ e q₀ | P5 p.7 | `START`, `ScreenId`, `FlowEvent`, `next_screen` |
 | DFA: um resultado por par, com laços | P5 pp.8 e 17 | `test_a_pair_left_out_of_the_table_keeps_the_screen` |
-| δ como tabela, regra a regra | P5 pp.9 e 17 | `test_the_table_holds_these_twenty_rules_and_no_other` |
+| δ como tabela, regra a regra | P5 pp.9 e 17 | `test_the_table_holds_these_twenty_six_rules_and_no_other` |
 | O estado terminal | P5 pp.7 e 18 | `test_no_rule_leaves_exit` |
 | Mudar de estado: exit, troca, enter; o laço não reentra | P5 p.22 | os testes do executor |
 
@@ -199,7 +209,7 @@ Fora dos slides: a procura em largura, o `deque`, os objetos de mentira (*test d
 
 ## Perguntas que o docente pode fazer
 
-1. **Como sabem que o vosso fluxo é um DFA completo?** Um teste percorre os 70 pares (estado, evento) e confirma que os 50 que não estão na tabela dão o próprio estado. Outro confirma que a tabela tem as 20 regras do desenho e nenhuma outra. Cada par tem exatamente um resultado, e todos estão verificados.
-2. **Como sabem que não há ecrãs a que nunca se chega?** Uma procura em largura a partir do menu principal encontra os sete ecrãs.
+1. **Como sabem que o vosso fluxo é um DFA completo?** Um teste percorre os 108 pares (estado, evento) e confirma que os 82 que não estão na tabela dão o próprio estado. Outro confirma que a tabela tem as 26 regras do desenho e nenhuma outra. Cada par tem exatamente um resultado, e todos estão verificados.
+2. **Como sabem que não há ecrãs a que nunca se chega?** Uma procura em largura a partir do menu principal encontra os nove ecrãs.
 3. **Como testam a ordem do `enter` e do `exit` sem ecrãs a sério?** Com objetos de mentira que escrevem as chamadas numa lista. O executor só precisa de `enter` e `exit` (o `Lifecycle`), por isso aceita-os.
 4. **Porque é que um laço não pode correr o `enter`?** Porque o `enter` de um menu põe a escolha na primeira opção. Um alt-tab num menu, que é um laço, mudava a escolha sem o jogador perceber porquê.

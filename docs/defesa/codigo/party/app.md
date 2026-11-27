@@ -41,18 +41,29 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 
 ### `build_flow`: um objeto por ecrã
 
-**Problema:** cada estado do DFA precisa do seu objeto, e os ecrãs que mexem na partida têm de partilhar a mesma.
+**Problema:** cada estado do DFA precisa do seu objeto, os ecrãs que mexem na partida têm de partilhar a mesma, e os das salas precisam de uma maneira de abrir a rede que os testes possam trocar.
 
 ```python
-def build_flow(playing: PlayingScreen[HockeyState]) -> Flow[Screen]:
-    """One object per state of the DFA (P5 pp.20-24). The choices are the ones M1 has, the hockey
-    against the AI; the network's screens come in with #18 and #19."""
+def build_flow(
+    playing: PlayingScreen[HockeyState],
+    announce: Callable[[], RoomAnnouncer],
+    find: Callable[[], RoomFinder],
+) -> Flow[Screen]:
+    """One object per state of the DFA (P5 pp.20-24). The minigame is the hockey, the only one so
+    far. `announce` and `find` open the network of the room screens, so the tests give them a
+    network of their own. "Contra a IA" stays first: it plays with no network."""
     return Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
-        ScreenId.CHOOSE_MINIGAME: MenuScreen("ESCOLHE O MINIJOGO", (MenuItem("Hóquei", FlowEvent.PICKED),)),
-        ScreenId.CHOOSE_MODE: MenuScreen(
-            "ESCOLHE O MODO", (MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match),)
+        ScreenId.CHOOSE_MINIGAME: MenuScreen(
+            "ESCOLHE O MINIJOGO", (MenuItem(MINIGAME_NAMES[MinigameId.HOCKEY], FlowEvent.PICKED),)
         ),
+        ScreenId.CHOOSE_MODE: MenuScreen("ESCOLHE O MODO", (
+            MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match),
+            MenuItem("Criar sala", FlowEvent.HOST),
+            MenuItem("Procurar sala", FlowEvent.FIND),
+        )),
+        ScreenId.HOST_ROOM: HostRoomScreen(announce),
+        ScreenId.FIND_ROOM: FindRoomScreen(find),
         ScreenId.PLAYING: playing,
         ScreenId.PAUSED: PauseScreen(playing),
         ScreenId.MATCH_OVER: MatchOverScreen(playing, playing.new_match),
@@ -61,7 +72,9 @@ def build_flow(playing: PlayingScreen[HockeyState]) -> Flow[Screen]:
 ```
 
 - É a lista dos objetos de estado da P5 pp.20–24: um por cada `ScreenId`. O `Flow` confirma que não falta nenhum ([`flow.md`](core/flow.md)).
-- **Os dois menus de escolha** são objetos da mesma classe, `MenuScreen`, com opções diferentes. No M1, cada um tem uma só opção: o Hóquei e o Contra a IA. A Pinta, a Petanca e o modo em rede entram quando existirem, para nenhuma opção ser um beco sem saída (ADR 0024).
+- **Os dois menus de escolha** são objetos da mesma classe, `MenuScreen`, com opções diferentes. O minijogo tem uma opção só, o hóquei, com o nome do `MINIGAME_NAMES`, o mesmo que as salas mostram. A Pinta e a Petanca entram quando existirem, para nenhuma opção ser um beco sem saída (ADR 0024).
+- **O modo tem três opções.** «Contra a IA» fica em primeiro: joga-se sem rede, e os três Enter do smoke test continuam a levar a uma partida. «Criar sala» e «Procurar sala» levam aos ecrãs das salas da #18 ([`screens.md`](screens.md)). Ainda não levam a um jogo: o lobby é a #19.
+- **Os ecrãs das salas recebem uma função que abre a rede**, e não a rede aberta. O `announce` e o `find` vêm de fora, como o `playing`: o `run` dá-lhe as que abrem sockets verdadeiros, e os testes dão as que abrem um socket de mentira ([`test_app.md`](../tests/test_app.md)). `Callable[[], RoomAnnouncer]` é o tipo de uma função sem argumentos que devolve um `RoomAnnouncer` ([bases: Funções](../../bases.md#funções)).
 - **O ecrã do jogo é um só objeto** (`playing`), partilhado: a pausa e o fim desenham-no por baixo, e a opção «Contra a IA» e a «Revanche» recebem o `new_match` dele como ação. É assim que a partida criada por uma opção é a mesma que o jogo corre e a pausa mostra.
 - O `playing` vem de fora para o `run` e os testes o criarem como precisam. Os testes trocam-lhe a pergunta das teclas premidas por um conjunto deles.
 - O EXIT é um `Screen` tal como está, que não faz nada.
@@ -154,7 +167,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         clock = pygame.time.Clock()
         renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
         playing = PlayingScreen(KeyboardController(), hockey_against_ai, renderer, Hud())
-        flow = build_flow(playing)
+        flow = build_flow(playing, lambda: open_announcer(MinigameId.HOCKEY), open_finder)
         for key in keys:
             pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
             pygame.event.post(pygame.event.Event(pygame.KEYUP, key=key))
@@ -164,6 +177,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 
 - O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre ([bases: Erros](../../bases.md#erros-raise-try-e-with)).
 - **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida, o desenho do hóquei e o HUD. O `build_flow` faz os outros ecrãs à volta dele. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
+- **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
 - O desenho do hóquei fica numa variável, `renderer`, porque o `switch_debug` liga o debug nele, seja qual for o ecrã aberto. É o mesmo objeto que o ecrã do jogo usa para desenhar.
 - **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. O smoke test passa três Enter (Jogar, Hóquei, Contra a IA), e o primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
 - O `max_seconds` é para o smoke test: corre esse tempo e sai. Sem ele, joga-se até fechar.
@@ -214,7 +228,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 | Command e Event Queue: as teclas esperam pelo tick | P4 pp.3–7 e 34–35 | no jogo, as teclas vão para o `KeyboardController` |
 | Event loop | P7 | o `for event in pygame.event.get()` (a matéria da P7 explica-se com os eventos, numa tarefa seguinte) |
 
-Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally` e o F3 do modo de debug fora do fluxo (ADR 0016 e 0024).
+Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio e o F3 do modo de debug fora do fluxo (ADR 0016 e 0024).
 
 ## Perguntas que o docente pode fazer
 
@@ -229,3 +243,4 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 9. **Como é que o smoke test passa pelo menu sem ninguém carregar em teclas?** O `run` põe três Enter na fila de eventos do pygame antes do primeiro frame, com o `pygame.event.post`. Os ecrãs recebem-nos como se o jogador tivesse carregado.
 10. **Como sabem que uma partida chega ao fim e à revanche, se o smoke test não joga até ao fim?** Um teste usa uma partida que a esquerda ganha no primeiro tick. O `update_screen` leva o fluxo ao fim, e um Enter, meio segundo depois, começa outra partida ([`test_app.md`](../tests/test_app.md)).
 11. **Porque é que o F3 não passa pelo fluxo, como o Esc?** Porque não muda de ecrã nem quer dizer coisas diferentes em cada um: liga o debug em todos, também na pausa. Como símbolo do DFA, precisava de uma regra em cada estado, sempre para o mesmo estado. Fica no `switch_debug`, que o apanha antes do `handle_event`. Como nunca chega ao teclado, também nunca vira comando nem vai pela rede.
+12. **Porque é que o `build_flow` recebe funções que abrem a rede, e não os sockets?** Para os ecrãs abrirem a rede só quando o jogador lá entra, e para os testes trocarem a rede verdadeira por uma de mentira. Os testes da `app.py` percorrem os ecrãs das salas sem tocar na rede.
