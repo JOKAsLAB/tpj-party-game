@@ -1,0 +1,408 @@
+# P6 e ficha, física e colisões, no nosso código
+
+**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), a peça em L, com o convex hull e a decomposição (ADR 0014), e a deteção contínua, que impede o disco de atravessar paredes finas (ADR 0015).
+
+**Para ver no ecrã:** no jogo, o F3 liga o modo de debug (ADR 0016), que desenha por cima as hitboxes, o hull e as partes do L, as normais das arestas (os eixos do SAT) e a velocidade do disco. Serve para mostrar estes tópicos na defesa. Explicação em [`codigo/party/minigames/hockey/debug.md`](codigo/party/minigames/hockey/debug.md).
+
+Os slides são os da P6, "Physics Engine", de Diogo Gomes (19 páginas). A P6 dá as leis de Newton e a deteção de colisões; a forma de **responder** a um choque (o impulso, a restituição, o atrito) não está nos slides, e diz-se em cada sítio.
+
+## Leis de Newton: inércia, atrito e impulsos (p.2)
+
+### O conceito
+
+O slide da p.2 traz as três leis do movimento de Newton:
+
+1. **Inércia.** Sem forças, a velocidade de um corpo não muda: nem a rapidez nem a direção. Um disco no gelo perfeito deslizava para sempre.
+2. **Força, massa e aceleração.** F = m·a. A mesma força acelera menos um corpo mais pesado. Empurrar um carrinho de compras vazio ou cheio com a mesma força dá velocidades diferentes.
+3. **Ação e reação.** Quando um corpo empurra outro, o outro empurra-o de volta com a mesma força, em sentido contrário. No bilhar, a bola branca trava quando a outra arranca.
+
+Num jogo, as leis aplicam-se aos bocadinhos, um passo de cada vez (1/60 s). Em cada passo:
+
+- O **atrito** é uma força que trava. Fora dos slides: usamos o atrito de Coulomb, que tira sempre a mesma velocidade por segundo até o corpo parar.
+- Um choque resolve-se com um **impulso**: em vez de uma força ao longo do tempo, uma mudança de velocidade instantânea, como uma tacada. Pela 3.ª lei, os dois corpos levam o mesmo impulso em sentidos opostos. Pela 2.ª, cada um muda de velocidade em impulso ÷ massa. Fora dos slides: a fórmula do impulso, e a **restituição**, que diz quanto o choque "devolve" (1 numa bola ideal, 0 no barro).
+- Consequência das duas leis: o **momento linear**, massa × velocidade somado para os dois corpos, fica igual em qualquer choque. É assim que os testes confirmam que a física está certa.
+
+Um exemplo pequeno, numa só dimensão, fora do nosso código (testado):
+
+```python
+def hit(m1: float, v1: float, m2: float, v2: float, e: float) -> tuple[float, float]:
+    closing = v2 - v1                      # negativo: estão a aproximar-se
+    j = -(1 + e) * closing / (1 / m1 + 1 / m2)
+    return v1 - j / m1, v2 + j / m2
+
+print(hit(1, 10, 1, -10, 1.0))             # (-10.0, 10.0): trocam de velocidade
+print(hit(1, 30, 3, 0, 1.0))               # (-15.0, 15.0): o leve ressalta, o pesado arranca
+print(hit(1, 10, 1, 0, 0.0))               # (5.0, 5.0): barro, seguem juntos
+```
+
+- `closing` é a velocidade de um vista pelo outro: negativa se estão a aproximar-se.
+- `j` é o impulso. O `(1 + e)` para a aproximação (o 1) e cria o afastamento (a restituição `e`).
+- `v1 - j / m1` e `v2 + j / m2`: o mesmo impulso com sinais opostos (3.ª lei), dividido pela massa de cada um (2.ª lei).
+- No segundo caso, o momento antes é 1 × 30 = 30, e depois é 1 × (−15) + 3 × 15 = 30.
+
+### Onde está no nosso código
+
+- `party/physics/body.py`: o `Body` tem a massa, a restituição e o atrito, e a `inverse_mass` (1 ÷ massa, e 0 nas paredes). Explicação em [`codigo/party/physics/body.md`](codigo/party/physics/body.md).
+- `party/physics/world.py`: o `step` aplica o atrito, move os corpos, procura os choques entre círculos e resolve-os com impulsos. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
+
+O coração é o `_resolve`, que é o exemplo de cima em duas dimensões, ao longo da normal do choque:
+
+```python
+    closing_speed = (b.vx - a.vx) * normal_x + (b.vy - a.vy) * normal_y
+    if closing_speed < 0.0:
+        restitution = min(a.restitution, b.restitution)
+        impulse = -(1.0 + restitution) * closing_speed / inverse_total
+        a.vx -= impulse * inverse_a * normal_x
+        a.vy -= impulse * inverse_a * normal_y
+        b.vx += impulse * inverse_b * normal_x
+        b.vy += impulse * inverse_b * normal_y
+```
+
+- A **normal** é a direção do choque, de `a` para `b`, com comprimento 1. O produto escalar com a diferença das velocidades dá a velocidade de aproximação ao longo dela.
+- `-=` num e `+=` no outro: 3.ª lei. `inverse_a` e `inverse_b`: 2.ª lei. Uma parede tem `inverse_mass` 0 e não se mexe, sem casos especiais.
+- Depois do impulso, os corpos afastam-se pela profundidade da sobreposição, na mesma proporção (`world.md`).
+
+O atrito fica no `_apply_friction`, antes de o corpo andar (Euler semi-implícito, fora dos slides):
+
+```python
+    scale = max(speed - body.friction * dt, 0.0) / speed
+    body.vx *= scale
+    body.vy *= scale
+```
+
+- Tira `friction × dt` à rapidez e mantém a direção. O `max` faz o corpo parar em 0, em vez de andar para trás.
+
+### Porquê assim, e o que ficou de fora
+
+- **Impulsos, e não forças de mola.** Uma alternativa é empurrar os corpos sobrepostos com uma força proporcional à sobreposição. Precisa de passos muito pequenos para não ficar a vibrar ou a atravessar. O impulso resolve o choque num passo.
+- **Atrito constante, e não um fator que multiplica a velocidade** (ADR 0012). Com o fator, a velocidade nunca chega a 0, e a petanca precisa de saber quando todas as bolas pararam.
+- **A menor restituição dos dois** (ADR 0012). O Box2D usa a maior; com ela, uma bola saltitona fazia saltar tudo o que tocasse.
+- **Todos os pares, O(n²)** (P6 p.4). Com cerca de dez corpos chega; a broad phase entra na Pinta, com centenas de gotas.
+- **Uma passagem por passo.** Os motores como o Box2D resolvem os contactos várias vezes por passo, para pilhas de corpos encostados. O hóquei e a petanca não as têm; repete-se se fizer falta.
+- **Sem rotação nem atrito no choque.** Vistos de cima, os círculos não precisam de rodar para o jogo se perceber.
+
+### Números
+
+Medido com `python -m tools.measure_tick` a 2026-11-02, no mesmo PC antes e depois. O hóquei ainda não tem pares de círculos, por isso o custo extra é o do ciclo de pares e do atrito.
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Tick do hóquei, o mais rápido de 5 × 10 000 | 8,9 µs | 9,7 a 9,8 µs |
+| Memória temporária por tick | 648 bytes | 648 bytes |
+
+### O que dizer na defesa
+
+- "A física aplica as três leis de Newton da P6 p.2: sem atrito, a velocidade mantém-se; no choque, os dois corpos levam o mesmo impulso em sentidos opostos, e cada um muda de velocidade na proporção de 1 ÷ massa."
+- "O impulso e a restituição não estão nos slides. Confirmamos que estão certos pelas leis de conservação: o momento linear fica igual em qualquer choque, e a energia num choque elástico."
+- "O atrito é uma travagem constante, para os corpos pararem mesmo, o que a petanca precisa para saber quando a jogada acabou (ADR 0012)."
+
+### Perguntas que o júri pode fazer
+
+1. **Onde está cada lei de Newton?** A 1.ª no movimento sem atrito, em que a velocidade não muda. A 2.ª no impulso multiplicado por 1 ÷ massa. A 3.ª no mesmo impulso aplicado com sinais opostos aos dois corpos.
+2. **O que é a restituição?** Quanto o choque devolve da velocidade de aproximação: 1 numa bola ideal, 0 no barro. Num choque vale a menor das duas.
+3. **Porque é que uma parede não se mexe?** Tem massa inversa 0, como se fosse infinitamente pesada. O impulso vezes 0 dá 0.
+4. **Como provam que o choque está certo?** Com testes que verificam o momento linear para várias massas e restituições, a energia num choque elástico, e que duas bolas iguais trocam de velocidade num choque de frente.
+5. **Porque é que o corpo trava antes de andar?** É o Euler semi-implícito: anda com a velocidade já atualizada. É mais estável do que o Euler explícito e fica certo para a gravidade do voo em arco.
+6. **E com mil corpos?** Testar todos os pares é O(n²), quase meio milhão de pares. Aí entra a broad phase, com AABB e uma grelha (P6 pp.5–8), como na Pinta.
+
+## Narrow phase: os pares que se tocam mesmo (p.9)
+
+### O conceito
+
+Para saber que peças chocam, a P6 divide o trabalho em duas fases (pp.4–5):
+
+- A **broad phase** (fase larga) descarta depressa os pares que não podem estar a tocar-se, por exemplo com caixas à volta de cada peça (AABB, pp.6–8). É como procurar alguém numa cidade: primeiro escolhe-se o bairro.
+- A **narrow phase** (fase fina, p.9) pega nos pares que sobram e confirma se se tocam mesmo. Para cada choque, calcula os dados que a resposta precisa: a **normal**, a direção em que separar os dois, e a **profundidade**, quanto se sobrepõem.
+
+Cada par de formas tem o seu teste:
+
+- **Círculo com círculo:** tocam-se se a distância entre os centros for menor do que a soma dos raios.
+- **Círculo com polígono convexo:** procura-se o ponto do polígono mais perto do centro do círculo. Se estiver a menos de um raio, tocam-se, e a normal vai desse ponto para o centro.
+- **Polígono com polígono:** o SAT, no tópico seguinte.
+
+Um exemplo pequeno, fora do nosso código (testado): o ponto de um segmento mais perto de um ponto, que é o coração do teste círculo-polígono.
+
+```python
+def closest_on_segment(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> tuple[float, float]:
+    ex, ey = bx - ax, by - ay
+    t = ((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey)  # 0 em a, 1 em b
+    t = min(max(t, 0.0), 1.0)                                    # fica dentro do segmento
+    return ax + t * ex, ay + t * ey
+
+print(closest_on_segment(1, 5, 0, 0, 4, 0))   # (1.0, 0.0): por cima do segmento, cai a direito
+print(closest_on_segment(-3, 2, 0, 0, 4, 0))  # (0.0, 0.0): antes do início, fica o canto a
+```
+
+### Onde está no nosso código
+
+- `party/physics/collision.py`: o `collide(a, b)` escolhe o teste pelo par de formas e devolve a normal (de `a` para `b`) e a profundidade, ou `None`. Explicação em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
+- `party/physics/world.py`: o `_find_contacts` percorre todos os pares, chama o `collide` e junta os corpos num `Contact`. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
+- `party/minigames/hockey/simulation.py`: as quatro paredes são retângulos estáticos, e o hóquei lê os contactos para saber se o disco bateu num taco ou numa parede (os eventos do tick). Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+O teste círculo-polígono trabalha "do ponto de vista do polígono": roda o centro do círculo, uma vez, em vez de rodar os cantos.
+
+```python
+    cos, sin = math.cos(body.angle), math.sin(body.angle)
+    dx, dy = circle.x - body.x, circle.y - body.y
+    centre_x, centre_y = dx * cos + dy * sin, dy * cos - dx * sin
+```
+
+- Depois procura, aresta a aresta, o ponto mais perto (como no exemplo) e a aresta mais perto, para o caso de o centro já estar dentro. No fim, a normal roda de volta para o mundo.
+
+### Porquê assim, e o que ficou de fora
+
+- **Um módulo só para a narrow phase** (ADR 0013). O mundo não sabe de formas; o `collide` não sabe de impulsos. O GJK da petanca entra no mesmo módulo.
+- **No referencial do polígono**, e não com os cantos rodados para o mundo, que criava uma lista de cantos por par e por tick.
+- **Sem broad phase.** Com 7 corpos no hóquei são 15 pares por tick; a broad phase faz falta na Pinta.
+- **Paredes como corpos**, e não uma regra que prende o disco à arena: o mesmo impulso serve para paredes e tacos, e as balizas são aberturas entre retângulos (ADR 0022).
+
+### Números
+
+| Medida | Só círculos | Com SAT e paredes |
+|---|---|---|
+| Tick do hóquei, o mais rápido de 5 × 10 000 | 9,7 µs | 71 a 72 µs |
+| Parte do frame a 60 FPS | 0,06% | 0,43% |
+| Velocidade do disco depois de um taco a 400 | — | 690,9 por segundo, a da fórmula (1 + 0,9) × 400 × 10/11 |
+
+### O que dizer na defesa
+
+- "A narrow phase confirma se um par se toca mesmo e calcula a normal e a profundidade, que são o que o impulso precisa (P6 p.9). Escolhemos o teste pelo par de formas."
+- "Para o disco contra uma parede ou uma barra, procuramos o ponto do retângulo mais perto do centro do disco; se estiver a menos de um raio, há choque. Contra um taco, que é redondo, basta comparar a distância entre os centros com a soma dos raios."
+- "Ainda não há broad phase porque o hóquei tem 7 corpos; está medido, e entra na Pinta."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre broad e narrow phase?** A broad descarta depressa os pares que não podem tocar-se; a narrow confirma os que sobram e calcula o contacto (P6 pp.4–9).
+2. **O que é a normal do contacto?** A direção em que os dois corpos se separam, de `a` para `b`, com comprimento 1. O impulso aplica-se nessa direção.
+3. **E se o centro do disco já estiver dentro de uma barra?** Sai pela aresta mais perto, e a profundidade é o raio mais a distância do centro a essa aresta.
+4. **Porque não têm broad phase?** Porque com 7 corpos são 15 pares, e o tick inteiro gasta 0,43% do frame. Está medido.
+
+## SAT: o teorema do eixo separador (pp.13–15)
+
+### O conceito
+
+Dois polígonos convexos **não** se tocam se e só se houver uma direção em que as suas sombras não se sobrepõem (P6 p.13). Imagina uma lanterna a projetar duas peças de cartão numa parede: se houver uma posição da lanterna em que as sombras ficam separadas, há uma folga entre as peças, e elas não se tocam (p.14).
+
+Há infinitas direções, mas para polígonos basta experimentar as **normais das arestas** de cada um, as setas perpendiculares a cada lado que apontam para fora (p.15). Dois retângulos dão no máximo 8 eixos.
+
+Para calcular a sombra de um polígono num eixo, faz-se a **projeção** de cada canto (o produto escalar com o eixo) e fica-se com o mínimo e o máximo. Duas sombras [a₁, a₂] e [b₁, b₂] sobrepõem-se min(a₂, b₂) − max(a₁, b₁).
+
+Fora dos slides: quando nenhum eixo separa, o eixo com a **menor sobreposição** é a direção mais curta para os separar. É a normal do contacto, e essa sobreposição é a profundidade.
+
+Um exemplo pequeno, fora do nosso código (testado): dois quadrados sem rotação, de lado 2.
+
+```python
+def shadow(corners: list[tuple[float, float]], ax: float, ay: float) -> tuple[float, float]:
+    values = [x * ax + y * ay for x, y in corners]
+    return min(values), max(values)
+
+a = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+b = [(0.5, -0.8), (2.5, -0.8), (2.5, 1.2), (0.5, 1.2)]   # o mesmo quadrado, deslocado (1.5, 0.2)
+for axis in ((1, 0), (0, 1)):
+    (a1, a2), (b1, b2) = shadow(a, *axis), shadow(b, *axis)
+    print(axis, min(a2, b2) - max(a1, b1))
+# (1, 0) 0.5  -> sobrepõem-se 0,5 em x
+# (0, 1) 1.8  -> e 1,8 em y: separam-se por x, que é o mais curto
+```
+
+### Onde está no nosso código
+
+- `party/physics/collision.py`, no `_polygon_polygon`, com o `_least_overlap` (os eixos de um dos polígonos) e o `_project` (a sombra). Explicação linha a linha em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
+
+```python
+    on_a = _least_overlap(a, a_polygon, a_cos, a_sin, b, b_polygon, b_cos, b_sin)
+    if on_a is None:
+        return None
+    on_b = _least_overlap(b, b_polygon, b_cos, b_sin, a, a_polygon, a_cos, a_sin)
+    if on_b is None:
+        return None
+    normal_x, normal_y, depth = on_a if on_a[2] <= on_b[2] else on_b
+```
+
+- Primeiro os eixos de `a`, depois os de `b`. Mal um eixo separe as sombras, a resposta é "não se tocam".
+- Se nenhum separa, fica o eixo de menor sobreposição, e o sentido acerta-se pelas sombras, para a normal apontar de `a` para `b`.
+
+No hóquei de hoje, o SAT já não corre durante a partida. Os tacos passaram a ser círculos, como no hóquei de mesa, e nunca tocam nas paredes. As peças que se mexem (o disco e os tacos) são todas círculos, e as que são polígonos (as paredes, o L e as barras) estão paradas, e duas paradas não se testam. Os choques são círculo contra círculo ou círculo contra polígono. O SAT continua na física, testado, para os pares de polígonos. Quando os tacos eram retângulos que rodavam, corria entre os tacos e as paredes ou as barras.
+
+### Porquê assim, e o que ficou de fora
+
+- **SAT e não GJK no hóquei.** O GJK (p.16) calcula distâncias entre convexos e fica para a petanca, para se comparar com o SAT com medições (`design.md`).
+- **Só convexos.** Com côncavos, o SAT dá respostas erradas; o `Polygon` recusa-os, e o L decompõe-se em dois retângulos (pp.10–12).
+- **O eixo rodado para o polígono**, e não os cantos para o mundo: uma rotação por eixo, sem listas novas.
+- **Sentido da normal pelas sombras**, e não pelas posições dos corpos, para servir peças cuja origem não está dentro delas, como as partes do L.
+
+### O que dizer na defesa
+
+- "O SAT diz que dois convexos não se tocam se houver um eixo em que as projeções não se sobrepõem. Para polígonos, basta testar as normais das arestas dos dois (P6 pp.13–15)."
+- "Se nenhum eixo os separa, usamos o de menor sobreposição como normal e essa sobreposição como profundidade, o que já não vem dos slides."
+- "O SAT só serve para convexos; por isso o `Polygon` recusa côncavos e o L entra como dois retângulos."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque é que basta testar as normais das arestas?** Para dois polígonos convexos, se houver um eixo separador, uma das normais das arestas também separa (P6 p.15).
+2. **Como sabem que funciona com peças rodadas?** Há um teste em que as caixas à volta das duas peças se sobrepõem, mas uma folga na diagonal as separa, e o SAT encontra essa folga no eixo da peça rodada.
+3. **Porque é que a normal tem de apontar de `a` para `b`?** Porque o impulso empurra `a` para um lado e `b` para o outro ao longo dela. Ao contrário, os corpos colavam-se em vez de se afastarem.
+4. **Qual é a diferença para o GJK?** O SAT diz se se sobrepõem e quanto; o GJK calcula a distância entre dois convexos e os pontos mais próximos (P6 p.16). Comparam-se na petanca.
+
+## Convexo e côncavo, convex hull e decomposição (pp.10–12)
+
+### O conceito
+
+- Uma forma é **convexa** quando o segmento entre dois pontos quaisquer dela fica todo lá dentro; é **côncava** quando há pelo menos um segmento que sai (P6 p.10). Uma bola de futebol é convexa; uma banana, ou um L, não.
+- O SAT só serve para formas convexas (p.13). Com uma côncava há duas ferramentas:
+  - O **invólucro convexo** (convex hull) é a menor forma convexa que contém a peça (p.11): um elástico esticado à volta dela. O slide recomenda o **quickhull**, com custo médio O(n log n).
+  - A **decomposição convexa** parte a forma côncava em pedaços convexos cuja união é exatamente a forma (p.12). O slide avisa que algumas formas precisam de muitos pedaços e cita o V-HACD, que aproxima malhas 3D.
+- No jogo, as duas trabalham juntas: o hull é um teste rápido (o que não toca o elástico não toca a peça) e as partes são o teste exato.
+
+Um exemplo pequeno, fora do nosso código (testado): o passo central do quickhull, o ponto mais afastado de uma reta.
+
+```python
+def farthest_right(start: tuple[float, float], end: tuple[float, float], points: list[tuple[float, float]]) -> tuple[float, float]:
+    (sx, sy), (ex, ey) = start, end
+    return max(points, key=lambda p: (p[0] - sx) * (ey - sy) - (p[1] - sy) * (ex - sx))
+
+points = [(1.0, -1.0), (2.0, -3.0), (3.0, -0.5), (2.0, 1.0)]
+print(farthest_right((0.0, 0.0), (4.0, 0.0), points))  # (2.0, -3.0): o de baixo mais afastado da reta
+```
+
+- Com a reta de (0, 0) a (4, 0), os pontos à direita de quem anda nela são os de baixo (y negativo). O mais afastado, (2, −3), está de certeza no hull.
+
+### Onde está no nosso código
+
+- `party/physics/body.py`: o `Compound`, uma forma com o hull e as partes, que valida que as partes cabem no hull. Explicação em [`codigo/party/physics/body.md`](codigo/party/physics/body.md).
+- `party/physics/concave.py`: o `convex_hull` (quickhull), o `convex_parts` (decomposição) e o `make_compound`, que junta os dois. Explicação linha a linha em [`codigo/party/physics/concave.md`](codigo/party/physics/concave.md).
+- `party/physics/collision.py`: o `_compound` testa o hull primeiro e as partes só se o hull tocar. Explicação em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
+- `party/minigames/hockey/simulation.py`: o L do hóquei, `L_SHAPE = make_compound(L_OUTLINE)`, calculado uma vez. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+A decomposição corta em cada canto de dentro, pelo prolongamento da aresta que lá chega:
+
+```python
+    while pending:
+        part = pending.pop()
+        corner = _inner_corner(part)
+        if corner is None:
+            parts.append(tuple(part))
+        else:
+            pending.extend(_tidy(piece) for piece in _cut(part, corner))
+```
+
+- Um pedaço sem canto de dentro está pronto. Um com canto de dentro corta-se, e os dois pedaços voltam para a lista. Cada corte tira um canto de dentro, por isso o L (um canto) dá dois retângulos.
+
+E a colisão usa o hull como filtro:
+
+```python
+    if _shapes(body, compound.hull, other, other_shape) is None:
+        return None
+```
+
+### Porquê assim, e o que ficou de fora
+
+- **Uma forma composta, e não um corpo por parte** (ADR 0014): o L é uma peça só, e o hull tem onde viver.
+- **Cortar nos cantos de dentro**, e não triangular e juntar triângulos (Hertel-Mehlhorn), que é mais geral mas dá mais pedaços; nem V-HACD, que é para 3D e aproximado.
+- **Calculado uma vez**, quando o módulo carrega: em cada tick só se usam o hull e as partes.
+
+### Números
+
+| Medida | Valor |
+|---|---|
+| Tick do hóquei, antes e depois do L, lado a lado | 73,8 → 83,7 µs (0,44% → 0,50% do frame) |
+| Disco longe do L: pelo hull / só pelas partes | 4,4 / 11,1 µs |
+| Disco no canto de dentro, sem tocar: pelo hull / só pelas partes | 50 / 35 µs |
+
+Longe do L, que é quase sempre, o hull poupa 60%. No canto de dentro custa um teste a mais.
+
+### O que dizer na defesa
+
+- "O L é côncavo e o SAT só serve para convexos. Decompomo-lo em dois retângulos, cortando no canto de dentro, e calculamos o hull com o quickhull, que a P6 p.11 recomenda."
+- "Na colisão, o hull é o teste rápido: o que não lhe toca não toca o L. Medimos: longe do L poupa 60%, no canto de dentro custa um teste a mais."
+- "Tudo isto calcula-se uma vez, quando o jogo arranca; em cada tick só se usam os resultados."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é o convex hull?** A menor forma convexa que contém a peça: um elástico esticado à volta dela (P6 p.11).
+2. **Como funciona o quickhull?** Os pontos extremos estão no hull; de cada lado da reta entre eles, o mais afastado também está e parte o problema em dois. Os pontos dentro dos triângulos deitam-se fora. Em média, O(n log n).
+3. **Como decompõem o L, e quantos pedaços dá?** Corta-se no canto de dentro, a direito, até à borda. Cada canto de dentro dá no máximo mais um pedaço: o L dá dois retângulos.
+4. **Para que serve o hull, se as partes já dão a resposta?** Para não testar as partes quando a peça está longe. É um só teste em vez de dois, e mede-se: 4,4 contra 11,1 µs.
+5. **E quando o hull toca mas a peça não?** No canto de dentro: o hull diz que talvez, as partes dizem que não. Há um teste exatamente para isso.
+
+## Deteção contínua e time of impact (pp.17–18)
+
+### O conceito
+
+- A física corre aos passos, 60 por segundo, e testa os choques só no fim de cada passo. É a **deteção discreta**: como fotografias tiradas a intervalos. O que acontece entre duas fotografias não se vê (p.17).
+- Uma coisa rápida contra uma coisa fina pode estar antes dela numa fotografia e depois dela na seguinte, sem nunca aparecer a tocar-lhe. Atravessa-a: é o **tunneling** (p.17).
+- A **deteção contínua** procura quando, entre os dois passos, os corpos se tocaram. Esse instante é o **time of impact**: o momento em que a distância entre os dois corpos é zero. Se a distância for uma função do tempo, é a sua menor raiz (p.18).
+- Fora dos slides: como encontrar essa raiz. Usamos o **avanço conservador**. A distância não pode encolher mais depressa do que a velocidade a que os dois se aproximam, por isso, se estão a 5 e se aproximam a 100 por segundo, durante 0,05 s é impossível tocarem-se. Salta-se esse tempo, mede-se de novo, e repete-se até a distância ser quase zero. Nenhum salto passa o choque.
+
+Um exemplo pequeno, fora do nosso código (testado): o avanço conservador para dois círculos.
+
+```python
+import math
+
+def time_of_impact(ax: float, ay: float, vx: float, vy: float, bx: float, by: float, reach: float) -> float:
+    speed = math.hypot(vx, vy)
+    moment = 0.0
+    for _ in range(20):
+        distance = math.hypot(ax + vx * moment - bx, ay + vy * moment - by) - reach
+        if distance < 1e-9:
+            break
+        moment += distance / speed
+    return moment
+
+print(time_of_impact(0, 0, 100, 0, 10, 0, 2))  # 0.08: tem 8 de folga a 100 por segundo
+print(time_of_impact(0, 0, 100, 0, 10, 1, 2))  # ~0.0827: de raspão, precisa de mais saltos
+```
+
+### Onde está no nosso código
+
+- `party/physics/collision.py`: o `time_of_impact`, o `_impact` (o avanço conservador) e o `_circle_distance` (a função distância). Explicação linha a linha em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
+- `party/physics/world.py`: o `_first_impact` decide quanto tempo cada corpo anda no passo. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
+
+O círculo rápido anda só até ao seu time of impact:
+
+```python
+        travel = self._travel
+        travel.clear()
+        for body in bodies:
+            travel.append(self._first_impact(body, dt))
+        for body, time in zip(bodies, travel):
+            if not body.is_static:
+                body.x += body.vx * time
+                body.y += body.vy * time
+```
+
+- Primeiro calcula-se, para cada corpo, quanto tempo anda; só depois se movem todos. Assim todos os time of impact se medem com os corpos nas posições do início do passo.
+- No instante do choque, o círculo fica 0,01 (a pele) dentro do outro corpo, e a fase discreta de sempre vê o contacto e faz o impulso.
+
+### Porquê assim, e o que ficou de fora
+
+- **Só para círculos rápidos** (ADR 0015): o disco e as bolas da petanca. Um círculo procura-se quando, em relação a outro corpo, anda mais de meio raio num passo. Os tacos também são círculos, mas andam 6,7 por tick (10 com o power-up `quick`), menos do que meio raio (15): ficam na fase discreta e não atravessam nada.
+- **Avanço conservador, e não bisseção**: a bisseção precisa de saber que no fim do passo há sobreposição, e num tunneling não há, porque o disco já está do outro lado.
+- **Nem passos mais pequenos para o mundo todo**, que multiplicavam o custo de tudo para resolver um problema de poucos corpos.
+- **O resto do passo perde-se** para o círculo que bate. O Box2D divide o passo em pedaços; aqui, perder no máximo 1/60 s não se nota.
+- **O L procura-se parte a parte**, porque a regra de paragem ("se a distância deixa de descer, não se tocam") só vale para formas convexas.
+- **O golo fica na deteção discreta.** A regra do golo olha para a posição do disco no fim do passo (`goal_holding_puck`, em [`simulation.md`](codigo/party/minigames/hockey/simulation.md)), sem time of impact. Não há tunneling possível: para lá da linha não há nada fino para atravessar, e as únicas faces, os lados de dentro dos postes, correm ao longo de x e não mandam o disco para trás. Um disco que passou a linha num passo continua do lado de fora no fim dele.
+- **Uma limitação que desapareceu:** quando os tacos eram retângulos, a rotação mudava o ângulo sem velocidade, e a física não a via. Um taco a rodar contra o disco encostado à parede entalava-o, e o disco podia sair até 2,5 da pista durante um tick. Os tacos redondos não rodam, por isso isto já não acontece.
+
+### Números
+
+| Medida | Sem deteção contínua | Com deteção contínua |
+|---|---|---|
+| Uma bola a 100 por passo contra uma parede de 0,5 | atravessa | ressalta |
+| Tick do hóquei, disco quase parado | 86,5 a 87,7 µs | 91,1 a 93,4 µs |
+| Tick do hóquei, disco a voar a 690 por segundo | 97 µs | 110 µs (0,66% do frame) |
+
+### O que dizer na defesa
+
+- "Na deteção discreta, um disco rápido pode estar antes de uma parede fina num passo e depois dela no seguinte: é o tunneling (P6 p.17). A deteção contínua procura o time of impact, a menor raiz da distância ao longo do tempo (p.18)."
+- "Encontramos a raiz por avanço conservador: a distância não encolhe mais depressa do que a velocidade relativa, por isso saltar distância a dividir pela velocidade nunca passa o choque."
+- "O círculo anda só até ao time of impact e fica uma pele dentro do outro corpo; a fase discreta faz o resto. Só os círculos rápidos usam isto, e custa 13 µs por tick com o disco a voar."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é o tunneling?** Uma coisa rápida atravessar uma fina entre dois passos, sem que nenhum passo a mostre a tocar-lhe (P6 p.17).
+2. **O que é o time of impact?** O instante em que a distância entre os dois corpos é zero: a menor raiz da função distância ao longo do tempo (P6 p.18).
+3. **Como encontram essa raiz?** Por avanço conservador: salta-se no tempo a distância a dividir pela velocidade relativa, mede-se de novo, e repete-se. Nunca passa o choque, porque a distância não encolhe mais depressa do que a velocidade.
+4. **Porque só os círculos?** São as peças rápidas (o disco e as bolas). Os tacos, também círculos, andam num passo menos do que meio raio e ficam na fase discreta.
+5. **Como provam que funciona?** Um teste atira uma bola a 100 por passo contra uma parede de 0,5. Antes da tarefa, o teste falhava: a bola atravessava. Agora ressalta.
+6. **E o golo, precisa de deteção contínua?** Não. É uma deteção discreta: no fim de cada passo, vê-se se o disco inteiro passou a linha. Atrás da linha não há nada que o disco possa atravessar ou que o mande para trás, por isso um golo nunca escapa entre dois passos.

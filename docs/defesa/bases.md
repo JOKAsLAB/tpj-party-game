@@ -10,20 +10,21 @@ Não é matéria dos slides: é a língua em que a matéria está escrita. Na de
 2. [Módulos e imports](#módulos-e-imports)
 3. [Variáveis e type hints](#variáveis-e-type-hints)
 4. [Funções](#funções)
-5. [Erros: raise, try e with](#erros-raise-try-e-with)
-6. [Classes e objetos](#classes-e-objetos)
-7. [Herança e classes abstratas](#herança-e-classes-abstratas)
-8. [Protocol: contrato sem herança](#protocol-contrato-sem-herança)
-9. [Dataclasses](#dataclasses)
-10. [Da classe e não do objeto: ClassVar, classmethod, property, Self](#da-classe-e-não-do-objeto-classvar-classmethod-property-self)
-11. [Genéricos](#genéricos)
-12. [Enum, IntEnum e IntFlag](#enum-intenum-e-intflag)
-13. [Bytes e struct](#bytes-e-struct)
-14. [Números especiais: NaN, infinito e float32](#números-especiais-nan-infinito-e-float32)
-15. [Tempo em nanossegundos](#tempo-em-nanossegundos)
-16. [Testes com unittest](#testes-com-unittest)
-17. [Medir: tracemalloc e cProfile](#medir-tracemalloc-e-cprofile)
-18. [Linha de comandos e variáveis de ambiente](#linha-de-comandos-e-variáveis-de-ambiente)
+5. [match: escolher pelo valor](#match-escolher-pelo-valor)
+6. [Erros: raise, try e with](#erros-raise-try-e-with)
+7. [Classes e objetos](#classes-e-objetos)
+8. [Herança e classes abstratas](#herança-e-classes-abstratas)
+9. [Protocol: contrato sem herança](#protocol-contrato-sem-herança)
+10. [Dataclasses](#dataclasses)
+11. [Da classe e não do objeto: ClassVar, classmethod, property, Self](#da-classe-e-não-do-objeto-classvar-classmethod-property-self)
+12. [Genéricos](#genéricos)
+13. [Enum, IntEnum e IntFlag](#enum-intenum-e-intflag)
+14. [Bytes e struct](#bytes-e-struct)
+15. [Números especiais: NaN, infinito e float32](#números-especiais-nan-infinito-e-float32)
+16. [Tempo em nanossegundos](#tempo-em-nanossegundos)
+17. [Testes com unittest](#testes-com-unittest)
+18. [Medir: tracemalloc e cProfile](#medir-tracemalloc-e-cprofile)
+19. [Linha de comandos e variáveis de ambiente](#linha-de-comandos-e-variáveis-de-ambiente)
 
 ## Palavras do jogo
 
@@ -100,6 +101,27 @@ print(area(*size))           # o mesmo que area(3.0, 4.0): dá 12.0
 
 - Uma **list comprehension** cria uma lista ou um dicionário numa linha: `{c.TYPE_ID: c for c in types}` lê-se "para cada `c` em `types`, a chave `c.TYPE_ID` com o valor `c`".
 
+## match: escolher pelo valor
+
+O `match` escolhe um bloco de código conforme um valor, como uma série de `if`/`elif` sobre a mesma coisa, mas mais fácil de ler quando há muitos casos.
+
+```python
+def describe(op: str) -> str:
+    match op:
+        case "PUSH":
+            return "põe um número"
+        case "MUL":
+            return "multiplica"
+        case _:
+            return "não conheço"
+
+print(describe("MUL"), "|", describe("JUMP"))   # multiplica | não conheço
+```
+
+- Cada `case` compara o valor com um padrão; corre o primeiro que bate certo. O `_` bate com tudo: é o "senão".
+- Funciona com números, textos e enums (`case Op.PUSH:`). A VM dos power-ups usa-o para escolher o que faz cada instrução (`codigo/party/minigames/hockey/bytecode.md`).
+- Existe desde o Python 3.10 (PEP 634). Também sabe desmontar estruturas (`case [nome, valor]:`), mas o nosso código só o usa para escolher pelo valor.
+
 ## Erros: raise, try e with
 
 Quando algo está errado, o código **lança um erro** com `raise`. O programa para ali, a não ser que alguém o apanhe.
@@ -141,7 +163,7 @@ print(left.x, right.x)                   # 105.0 700.0: cada objeto tem os seus 
 
 - `__init__` corre quando o objeto é criado e prepara os atributos.
 - `self` é o próprio objeto. Em `left.move(5.0)`, dentro de `move` o `self` é o `left`.
-- Juntar dados e as ações sobre eles numa classe é a ideia de OOP da P3 (estado + comportamento). Um atributo com `_` à frente (`self._keys`) é **encapsulamento**: só a própria classe lhe mexe.
+- Juntar dados e as ações sobre eles numa classe é a ideia de OOP da P3 (estado + comportamento). Um atributo com `_` à frente (`self._keys`) é **encapsulamento**: só a própria classe lhe mexe. Numa classe feita para ser herdada, o `_` quer dizer "só esta classe e as filhas": é o *protegido* das linguagens como C++ e Java. O Python não o impõe; é um aviso a quem lê.
 
 ## Herança e classes abstratas
 
@@ -175,8 +197,8 @@ except TypeError:
 ```
 
 - `@` antes de uma linha é um **decorador**: muda a função ou a classe logo abaixo. `@abstractmethod` marca o método como obrigatório nas filhas.
-- `super()` chama o método da classe mãe. O nosso código evita-o: a mãe chama um método "gancho" (`_validate`) que as filhas substituem, e assim ninguém se esquece de chamar a mãe.
-- A regra do projeto é composição em vez de herança: herança só de um nível, para dar a mesma interface e o mesmo código a várias classes (`Command` → `Move`; `State` → `HockeyState`), nunca árvores fundas.
+- `super()` chama o método da classe mãe. O código do jogo usa-o num só sítio (os testes também o usam): o `__init__` de cada minijogo começa por `super().__init__(...)`, para a base preparar a física e o marcador ([`minigame.md`](codigo/party/core/minigame.md)). No resto, a mãe chama um método "gancho" (`_validate`) que as filhas substituem, e assim ninguém se esquece de chamar a mãe.
+- A regra do projeto é composição em vez de herança: herança só de um nível, para dar a mesma interface e o mesmo código a várias classes (`Command` → `Move`; `State` → `HockeyState`; `Minigame` → `HockeySimulation`), nunca árvores fundas.
 
 ## Protocol: contrato sem herança
 
@@ -336,7 +358,7 @@ O texto do formato diz o que vem e por que ordem:
 - Os dois PCs têm de combinar a ordem dos bytes; o `!` fixa a da rede, a mesma do protótipo e dos protocolos da internet.
 - `pack` transforma valores em bytes; `unpack` faz o contrário. `unpack_from(data, offset)` lê a partir de uma posição, sem copiar o resto: serve para ler vários comandos seguidos no mesmo pacote.
 - `.size` diz quantos bytes o formato ocupa: é assim que o código sabe quanto ler.
-- É o protocolo binário da P8 p.20. A alternativa, mandar texto (JSON), é mais legível mas maior: o estado do hóquei tem 49 bytes em binário e 169 em JSON (medido; `p08_rede.md`).
+- É o protocolo binário da P8 p.20. A alternativa, mandar texto (JSON), é mais legível mas maior: o estado do hóquei tem 59 bytes em binário e 224 em JSON (medido; `p08_rede.md`).
 
 ## Números especiais: NaN, infinito e float32
 
@@ -419,5 +441,5 @@ Regra do projeto: só se otimiza com números de antes e de depois. As duas ferr
 
 ## Linha de comandos e variáveis de ambiente
 
-- `argparse` lê as opções escritas a seguir ao comando: em `python -m party --smoke 3`, o `--smoke 3` chega ao programa como o número 3.
+- `argparse` lê as opções escritas a seguir ao comando: em `python -m party --smoke 5`, o `--smoke 5` chega ao programa como o número 5.
 - `os.environ` são as **variáveis de ambiente**, definições que o sistema passa ao programa. `SDL_VIDEODRIVER=dummy` diz ao pygame (que usa a biblioteca SDL) para não abrir uma janela de verdade. É assim que o smoke test corre sem ecrã.

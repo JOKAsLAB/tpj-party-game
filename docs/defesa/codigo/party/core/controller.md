@@ -46,7 +46,7 @@ class Controller[S: State[Any]](Protocol):
   - Nunca falta: o minijogo faz o estado do tick 0 antes do primeiro `poll`.
   - O teclado ignora-o: só lhe interessam as teclas.
   - A IA decide a partir dele. Por isso não sabe nada que não esteja no ecrã: não vê, por exemplo, a intenção do outro jogador.
-  - Na rede (M2), o controlador do outro jogador devolve os comandos que chegaram pelo UDP.
+  - Na rede (M2), o controlador do outro jogador devolve os comandos que chegaram pelo UDP, cada um uma só vez, mesmo que chegue repetido (ADR 0026).
 - **O `...`** é o corpo vazio: um `Protocol` só descreve o método, não o faz.
 - **`[S: State[Any]]` torna o contrato genérico** ([bases: Genéricos](../../../bases.md#genéricos)). Em palavras simples: cada controlador diz de que minijogo é o estado que lê. A IA do hóquei é um `Controller[HockeyState]` e lê `state.puck` com o tipo certo, sem conversões. O teclado não lê o estado, por isso serve qualquer minijogo. É a sintaxe do Python 3.12 (PEP 695), fora dos slides; a decisão está no ADR 0009.
 - **Porque `Protocol` e não uma classe abstrata, como o `Command`?** A classe abstrata serve para partilhar código com as filhas: o `Command` dá a todas o mesmo `pack`. O controlador não tem nada para partilhar, só a forma. Com o `Protocol`, a IA não precisa de herdar de uma classe do motor, e um teste pode usar um controlador falso de três linhas.
@@ -76,7 +76,7 @@ Fora dos slides: `Protocol` (tipagem estrutural, PEP 544) e os genéricos (PEP 6
 ## Perguntas que o docente pode fazer
 
 1. **Como é que a IA entra no jogo?** Como mais um controlador: recebe o estado, devolve comandos. O minijogo não sabe que é a IA.
-2. **A IA pode fazer batota?** Não vê nada escondido: só lê o `State`, o mesmo que o ecrã mostra. Mas lê-o com números exatos e responde logo no tick seguinte, o que um humano não faz. A dificuldade (tempo de reação, erro na mira) afina-se no `HockeyAI`, quando entrar a FSM.
+2. **A IA pode fazer batota?** Não vê nada escondido: só lê o `State`, o mesmo que o ecrã mostra. Mas lê-o com números exatos e responde logo no tick seguinte, o que um humano não faz. Um tempo de reação e erro na mira tornavam-na mais humana; o hóquei não tem níveis de dificuldade, que como matéria ficam na petanca (ADR 0025).
 3. **Porque `Protocol` e não herança?** O contrato é um método só, sem código para partilhar. Assim, quem implementa não fica preso a uma classe base.
 4. **Quem dá o tick ao controlador?** O ciclo de jogo, que conta os ticks. O controlador só o põe nos comandos.
 5. **Como entra a rede no M2 sem mudar o minijogo?** Com um terceiro controlador, cujo `poll` devolve os comandos que chegaram do outro PC. Para o minijogo, é igual ao teclado.
