@@ -1,6 +1,6 @@
 # `party/screens.py`
 
-**Em resumo:** cada ecrã do jogo (o menu, a escolha, criar e procurar sala, entrar numa sala, o lobby, o jogo, a pausa, o fim) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é. A mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu e abre a pausa no jogo.
+**Em resumo:** cada ecrã do jogo (o menu, a escolha, criar e procurar sala, entrar numa sala, o lobby, o jogo, a pausa, o fim, e a partida em rede com o menu por cima e o fim dela) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é. A mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu, abre a pausa no jogo contra a IA e, em rede, abre um menu sem parar a partida.
 
 ## A ideia, sem código
 
@@ -47,11 +47,14 @@ YOU_WAITING: str = "Tu: Enter para começar"
 YOU_READY: str = "Tu: a postos"
 OTHER_WAITING: str = "Outro jogador: a decidir"
 OTHER_READY: str = "Outro jogador: a postos"
-MATCH_STARTING: str = "A partida vai começar…"
 OTHER_LEFT: str = "O outro jogador saiu."
 CONNECTION_LOST: str = "A ligação caiu."
 BACK_HINT: str = "Esc: voltar"  # on the screens with no options, where nothing else says how to leave
 LOBBY_HINT: str = "Esc: sair da sala"
+ROOM_MENU_TITLE: str = "A PARTIDA CONTINUA"  # not "PAUSA": a room's match never stops (ADR 0031)
+LEAVE_ROOM: str = "Sair da sala"
+ROOM_END_OPTIONS: tuple[str, ...] = ("Revanche", LEAVE_ROOM)  # at the end of a room's match, before this yes
+REMATCH_OPTION: int = 0  # "Revanche" is first, the choice most often wanted
 MAX_ROOMS_SHOWN: int = 6  # rooms listed at most; with more, a line says how many are left out
 MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line: Wi-Fi and a few virtual
 ```
@@ -64,8 +67,9 @@ MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line
 - **O nome de cada minijogo** vive num só sítio, o `MINIGAME_NAMES`: o menu da escolha e as salas mostram o mesmo. Hoje só tem o hóquei; cada minijogo novo acrescenta uma linha.
 - **Os textos das salas:** os dois títulos, a espera, a procura e o «Sem rede», que diz também o que fazer. O `BACK_HINT` só aparece nos ecrãs das salas: não têm opções, e sem ele nada dizia como sair. Nos menus, o Esc volta atrás por convenção.
 - **Os textos do lobby (#19).** Cada falha diz o que aconteceu e, quando há alguma coisa a fazer, o quê: «Este PC já tem uma sala. Fecha o outro jogo e volta.» O «sim» de cada jogador lê-se nas palavras («a postos», «a decidir»), e não numa cor. No lobby, a dica do Esc é outra, «Esc: sair da sala», porque aí o Esc acaba a sala para os dois.
+- **Os textos da partida em rede (passo 3b da #19, ADR 0032).** O título do menu por cima da partida é «A PARTIDA CONTINUA», e não «PAUSA», porque a partida não para: o título diz o que acontece. «Sair da sala» substitui «Menu principal» no fim, porque sair do fim em rede acaba a sala para os dois. A revanche é a primeira opção (`REMATCH_OPTION`), como contra a IA.
 - Os textos são constantes, e não estão espalhados pelo código, para os testes compararem com os mesmos nomes e para uma tradução mexer num só sítio.
-- Do pacote da rede, o ficheiro importa só o que os ecrãs leem: o `LobbyEvent` ([`lobby.md`](net/lobby.md)), a `Room` e as duas redes das salas ([`rooms.md`](net/rooms.md)), e o `Listener` e a `RoomSession` ([`session.md`](net/session.md)). Nenhum ecrã toca num socket.
+- Do pacote da rede, o ficheiro importa só o que os ecrãs leem: o `LobbyEvent` ([`lobby.md`](net/lobby.md)), a `Room` e as duas redes das salas ([`rooms.md`](net/rooms.md)), o `Listener` e a `RoomSession` ([`session.md`](net/session.md)), e os lugares do anfitrião e do convidado, `HOST_SEAT` e `GUEST_SEAT` ([`remote_match.md`](net/remote_match.md)). Nenhum ecrã toca num socket.
 - **Os dois limites** (6 salas e 3 IPs) guardam o painel dentro da janela, com a letra de 48 px. Um teste confirma que cabe ([`test_screens.md`](../tests/test_screens.md)).
 
 ### A base: `Screen`
@@ -695,54 +699,54 @@ class JoiningScreen(PanelScreen):
 
 ### O lobby: `LobbyScreen`
 
-**Problema:** na sala, cada jogador tem de ver se o outro já disse «sim», dar o seu, e saber porque é que a sala acabou, se acabar. Depois de a partida começar, um Enter a mais não pode contar.
+**Problema:** na sala, cada jogador tem de ver se o outro já disse «sim», dar o seu, ir para a partida quando o anfitrião a começa, e saber porque é que a sala acabou, se acabar. Um Enter a mais no instante em que a partida começa não pode contar.
 
 ```python
 class LobbyScreen(PanelScreen):
     """The room, once the two PCs know each other (ADR 0029): the minigame, and whether each player
     said yes. Enter is this player's yes, and it is not taken back; the host starts the match once
-    it has both. Esc leaves the room, and the other side is told. If the other player leaves, or
-    the connection falls, the screen says which. Once a match starts, no more keys of the lobby are
-    read: a second yes would already be the yes to the rematch. The match itself comes with step 3
-    of #19, so until then this screen stops at the start."""
+    it has both, and the flow goes to it. Esc leaves the room, and the other side is told. If the
+    other player leaves, or the connection falls, here or later in a match, the screen says which:
+    a room that ends lands here, wherever it ends (ADR 0032). Once a match starts, no more keys of
+    the lobby are read: a second yes in the same frame would already be the yes to the rematch."""
 
-    __slots__ = ("_session", "_changes")
+    __slots__ = ("_session", "_match", "_changes")
 
-    def __init__(self, session: RoomSession) -> None:
+    def __init__(self, session: RoomSession, match: RoomMatchScreen[Any]) -> None:
         super().__init__(LOBBY_TITLE, LOBBY_HINT)
         self._session: RoomSession = session
+        self._match: RoomMatchScreen[Any] = match  # makes the match the lobby starts
         self._changes: int = 0  # goes up when the lines may have changed
 
     def key_down(self, key: int) -> FlowEvent | None:
         if key == BACK_KEY:
             self._session.leave()  # every way out of a room leaves it, or the link stays open
             return FlowEvent.BACK
-        if key in CONFIRM_KEYS and not self._started():
+        if key in CONFIRM_KEYS and not self._match.start_pending():
             self._session.ready()
             self._changes += 1
         return None
 
     def update(self, frame_ns: int) -> FlowEvent | None:
+        """The host's own yes may start the match inside `ready`, the guest's start comes here, and
+        either way the match is made before the flow moves to it (ADR 0024)."""
         if self._session.update(frame_ns):
             self._changes += 1
-        return None
-
-    def _started(self) -> bool:
-        lobby = self._session.lobby
-        return lobby is not None and lobby.match_number is not None
+        return FlowEvent.STARTED if self._match.follow_lobby() else None
 ```
 
 - O anfitrião e o convidado veem o mesmo ecrã. A diferença entre os dois está no lobby de cada um ([`lobby.md`](net/lobby.md)), e o ecrã só lê a sala.
+- **O lobby recebe o ecrã da partida em rede** (`match`). Não o desenha: pede-lhe que veja se a partida começou e que a crie. Assim, a partida é criada antes de o fluxo mudar de ecrã, como contra a IA, onde a opção cria a partida antes de entrar (ADR 0024).
 - `_changes` é um contador que sobe sempre que as linhas podem ter mudado: uma tecla que conta, ou um frame em que o lobby disse alguma coisa. É a `_version` deste ecrã.
 - **O Esc sai da sala e volta atrás.** O `leave` avisa o outro PC e fecha a ligação e a porta. A tabela leva à escolha do modo.
-- **O `leave` está no Esc, e não no `exit`.** No passo 3, o fluxo vai sair deste ecrã para a partida com a sala aberta, e um `leave` no `exit` fechava-a. O fecho da janela também não fica esquecido: o `run` da `app.py` chama o `leave` à saída ([`app.md`](app.md)).
+- **O `leave` está no Esc, e não no `exit`.** O fluxo sai deste ecrã para a partida com a sala aberta, e um `leave` no `exit` fechava-a nesse momento. O fecho da janela também não fica esquecido: o `run` da `app.py` chama o `leave` à saída ([`app.md`](app.md)).
 - **O Enter é o «sim» deste jogador.** Não se retira: um segundo Enter não muda nada, e quem se arrepende sai da sala (ADR 0029). No anfitrião, o `ready` que junta os dois «sim» começa a partida.
-- **Depois de a partida começar, o Enter deixa de contar** (`_started`). Para o lobby, um «sim» depois do início já é o «sim» à revanche. É outro dos pontos do contrato que o passo 1 deixou aos ecrãs ([`lobby.md`](net/lobby.md)).
-- `_started` vê se o lobby já tem número de partida. Antes da primeira partida, é `None`.
+- **Com a partida começada, o Enter deixa de contar** (`start_pending`). O anfitrião começa a partida dentro do seu `ready`, a meio do tratamento das teclas, e o fluxo só muda de ecrã no `update` desse frame. Se o jogador carregar duas vezes no mesmo frame, o segundo Enter ainda chega ao lobby. Para o lobby, esse «sim» já era o da revanche seguinte, e por isso não conta.
 - `if self._session.update(frame_ns):` é verdadeiro quando a lista de acontecimentos não vem vazia. Uma lista vazia conta como falso.
-- **O `update` devolve sempre `None`:** neste passo, o lobby não leva a mais nenhum ecrã. A passagem para a partida entra com o passo 3 da #19.
+- **O `update` devolve `STARTED` quando a partida começou** e o ecrã da partida já a criou (`follow_lobby`). A tabela leva a `ROOM_MATCH` ([`flow.md`](core/flow.md)). O começo vê-se no estado do lobby, e não nos acontecimentos: o do anfitrião acontece no `ready`, cujos acontecimentos o ecrã não lê, e o do convidado chega num `update`. Ver o estado apanha os dois da mesma maneira.
+- **Uma sala que acaba noutro ecrã volta aqui** (`ROOM_ENDED`, ADR 0032). O lobby já sabe dizer «O outro jogador saiu.» ou «A ligação caiu.» e sair com o Esc, por isso não foi preciso outro ecrã.
 
-**Problema:** o painel do lobby tem de dizer, numa só leitura, se a sala acabou e porquê, se a partida vai começar, ou quem já disse que sim.
+**Problema:** o painel do lobby tem de dizer, numa só leitura, se a sala acabou e porquê, ou quem já disse que sim.
 
 ```python
     def _text(self) -> Sequence[str]:
@@ -752,8 +756,6 @@ class LobbyScreen(PanelScreen):
         if lobby is None or lobby.minigame is None or self._session.ended is not None:
             return (CONNECTION_LOST,)  # no room that is open and joined: there is nobody on the other side
         name = MINIGAME_NAMES[lobby.minigame]
-        if self._started():
-            return (name, MATCH_STARTING)
         return (
             name,
             YOU_READY if lobby.local_ready else YOU_WAITING,
@@ -768,7 +770,6 @@ class LobbyScreen(PanelScreen):
 - **O outro saiu:** «O outro jogador saiu.» Chegou um `Leave`, por isso foi uma saída a sério.
 - **Qualquer outro fim, ou nenhuma sala:** «A ligação caiu.» A ligação acabou sem aviso, ou o outro lado partiu as regras. As duas frases são diferentes porque o jogador faz coisas diferentes com cada uma: numa, o amigo saiu; na outra, vale a pena ver o Wi-Fi.
 - `lobby.minigame is None` só acontece num convidado antes do `Welcome`, e a este ecrã só se chega depois. A pergunta fica para o verificador de tipos e para um caso que não devia acontecer não rebentar o jogo.
-- **A partida começou:** o minijogo e «A partida vai começar…». O ecrã fica aqui até ao passo 3.
 - **À espera:** o minijogo, o estado deste jogador e o do outro. «Tu: Enter para começar» diz também a tecla. O estado lê-se nas palavras, e não numa cor.
 - Depois de a sala acabar, o ecrã fica com a mensagem e a dica «Esc: sair da sala». Só sair do ecrã limpa a sala: o Esc, aqui, ou o fechar da janela, no `finally` do `run` ([`app.md`](app.md)).
 
@@ -986,6 +987,335 @@ class MatchOverScreen(MenuScreen):
 - O Esc devolve `BACK`, e a tabela leva ao menu principal.
 - O painel fica abaixo do centro do ecrã (`END_MENU_OFFSET`), por baixo do resultado do HUD, que está centrado.
 
+### O que o ecrã usa de uma partida em rede: `RoomMatch`
+
+**Problema:** o mesmo ecrã tem de desenhar a partida do anfitrião e a do convidado, que são objetos diferentes.
+
+```python
+class RoomMatch[S](Protocol):
+    """What a screen uses of a match between two PCs, the host's or the guest's (ADR 0031):
+    the two read the same, so the screen does not know which one it has."""
+
+    @property
+    def previous(self) -> S: ...
+
+    @property
+    def current(self) -> S: ...
+
+    @property
+    def alpha(self) -> float: ...
+
+    @property
+    def peer_silent(self) -> bool: ...
+
+    def advance(self, frame_ns: int) -> int: ...
+```
+
+- É um contrato, como o `MatchRenderer`: qualquer objeto com estas leituras e este `advance` serve. O `HostMatch` e o `GuestMatch` cumprem-no ([`remote_match.md`](net/remote_match.md)), sem herdarem desta classe ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)).
+- `previous`, `current` e `alpha` são o que o desenho precisa para interpolar entre os dois últimos estados, como no `GameLoop` ([`loop.md`](core/loop.md)).
+- `peer_silent` diz se o outro PC deixou de mandar datagramas durante 3 s. Só a rede tem esta pergunta, e por isso o contrato é outro, e não o do `PlayingScreen`.
+
+### A partida em rede: `RoomMatchScreen`
+
+**Problema:** em rede, a partida tem de se jogar com as mesmas teclas de contra a IA, mas sem parar nunca, porque o relógio do outro PC não para. E tem de saber quando a sala acaba, a meio.
+
+```python
+class RoomMatchScreen[S: State[Any]](Screen):
+    """A match between two PCs (ADR 0032). The keys are those of a match against the AI, Esc
+    included, but the match never stops, since the other PC's clock does not (ADR 0031): leaving
+    the screen lets go of the keys, so this player's paddle stands still, and the match goes on.
+    It is a class of its own, not a subclass of `PlayingScreen`: a subclass would not stop the
+    clock that the parent's `exit` promises (Liskov, the L of SOLID). Each frame reads the room,
+    then runs the match; the menu over it and the end call the same `update`, so the room and the
+    match go on there too. The match is made where the lobby says it started, before the flow
+    moves here (ADR 0024), and the HUD says which player is this PC's."""
+
+    __slots__ = (
+        "_session", "_keyboard", "_make_match", "_renderer", "_huds", "_is_down", "_match", "_lobby", "_number", "_hud",
+    )
+
+    def __init__(
+        self,
+        session: RoomSession,
+        keyboard: KeyboardController,
+        make_match: Callable[[RoomSession, int, KeyboardController], RoomMatch[S]],
+        renderer: MatchRenderer[S],
+        is_down: Callable[[int], bool] = is_key_down,
+    ) -> None:
+        self._session: RoomSession = session
+        self._keyboard: KeyboardController = keyboard
+        self._make_match: Callable[[RoomSession, int, KeyboardController], RoomMatch[S]] = make_match
+        self._renderer: MatchRenderer[S] = renderer
+        self._huds: tuple[Hud, Hud] = (Hud(HOST_SEAT), Hud(GUEST_SEAT))  # one per side this PC may play
+        self._is_down: Callable[[int], bool] = is_down
+        self._match: RoomMatch[S] | None = None
+        self._lobby: Lobby | None = None  # the lobby that started the match above: one per room
+        self._number: int | None = None  # the number of the match above
+        self._hud: Hud = self._huds[HOST_SEAT]
+```
+
+- **Uma classe própria, e não uma subclasse do `PlayingScreen`.** O `PlayingScreen` promete que sair do ecrã para o relógio da partida (o `exit`). Uma subclasse que não o parasse partia essa promessa: quem usasse um `PlayingScreen` sem saber qual tinha podia contar com a pausa e não a ter. É o princípio de substituição de Liskov, o L de SOLID: uma subclasse tem de poder entrar onde entra a mãe, sem surpresas.
+- **O que recebe:** a sala, o teclado deste PC, a função que cria a partida (`make_match`), o desenho do minijogo e a pergunta pelas teclas em baixo. Na `app.py`, o teclado e o desenho são os mesmos do jogo contra a IA ([`app.md`](app.md)).
+- **A função que cria a partida** recebe a sala, o número da partida e o teclado, e devolve um `HostMatch` ou um `GuestMatch`, conforme este PC seja o anfitrião. O ecrã não sabe qual recebe. Os testes dão-lhe uma função que cria uma partida de mentira.
+- **Dois HUD feitos uma vez**, um para cada lugar. O anfitrião joga no lugar 0, à esquerda; o convidado no lugar 1, à direita. O ecrã escolhe um quando a partida começa, e o «TU» fica por baixo do número certo ([`hud.md`](core/hud.md)).
+- `_match`, `_lobby` e `_number` são a partida que este ecrã tem, o lobby que a começou e o número dela. Comparar o lobby e o número com os da sala diz se começou outra.
+
+**Problema:** o ecrã tem de ver se o lobby começou uma partida que ele ainda não tem, seja a primeira, seja a revanche, e de a criar.
+
+```python
+    @property
+    def match(self) -> RoomMatch[S] | None:
+        """The match being played, or the last one, or None before the first."""
+        return self._match
+
+    def start_pending(self) -> bool:
+        """Whether the lobby started a match that this screen does not hold yet: the first of a
+        room, or a rematch. Read from the lobby's state, not its events, so a start is seen
+        whichever call made it: the host's own yes starts the match inside `ready`, and the
+        guest's start comes in an `update`."""
+        return self._pending_number() is not None
+
+    def follow_lobby(self) -> bool:
+        """Make the match the lobby started, if there is one this screen does not hold yet; the old
+        one is dropped. Returns whether it made one."""
+        number = self._pending_number()
+        if number is None:
+            return False
+        self._lobby = self._session.lobby
+        self._number = number
+        self._match = self._make_match(self._session, number, self._keyboard)
+        self._hud = self._huds[HOST_SEAT if self._session.hosting else GUEST_SEAT]
+        return True
+
+    def _pending_number(self) -> int | None:
+        """The number of the match the lobby started and this screen does not hold, if any. A
+        number counts as held only in the lobby that started it: each PC draws its first number at
+        random, so the next room may start a match with the number of the last one."""
+        lobby = self._session.lobby
+        if lobby is None or lobby.closed or (lobby is self._lobby and lobby.match_number == self._number):
+            return None
+        return lobby.match_number
+```
+
+- **Cada partida tem um número**, que o anfitrião dá e o `Start` leva ao convidado ([`lobby.md`](net/lobby.md)). Cada PC sorteia o primeiro número quando o jogo arranca, e depois sobe de um em um.
+- **O número só vale dentro do lobby que o deu.** Cada sala tem um lobby novo, e o `is` compara objetos, não valores: diz se é o mesmo lobby. Na mesma sala, um número diferente quer dizer revanche. Numa sala nova, qualquer partida é nova, mesmo com o número da última: o anfitrião da sala nova pode ter sorteado o mesmo número, ou ter outro contador que calhou nele. Sem esta regra, o convidado não via o início, ficava no lobby, e ao fim de 3 s de silêncio os dois liam «A ligação caiu.», o que era falso. A revisão independente encontrou o caso com três PCs, e o teste `test_a_match_in_another_room_with_the_same_number_is_a_new_one` falhou antes da correção.
+- **Lê-se o estado, e não os acontecimentos.** O anfitrião começa a partida dentro do `ready`, quando junta o segundo «sim», e esse `ready` corre a meio do tratamento das teclas. O convidado só sabe pelo `Start`, que chega num `update`. Perguntar ao lobby «que número tens?» apanha os dois casos com o mesmo código.
+- `start_pending` só pergunta; `follow_lobby` pergunta e cria. O lobby e o ecrã de fim usam o primeiro para ignorar um Enter a mais, e o segundo para mudar de ecrã.
+- **A partida velha cai** quando se cria a nova: na revanche, o `_match` passa a apontar para a nova, e a velha deixa de ser usada.
+- Numa sala fechada (`lobby.closed`) não há partida nova, mesmo que o número tenha mudado antes do fecho.
+
+**Problema:** as teclas da partida têm de ir para o teclado, o Esc tem de abrir o menu, e nada pode parar a partida.
+
+```python
+    def enter(self) -> None:
+        """Take the movement keys that are already down, as after the pause (ADR 0024)."""
+        self._keyboard.hold_pressed(self._is_down)
+
+    def exit(self) -> None:
+        """Let go of every key, to the menu, to the end or out; the match is not stopped."""
+        self._keyboard.let_go()
+
+    def key_down(self, key: int) -> FlowEvent | None:
+        if key == BACK_KEY:
+            return FlowEvent.BACK
+        self._keyboard.press(key)
+        return None
+
+    def key_up(self, key: int) -> None:
+        self._keyboard.release(key)
+```
+
+- **O `enter` apanha as teclas que já estão em baixo**, como ao voltar da pausa contra a IA: quem volta do menu com o D premido anda logo.
+- **O `exit` larga as teclas, e não para o relógio.** É a diferença para o `PlayingScreen`. Com o menu aberto, a raquete deste jogador fica parada, porque o teclado manda um `Neutral`, e a partida continua para os dois.
+- O Esc devolve `BACK`, e a tabela leva ao menu por cima da partida. Perder o foco da janela dá `FOCUS_LOST`, que leva ao mesmo menu ([`flow.md`](core/flow.md)).
+
+**Problema:** em cada frame, o ecrã tem de ver primeiro a sala (acabou? começou outra partida?) e só depois correr a partida e ver se ela acabou ou se o outro PC ficou calado.
+
+```python
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        """The room first: its end, then a match it started; then the match's frame, its silence
+        and its end. Silence ends the room as a fall, on both PCs (ADR 0031)."""
+        session = self._session
+        session.update(frame_ns)
+        if session.ended is not None:
+            return FlowEvent.ROOM_ENDED
+        if self.follow_lobby():
+            return FlowEvent.STARTED
+        match = self._room_match()
+        match.advance(frame_ns)
+        if match.peer_silent:
+            session.lose()
+            return FlowEvent.ROOM_ENDED
+        return None if match.current.outcome is Outcome.PLAYING else FlowEvent.MATCH_ENDED
+
+    def draw(self, surface: pygame.Surface) -> None:
+        match = self._room_match()
+        self._renderer.draw(surface, match.previous, match.current, match.alpha)
+        self._hud.draw(surface, match.current)
+
+    def _room_match(self) -> RoomMatch[S]:
+        if self._match is None:
+            raise RuntimeError("no match: the lobby must start one first")
+        return self._match
+```
+
+- **A sala primeiro.** O `session.update` lê o TCP do lobby. Se a sala acabou (o outro saiu, ou a ligação caiu), devolve `ROOM_ENDED`, e a tabela leva ao lobby, que diz porquê.
+- **Depois, uma partida nova.** No ecrã de fim, este mesmo `update` corre por baixo; quando o anfitrião começa a revanche, devolve `STARTED`, e a tabela volta à partida.
+- **Depois, o frame da partida.** O `advance` lê a porta UDP, corre os ticks e manda o que tem a mandar ([`remote_match.md`](net/remote_match.md)).
+- **O silêncio acaba a sala como uma queda.** 3 s sem datagramas do outro PC e a partida diz `peer_silent`. O `lose` fecha a ligação sem `Leave`, e o outro PC, se ainda lá estiver, lê o fim da ligação e diz «A ligação caiu.», e não «O outro jogador saiu.» ([`session.md`](net/session.md)).
+- **O fim da partida** é o `outcome` do estado, como contra a IA. A tabela leva ao ecrã de fim em rede.
+- **O menu e o fim chamam este `update`.** Assim, com o menu aberto ou no fim, a sala continua a ser lida e a partida continua a correr, sem código repetido.
+- O `draw` desenha o minijogo e, por cima, o HUD do lado deste PC. O `_room_match` existe para o verificador de tipos: sem partida, o fluxo nunca chega aqui, e se chegasse o erro dizia porquê.
+
+### O menu por cima da partida em rede: `RoomMenuScreen`
+
+**Problema:** o Esc e perder o foco têm de dar ao jogador uma forma de sair, sem parar a partida do outro, e o ecrã tem de deixar claro que a partida continua.
+
+```python
+class RoomMenuScreen(MenuScreen):
+    """The menu over a room's match, which goes on under it (ADR 0032). Its title says so, because
+    against the AI the same Esc pauses, and the match is not darkened: the panel is opaque, so the
+    text keeps its contrast, and the puck moving behind says the match goes on. "Continuar" is
+    first, the safe choice for an Enter after coming back to the window, and Esc goes back to the
+    match too. "Sair da sala" leaves the room, and the other side is told. The match's frame goes on
+    here: its end opens the end screen, and the room's end the lobby."""
+
+    __slots__ = ("_under",)
+
+    def __init__(self, under: RoomMatchScreen[Any], session: RoomSession) -> None:
+        super().__init__(ROOM_MENU_TITLE, (
+            MenuItem("Continuar", FlowEvent.RESUME),
+            MenuItem(LEAVE_ROOM, FlowEvent.LEAVE, session.leave),
+        ))
+        self._under: RoomMatchScreen[Any] = under
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        return self._under.update(frame_ns)
+
+    def _draw_under(self, surface: pygame.Surface) -> None:
+        self._under.draw(surface)
+```
+
+- **É um menu como os outros**, com duas opções: «Continuar» volta à partida, «Sair da sala» sai (o `leave` avisa o outro PC) e a tabela leva à escolha do modo. O Esc também volta à partida.
+- **O título é «A PARTIDA CONTINUA».** Contra a IA, o mesmo Esc pausa. Sem o título, quem joga das duas maneiras podia pensar que estava em pausa e largar o teclado à espera.
+- **A partida não escurece.** A pausa contra a IA escurece o jogo parado (`DIM_ALPHA`). Aqui, o painel já é opaco e o texto tem o mesmo contraste, e ver o disco a mexer por trás confirma que a partida continua.
+- **«Continuar» vem primeiro.** Quem volta à janela e carrega em Enter, sem ler, volta ao jogo, e não sai da sala.
+- **O `update` passa ao ecrã da partida.** É por isso que a partida continua com o menu aberto. Se a partida acabar, ou a sala acabar, o `update` devolve esse acontecimento, e a tabela fecha o menu e leva ao fim ou ao lobby.
+- O `_draw_under` desenha a partida por baixo do painel, sem escurecer (Template Method, como na pausa).
+
+### O fim da partida em rede: `RoomMatchOverScreen`
+
+**Problema:** no fim em rede, a revanche precisa do «sim» dos dois, e cada um tem de saber se o outro já disse que sim. Um segundo Enter não pode sair da sala por engano, e sair tem de avisar o outro.
+
+```python
+class RoomMatchOverScreen(Screen):
+    """The end of a room's match, over its last frame, where the HUD says who won (ADR 0032).
+    "Revanche" is this player's yes, as Enter in the lobby, and is not taken back (ADR 0029). Then
+    the screen waits as the lobby does, with no deadline and no options, only Esc to leave, so a
+    second Enter cannot leave the room by mistake; the host starts the rematch once it has both
+    yeses. A line says whether the other player said yes, before this one does too, so neither
+    waits without knowing why. "Sair da sala" and Esc leave the room, as the lobby's Esc does. As at
+    the end against the AI, it ignores the keys for a moment and shows no options until then. The
+    match's frame goes on under it, through the match's screen: the host keeps sending the last
+    state, so the end reaches the guest even if some states were lost (ADR 0031)."""
+
+    __slots__ = ("_under", "_session", "_shown_ns", "_chosen", "_panels", "_shown")
+
+    def __init__(self, under: RoomMatchScreen[Any], session: RoomSession) -> None:
+        self._under: RoomMatchScreen[Any] = under
+        self._session: RoomSession = session
+        self._shown_ns: int = 0
+        self._chosen: int = REMATCH_OPTION
+        self._panels: tuple[pygame.Surface, ...] = ()  # rendered on the first draw, and on each change
+        self._shown: int = 0  # the `_version` the panels show
+
+    def enter(self) -> None:
+        self._shown_ns = 0
+        self._chosen = REMATCH_OPTION
+        self._panels = ()
+```
+
+- **Não é um `MenuScreen`.** Depois do «sim», as opções desaparecem e o ecrã espera como o lobby. Um menu tem sempre opções, e por isso este ecrã faz a escolha ele próprio, com as mesmas teclas e o mesmo painel (`render_panels`).
+- `_shown_ns` conta o tempo desde que o fim apareceu, como no fim contra a IA. `_chosen` é a opção escolhida, a começar na revanche. `_panels` e `_shown` são a cache dos painéis e a versão que eles mostram.
+- O `enter` repõe tudo: cada fim começa do zero.
+
+**Problema:** cada tecla tem de fazer a coisa certa conforme o momento: cedo demais, depois do «sim», ou com a revanche já começada.
+
+```python
+    def key_down(self, key: int) -> FlowEvent | None:
+        if not self._ready() or self._under.start_pending():
+            return None  # too soon, or the rematch already started: a second yes would be for the next one
+        if key == BACK_KEY:
+            self._session.leave()
+            return FlowEvent.BACK
+        if self._said_yes():
+            return None  # waiting for the other player: only Esc
+        if key in UP_KEYS:
+            self._chosen = (self._chosen - 1) % len(ROOM_END_OPTIONS)
+        elif key in DOWN_KEYS:
+            self._chosen = (self._chosen + 1) % len(ROOM_END_OPTIONS)
+        elif key in CONFIRM_KEYS:
+            if self._chosen == REMATCH_OPTION:
+                self._session.ready()
+                return FlowEvent.REMATCH  # the lobby changes, not the screen: the host's start moves the flow
+            self._session.leave()
+            return FlowEvent.LEAVE
+        return None
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        self._shown_ns += frame_ns
+        return self._under.update(frame_ns)
+```
+
+- **Meio segundo sem teclas**, como no fim contra a IA: uma tecla carregada para o jogo no último instante não escolhe por ninguém.
+- **Com a revanche já começada, nada conta.** No anfitrião, o segundo «sim» começa a revanche dentro do `ready`, e o fluxo só muda no `update`. Um segundo Enter nesse frame seria o «sim» à partida a seguir.
+- **O Esc sai sempre**, mesmo depois do «sim»: avisa o outro PC, e a tabela leva à escolha do modo.
+- **Depois do «sim», só o Esc.** As setas e o Enter já não fazem nada, e o painel deixa de mostrar opções. Sem isto, um segundo Enter com a escolha em «Sair da sala» acabava a sala.
+- **A revanche é o «sim» deste jogador**, como o Enter do lobby. Devolve `REMATCH`, que na tabela não tem regra a partir deste estado: o ecrã fica. Quem muda o ecrã é o `STARTED`, quando o anfitrião junta os dois «sim».
+- **«Sair da sala»** sai e devolve `LEAVE`; a tabela leva à escolha do modo.
+- O `update` conta o tempo e passa ao ecrã da partida: a sala continua a ser lida, e é dali que vêm o `STARTED` da revanche e o `ROOM_ENDED` se o outro sair.
+
+**Problema:** o painel tem de dizer o que este jogador pode fazer e o que o outro já decidiu, por baixo do resultado e dentro da janela, sem refazer o texto em cada frame.
+
+```python
+    def draw(self, surface: pygame.Surface) -> None:
+        self._under.draw(surface)
+        if not self._ready():
+            return  # the result alone, until the options take keys
+        version = self._version()
+        if not self._panels or version != self._shown:
+            self._panels = self._render()
+            self._shown = version
+        panel = self._panels[0 if self._said_yes() else self._chosen]
+        top = min(surface.get_height() / 2 + END_MENU_OFFSET, surface.get_height() - panel.get_height())
+        surface.blit(panel, ((surface.get_width() - panel.get_width()) / 2, top))
+
+    def _render(self) -> tuple[pygame.Surface, ...]:
+        lobby = self._session.lobby
+        other = OTHER_READY if lobby is not None and lobby.remote_ready else OTHER_WAITING
+        if self._said_yes():
+            return render_panels(None, (YOU_READY, other, LOBBY_HINT), choosable=False)
+        return render_panels(None, (*ROOM_END_OPTIONS, other), choices=len(ROOM_END_OPTIONS))
+
+    def _said_yes(self) -> bool:
+        lobby = self._session.lobby
+        return lobby is not None and lobby.local_ready
+
+    def _version(self) -> int:
+        """Which of the four sets of lines is on: whether each player said yes."""
+        lobby = self._session.lobby
+        return 0 if lobby is None else 2 * lobby.local_ready + lobby.remote_ready
+
+    def _ready(self) -> bool:
+        """Whether the moment that ignores the keys is over."""
+        return self._shown_ns >= END_INPUT_DELAY_NS
+```
+
+- **Antes do «sim»:** «Revanche», «Sair da sala» e uma linha com o estado do outro («Outro jogador: a decidir» ou «a postos»). Só as duas primeiras se escolhem (`choices=2`). Assim, quem ainda não decidiu sabe se o outro já está à espera.
+- **Depois do «sim»:** «Tu: a postos», o estado do outro e «Esc: sair da sala», as mesmas linhas do lobby, sem marcador (`choosable=False`).
+- **A cache:** os painéis fazem-se uma vez e refazem-se só quando a versão muda. Há quatro conjuntos de linhas, um por cada combinação dos dois «sim»: `2 * local_ready + remote_ready` dá 0, 1, 2 ou 3. Em Python, numa conta, `True` vale 1 e `False` vale 0, porque o `bool` é um tipo especial de `int`.
+- **O sítio do painel:** abaixo do resultado do HUD, como contra a IA, mas nunca a sair da janela. O painel em rede tem uma linha a mais, e o `min` sobe-o o que for preciso. Há um teste que confirma as duas coisas.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -1003,8 +1333,11 @@ class MatchOverScreen(MenuScreen):
 | Sockets que não bloqueiam, lidos uma vez por tick | P8 Expanded p.28 | o `accept` do ecrã de criar sala, uma vez por frame |
 | Um timeout é uma decisão de política | P8 Expanded p.43 | o frame do `accept` não conta para o prazo do convidado |
 | Singleton: não se usa | P4 pp.18–19 | os ecrãs de uma sala recebem a mesma `RoomSession` no construtor ([`session.md`](net/session.md)) |
+| Cliente e servidor: o anfitrião decide, o convidado propõe e desenha | P8 Expanded p.30 | o `RoomMatchScreen` desenha um `HostMatch` ou um `GuestMatch` sem saber qual |
+| Um timeout é uma decisão de política | P8 Expanded p.43 | 3 s de silêncio acabam a sala como uma queda (`peer_silent`, `lose`) |
+| O DFA só se lembra do estado | P5 p.7 | a partida em rede vive no `RoomMatchScreen`, fora de Q, e o menu e o fim leem-na por ele |
 
-Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, os painéis feitos uma vez (uma cache, como no HUD) e refeitos só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade).
+Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, os painéis feitos uma vez (uma cache, como no HUD) e refeitos só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos.
 
 ## Perguntas que o docente pode fazer
 
@@ -1024,7 +1357,12 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 14. **Como é que quatro ecrãs partilham a mesma sala sem uma variável global?** A `app.py` cria uma `RoomSession` e entrega-a aos quatro no construtor. O fluxo é um DFA e só se lembra do estado (P5 p.7), por isso o que dura de um ecrã para o seguinte vive fora dele. Não é um Singleton (P4 pp.18–19): não há acesso global, e cada teste cria a sua.
 15. **O que acontece se um programa que não é o jogo ligar à sala?** O anfitrião aceita a ligação e dá-lhe 5 s para dizer quem é. Se ficar calado ou mandar outra coisa, o ecrã larga-o e volta a escutar. A sala continua anunciada, e o jogador nem dá por isso.
 16. **Porque é que o lobby do anfitrião não recebe `update` no frame em que aceita a ligação?** Porque esse frame passou quase todo antes de a ligação existir. Se contasse, o convidado perdia esse tempo do prazo sem ter culpa. O primeiro `update` é o do frame seguinte, e há um teste.
-17. **Porque é que o `LobbyScreen` sai da sala no Esc, e não no `exit`, como os outros?** Porque no passo 3 o fluxo vai sair do lobby para a partida com a sala aberta. Um `leave` no `exit` fechava-a nesse momento. O fecho da janela está coberto pelo `run` da `app.py`, que chama o `leave` à saída.
-18. **Porque é que o Enter deixa de contar depois de a partida começar?** Para o lobby, cada partida precisa dos dois «sim», e a seguir à primeira o «sim» seguinte é o da revanche. Um Enter a mais nesse instante dizia «sim» à revanche sem o jogador querer.
+17. **Porque é que o `LobbyScreen` sai da sala no Esc, e não no `exit`, como os outros?** Porque o fluxo sai do lobby para a partida com a sala aberta. Um `leave` no `exit` fechava-a nesse momento. O fecho da janela está coberto pelo `run` da `app.py`, que chama o `leave` à saída.
+18. **Porque é que o Enter deixa de contar depois de a partida começar?** Para o lobby, cada partida precisa dos dois «sim», e a seguir à primeira o «sim» seguinte é o da revanche. O anfitrião começa a partida a meio das teclas, e o fluxo só muda de ecrã no `update`: um segundo Enter no mesmo frame dizia «sim» à revanche sem o jogador querer. Há um teste para isso.
 19. **E se dois jogos no mesmo PC criarem sala?** A porta do lobby é fixa, e só um a pode ter. O segundo não anuncia a sala, porque ninguém conseguia entrar, e diz «Este PC já tem uma sala. Fecha o outro jogo e volta.»
 20. **Como distingue o jogador «o outro saiu» de «a ligação caiu»?** Pelo texto. Se chegou um `Leave`, o outro saiu por vontade. Se a ligação acabou sem `Leave`, caiu. O lobby dá dois acontecimentos diferentes, e o ecrã mostra uma frase para cada um.
+21. **Porque é que a partida em rede não é uma subclasse do `PlayingScreen`?** Porque o `PlayingScreen` promete parar o relógio quando se sai dele, e em rede o relógio não pode parar. Uma subclasse que não cumprisse a promessa da mãe partia o princípio de substituição de Liskov, o L de SOLID: quem tivesse um `PlayingScreen` contava com a pausa e não a tinha. Duas classes pequenas, cada uma com a sua promessa, ficam mais claras.
+22. **Porque não há pausa em rede?** Porque o relógio do outro PC não para. Uma pausa só de um lado deixava o outro jogador a jogar sozinho, ou à espera sem saber porquê. O Esc abre um menu com «Continuar» e «Sair da sala», e o título «A PARTIDA CONTINUA» diz que não é uma pausa. A raquete deste jogador fica parada enquanto o menu está aberto (ADR 0032).
+23. **Como sabe o ecrã que a partida começou?** Compara o número de partida do lobby com o da partida que tem. Lê o estado, e não os acontecimentos, porque o anfitrião começa a partida dentro do seu `ready`, cujos acontecimentos nenhum ecrã lê, e o convidado sabe-o num `update`. Assim, o mesmo código serve aos dois e à revanche.
+24. **O que acontece se o outro sair com o menu aberto, ou no fim?** O menu e o fim chamam o `update` da partida, que lê a sala primeiro. A sala acabou, e o `update` devolve `ROOM_ENDED`. A tabela leva ao lobby, que diz «O outro jogador saiu.» ou «A ligação caiu.».
+25. **Porque é que, no fim em rede, depois da revanche só o Esc funciona?** Porque o «sim» não se retira, como no lobby. Se as opções ficassem, um segundo Enter com a escolha em «Sair da sala» acabava a sala para os dois. Sem opções, o painel mostra o mesmo que o lobby: «Tu: a postos», o estado do outro e «Esc: sair da sala».

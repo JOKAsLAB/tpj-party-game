@@ -28,10 +28,13 @@ from party.net.remote_state import RemoteStates, StateSender
 # This long with nothing from the other PC, and the connection fell: both PCs send 60 datagrams
 # per second, so 3 s is 180 lost in a row (ADR 0031).
 PEER_SILENCE_NS: int = 3 * NANOSECONDS_PER_SECOND
+HOST_SEAT: int = 0  # the host's keyboard plays seat 0, the left paddle
+GUEST_SEAT: int = 1  # the guest's player, through the network, seat 1, the right paddle
 ```
 
 - As importações dizem de onde vem cada peça: o loop de passo fixo ([`loop.md`](../core/loop.md)), os dois lados dos comandos ([`remote_commands.md`](remote_commands.md)), os dois lados do estado ([`remote_state.md`](remote_state.md)) e o número da partida ([`match.md`](match.md)).
 - `PEER_SILENCE_NS` é o prazo, em nanossegundos, como todo o tempo do loop ([`loop.md`](../core/loop.md)). Os dois PCs mandam um datagrama por tick, 60 por segundo. Em 3 s, perder 180 seguidos por azar não acontece numa rede que funcione; o mais certo é o outro PC ter saído.
+- `HOST_SEAT` e `GUEST_SEAT` dão nome aos dois lugares: o anfitrião joga no 0, à esquerda, e o convidado no 1, à direita. O `HostMatch` monta o loop por essa ordem, e o ecrã da partida em rede usa os mesmos nomes para pôr o «TU» do HUD no lado certo ([`screens.md`](../screens.md)). Com os nomes num só sítio, os dois não se podem desencontrar.
 - **O prazo é uma escolha nossa.** A P8 Expanded p.43 diz que o silêncio pode ser perda, congestão, um processo que caiu ou um caminho cortado, e que um timeout é uma decisão de política. Mais curto, um soluço do Wi-Fi acabava a partida; mais longo, o jogador ficava mais tempo a olhar para um jogo parado.
 
 ### `MatchPort`: o que a partida usa da porta
@@ -83,7 +86,7 @@ class PeerSilence:
 - `_quiet_ns` é o tempo desde o último datagrama. Cada frame com pelo menos um datagrama põe-no a zero; cada frame sem nenhum soma a sua duração.
 - **A ordem importa: lê-se primeiro, conta-se depois.** A partida chama o `update` depois de ler a porta. Se este PC parou 5 s (a janela a ser arrastada, por exemplo), os datagramas que o outro mandou nesse tempo estão no buffer do sistema e são lidos nesse frame. O frame longo não conta como silêncio. É a mesma regra do prazo do lobby ([`lobby.md`](lobby.md)).
 - **Um datagrama de outra partida também conta.** Depois de uma revanche, ainda podem chegar datagramas da partida anterior. A fila do controlador ou do buffer deita-os fora ([`match.md`](match.md)), mas dizem que o outro PC está lá.
-- **`fell` não volta atrás.** Quando passa a verdadeiro, o ecrã já disse «A ligação caiu.» e saiu da partida (passo 3b). Se os datagramas voltassem, o ecrã mudava outra vez, e o jogador via a mensagem a piscar.
+- **`fell` não volta atrás.** Quando passa a verdadeiro, o ecrã da partida acaba a sala, e o lobby diz «A ligação caiu.» ([`screens.md`](../screens.md)). Se os datagramas voltassem, o ecrã mudava outra vez, e o jogador via a mensagem a piscar.
 
 ### `HostMatch`: o anfitrião, que manda no jogo
 
@@ -103,6 +106,7 @@ class HostMatch[S: State[Any]]:
     def __init__(self, simulation: Simulation[S], keyboard: Controller[S], port: MatchPort, match_number: int) -> None:
         self._port: MatchPort = port
         self._guest: NetworkController = NetworkController(match_number)
+        # The controllers in seat order: HOST_SEAT first, then GUEST_SEAT.
         self._loop: GameLoop[S] = GameLoop(simulation, (keyboard, self._guest), FixedStep())
         self._sender: StateSender = StateSender(match_number)
         self._silence: PeerSilence = PeerSilence()
@@ -113,7 +117,7 @@ class HostMatch[S: State[Any]]:
 - `NetworkController` é o jogador do outro PC visto como um controlador, igual ao teclado e à IA (Command, P4 pp.3–7; [`remote_commands.md`](remote_commands.md)). Entra no `GameLoop` no lugar 1, onde contra a IA está a `HockeyAI`. O teclado deste PC fica no lugar 0.
 - **Composição em vez de herança.** O `HostMatch` *tem* um `GameLoop`, não *é* um. O loop fica exatamente como contra a IA, com os mesmos testes, e o `HostMatch` só acrescenta a leitura e o envio. Com herança, ou com um modo de rede dentro do loop (opção (d) do ADR 0031), cada método do loop passava a ter de pensar na rede. A preferência pela composição não vem dos slides.
 - `StateSender` põe o número da partida à frente de cada estado ([`remote_state.md`](remote_state.md)).
-- **Sem pausa.** Contra a IA, o Esc para o relógio do loop. Em rede, o relógio do outro PC não para, e a partida continua (decisão D3 da consultoria; o ecrã é o passo 3b).
+- **Sem pausa.** Contra a IA, o Esc para o relógio do loop. Em rede, o relógio do outro PC não para, e a partida continua: o Esc abre um menu por cima dela (ADR 0031 e 0032; [`screens.md`](../screens.md)).
 
 ```python
     @property
@@ -139,7 +143,7 @@ class HostMatch[S: State[Any]]:
         return self._silence.fell
 ```
 
-- Os quatro primeiros têm os mesmos nomes que no `GameLoop` ([`loop.md`](../core/loop.md)) e passam-lhe a pergunta. Assim, o ecrã da partida desenha o `HostMatch`, o `GuestMatch` ou o `GameLoop` da mesma maneira: o desenho entre os dois últimos estados (Double Buffer, P4 p.23) e os eventos de cada tick do frame. É o que o passo 3b vai juntar numa interface comum.
+- Os quatro primeiros têm os mesmos nomes que no `GameLoop` ([`loop.md`](../core/loop.md)) e passam-lhe a pergunta. Assim, o ecrã da partida desenha o `HostMatch`, o `GuestMatch` ou o `GameLoop` da mesma maneira: o desenho entre os dois últimos estados (Double Buffer, P4 p.23) e os eventos de cada tick do frame. O `RoomMatch` de [`screens.md`](../screens.md) junta-os numa interface comum, um `Protocol`.
 - `peer_silent` é a pergunta nova: o convidado ainda está lá?
 
 ```python
@@ -262,7 +266,7 @@ class GuestMatch[S: State[Any]]:
 
 ## Limites conhecidos
 
-- **Ainda ninguém a usa.** O ecrã da partida, o fluxo, a revanche e o HUD em rede são o passo 3b. Os testes jogam as duas pontas uma contra a outra, sem socket ([`test_remote_match.md`](../../tests/test_remote_match.md)).
+- **Quem as usa.** O `match_in_room` de [`app.md`](../app.md) faz um `HostMatch` ou um `GuestMatch`, conforme o PC criou a sala ou entrou nela, e o `RoomMatchScreen` de [`screens.md`](../screens.md) corre-o e desenha-o (ADR 0032). Os testes deste ficheiro jogam as duas pontas uma contra a outra, sem socket ([`test_remote_match.md`](../../tests/test_remote_match.md)); os de [`test_app.md`](../../tests/test_app.md) jogam dois PCs inteiros, do lobby ao fim.
 - **Um PC parado mais de 3 s** (a janela a ser arrastada no Windows, que para o loop) deixa de mandar, e o outro conta-o como queda. O ensaio da #23 diz se acontece na prática.
 - **O convidado vê o seu taco atrasado:** a ida dos comandos, o tick do anfitrião, a volta do estado e os 3 ticks do buffer (ADR 0026 e 0027). Sem previsão no cliente; o ensaio da #23 diz se se aceita.
 - **Só testado no PC, com uma porta de mentira.** As perdas e as trocas dos testes são regulares (um em três, aos pares); a rede real perde aos bocados. O ensaio da #23 mede-a.

@@ -18,9 +18,12 @@ class ScreenId(Enum):
     FIND_ROOM = auto()  # this PC lists the rooms it hears
     JOINING = auto()  # this PC is connecting to the room it picked
     LOBBY = auto()  # the two PCs know each other, and each player says yes to the match
-    PLAYING = auto()
+    PLAYING = auto()  # a match against the AI, which pauses
     PAUSED = auto()
     MATCH_OVER = auto()
+    ROOM_MATCH = auto()  # a match between two PCs, which never pauses (ADR 0031)
+    ROOM_MENU = auto()  # the menu over a room's match, which goes on under it
+    ROOM_MATCH_OVER = auto()  # the end of a room's match, where each player says yes to the rematch
     EXIT = auto()
 
 
@@ -36,6 +39,9 @@ class FlowEvent(Enum):
     FIND = auto()  # "Procurar sala"
     JOIN = auto()  # a room was picked from the list
     JOINED = auto()  # the lobby reports that the two PCs know each other (ADR 0029)
+    STARTED = auto()  # the lobby reports that both said yes and a match began, the first or a rematch
+    ROOM_ENDED = auto()  # the other player left, or the connection fell
+    LEAVE = auto()  # "Sair da sala"
     BACK = auto()  # Esc
     FOCUS_LOST = auto()  # the window lost focus, as with alt-tab
     MATCH_ENDED = auto()  # the match's state says a seat has won
@@ -71,6 +77,23 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
     (ScreenId.MATCH_OVER, FlowEvent.REMATCH): ScreenId.PLAYING,
     (ScreenId.MATCH_OVER, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
     (ScreenId.MATCH_OVER, FlowEvent.BACK): ScreenId.MAIN_MENU,
+    # A room's match reacts to Esc, focus and the end otherwise than a match against the AI, so it
+    # has states of its own (ADR 0032). A room that ends, wherever, lands on the lobby, which says
+    # why; leaving it lands where the lobby's Esc does.
+    (ScreenId.LOBBY, FlowEvent.STARTED): ScreenId.ROOM_MATCH,
+    (ScreenId.ROOM_MATCH, FlowEvent.BACK): ScreenId.ROOM_MENU,  # no pause: the match goes on under the menu
+    (ScreenId.ROOM_MATCH, FlowEvent.FOCUS_LOST): ScreenId.ROOM_MENU,
+    (ScreenId.ROOM_MATCH, FlowEvent.MATCH_ENDED): ScreenId.ROOM_MATCH_OVER,
+    (ScreenId.ROOM_MATCH, FlowEvent.ROOM_ENDED): ScreenId.LOBBY,
+    (ScreenId.ROOM_MENU, FlowEvent.RESUME): ScreenId.ROOM_MATCH,
+    (ScreenId.ROOM_MENU, FlowEvent.BACK): ScreenId.ROOM_MATCH,
+    (ScreenId.ROOM_MENU, FlowEvent.LEAVE): ScreenId.CHOOSE_MODE,
+    (ScreenId.ROOM_MENU, FlowEvent.MATCH_ENDED): ScreenId.ROOM_MATCH_OVER,
+    (ScreenId.ROOM_MENU, FlowEvent.ROOM_ENDED): ScreenId.LOBBY,
+    (ScreenId.ROOM_MATCH_OVER, FlowEvent.STARTED): ScreenId.ROOM_MATCH,  # the rematch: the host had both yeses
+    (ScreenId.ROOM_MATCH_OVER, FlowEvent.LEAVE): ScreenId.CHOOSE_MODE,
+    (ScreenId.ROOM_MATCH_OVER, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+    (ScreenId.ROOM_MATCH_OVER, FlowEvent.ROOM_ENDED): ScreenId.LOBBY,
 } | {  # quitting leads to EXIT from every other screen
     (screen, FlowEvent.QUIT): ScreenId.EXIT for screen in ScreenId if screen is not ScreenId.EXIT
 }
