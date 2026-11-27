@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pygame
 
-from party.core.hud import TEXT_COLOUR, WINNER_TEXT, Hud
+from party.core.hud import TEXT_COLOUR, WINNER_TEXT, YOU_LOST, YOU_WON, Hud, result_text
 from party.core.state import Outcome
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, GOALS_TO_WIN, HockeySimulation
 from party.minigames.hockey.state import HockeyState
@@ -19,9 +19,9 @@ EXACT: tuple[int, int, int, int] = (1, 1, 1, 255)  # a mask threshold that keeps
 START: HockeyState = HockeySimulation().initial_state()
 
 
-def _frame(state: HockeyState) -> pygame.Surface:
+def _frame(state: HockeyState, local_seat: int | None = None) -> pygame.Surface:
     surface = pygame.Surface((WIDTH, HEIGHT))  # black, so only the HUD is on it
-    Hud().draw(surface, state)
+    Hud(local_seat).draw(surface, state)
     return surface
 
 
@@ -53,6 +53,34 @@ class HudTest(unittest.TestCase):
         self.assertEqual(set(WINNER_TEXT), {outcome for outcome in Outcome if outcome is not Outcome.PLAYING})
         self.assertIn("ESQUERDA", WINNER_TEXT[Outcome.SEAT_0_WON])  # seat 0 plays on the left
         self.assertIn("DIREITA", WINNER_TEXT[Outcome.SEAT_1_WON])
+
+    def test_in_a_room_the_word_you_sits_under_this_pcs_number_only(self) -> None:
+        alone = _frame(START)  # against the AI: no word
+        host, guest = _frame(START, local_seat=0), _frame(START, local_seat=1)
+        self.assertNotEqual(_pixels(host, LEFT_TOP), _pixels(alone, LEFT_TOP))
+        self.assertEqual(_pixels(host, RIGHT_TOP), _pixels(alone, RIGHT_TOP))
+        self.assertNotEqual(_pixels(guest, RIGHT_TOP), _pixels(alone, RIGHT_TOP))
+        self.assertEqual(_pixels(guest, LEFT_TOP), _pixels(alone, LEFT_TOP))
+
+    def test_in_a_room_the_result_says_whether_this_pcs_player_won(self) -> None:
+        self.assertEqual(result_text(Outcome.SEAT_0_WON, 0), YOU_WON)
+        self.assertEqual(result_text(Outcome.SEAT_1_WON, 0), YOU_LOST)
+        self.assertEqual(result_text(Outcome.SEAT_1_WON, 1), YOU_WON)
+        self.assertEqual(result_text(Outcome.SEAT_0_WON, 1), YOU_LOST)
+        self.assertEqual(result_text(Outcome.SEAT_1_WON, None), WINNER_TEXT[Outcome.SEAT_1_WON])  # against the AI
+
+    def test_in_a_room_the_drawn_result_is_whether_this_pcs_player_won(self) -> None:
+        score = (GOALS_TO_WIN, GOALS_TO_WIN)  # one score line for all, so only the first line differs
+        left_won = replace(START, score=score, outcome=Outcome.SEAT_0_WON)
+        right_won = replace(START, score=score, outcome=Outcome.SEAT_1_WON)
+        host_won = _pixels(_frame(left_won, local_seat=0), MIDDLE)
+        self.assertEqual(host_won, _pixels(_frame(right_won, local_seat=1), MIDDLE))  # both winners read the same
+        self.assertNotEqual(host_won, _pixels(_frame(left_won, local_seat=1), MIDDLE))
+        self.assertNotEqual(host_won, _pixels(_frame(left_won), MIDDLE))  # against the AI, the side's words
+
+    def test_a_seat_that_does_not_exist_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            Hud(local_seat=2)
 
     def test_the_score_is_see_through_so_the_puck_shows_under_it(self) -> None:
         brightest = max(_pixels(_frame(START), LEFT_TOP))

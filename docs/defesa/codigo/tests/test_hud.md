@@ -1,8 +1,8 @@
 # `tests/test_hud.py`
 
-**Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda.
+**Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda. Numa partida em rede, a palavra «TU» aparece só por baixo do número deste PC, e o fim diz «GANHASTE» ou «PERDESTE».
 
-Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 5 testes. Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
+Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 9 testes. Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
 
 ## O código, bloco a bloco
 
@@ -33,9 +33,9 @@ START: HockeyState = HockeySimulation().initial_state()
 **Problema:** desenhar só o HUD, comparar a mesma zona de duas imagens e contar os pixels do texto numa zona.
 
 ```python
-def _frame(state: HockeyState) -> pygame.Surface:
+def _frame(state: HockeyState, local_seat: int | None = None) -> pygame.Surface:
     surface = pygame.Surface((WIDTH, HEIGHT))  # black, so only the HUD is on it
-    Hud().draw(surface, state)
+    Hud(local_seat).draw(surface, state)
     return surface
 
 
@@ -48,6 +48,7 @@ def _text_pixels(surface: pygame.Surface, area: pygame.Rect) -> int:
 ```
 
 - `_frame` desenha o HUD de um estado numa imagem preta, sem o hóquei por baixo. Tudo o que não é preto é do HUD. Cada chamada cria um HUD novo, por isso cada frame começa do zero.
+- O `local_seat` é o lugar do jogador deste PC numa partida em rede: 0 no anfitrião, que joga à esquerda, e 1 no convidado, que joga à direita. Por defeito é `None`, que quer dizer «contra a IA», e os testes antigos chamam `_frame(estado)` como antes.
 - `_pixels` recorta uma zona e devolve os seus pixels em bytes, três por pixel (vermelho, verde, azul). Um `subsurface` é uma janela sobre a mesma imagem, sem a copiar. Duas zonas com os mesmos bytes são iguais pixel a pixel ([bases: Bytes e struct](../../bases.md#bytes-e-struct)).
 - `_text_pixels` conta, numa zona, os pixels com a cor exata do texto. Serve o painel do fim, que é opaco; os números do marcador são transparentes e nunca têm a cor exata. Uma **máscara** é uma grelha de sim ou não, um por pixel. O `from_threshold` marca os pixels cuja cor difere da pedida, em cada canal, menos do que o limiar. Com o limiar 1, só a cor exata passa; com 0, não passava nenhum pixel. Confirmámos isto no pygame-ce 2.5.8.
 - O texto é desenhado com as bordas suavizadas (antialiasing): na borda das letras, o branco mistura-se com o fundo, mas o meio de cada traço tem a cor exata. É esse meio que se conta.
@@ -99,6 +100,46 @@ class HudTest(unittest.TestCase):
 - **O lado certo:** a vitória do lugar 0 diz «ESQUERDA», e a do lugar 1 diz «DIREITA». Se as frases se trocassem, o teste apanhava-o.
 - **Os números transparentes:** desenha-se o HUD sobre o preto e procura-se o píxel mais claro da metade esquerda da faixa de cima. Há número (o píxel mais claro não é preto), mas nenhum píxel chega ao branco do texto: com a opacidade `SCORE_ALPHA`, o branco mistura-se com o que está por baixo. Sobre o gelo, é isso que deixa ver o disco através dos números.
 
+### Numa sala: o «TU» e o resultado de quem joga neste PC
+
+**Problema:** em rede, nada diz ao convidado que ele joga à direita, e «GANHA A DIREITA» obriga-o a pensar se a direita é ele. O HUD tem de marcar o número deste PC e dizer o resultado na pessoa de quem joga, e só em rede.
+
+```python
+    def test_in_a_room_the_word_you_sits_under_this_pcs_number_only(self) -> None:
+        alone = _frame(START)  # against the AI: no word
+        host, guest = _frame(START, local_seat=0), _frame(START, local_seat=1)
+        self.assertNotEqual(_pixels(host, LEFT_TOP), _pixels(alone, LEFT_TOP))
+        self.assertEqual(_pixels(host, RIGHT_TOP), _pixels(alone, RIGHT_TOP))
+        self.assertNotEqual(_pixels(guest, RIGHT_TOP), _pixels(alone, RIGHT_TOP))
+        self.assertEqual(_pixels(guest, LEFT_TOP), _pixels(alone, LEFT_TOP))
+
+    def test_in_a_room_the_result_says_whether_this_pcs_player_won(self) -> None:
+        self.assertEqual(result_text(Outcome.SEAT_0_WON, 0), YOU_WON)
+        self.assertEqual(result_text(Outcome.SEAT_1_WON, 0), YOU_LOST)
+        self.assertEqual(result_text(Outcome.SEAT_1_WON, 1), YOU_WON)
+        self.assertEqual(result_text(Outcome.SEAT_0_WON, 1), YOU_LOST)
+        self.assertEqual(result_text(Outcome.SEAT_1_WON, None), WINNER_TEXT[Outcome.SEAT_1_WON])  # against the AI
+
+    def test_in_a_room_the_drawn_result_is_whether_this_pcs_player_won(self) -> None:
+        score = (GOALS_TO_WIN, GOALS_TO_WIN)  # one score line for all, so only the first line differs
+        left_won = replace(START, score=score, outcome=Outcome.SEAT_0_WON)
+        right_won = replace(START, score=score, outcome=Outcome.SEAT_1_WON)
+        host_won = _pixels(_frame(left_won, local_seat=0), MIDDLE)
+        self.assertEqual(host_won, _pixels(_frame(right_won, local_seat=1), MIDDLE))  # both winners read the same
+        self.assertNotEqual(host_won, _pixels(_frame(left_won, local_seat=1), MIDDLE))
+        self.assertNotEqual(host_won, _pixels(_frame(left_won), MIDDLE))  # against the AI, the side's words
+
+    def test_a_seat_that_does_not_exist_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            Hud(local_seat=2)
+```
+
+- **O «TU» do lado certo:** o teste usa a mesma técnica do teste dos lados. Desenham-se três frames com o mesmo estado: contra a IA, no anfitrião e no convidado. A única diferença entre eles é o «TU». No anfitrião, só muda a metade esquerda da faixa de cima; no convidado, só a direita. Contra a IA, não há palavra, e o frame `alone` serve de referência para os outros dois.
+- Porque importa: tal como os números, o «TU» diz de quem é pela posição e pela palavra, sem depender da cor dos tacos. É a resposta do HUD ao [UX] e ao [ACESSIBILIDADE] (ADR 0032).
+- **O resultado na pessoa de quem joga:** o `result_text` é uma função à parte, fora da classe, e não precisa do pygame. Por isso testa-se só com valores, sem desenhar. As quatro combinações de quem ganhou e de que lugar é este PC dão «GANHASTE» ou «PERDESTE». Com `None`, contra a IA, a frase continua a ser a do lado («GANHA A DIREITA»), porque aí os dois jogadores estão no mesmo teclado e «ganhaste» não diria a qual.
+- **O resultado desenhado:** o teste anterior prova a frase, mas não que o painel a usa. Este desenha o fim e compara a faixa do meio. O marcador é o mesmo em todos (um estado de teste não precisa de um marcador possível), por isso só a primeira linha pode mudar. O anfitrião que ganhou e o convidado que ganhou leem o mesmo, «GANHASTE»; o convidado que perdeu lê outra coisa; e contra a IA lê-se a frase do lado. Se o painel usasse o `WINNER_TEXT` em rede, os dois vencedores liam «GANHA A ESQUERDA» e «GANHA A DIREITA», e a primeira comparação falhava. Confirmámo-lo estragando o código de propósito, só na memória.
+- **Um lugar que não existe:** o hóquei tem dois lugares, 0 e 1. Um `Hud(local_seat=2)` é um erro do programa e rebenta logo com `ValueError`, em vez de desenhar o «TU» do lado errado sem ninguém dar por isso. O `assertRaises` explica-se no [bases](../../bases.md#testes-com-unittest).
+
 ### O texto só se desenha quando muda
 
 **Problema:** o pygame cria uma imagem nova sempre que desenha texto, e o marcador muda poucas vezes por partida. O teste confirma que o HUD reaproveita as imagens enquanto o marcador e o resultado não mudam.
@@ -128,6 +169,7 @@ class HudTest(unittest.TestCase):
 
 - "O HUD testa-se desenhando numa imagem preta e comparando zonas: quando um jogador marca, só muda a metade do ecrã dele, e o resultado só aparece quando alguém ganha."
 - "O texto só se volta a desenhar quando o marcador muda. O pygame cria uma imagem nova a cada texto, e as regras do projeto não deixam criar objetos a cada frame no caminho quente."
+- "Em rede, o «TU» marca o número de quem joga neste PC, e o fim diz «GANHASTE» ou «PERDESTE». A frase é uma função pura, por isso testa-se sem desenhar; o «TU» testa-se como os números, pela zona que muda."
 
 ## Perguntas que o docente pode fazer
 
@@ -137,3 +179,6 @@ class HudTest(unittest.TestCase):
 4. **Porque é que o teste lê um campo privado?** Porque o reaproveitamento não se vê nos pixels. Contar as chamadas ao `font.render` com um mock prendia o teste ainda mais ao código.
 5. **Um HUD para os três minijogos?** Lê só o marcador e o resultado, que todos os estados têm no cabeçalho (ADR 0021), por isso o desenho serve qualquer minijogo. As frases do fim dizem os lados do hóquei; um empate, ou um minijogo sem lados, vai precisar das suas, e o teste das frases avisa. Os testes usam o estado do hóquei porque é o único minijogo que já existe.
 6. **Como se testa que uma coisa é transparente?** Desenha-se sobre o preto e vê-se se o píxel mais claro fica abaixo da cor do texto. Opaco, o meio das letras teria a cor exata do texto.
+7. **Porque é que o resultado em rede diz «GANHASTE» e não «GANHA A DIREITA»?** Porque cada PC tem um só jogador, e o convidado teria de se lembrar de que joga à direita. Contra a IA, os dois estão no mesmo teclado, e aí «ganhaste» não diria a qual; por isso a frase do lado fica. O teste cobre as quatro combinações e o caso contra a IA.
+8. **Porque é que o `result_text` está fora da classe `Hud`?** Porque não precisa de nada do HUD: recebe o resultado e o lugar e devolve a frase. Fora da classe, testa-se sem pygame e sem desenhar.
+9. **E um empate em rede?** Hoje nenhum minijogo empata. Quando a Pinta trouxer o empate (ADR 0021), o `result_text` precisa de um caso para ele, porque hoje tudo o que não é a vitória deste lugar dá «PERDESTE». O teste das frases do fim avisa para o `WINNER_TEXT`, mas não para esta função, por isso o caso entra com o empate, e o teste dele também.

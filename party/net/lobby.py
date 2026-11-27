@@ -332,6 +332,14 @@ class Lobby(ABC):
                 pass  # the connection already fell, so there is nobody to tell
         self._close()
 
+    def drop(self) -> None:
+        """The match heard nothing from the other PC for too long (ADR 0031): the link closes
+        without a word. A `Leave` would tell the other side, if it is still there, that this player
+        chose to go; without it, the other side reads the end of the stream, as for any fall, and
+        says the connection fell. After the end it does nothing."""
+        if not self.closed:
+            self._close()
+
     def _on_link(self, event: LinkEvent) -> None:
         """Only the guest's link ever connects; any other report is the end of the connection."""
         self._fall()

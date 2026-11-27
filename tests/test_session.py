@@ -157,6 +157,24 @@ class RoomSessionTest(unittest.TestCase):
         self.assertEqual(list(self.first.update(FRAME_NS)), [LobbyEvent.CONNECTION_LOST])
         self.assertIs(self.first.ended, LobbyEvent.CONNECTION_LOST)
 
+    def test_a_silent_match_ends_the_room_as_a_fall_on_both_sides(self) -> None:
+        self._meet(self.first, self.second, self.second_net)
+        self._play(self.first, self.second)
+        self.first.lose()  # the match heard nothing from the other PC for too long
+        self.assertIs(self.first.ended, LobbyEvent.CONNECTION_LOST)
+        self.assertFalse(self.first.joined)
+        self.assertFalse(self.first_net.ports[0].closed)  # it stays until this PC leaves, as after any ending
+        self.assertEqual(list(self.second.update(FRAME_NS)), [LobbyEvent.CONNECTION_LOST])  # not OTHER_LEFT
+
+    def test_losing_keeps_the_first_reason_and_does_nothing_in_no_room(self) -> None:
+        self.first.lose()
+        self.assertIsNone(self.first.ended)
+        self._meet(self.first, self.second, self.second_net)
+        self.second.leave()
+        self.first.update(FRAME_NS)
+        self.first.lose()  # the silence comes after the Leave: the player did leave
+        self.assertIs(self.first.ended, LobbyEvent.OTHER_LEFT)
+
     def test_a_room_that_is_gone_fails_the_join(self) -> None:
         self.second_net.refused = True
         self.second.join(HOST_IP)

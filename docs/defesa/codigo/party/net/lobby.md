@@ -550,6 +550,23 @@ class Lobby(ABC):
 - Não devolve eventos: quem saiu foi este jogador, e o ecrã já sabe.
 - Sair duas vezes não faz nada.
 
+**Problema:** quando a partida fica 3 s sem ouvir o outro PC, a sala acaba. O outro PC, se ainda lá estiver, tem de ler uma queda, e não uma saída.
+
+```python
+    def drop(self) -> None:
+        """The match heard nothing from the other PC for too long (ADR 0031): the link closes
+        without a word. A `Leave` would tell the other side, if it is still there, that this player
+        chose to go; without it, the other side reads the end of the stream, as for any fall, and
+        says the connection fell. After the end it does nothing."""
+        if not self.closed:
+            self._close()
+```
+
+- É o `leave` sem o `Leave`: fecha a ligação e não diz nada. Do outro lado, o fim da ligação dá `CONNECTION_LOST`, «A ligação caiu.» (passo 3b da #19, ADR 0032).
+- **Porque não o `leave`?** O `Leave` quer dizer «saí por vontade», e o outro ecrã mostrava «O outro jogador saiu.». Quem ficou calado foi o outro PC, ou a rede: dizer-lhe que ele saiu era falso.
+- Quem o chama é a sala (`RoomSession.lose`), quando a partida diz que o outro ficou calado ([`session.md`](session.md)). Não devolve eventos, como o `leave`: quem decidiu foi este PC, e o ecrã já sabe.
+- Num lobby já fechado, não faz nada.
+
 ### Os auxiliares da base
 
 **Problema:** os dois lados mandam mensagens, abrem o lobby, começam partidas e acabam da mesma maneira. Escreve-se uma vez, na base.
@@ -732,11 +749,11 @@ class GuestLobby(Lobby):
 
 ## Limites conhecidos
 
-- **Depois de se conhecerem, uma queda sem aviso não se vê logo.** Se o Wi-Fi do outro PC cair, nenhum lado recebe o fim da ligação. Enquanto ninguém mandar nada, o lobby continua à espera. Só quando um envio esgota os reenvios do TCP é que a ligação dá erro e o lobby acaba; isto não se mediu. O prazo de 5 s só vale antes de os dois se conhecerem, porque à espera do sim o silêncio é normal (P8 Expanded p.43: um timeout é uma decisão de política). Durante a partida, os datagramas param, e a partida dá por isso ao fim de 3 s de silêncio ([explicação](remote_match.md)).
-- **O lobby não sabe se há uma partida a decorrer.** Um `Ready` que chegue a meio da partida conta para a revanche. Este jogo só vai mandar o sim no fim da partida: o «Revanche» em rede entra com a partida, no passo 3 da #19 (ADR 0030).
+- **Depois de se conhecerem, uma queda sem aviso não se vê logo.** Se o Wi-Fi do outro PC cair, nenhum lado recebe o fim da ligação. Enquanto ninguém mandar nada, o lobby continua à espera. Só quando um envio esgota os reenvios do TCP é que a ligação dá erro e o lobby acaba; isto não se mediu. O prazo de 5 s só vale antes de os dois se conhecerem, porque à espera do sim o silêncio é normal (P8 Expanded p.43: um timeout é uma decisão de política). Durante a partida, os datagramas param, e a partida dá por isso ao fim de 3 s de silêncio; aí, o `drop` fecha a ligação, e o outro lado, se ainda lá estiver, lê o fim dela ([explicação](remote_match.md)).
+- **O lobby não sabe se há uma partida a decorrer.** Um `Ready` que chegue a meio da partida conta para a revanche. O jogo só manda o sim no fim da partida, na opção «Revanche» do ecrã de fim em rede ([`screens.md`](../screens.md)); a partida não tem tecla que o mande.
 - **O sim não se retira.** Quem se arrepende sai da sala (ADR 0029).
-- **Quem o usa:** a sala (`RoomSession`) e os ecrãs das salas e do lobby (passo 2 da #19) chamam o `update`, o `ready` e o `leave`, e a `app.py` sorteia o primeiro número ([`session.md`](session.md), [`screens.md`](../screens.md)). Falta a partida em rede (passo 3), que usa as portas UDP e o número.
-- **O contrato, e onde os ecrãs o cumprem.** Todas as maneiras de sair da sala chamam o `leave`. Sem ele, a ligação e a thread ficam abertas, e o outro lado só dá por isso quando um envio falhar. O Esc no lobby chama-o no próprio ecrã; a saída da sala do anfitrião e do ecrã de entrada chama-o no `exit`, se os dois ainda não se conheciam; e fechar a janela no lobby chama-o no `finally` do `run` ([`app.md`](../app.md)). Num lobby já fechado, o `leave` não faz nada, por isso chamá-lo sempre é seguro. Depois do `STARTED`, o ecrã do lobby não lê mais teclas dele: um segundo sim já é o sim à revanche (ver o `ready`). Por fim, o `HostLobby` que nasce no frame do `accept` só recebe o primeiro `update` no frame seguinte; o ecrã da sala do anfitrião é que o garante. No mesmo frame, o tempo desse frame, que passou quase todo antes de a ligação existir, contava para o prazo do convidado: o mesmo erro que o convidado tinha com o `CONNECTED`, do lado do anfitrião.
+- **Quem o usa:** a sala (`RoomSession`) e os ecrãs das salas, do lobby e da partida em rede chamam o `update`, o `ready`, o `leave` e o `drop`, e a `app.py` sorteia o primeiro número ([`session.md`](session.md), [`screens.md`](../screens.md)). A partida em rede usa as portas UDP e o número ([`remote_match.md`](remote_match.md)).
+- **O contrato, e onde os ecrãs o cumprem.** Todas as maneiras de sair da sala chamam o `leave`. Sem ele, a ligação e a thread ficam abertas, e o outro lado só dá por isso quando um envio falhar. O Esc no lobby chama-o no próprio ecrã; a saída da sala do anfitrião e do ecrã de entrada chama-o no `exit`, se os dois ainda não se conheciam; e fechar a janela no lobby chama-o no `finally` do `run` ([`app.md`](../app.md)). Na partida em rede, «Sair da sala» chama-o no menu por cima e no fim, e o Esc no fim; fechar a janela chama-o no `finally`. Num lobby já fechado, o `leave` não faz nada, por isso chamá-lo sempre é seguro. Com uma partida começada que o ecrã ainda não mostra, nem o lobby nem o fim em rede leem o Enter: um segundo sim já é o sim à revanche (ver o `ready`). Por fim, o `HostLobby` que nasce no frame do `accept` só recebe o primeiro `update` no frame seguinte; o ecrã da sala do anfitrião é que o garante. No mesmo frame, o tempo desse frame, que passou quase todo antes de a ligação existir, contava para o prazo do convidado: o mesmo erro que o convidado tinha com o `CONNECTED`, do lado do anfitrião.
 
 ## Matéria usada
 
@@ -779,3 +796,4 @@ Fora dos slides: o `match` com padrões de classe e guardas (PEP 634), o `type` 
 15. **Para que serve o `Leave`, se fechar a ligação já avisa o outro lado?** O fim da ligação não diz porquê. Com o `Leave`, o ecrã sabe que o outro saiu de propósito (`OTHER_LEFT`); sem ele, foi a rede ou um erro (`CONNECTION_LOST`). Antes de os dois se conhecerem não se manda: o `connect` podia estar a meio, e o envio congelava o jogo à espera dele.
 16. **Porque é que o `update` reutiliza a sua lista e o `ready` cria uma nova?** O `update` corre em todos os frames, e uma lista nova por frame é lixo que se evita. O `ready` é uma tecla, e um ecrã pode chamá-lo depois do `update`, ou duas vezes, no mesmo frame. Com uma lista partilhada, cada chamada esvaziava a que a anterior devolveu, e perdiam-se eventos, como o `STARTED`.
 17. **Porque é que o frame da ligação não conta para o prazo?** O relógio do convidado arranca com o `CONNECTED`, que chega a meio de um frame. Num frame comprido, esse tempo passou quase todo antes de haver ligação, e o anfitrião ficava sem prazo: o convidado mandava o `Join` e desistia no mesmo frame. Por isso um frame só conta se o relógio já andava quando ele começou.
+18. **Se a partida fica calada 3 s, porque é que o lobby fecha sem mandar o `Leave`?** Porque o `Leave` quer dizer «saí por vontade», e o outro PC mostrava «O outro jogador saiu.». Foi a rede, ou o outro PC, que ficou calado. Sem `Leave`, o outro lado lê o fim da ligação e diz «A ligação caiu.», que é o que aconteceu (`drop`, ADR 0032).

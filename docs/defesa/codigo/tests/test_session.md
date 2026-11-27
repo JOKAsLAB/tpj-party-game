@@ -1,8 +1,8 @@
 # `tests/test_session.py`
 
-**Em resumo:** estes testes põem duas salas a falar uma com a outra, como se fossem dois PCs, sem um único socket. Provam que a sala abre e fecha a ligação e a porta juntas, que os dois lados se encontram e apontam a porta UDP um ao outro, que começam a mesma partida, que o fim de uma sala fica guardado até se sair dela, e que nada fica aberto quando um passo falha.
+**Em resumo:** estes testes põem duas salas a falar uma com a outra, como se fossem dois PCs, sem um único socket. Provam que a sala abre e fecha a ligação e a porta juntas, que os dois lados se encontram e apontam a porta UDP um ao outro, que começam a mesma partida, que o fim de uma sala fica guardado até se sair dela, que uma partida que deixa de ouvir o outro PC acaba a sala como uma queda nos dois lados, e que nada fica aberto quando um passo falha.
 
-São 19 testes. Correm com `python -m unittest tests.test_session`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). O código testado está explicado em [`session.md`](../party/net/session.md).
+São 21 testes. Correm com `python -m unittest tests.test_session`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). O código testado está explicado em [`session.md`](../party/net/session.md).
 
 ## O código, bloco a bloco
 
@@ -234,6 +234,34 @@ class RoomSessionTest(unittest.TestCase):
 - **O fim fica guardado.** O `update` só devolve o `OTHER_LEFT` uma vez. O `ended` continua a dizê-lo nos frames seguintes, e o lobby fica lá, fechado, para o ecrã o ler. A porta deste PC só fecha quando ele próprio sai; aí, o `ended` e o lobby voltam a `None`.
 - **Queda ou saída:** fechar a ligação por baixo, sem `Leave`, é o que acontece quando o Wi-Fi cai. O outro lado recebe `CONNECTION_LOST`, e não `OTHER_LEFT`. O ecrã mostra uma frase diferente em cada caso.
 
+**Problema:** às vezes a ligação TCP continua aberta, mas os datagramas UDP da partida deixam de chegar. Quando a partida passa 3 s sem ouvir o outro PC (ADR 0031), a sala tem de acabar como uma queda, deste lado e do outro, e sem apagar uma razão que já lá estivesse.
+
+```python
+    def test_a_silent_match_ends_the_room_as_a_fall_on_both_sides(self) -> None:
+        self._meet(self.first, self.second, self.second_net)
+        self._play(self.first, self.second)
+        self.first.lose()  # the match heard nothing from the other PC for too long
+        self.assertIs(self.first.ended, LobbyEvent.CONNECTION_LOST)
+        self.assertFalse(self.first.joined)
+        self.assertFalse(self.first_net.ports[0].closed)  # it stays until this PC leaves, as after any ending
+        self.assertEqual(list(self.second.update(FRAME_NS)), [LobbyEvent.CONNECTION_LOST])  # not OTHER_LEFT
+
+    def test_losing_keeps_the_first_reason_and_does_nothing_in_no_room(self) -> None:
+        self.first.lose()
+        self.assertIsNone(self.first.ended)
+        self._meet(self.first, self.second, self.second_net)
+        self.second.leave()
+        self.first.update(FRAME_NS)
+        self.first.lose()  # the silence comes after the Leave: the player did leave
+        self.assertIs(self.first.ended, LobbyEvent.OTHER_LEFT)
+```
+
+- **Uma partida calada é uma queda.** Os dois PCs encontram-se e começam a partida. O anfitrião chama o `lose`, que é o que o ecrã da partida faz quando ela diz que o outro se calou. A razão do fim passa a `CONNECTION_LOST`, e o `joined` passa a falso, porque o lobby fechou.
+- **A porta fica.** A porta UDP deste PC não fecha no `lose`, tal como não fecha nos outros fins. Fecha quando este PC sair da sala, e o teste do fim guardado, acima, já o prova.
+- **O outro lado lê o mesmo.** O `lose` fecha o lobby com o `drop`, sem `Leave` ([explicação](test_lobby.md)). No frame seguinte, o outro PC recebe `CONNECTION_LOST`, e não `OTHER_LEFT`. Os dois jogadores veem «A ligação caiu.», que é a verdade: ninguém escolheu sair.
+- **Fora de uma sala, nada.** O primeiro `lose` acontece antes de haver sala, e o `ended` fica `None`, sem erro.
+- **A primeira razão fica.** O outro PC sai com um `Leave`, e este lê o `OTHER_LEFT`. Se a partida só der pelo silêncio depois, o `lose` não troca a razão: o jogador saiu mesmo, e a frase certa é «O outro jogador saiu.». O `lose` só age com o lobby ainda aberto.
+
 **Problema:** uma entrada que falha, ou uma sala nova por cima de outra, não podem deixar a razão do fim antigo nem a ligação antiga para a sala seguinte.
 
 ```python
@@ -305,6 +333,7 @@ class RoomSessionTest(unittest.TestCase):
 | TCP para o que tem de chegar, UDP para o resto | P8 p.20 | cada sala tem uma ligação e uma porta, e os testes veem as duas abrir e fechar |
 | Conferir cada mensagem com o estado da conversa | P8 Expanded p.42 | o `Start` só chega com os dois «sim»; o número da partida não se repete |
 | UDP sem ligação: o endereço do outro diz-se a cada envio | P8 p.11 | a porta só fica apontada quando os dois já se conhecem |
+| Um timeout é uma decisão de política | P8 Expanded p.43 | o silêncio da partida acaba a sala como queda, nos dois lados (`lose`) |
 
 Fora dos slides: os duplos de teste (`FakeRoomNetwork`, `FakeLink`, `FakePort`), o `assertRaises`, o `assertIsInstance`, o `assertIs` e o tempo dado à mão ao `update`.
 
@@ -321,3 +350,4 @@ Fora dos slides: os duplos de teste (`FakeRoomNetwork`, `FakeLink`, `FakePort`),
 4. **Porque é que distinguir «saiu» de «a ligação caiu» merece um teste?** Porque o jogador vê frases diferentes, e a diferença está só em ter chegado ou não um `Leave` antes do fim da ligação.
 5. **Estes testes apanham erros de rede a sério?** Não. Provam a lógica da sala. Os sockets verdadeiros testam-se no [`test_link.md`](test_link.md) e no [`test_datagrams.md`](test_datagrams.md), e os dois PCs no ensaio da #23.
 6. **Porque se aponta a porta só depois do `Join` e do `Welcome`, e não logo no `host` ou no `join`?** Porque falta a porta UDP do outro, que só vem nessas mensagens. O IP já se sabe antes: o convidado tem o da sala, e o anfitrião tem o do convidado, que vem da ligação TCP. O teste `test_before_the_two_know_each_other_the_port_is_not_aimed` prova que antes não há meio endereço.
+7. **Se a ligação TCP ainda está aberta, porque é que o silêncio do UDP acaba a sala?** Porque a partida vive do UDP. Sem datagramas, o convidado não vê o jogo e o anfitrião não recebe as teclas dele, mesmo com o TCP aberto. Ao fim de 3 s, a partida diz que o outro se calou, e a sala acaba como uma queda. Os testes provam que os dois lados ficam com `CONNECTION_LOST` e que um `Leave` que chegou antes não é apagado.

@@ -39,7 +39,7 @@ python -m tools.measure_tick                 # medições do tick e do desenho
 python -m tools.measure_own_goals            # autogolos, golos e custo da IA do hóquei (--rev <commit> para outra versão)
 ```
 
-O modo tem três opções: «Contra a IA» joga-se já. «Criar sala» anuncia a sala na rede local e «Procurar sala» lista as salas anunciadas, com o IP de cada anfitrião, sem escrever IPs. Com as setas e o Enter, o convidado entra numa sala, e os dois PCs passam ao lobby, onde cada jogador diz que sim com o Enter; a partida em rede ainda não começa, e o lobby fica em «A partida vai começar…». Para experimentar, os dois PCs ligam-se à mesma rede (o hotspot de um telemóvel serve), um cria a sala e o outro procura-a. Na primeira vez, o Windows pode pedir para deixar o Python usar a rede: é preciso aceitar, e numa rede marcada como pública a firewall pode cortar os anúncios.
+O modo tem três opções: «Contra a IA» joga-se já. «Criar sala» anuncia a sala na rede local e «Procurar sala» lista as salas anunciadas, com o IP de cada anfitrião, sem escrever IPs. Com as setas e o Enter, o convidado entra numa sala, e os dois PCs passam ao lobby, onde cada jogador diz que sim com o Enter. Com os dois sins, o hóquei começa nos dois PCs: o anfitrião joga com o taco da esquerda e o convidado com o da direita, e o HUD marca o lado de cada um com «TU». No fim, a revanche espera pelo sim dos dois, e «Sair da sala» volta ao modo. Se um jogador sair a meio, volta ao modo, e o outro vai ao lobby, que diz que ele saiu. Se a ligação cair, os dois vão ao lobby, que diz que a ligação caiu. Para experimentar, os dois PCs ligam-se à mesma rede (o hotspot de um telemóvel serve), um cria a sala e o outro procura-a. Na primeira vez, o Windows pode pedir para deixar o Python usar a rede: é preciso aceitar, e numa rede marcada como pública a firewall pode cortar os anúncios.
 
 ## Controlos
 
@@ -51,7 +51,7 @@ No jogo:
 | Q, E | rodar a pontaria (Pinta e petanca); no hóquei não fazem nada, porque o taco é redondo |
 | Espaço | carregar a força enquanto está premido e lançar ao largar (Pinta e petanca) |
 | F3 | ligar e desligar o modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco |
-| Esc | pausa |
+| Esc | pausa; em rede, o menu por cima, sem pausa: a partida continua |
 
 Nos menus:
 
@@ -59,9 +59,9 @@ Nos menus:
 |---|---|
 | ↑, ↓ ou W, S | escolher a opção; em «Procurar sala», escolher a sala |
 | Enter ou Espaço | confirmar; em «Procurar sala», entrar na sala escolhida; no lobby, dizer que sim |
-| Esc | voltar ao ecrã anterior; na pausa, continuar a partida; no menu principal, escolher Sair; em «A entrar», desistir e voltar à lista; no lobby, sair da sala e voltar ao modo, e o outro PC vê que saiu |
+| Esc | voltar ao ecrã anterior; na pausa, continuar a partida; no menu principal, escolher Sair; em «A entrar», desistir e voltar à lista; no lobby e no fim em rede, sair da sala e voltar ao modo, e o outro PC vê que saiu; no menu por cima da partida em rede, voltar a ela |
 
-As teclas do jogo estão num mapa (`KeyBindings`, em `party/core/keyboard.py`) e trocam-se sem mexer no resto do código. Ao perder o foco da janela, o jogo abre a pausa e larga todas as teclas, e a partida só continua quando o jogador o escolher.
+As teclas do jogo estão num mapa (`KeyBindings`, em `party/core/keyboard.py`) e trocam-se sem mexer no resto do código. Ao perder o foco da janela, o jogo abre a pausa e larga todas as teclas, e a partida só continua quando o jogador o escolher. Em rede, perder o foco abre o menu por cima e larga as teclas na mesma, mas a partida não para, porque o relógio do outro PC também não para (ADR 0032).
 
 ## Arquitetura
 

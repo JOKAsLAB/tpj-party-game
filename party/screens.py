@@ -14,7 +14,8 @@ from party.core.hud import BACKDROP_COLOUR, TEXT_COLOUR, Colour, Hud
 from party.core.keyboard import BACK_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, GameLoop
 from party.core.state import MinigameId, Outcome, State
-from party.net.lobby import LobbyEvent
+from party.net.lobby import Lobby, LobbyEvent
+from party.net.remote_match import GUEST_SEAT, HOST_SEAT
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder
 from party.net.session import Listener, RoomSession
 
@@ -48,11 +49,14 @@ YOU_WAITING: str = "Tu: Enter para começar"
 YOU_READY: str = "Tu: a postos"
 OTHER_WAITING: str = "Outro jogador: a decidir"
 OTHER_READY: str = "Outro jogador: a postos"
-MATCH_STARTING: str = "A partida vai começar…"
 OTHER_LEFT: str = "O outro jogador saiu."
 CONNECTION_LOST: str = "A ligação caiu."
 BACK_HINT: str = "Esc: voltar"  # on the screens with no options, where nothing else says how to leave
 LOBBY_HINT: str = "Esc: sair da sala"
+ROOM_MENU_TITLE: str = "A PARTIDA CONTINUA"  # not "PAUSA": a room's match never stops (ADR 0031)
+LEAVE_ROOM: str = "Sair da sala"
+ROOM_END_OPTIONS: tuple[str, ...] = ("Revanche", LEAVE_ROOM)  # at the end of a room's match, before this yes
+REMATCH_OPTION: int = 0  # "Revanche" is first, the choice most often wanted
 MAX_ROOMS_SHOWN: int = 6  # rooms listed at most; with more, a line says how many are left out
 MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line: Wi-Fi and a few virtual
 
@@ -489,35 +493,34 @@ class JoiningScreen(PanelScreen):
 class LobbyScreen(PanelScreen):
     """The room, once the two PCs know each other (ADR 0029): the minigame, and whether each player
     said yes. Enter is this player's yes, and it is not taken back; the host starts the match once
-    it has both. Esc leaves the room, and the other side is told. If the other player leaves, or
-    the connection falls, the screen says which. Once a match starts, no more keys of the lobby are
-    read: a second yes would already be the yes to the rematch. The match itself comes with step 3
-    of #19, so until then this screen stops at the start."""
+    it has both, and the flow goes to it. Esc leaves the room, and the other side is told. If the
+    other player leaves, or the connection falls, here or later in a match, the screen says which:
+    a room that ends lands here, wherever it ends (ADR 0032). Once a match starts, no more keys of
+    the lobby are read: a second yes in the same frame would already be the yes to the rematch."""
 
-    __slots__ = ("_session", "_changes")
+    __slots__ = ("_session", "_match", "_changes")
 
-    def __init__(self, session: RoomSession) -> None:
+    def __init__(self, session: RoomSession, match: RoomMatchScreen[Any]) -> None:
         super().__init__(LOBBY_TITLE, LOBBY_HINT)
         self._session: RoomSession = session
+        self._match: RoomMatchScreen[Any] = match  # makes the match the lobby starts
         self._changes: int = 0  # goes up when the lines may have changed
 
     def key_down(self, key: int) -> FlowEvent | None:
         if key == BACK_KEY:
             self._session.leave()  # every way out of a room leaves it, or the link stays open
             return FlowEvent.BACK
-        if key in CONFIRM_KEYS and not self._started():
+        if key in CONFIRM_KEYS and not self._match.start_pending():
             self._session.ready()
             self._changes += 1
         return None
 
     def update(self, frame_ns: int) -> FlowEvent | None:
+        """The host's own yes may start the match inside `ready`, the guest's start comes here, and
+        either way the match is made before the flow moves to it (ADR 0024)."""
         if self._session.update(frame_ns):
             self._changes += 1
-        return None
-
-    def _started(self) -> bool:
-        lobby = self._session.lobby
-        return lobby is not None and lobby.match_number is not None
+        return FlowEvent.STARTED if self._match.follow_lobby() else None
 
     def _text(self) -> Sequence[str]:
         lobby = self._session.lobby
@@ -526,8 +529,6 @@ class LobbyScreen(PanelScreen):
         if lobby is None or lobby.minigame is None or self._session.ended is not None:
             return (CONNECTION_LOST,)  # no room that is open and joined: there is nobody on the other side
         name = MINIGAME_NAMES[lobby.minigame]
-        if self._started():
-            return (name, MATCH_STARTING)
         return (
             name,
             YOU_READY if lobby.local_ready else YOU_WAITING,
@@ -682,3 +683,239 @@ class MatchOverScreen(MenuScreen):
 
     def _panel_top(self, surface: pygame.Surface, panel: pygame.Surface) -> float:
         return surface.get_height() / 2 + END_MENU_OFFSET
+
+
+class RoomMatch[S](Protocol):
+    """What a screen uses of a match between two PCs, the host's or the guest's (ADR 0031):
+    the two read the same, so the screen does not know which one it has."""
+
+    @property
+    def previous(self) -> S: ...
+
+    @property
+    def current(self) -> S: ...
+
+    @property
+    def alpha(self) -> float: ...
+
+    @property
+    def peer_silent(self) -> bool: ...
+
+    def advance(self, frame_ns: int) -> int: ...
+
+
+class RoomMatchScreen[S: State[Any]](Screen):
+    """A match between two PCs (ADR 0032). The keys are those of a match against the AI, Esc
+    included, but the match never stops, since the other PC's clock does not (ADR 0031): leaving
+    the screen lets go of the keys, so this player's paddle stands still, and the match goes on.
+    It is a class of its own, not a subclass of `PlayingScreen`: a subclass would not stop the
+    clock that the parent's `exit` promises (Liskov, the L of SOLID). Each frame reads the room,
+    then runs the match; the menu over it and the end call the same `update`, so the room and the
+    match go on there too. The match is made where the lobby says it started, before the flow
+    moves here (ADR 0024), and the HUD says which player is this PC's."""
+
+    __slots__ = (
+        "_session", "_keyboard", "_make_match", "_renderer", "_huds", "_is_down", "_match", "_lobby", "_number", "_hud",
+    )
+
+    def __init__(
+        self,
+        session: RoomSession,
+        keyboard: KeyboardController,
+        make_match: Callable[[RoomSession, int, KeyboardController], RoomMatch[S]],
+        renderer: MatchRenderer[S],
+        is_down: Callable[[int], bool] = is_key_down,
+    ) -> None:
+        self._session: RoomSession = session
+        self._keyboard: KeyboardController = keyboard
+        self._make_match: Callable[[RoomSession, int, KeyboardController], RoomMatch[S]] = make_match
+        self._renderer: MatchRenderer[S] = renderer
+        self._huds: tuple[Hud, Hud] = (Hud(HOST_SEAT), Hud(GUEST_SEAT))  # one per side this PC may play
+        self._is_down: Callable[[int], bool] = is_down
+        self._match: RoomMatch[S] | None = None
+        self._lobby: Lobby | None = None  # the lobby that started the match above: one per room
+        self._number: int | None = None  # the number of the match above
+        self._hud: Hud = self._huds[HOST_SEAT]
+
+    @property
+    def match(self) -> RoomMatch[S] | None:
+        """The match being played, or the last one, or None before the first."""
+        return self._match
+
+    def start_pending(self) -> bool:
+        """Whether the lobby started a match that this screen does not hold yet: the first of a
+        room, or a rematch. Read from the lobby's state, not its events, so a start is seen
+        whichever call made it: the host's own yes starts the match inside `ready`, and the
+        guest's start comes in an `update`."""
+        return self._pending_number() is not None
+
+    def follow_lobby(self) -> bool:
+        """Make the match the lobby started, if there is one this screen does not hold yet; the old
+        one is dropped. Returns whether it made one."""
+        number = self._pending_number()
+        if number is None:
+            return False
+        self._lobby = self._session.lobby
+        self._number = number
+        self._match = self._make_match(self._session, number, self._keyboard)
+        self._hud = self._huds[HOST_SEAT if self._session.hosting else GUEST_SEAT]
+        return True
+
+    def _pending_number(self) -> int | None:
+        """The number of the match the lobby started and this screen does not hold, if any. A
+        number counts as held only in the lobby that started it: each PC draws its first number at
+        random, so the next room may start a match with the number of the last one."""
+        lobby = self._session.lobby
+        if lobby is None or lobby.closed or (lobby is self._lobby and lobby.match_number == self._number):
+            return None
+        return lobby.match_number
+
+    def enter(self) -> None:
+        """Take the movement keys that are already down, as after the pause (ADR 0024)."""
+        self._keyboard.hold_pressed(self._is_down)
+
+    def exit(self) -> None:
+        """Let go of every key, to the menu, to the end or out; the match is not stopped."""
+        self._keyboard.let_go()
+
+    def key_down(self, key: int) -> FlowEvent | None:
+        if key == BACK_KEY:
+            return FlowEvent.BACK
+        self._keyboard.press(key)
+        return None
+
+    def key_up(self, key: int) -> None:
+        self._keyboard.release(key)
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        """The room first: its end, then a match it started; then the match's frame, its silence
+        and its end. Silence ends the room as a fall, on both PCs (ADR 0031)."""
+        session = self._session
+        session.update(frame_ns)
+        if session.ended is not None:
+            return FlowEvent.ROOM_ENDED
+        if self.follow_lobby():
+            return FlowEvent.STARTED
+        match = self._room_match()
+        match.advance(frame_ns)
+        if match.peer_silent:
+            session.lose()
+            return FlowEvent.ROOM_ENDED
+        return None if match.current.outcome is Outcome.PLAYING else FlowEvent.MATCH_ENDED
+
+    def draw(self, surface: pygame.Surface) -> None:
+        match = self._room_match()
+        self._renderer.draw(surface, match.previous, match.current, match.alpha)
+        self._hud.draw(surface, match.current)
+
+    def _room_match(self) -> RoomMatch[S]:
+        if self._match is None:
+            raise RuntimeError("no match: the lobby must start one first")
+        return self._match
+
+
+class RoomMenuScreen(MenuScreen):
+    """The menu over a room's match, which goes on under it (ADR 0032). Its title says so, because
+    against the AI the same Esc pauses, and the match is not darkened: the panel is opaque, so the
+    text keeps its contrast, and the puck moving behind says the match goes on. "Continuar" is
+    first, the safe choice for an Enter after coming back to the window, and Esc goes back to the
+    match too. "Sair da sala" leaves the room, and the other side is told. The match's frame goes on
+    here: its end opens the end screen, and the room's end the lobby."""
+
+    __slots__ = ("_under",)
+
+    def __init__(self, under: RoomMatchScreen[Any], session: RoomSession) -> None:
+        super().__init__(ROOM_MENU_TITLE, (
+            MenuItem("Continuar", FlowEvent.RESUME),
+            MenuItem(LEAVE_ROOM, FlowEvent.LEAVE, session.leave),
+        ))
+        self._under: RoomMatchScreen[Any] = under
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        return self._under.update(frame_ns)
+
+    def _draw_under(self, surface: pygame.Surface) -> None:
+        self._under.draw(surface)
+
+
+class RoomMatchOverScreen(Screen):
+    """The end of a room's match, over its last frame, where the HUD says who won (ADR 0032).
+    "Revanche" is this player's yes, as Enter in the lobby, and is not taken back (ADR 0029). Then
+    the screen waits as the lobby does, with no deadline and no options, only Esc to leave, so a
+    second Enter cannot leave the room by mistake; the host starts the rematch once it has both
+    yeses. A line says whether the other player said yes, before this one does too, so neither
+    waits without knowing why. "Sair da sala" and Esc leave the room, as the lobby's Esc does. As at
+    the end against the AI, it ignores the keys for a moment and shows no options until then. The
+    match's frame goes on under it, through the match's screen: the host keeps sending the last
+    state, so the end reaches the guest even if some states were lost (ADR 0031)."""
+
+    __slots__ = ("_under", "_session", "_shown_ns", "_chosen", "_panels", "_shown")
+
+    def __init__(self, under: RoomMatchScreen[Any], session: RoomSession) -> None:
+        self._under: RoomMatchScreen[Any] = under
+        self._session: RoomSession = session
+        self._shown_ns: int = 0
+        self._chosen: int = REMATCH_OPTION
+        self._panels: tuple[pygame.Surface, ...] = ()  # rendered on the first draw, and on each change
+        self._shown: int = 0  # the `_version` the panels show
+
+    def enter(self) -> None:
+        self._shown_ns = 0
+        self._chosen = REMATCH_OPTION
+        self._panels = ()
+
+    def key_down(self, key: int) -> FlowEvent | None:
+        if not self._ready() or self._under.start_pending():
+            return None  # too soon, or the rematch already started: a second yes would be for the next one
+        if key == BACK_KEY:
+            self._session.leave()
+            return FlowEvent.BACK
+        if self._said_yes():
+            return None  # waiting for the other player: only Esc
+        if key in UP_KEYS:
+            self._chosen = (self._chosen - 1) % len(ROOM_END_OPTIONS)
+        elif key in DOWN_KEYS:
+            self._chosen = (self._chosen + 1) % len(ROOM_END_OPTIONS)
+        elif key in CONFIRM_KEYS:
+            if self._chosen == REMATCH_OPTION:
+                self._session.ready()
+                return FlowEvent.REMATCH  # the lobby changes, not the screen: the host's start moves the flow
+            self._session.leave()
+            return FlowEvent.LEAVE
+        return None
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        self._shown_ns += frame_ns
+        return self._under.update(frame_ns)
+
+    def draw(self, surface: pygame.Surface) -> None:
+        self._under.draw(surface)
+        if not self._ready():
+            return  # the result alone, until the options take keys
+        version = self._version()
+        if not self._panels or version != self._shown:
+            self._panels = self._render()
+            self._shown = version
+        panel = self._panels[0 if self._said_yes() else self._chosen]
+        top = min(surface.get_height() / 2 + END_MENU_OFFSET, surface.get_height() - panel.get_height())
+        surface.blit(panel, ((surface.get_width() - panel.get_width()) / 2, top))
+
+    def _render(self) -> tuple[pygame.Surface, ...]:
+        lobby = self._session.lobby
+        other = OTHER_READY if lobby is not None and lobby.remote_ready else OTHER_WAITING
+        if self._said_yes():
+            return render_panels(None, (YOU_READY, other, LOBBY_HINT), choosable=False)
+        return render_panels(None, (*ROOM_END_OPTIONS, other), choices=len(ROOM_END_OPTIONS))
+
+    def _said_yes(self) -> bool:
+        lobby = self._session.lobby
+        return lobby is not None and lobby.local_ready
+
+    def _version(self) -> int:
+        """Which of the four sets of lines is on: whether each player said yes."""
+        lobby = self._session.lobby
+        return 0 if lobby is None else 2 * lobby.local_ready + lobby.remote_ready
+
+    def _ready(self) -> bool:
+        """Whether the moment that ignores the keys is over."""
+        return self._shown_ns >= END_INPUT_DELAY_NS
