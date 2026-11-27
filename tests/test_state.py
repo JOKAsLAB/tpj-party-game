@@ -2,21 +2,25 @@ import math
 import struct
 import unittest
 
+from party.core.state import SCORE_MAX, Outcome
 from party.minigames.hockey.state import (
-    SCORE_MAX,
+    POWERUP_KIND_MAX,
     HockeyEvent,
     HockeyState,
     PaddleState,
+    PowerUpState,
     PuckState,
 )
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
-HOCKEY_STATE_BYTES: int = 49  # 7 of header and 42 of body; changing the format changes this
-PUCK_X_OFFSET: int = 7  # first float after the header
+HOCKEY_STATE_BYTES: int = 59  # 10 of header and 49 of body; changing the format changes this
+OUTCOME_OFFSET: int = 9  # the last byte of the header
+PUCK_X_OFFSET: int = 10  # first float after the header
 
 
 def _state(
-    events: HockeyEvent = HockeyEvent(0), puck_x: float = 400.0, score: tuple[int, int] = (3, 4)
+    events: HockeyEvent = HockeyEvent(0), puck_x: float = 400.0, score: tuple[int, int] = (3, 4),
+    powerup_kind: int = 2,
 ) -> HockeyState:
     """Every number different, so that two swapped fields give a different state."""
     return HockeyState(
@@ -24,13 +28,15 @@ def _state(
         events=events,
         puck=PuckState(puck_x, 300.25, -12.5, 6.0),
         paddles=(PaddleState(100.0, 250.5, 0.5), PaddleState(700.0, 350.75, -1.5)),
+        powerup=PowerUpState(powerup_kind, 200.5, 150.25),
         score=score,
+        outcome=Outcome.SEAT_0_WON,
     )
 
 
 class HockeyStateTest(unittest.TestCase):
     def test_survives_pack_and_unpack(self) -> None:
-        state = _state(HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_WALL)
+        state = _state(HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_WALL | HockeyEvent.POWERUP_TAKEN)
         self.assertEqual(HockeyState.unpack(state.pack()), state)
 
     def test_floats_keep_float32_precision(self) -> None:
@@ -42,6 +48,16 @@ class HockeyStateTest(unittest.TestCase):
         assert isinstance(decoded.events, HockeyEvent)
         self.assertIn(HockeyEvent.GOAL, decoded.events)
         self.assertNotIn(HockeyEvent.PUCK_HIT_WALL, decoded.events)
+
+    def test_decoded_outcome_is_an_outcome_not_a_bare_number(self) -> None:
+        decoded = HockeyState.unpack(_state().pack())
+        self.assertIs(decoded.outcome, Outcome.SEAT_0_WON)
+
+    def test_unknown_outcome_from_the_network_is_rejected(self) -> None:
+        packed = bytearray(_state().pack())
+        packed[OUTCOME_OFFSET] = max(Outcome) + 1
+        with self.assertRaisesRegex(ValueError, "Outcome"):
+            HockeyState.unpack(bytes(packed))
 
     def test_size_is_known_and_fits_one_datagram(self) -> None:
         packed = _state().pack()
@@ -72,6 +88,11 @@ class HockeyStateTest(unittest.TestCase):
         packed[0] = 99
         with self.assertRaises(ValueError):
             HockeyState.unpack(bytes(packed))
+
+    def test_power_up_kind_outside_one_byte_is_rejected(self) -> None:
+        for kind in (-1, POWERUP_KIND_MAX + 1):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                _state(powerup_kind=kind)
 
     def test_unknown_event_bit_is_rejected(self) -> None:
         unknown = HockeyEvent(HockeyState.EVENT_BITS + 1)  # IntFlag keeps bits it does not name

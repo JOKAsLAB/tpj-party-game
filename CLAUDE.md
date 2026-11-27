@@ -7,7 +7,7 @@
 ## Enquadramento
 
 - Cadeira: Tópicos de Programação para Jogos (TPJ), Mestrado em Desenvolvimento de Jogos Digitais, Universidade de Aveiro, 2026/27. O projeto vale 50% da nota; os outros 50% são um teste escrito.
-- Grupo: dois alunos, com os nomes no `README.md`. O trabalho divide-se em duas frentes paralelas, com os donos e as regras dos contratos no `docs/ROADMAP.md` (ADR 0011): a frente A tem o motor, a rede e a Pinta a arena; a frente B, a física, o hóquei e a petanca. Os commits ficam com o nome de quem os fez.
+- Grupo: dois alunos, com os nomes no `README.md`. Ninguém é dono de nada: as tarefas são issues do GitHub, por milestone, e quem pega numa põe-se como responsável. As regras de trabalho e as dos contratos estão no `docs/ROADMAP.md` (ADR 0023). Os commits ficam com o nome de quem os fez.
 - Entrega: 21 dez 2026.
 - Defesa: oral. Os dois explicam o projeto todo: os tópicos da matéria e as decisões, não a sintaxe.
 - Regime de IA: vibe coding. O docente pediu em aula que o código seja escrito por IA (não há registo escrito disto). O Claude escreve o código; os alunos têm de o perceber e defender.
@@ -24,7 +24,7 @@
 - Ambiente: `python -m venv .venv`, ativar, `pip install -r requirements.txt`.
 - Testes: `unittest` da biblioteca padrão, em `tests/`. Na raiz do repositório, com o `.venv` ativo: `python -m unittest discover -s tests -t .`
 - Jogar: `python -m party`, na raiz do repositório, com o `.venv` ativo.
-- Smoke test: `python -m party --smoke 3`. Corre 3 s sem janela real (`SDL_VIDEODRIVER=dummy`) e passa, com código de saída 0, se o loop fizer pelo menos 90% dos ticks que esse tempo vale e nunca mais do que o tempo real que passou. Quando houver menu, passa a correr cada minijogo.
+- Smoke test: `python -m party --smoke 5`. Entra numa partida pelo menu (Enter três vezes) e joga 5 s sem janela real (`SDL_VIDEODRIVER=dummy`), porque 3 s não chegam a um serviço. Passa, com código de saída 0, se o loop fizer pelo menos 90% dos ticks que esse tempo vale e nunca mais do que o tempo real que passou. Quando houver mais minijogos, passa a correr cada um.
 - Repositório: GitHub, privado, os dois com acesso. Fora do git: `.venv/`, o `CLAUDE.local.md` de cada um, na raiz (é o único sítio onde o Claude Code o lê), e o `.claude/ESTADO.md` e o `.claude/uso_de_ia.md`.
 - Não ler: `.venv/`, `__pycache__/`.
 
@@ -34,14 +34,14 @@
 - `tests/`: os testes, um ficheiro por módulo (`test_<módulo>.py`; os do hóquei com o prefixo `test_hockey_`).
 - `tools/`: ferramentas de medição, fora do jogo (`python -m tools.measure_tick`).
 - `docs/design.md`: o jogo, os três minijogos, o motor, a rede e onde entra cada tópico da matéria, com as páginas dos slides.
-- `docs/ROADMAP.md`: marcos, datas e tarefas.
+- `docs/ROADMAP.md`: marcos, datas, regras de trabalho e ordem de corte. As tarefas são as issues do GitHub.
 - `docs/decisoes/`: ADRs, uma decisão por ficheiro.
 - `docs/defesa/`: a matéria da cadeira explicada tal como está no nosso código. É o material de estudo para a defesa.
 - `README.md`: a montra do projeto (o que é, como correr, arquitetura, medições, créditos).
 
 ## Arquitetura
 
-- Ver `docs/design.md`, secções "Motor" e "Rede". O PC que cria a sala é o anfitrião e corre a simulação (por confirmar antes do M2).
+- Ver `docs/design.md`, secções "Motor" e "Rede". O PC que cria a sala é o anfitrião e corre a simulação; os comandos de tempo real vão por UDP (ADR 0026).
 - O minijogo é uma simulação pura: recebe comandos, avança um tick e publica um `State` imutável, que o desenho, a IA e a rede leem (ADR 0008).
 
 ## Regras de código
@@ -60,7 +60,7 @@
 
 ## Fluxo de trabalho
 
-- Antes de começar: `git pull` e ver no `docs/ROADMAP.md` o que falta na tua frente. Fora da tua frente e nos contratos, segue as regras do roadmap.
+- Antes de começar: `git pull` e, nas issues do milestone em curso, a primeira livre cujas dependências já estão na `main`. Quem pega põe-se como responsável antes de criar o ramo. Nos contratos, seguem-se as regras do roadmap.
 - Uma tarefa por branch (`feat/…`, `fix/…`, `docs/…`) e PR para `main`, lido pelos dois antes do merge. A `main` corre sempre.
 - Commits em Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`, `test:`, `docs:`).
 - A descrição do PR diz o que muda, porquê e que tópicos da matéria cobre.
@@ -96,4 +96,4 @@ Explicação completa e com código; um resumo dos slides não chega. O que não
 
 - No mesmo PR que muda o código atualizam-se o ficheiro da aula em `docs/defesa/` e a explicação de cada ficheiro de código tocado em `docs/defesa/codigo/`, excertos incluídos.
 - O Claude diz que ficheiros tocou, como testar, e os 2 ou 3 pontos que os dois têm de saber explicar.
-- A tarefa fica marcada no `docs/ROADMAP.md`.
+- A issue fecha com o merge do PR, que diz `Closes #N`.

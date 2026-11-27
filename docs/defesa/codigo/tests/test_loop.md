@@ -13,8 +13,8 @@ DISPLAY_HZ: int = 144  # a common laptop refresh rate, faster than the tick rate
 
 def _hockey_state(tick: int, events: HockeyEvent, puck_x: float) -> HockeyState:
     return HockeyState(
-        tick, events, PuckState(puck_x, 0.0, 0.0, 0.0),
-        (PaddleState(0.0, 0.0, 0.0), PaddleState(0.0, 0.0, 0.0)), (0, 0),
+        tick, events, (0, 0), Outcome.PLAYING, PuckState(puck_x, 0.0, 0.0, 0.0),
+        (PaddleState(0.0, 0.0, 0.0), PaddleState(0.0, 0.0, 0.0)),
     )
 
 
@@ -50,6 +50,7 @@ class ScriptedController:
 - A `FakeSimulation` regista, em cada `update`, o tick, o `move_x` do primeiro jogador e o `released`. Marca um golo no tick 2. Com `wrong_tick=True`, devolve o tick errado de propósito.
 - O `ScriptedController` dá os comandos escritos para cada tick e regista que estado lhe mostraram.
 - Usa-se o `HockeyState` verdadeiro, em vez de inventar um estado só para os testes: assim os tipos genéricos são os que o jogo usa.
+- O marcador a zeros e o resultado `Outcome.PLAYING` vêm logo a seguir ao tick e aos eventos, pela ordem em que viajam na rede (`../party/core/state.md`). O loop não os lê.
 
 ### O acumulador
 
@@ -219,7 +220,7 @@ class ScriptedController:
 ```
 
 - Depois da pausa, o desenho recomeça no estado atual (`previous is current`, `alpha` 0), sem recuar um tick.
-- Um `resume` sem pausa antes não mexe nos buffers nem no `alpha` (o sistema pode mandar um `WINDOWFOCUSGAINED` ao abrir a janela).
+- Um `resume` sem pausa antes não mexe nos buffers nem no `alpha` (o ecrã do jogo chama-o também ao entrar numa partida nova, que nunca esteve em pausa).
 - Em pausa, um frame não faz estados: os `frame_states` ficam vazios, e o som não repete o último golo.
 - O `Move` do segundo jogador não aparece na intenção do primeiro: cada jogador tem a sua.
 - Uma simulação que devolva o tick errado é apanhada logo, com `RuntimeError`.

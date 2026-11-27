@@ -23,7 +23,7 @@ def _loop() -> GameLoop[HockeyState]:
 
 - 10 000 ticks são quase 3 minutos de jogo: chega para a média não depender de um tick lento.
 - Mede-se 5 vezes, e conta sobretudo a mais rápida: as outras foram perturbadas pelo resto do PC (o antivírus, o browser). A mediana mostra-se ao lado.
-- O jogo monta-se com a mesma função da `app.py` (`hockey_against_ai`): o teclado à esquerda, sem ninguém a carregar em teclas, e a IA à direita. Mede-se assim o jogo que corre, e não uma versão de laboratório. Como o disco ainda não se mexe, a IA fica parada no seu sítio, e a medição dá o custo dos dois controladores quando não há nada para mudar. Quando o disco se mexer, a IA vai mandar um `Move` em quase todos os ticks, e mede-se outra vez.
+- O jogo monta-se com a mesma função da `app.py` (`hockey_against_ai`): o teclado à esquerda, sem ninguém a carregar em teclas, e a IA à direita. Mede-se assim o jogo que corre, e não uma versão de laboratório. Com ninguém ao teclado, o que a partida faz depende das regras. Até às balizas, o disco ficava parado ao centro para sempre, porque a IA não vai a um disco em cima da linha do meio, e media-se um mundo quase parado. Com a regra do disco parado (ADR 0022), ao fim de 3 s o disco é servido à IA, que passa a jogar: remata e corre a previsão a cada remate. Por isso o tick medido subiu com as balizas (ver Números).
 
 ### O tempo de um tick
 
@@ -91,22 +91,26 @@ def _profile() -> None:
 
 ```python
 def _draw_us() -> float:
-    """Microseconds to draw one frame on an off-screen surface (no window, no flip)."""
+    """Microseconds to draw one frame, the minigame and the HUD over it, on an off-screen surface
+    (no window, no flip)."""
     pygame.init()
     try:
         surface = pygame.Surface(WINDOW_SIZE)
         renderer = HockeyRenderer()
+        hud = Hud()
         loop = _loop()
         loop.advance(2 * TICK_NS)
         started = time.perf_counter_ns()
         for _ in range(FRAMES):
             renderer.draw(surface, loop.previous, loop.current, loop.alpha)
+            hud.draw(surface, loop.current)
         return (time.perf_counter_ns() - started) / FRAMES / NS_PER_US
     finally:
         pygame.quit()
 ```
 
 - Desenha-se numa superfície em memória, do tamanho da janela, sem abrir janela nem fazer `flip`. Mede o custo do nosso desenho, não o da placa gráfica nem a espera pelo monitor.
+- O HUD desenha-se por cima, como na `app.py`, para o número ser o de um frame inteiro. Desde 2026-11-11; antes, media-se só o hóquei.
 
 ## Números
 
@@ -128,6 +132,22 @@ Depois de uma revisão, os eixos do teclado passaram a inteiros, para um tick se
 
 Decisão: não se otimiza nada no M1. O "é barato" do ADR 0008 passou a ter número.
 
+### As balizas (2026-11-11)
+
+No mesmo portátil e no mesmo dia, antes e depois das balizas, dos golos e do HUD (ADR 0022). O "antes" já tem a física completa, os obstáculos, os power-ups e a IA com FSM, que levaram o tick dos 4,4 µs para perto de 70 (`collision.md`).
+
+| Medida | Antes das balizas | Depois |
+|---|---|---|
+| Tick, o mais rápido de 5 × 10 000 | 68,7 µs | 109,5 µs |
+| Parte do orçamento de um frame a 60 FPS | 0,41% | 0,66% |
+| Memória temporária por tick | 680 bytes | 680 bytes |
+| Memória retida depois de 10 000 ticks | 0,8 KiB | 0,9 KiB |
+| Desenho de um frame, fora do ecrã | 58,5 µs (só o hóquei) | 68,9 µs (com as bocas e o HUD) |
+
+O tick subiu por duas razões, que se separaram correndo a medição com a regra do disco parado desligada (`DEAD_PUCK_SECONDS` infinito, só nessa corrida). Sem ela, o disco fica parado ao centro como antes, e o tick deu 81,8 µs: são as duas paredes novas (seis em vez de quatro, mais pares para a narrow phase) e as verificações do golo, cerca de 13 µs. O resto vem de a partida medida ter passado a ter jogo: a IA recebe o disco, remata, e cada remate corre a previsão. Na mesma corrida, em 10 000 ticks, a IA tocou 194 vezes no disco e não marcou nenhum golo ao teclado parado, porque aponta ao centro da baliza, onde o taco parado está.
+
+Decisão: continua sem otimização. 0,66% do frame não pede nada; a broad phase do M3 vai cortar os pares da narrow phase.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -144,3 +164,4 @@ Fora dos slides: o orçamento de 16,6 ms por frame, `tracemalloc`, `cProfile`, `
 4. **Porque mediram 5 vezes e usaram a mais rápida?** Porque as outras foram perturbadas pelo resto do PC. A mediana mostra-se ao lado e fica uns 0,2 µs acima (4,5 a 4,6 µs contra 4,3 a 4,4 nas últimas corridas).
 5. **O que otimizariam primeiro, se fosse preciso?** A validação do `State`, que é a maior fatia no `cProfile`. Só com uma medição que mostre que é preciso.
 6. **Quanto custaram o teclado e a IA?** 0,4 µs por tick (de 4,0 para 4,4), medido antes e depois no mesmo dia. A memória temporária não mudou.
+7. **Porque é que o tick subiu de 69 para 110 µs com as balizas?** Por duas razões, que se separaram com uma corrida sem a regra do disco parado. As paredes novas e as verificações do golo custam uns 13 µs. O resto vem de a medição passar a ter jogo: antes, o disco ficava parado no centro, e agora a regra serve-o à IA, que remata e corre a previsão. Continua a ser 0,66% de um frame.

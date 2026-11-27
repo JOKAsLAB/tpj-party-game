@@ -1,6 +1,7 @@
 # ADR 0011: duas frentes paralelas, com um minijogo para cada um
 
 Data: 2026-11-02. Quem decidiu: o grupo (substitui a regra de 2026-09-30 de não atribuir tarefas).
+Estado: substituído pelo ADR 0023 (2026-11-12): sem frentes nem donos, com as tarefas nas issues do GitHub.
 
 Contexto: até aqui o trabalho dividia-se por tarefas sem dono, e o código avançou só de um lado. O grupo quer que cada um trabalhe sem esperar pelo outro.
 
