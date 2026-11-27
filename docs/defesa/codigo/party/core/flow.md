@@ -1,6 +1,6 @@
 # `party/core/flow.py`
 
-**Em resumo:** o jogo passa por vários ecrãs: o menu, a escolha do minijogo e do modo, criar ou procurar uma sala, o jogo, a pausa e o fim. Este ficheiro diz, numa tabela, para que ecrã leva cada escolha em cada ecrã. É a máquina de estados do jogo inteiro, e testa-se sem abrir janela.
+**Em resumo:** o jogo passa por vários ecrãs: o menu, a escolha do minijogo e do modo, criar ou procurar uma sala, entrar nela, o lobby, o jogo, a pausa e o fim. Este ficheiro diz, numa tabela, para que ecrã leva cada escolha em cada ecrã. É a máquina de estados do jogo inteiro, e testa-se sem abrir janela.
 
 ## A ideia, sem código
 
@@ -40,16 +40,20 @@ class ScreenId(Enum):
     CHOOSE_MODE = auto()
     HOST_ROOM = auto()  # this PC made a room and announces it
     FIND_ROOM = auto()  # this PC lists the rooms it hears
+    JOINING = auto()  # this PC is connecting to the room it picked
+    LOBBY = auto()  # the two PCs know each other, and each player says yes to the match
     PLAYING = auto()
     PAUSED = auto()
     MATCH_OVER = auto()
     EXIT = auto()
 ```
 
-- Nove estados: o menu principal, a escolha do minijogo, a escolha do modo, criar sala, procurar sala, o jogo, a pausa, o fim da partida e a saída. É o Q do 5-tuplo (P5 p.7).
-- Um `Enum` garante que o estado atual é sempre um destes nove. Com textos soltos, um erro de escrita («PAUSE» em vez de «PAUSED») criava um estado que não existe, sem aviso.
+- Onze estados: o menu principal, a escolha do minijogo, a escolha do modo, criar sala, procurar sala, a entrar numa sala, o lobby, o jogo, a pausa, o fim da partida e a saída. É o Q do 5-tuplo (P5 p.7).
+- Um `Enum` garante que o estado atual é sempre um destes onze. Com textos soltos, um erro de escrita («PAUSE» em vez de «PAUSED») criava um estado que não existe, sem aviso.
 - **O EXIT é terminal:** nenhuma regra sai de lá, e o jogo fecha quando lá chega. Não é um estado de aceitação. O F do 5-tuplo só faz sentido num *reconhecedor*, uma máquina que lê uma palavra e diz «aceito» ou «rejeito». A P5 p.7 avisa que acabar o jogo não é o mesmo que aceitar uma palavra. No nosso fluxo, o F não se aplica.
-- `HOST_ROOM` e `FIND_ROOM` entraram com a #18: no primeiro, este PC anuncia a sala; no segundo, mostra as salas que ouve ([`rooms.md`](../net/rooms.md)). O lobby, onde os dois se juntam, entra com a #19.
+- `HOST_ROOM` e `FIND_ROOM` entraram com a #18: no primeiro, este PC anuncia a sala; no segundo, mostra as salas que ouve ([`rooms.md`](../net/rooms.md)).
+- `JOINING` e `LOBBY` entraram com a #19. No `LOBBY`, os dois PCs já se conhecem, e cada jogador diz «sim» à partida ([`lobby.md`](../net/lobby.md)).
+- **O `JOINING` é um estado, e não uma espera escondida no ecrã de procurar.** Entre escolher uma sala e estar nela passa tempo: a ligação faz-se, e os dois PCs dizem quem são, cada passo com um prazo de 5 s. Nesse tempo, o Esc quer dizer outra coisa (desistir), o ecrã mostra outra coisa, e a procura de salas já não precisa de estar ligada. Com um estado próprio, isso lê-se na tabela, e o `exit` do ecrã de procurar fecha o socket da procura. A alternativa era uma variável «estou a entrar» dentro do ecrã de procurar, com um `if` em cada método: o que os objetos de estado existem para evitar (P5 p.21).
 
 ### Σ: o alfabeto de entrada
 
@@ -66,6 +70,8 @@ class FlowEvent(Enum):
     VS_AI = auto()  # the mode against the AI was chosen
     HOST = auto()  # "Criar sala"
     FIND = auto()  # "Procurar sala"
+    JOIN = auto()  # a room was picked from the list
+    JOINED = auto()  # the lobby reports that the two PCs know each other (ADR 0029)
     BACK = auto()  # Esc
     FOCUS_LOST = auto()  # the window lost focus, as with alt-tab
     MATCH_ENDED = auto()  # the match's state says a seat has won
@@ -75,7 +81,8 @@ class FlowEvent(Enum):
     QUIT = auto()  # "Sair", or the window was closed
 ```
 
-- Cada símbolo é uma coisa que acontece. O jogador escolhe uma opção (`PLAY`, `PICKED`, `VS_AI`, `HOST`, `FIND`, `RESUME`, `REMATCH`, `TO_MENU`, `QUIT`), carrega no Esc (`BACK`), a janela perde o foco (`FOCUS_LOST`) ou a partida acaba (`MATCH_ENDED`). São 12 símbolos, o Σ do 5-tuplo (P5 p.7).
+- Cada símbolo é uma coisa que acontece. O jogador escolhe uma opção (`PLAY`, `PICKED`, `VS_AI`, `HOST`, `FIND`, `JOIN`, `RESUME`, `REMATCH`, `TO_MENU`, `QUIT`), carrega no Esc (`BACK`), a janela perde o foco (`FOCUS_LOST`), o lobby diz que os dois PCs já se conhecem (`JOINED`) ou a partida acaba (`MATCH_ENDED`). São 14 símbolos, o Σ do 5-tuplo (P5 p.7).
+- **O `JOIN` e o `JOINED` são coisas diferentes.** O `JOIN` é do jogador: escolheu uma sala da lista. O `JOINED` vem da rede, como o `MATCH_ENDED` vem da partida: nenhuma tecla o dá. Quem o diz é o `update` do ecrã, quando o lobby confirma que os dois trocaram o `Join` e o `Welcome`.
 - Os símbolos dizem o que aconteceu, e não que tecla foi. Quem traduz a tecla em símbolo é o ecrã que está aberto (o padrão State, em [`screens.md`](../screens.md)), e a tabela só vê símbolos.
 - **O `FOCUS_LOST` é um símbolo à parte,** e não o `BACK`. Se perder o foco fosse «voltar», um alt-tab no ecrã do modo levava-te ao ecrã anterior. Com um símbolo próprio, só o jogo tem regra para ele, e nos outros ecrãs não faz nada (bloco seguinte).
 - O `QUIT` tem duas origens: a opção «Sair» e o fechar da janela.
@@ -96,7 +103,12 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
     (ScreenId.CHOOSE_MODE, FlowEvent.HOST): ScreenId.HOST_ROOM,
     (ScreenId.CHOOSE_MODE, FlowEvent.FIND): ScreenId.FIND_ROOM,
     (ScreenId.HOST_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+    (ScreenId.HOST_ROOM, FlowEvent.JOINED): ScreenId.LOBBY,
     (ScreenId.FIND_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+    (ScreenId.FIND_ROOM, FlowEvent.JOIN): ScreenId.JOINING,
+    (ScreenId.JOINING, FlowEvent.BACK): ScreenId.FIND_ROOM,
+    (ScreenId.JOINING, FlowEvent.JOINED): ScreenId.LOBBY,
+    (ScreenId.LOBBY, FlowEvent.BACK): ScreenId.CHOOSE_MODE,  # leaving a room, host or guest
     (ScreenId.PLAYING, FlowEvent.BACK): ScreenId.PAUSED,  # in a match, going back is pausing
     (ScreenId.PLAYING, FlowEvent.FOCUS_LOST): ScreenId.PAUSED,
     (ScreenId.PLAYING, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,
@@ -124,7 +136,12 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
 | Escolher modo | criar sala | Criar sala |
 | Escolher modo | procurar sala | Procurar sala |
 | Criar sala | voltar | Escolher modo |
+| Criar sala | os dois conhecem-se | Lobby |
 | Procurar sala | voltar | Escolher modo |
+| Procurar sala | escolheu uma sala | A entrar |
+| A entrar | voltar | Procurar sala |
+| A entrar | os dois conhecem-se | Lobby |
+| Lobby | voltar | Escolher modo |
 | Jogo | voltar (Esc) | Pausa |
 | Jogo | perdeu o foco | Pausa |
 | Jogo | a partida acabou | Fim |
@@ -136,14 +153,17 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
 | Fim | voltar | Menu principal |
 | todos menos a Saída | sair | Saída |
 
-- A parte depois do `|` gera as oito regras de sair: de cada ecrã menos o EXIT, o `QUIT` leva ao EXIT. O `|` junta dois dicionários num novo. O `{... for screen in ScreenId if ...}` é um dicionário feito por compreensão: como uma lista por compreensão, mas com chave e valor. As oito linhas escritas à mão diziam o mesmo, mas um ecrã novo podia ficar sem a sua: os dois ecrãs das salas ganharam a deles sem ninguém a escrever.
-- **As salas voltam ao modo:** de criar ou procurar sala, o Esc leva à escolha do modo, de onde se veio. Os dois ecrãs não têm opções, e não têm regra para o `FOCUS_LOST`: um alt-tab deixa a sala aberta, a anunciar.
+- A parte depois do `|` gera as dez regras de sair: de cada ecrã menos o EXIT, o `QUIT` leva ao EXIT. O `|` junta dois dicionários num novo. O `{... for screen in ScreenId if ...}` é um dicionário feito por compreensão: como uma lista por compreensão, mas com chave e valor. As dez linhas escritas à mão diziam o mesmo, mas um ecrã novo podia ficar sem a sua: os quatro ecrãs das salas ganharam a deles sem ninguém a escrever.
+- **As salas voltam ao modo:** de criar ou procurar sala, o Esc leva à escolha do modo, de onde se veio. Nenhum ecrã de uma sala tem regra para o `FOCUS_LOST`: um alt-tab deixa a sala aberta, a anunciar ou à espera.
+- **Dois caminhos para o lobby, com o mesmo símbolo.** O anfitrião chega lá de «Criar sala», quando um convidado entra. O convidado chega de «A entrar», quando a sala o aceita. Nos dois, o símbolo é o `JOINED`: a mesma notícia, vinda de dois estados.
+- **Desistir de entrar volta à lista,** para escolher outra sala. **Sair do lobby volta ao modo,** seja anfitrião ou convidado: a sala acabou para este PC, e daí escolhe-se criar outra ou procurar outra.
+- **O lobby ainda não leva ao jogo.** A regra que sai do lobby para a partida entra com a partida em rede (passo 3 da #19). Até lá, o lobby só tem a saída.
 - **No jogo, voltar é pausar:** `(PLAYING, BACK)` leva à pausa. O mesmo Esc que recua um ecrã num menu abre a pausa no jogo.
 - O menu principal não tem regra para o `BACK`: lá, o Esc não sai do jogo (explicado em [`screens.md`](../screens.md)).
 
 ### δ completa: o que falta na tabela
 
-**Problema:** a tabela tem 26 regras, mas há 9 × 12 = 108 pares (estado, evento). Num DFA, cada par tem de ter um resultado.
+**Problema:** a tabela tem 33 regras, mas há 11 × 14 = 154 pares (estado, evento). Num DFA, cada par tem de ter um resultado.
 
 ```python
 def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
@@ -154,7 +174,7 @@ def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
 ```
 
 - O `get` de um dicionário devolve o valor da chave ou, se a chave não existir, o segundo argumento. Aqui, o segundo argumento é o próprio ecrã: um par que não está na tabela deixa o jogo onde está.
-- É como se cada par em falta tivesse um **laço** (*self-loop*), uma regra que vai para o mesmo estado. A P5 p.8 diz que, num DFA, todos os pares têm resultado, nem que seja um laço, e que num jogo isso se escreve com a regra «evento não tratado → fica», que é o `dict.get` da p.17. Assim, a função δ dá resultado nos 108 pares, e o fluxo é um DFA.
+- É como se cada par em falta tivesse um **laço** (*self-loop*), uma regra que vai para o mesmo estado. A P5 p.8 diz que, num DFA, todos os pares têm resultado, nem que seja um laço, e que num jogo isso se escreve com a regra «evento não tratado → fica», que é o `dict.get` da p.17. Assim, a função δ dá resultado nos 154 pares, e o fluxo é um DFA.
 - Exemplo: o `FOCUS_LOST` só tem regra no jogo. No menu, perder o foco devolve o próprio menu.
 
 ### O contrato do ciclo de vida
@@ -271,11 +291,13 @@ Fora dos slides: o `Protocol`, as classes genéricas, o `|` entre dicionários e
 
 ## Perguntas que o docente pode fazer
 
-1. **Qual é o 5-tuplo do vosso fluxo?** Q são os nove `ScreenId`; Σ são os doze `FlowEvent`; δ é a tabela `TRANSITIONS`, com a regra «sem regra, fica»; q₀ é o menu principal. O F não se aplica: o fluxo não reconhece palavras, e o EXIT é terminal, não de aceitação (P5 p.7).
-2. **É mesmo determinístico? E completo?** Sim. Cada par (estado, evento) tem um só resultado: o da tabela ou, se não estiver lá, o próprio estado. São 108 pares, 26 na tabela e 82 laços (P5 p.8). Um teste verifica os 82 laços e outro as 26 regras, e assim os 108 estão todos verificados.
+1. **Qual é o 5-tuplo do vosso fluxo?** Q são os onze `ScreenId`; Σ são os catorze `FlowEvent`; δ é a tabela `TRANSITIONS`, com a regra «sem regra, fica»; q₀ é o menu principal. O F não se aplica: o fluxo não reconhece palavras, e o EXIT é terminal, não de aceitação (P5 p.7).
+2. **É mesmo determinístico? E completo?** Sim. Cada par (estado, evento) tem um só resultado: o da tabela ou, se não estiver lá, o próprio estado. São 154 pares, 33 na tabela e 121 laços (P5 p.8). Um teste verifica os 121 laços e outro as 33 regras, e assim os 154 estão todos verificados.
 3. **Porque é que perder o foco não é «voltar»?** Porque «voltar» num menu recua um ecrã, e um alt-tab não deve fazer isso. Com um símbolo próprio, só o jogo tem regra para ele.
 4. **Se usam objetos de estado, para que querem a tabela?** A P5 p.16 apresenta as duas formas e as pp.20–24 juntam-nas. A tabela diz para onde se vai e os objetos dizem o que se faz em cada estado. Com a tabela, todas as transições leem-se num sítio e testam-se sem janela.
 5. **Porque é que os estados são um `Enum` e não os próprios objetos, como na p.24?** Para a tabela ser só dados, sem pygame, e se testar sem janela. Cada `ScreenId` tem o seu objeto no `Flow`.
 6. **O que acontece se um ecrã disparar um evento que não tem regra lá?** Nada: é um laço, e não corre nem o `exit` nem o `enter`.
 7. **Onde fica a partida, se o DFA só se lembra do estado?** No objeto do ecrã do jogo, fora de Q ([`screens.md`](../screens.md)). O DFA decide os ecrãs; os dados da partida são outra coisa e sobrevivem à pausa.
-8. **A IA do hóquei também é uma máquina de estados. Porque é que não usa objetos?** Porque os três estados dela só mudam o alvo do taco, e uma tabela chega (ADR 0019). Os ecrãs do fluxo fazem coisas muito diferentes (desenhar menus, correr a partida), e aí os objetos pagam-se.
+8. **Porque é que «a entrar numa sala» é um estado do fluxo?** Porque demora, e nesse tempo o jogo porta-se de outra maneira: o Esc desiste, o ecrã diz «A ligar à sala…», e a procura de salas já fechou. Com um estado próprio, isso está na tabela e testa-se sem janela. A alternativa era uma variável dentro do ecrã de procurar, com um `if` em cada método (P5 p.21).
+9. **Quem dispara o `JOINED`, se nenhuma tecla o dá?** O `update` do ecrã que está aberto, quando o lobby confirma que os dois PCs se conhecem. É como o `MATCH_ENDED`, que vem da partida. O fluxo não distingue: lê símbolos, venham do jogador, da janela ou da rede.
+10. **A IA do hóquei também é uma máquina de estados. Porque é que não usa objetos?** Porque os três estados dela só mudam o alvo do taco, e uma tabela chega (ADR 0019). Os ecrãs do fluxo fazem coisas muito diferentes (desenhar menus, correr a partida), e aí os objetos pagam-se.

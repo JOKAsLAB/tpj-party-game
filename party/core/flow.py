@@ -16,6 +16,8 @@ class ScreenId(Enum):
     CHOOSE_MODE = auto()
     HOST_ROOM = auto()  # this PC made a room and announces it
     FIND_ROOM = auto()  # this PC lists the rooms it hears
+    JOINING = auto()  # this PC is connecting to the room it picked
+    LOBBY = auto()  # the two PCs know each other, and each player says yes to the match
     PLAYING = auto()
     PAUSED = auto()
     MATCH_OVER = auto()
@@ -32,6 +34,8 @@ class FlowEvent(Enum):
     VS_AI = auto()  # the mode against the AI was chosen
     HOST = auto()  # "Criar sala"
     FIND = auto()  # "Procurar sala"
+    JOIN = auto()  # a room was picked from the list
+    JOINED = auto()  # the lobby reports that the two PCs know each other (ADR 0029)
     BACK = auto()  # Esc
     FOCUS_LOST = auto()  # the window lost focus, as with alt-tab
     MATCH_ENDED = auto()  # the match's state says a seat has won
@@ -52,7 +56,12 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
     (ScreenId.CHOOSE_MODE, FlowEvent.HOST): ScreenId.HOST_ROOM,
     (ScreenId.CHOOSE_MODE, FlowEvent.FIND): ScreenId.FIND_ROOM,
     (ScreenId.HOST_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+    (ScreenId.HOST_ROOM, FlowEvent.JOINED): ScreenId.LOBBY,
     (ScreenId.FIND_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+    (ScreenId.FIND_ROOM, FlowEvent.JOIN): ScreenId.JOINING,
+    (ScreenId.JOINING, FlowEvent.BACK): ScreenId.FIND_ROOM,
+    (ScreenId.JOINING, FlowEvent.JOINED): ScreenId.LOBBY,
+    (ScreenId.LOBBY, FlowEvent.BACK): ScreenId.CHOOSE_MODE,  # leaving a room, host or guest
     (ScreenId.PLAYING, FlowEvent.BACK): ScreenId.PAUSED,  # in a match, going back is pausing
     (ScreenId.PLAYING, FlowEvent.FOCUS_LOST): ScreenId.PAUSED,
     (ScreenId.PLAYING, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,

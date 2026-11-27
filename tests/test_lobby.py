@@ -24,6 +24,7 @@ from party.net.lobby import (
     pack,
     unpack_from,
 )
+from tests.doubles import FakeLink
 
 UDP_PORT: int = 50123  # any port the system could give
 HOST_PORT: int = 50124  # where the host takes the guest's commands; any will do
@@ -117,36 +118,6 @@ class MessageReaderTest(unittest.TestCase):
         self.assertEqual(reader.feed(join * 3 + join[:5]), [Join(UDP_PORT)] * 3)
         self.assertEqual(reader.feed(join[5:]), [Join(UDP_PORT)])
         self.assertEqual(reader.feed(b""), [])
-
-
-class FakeLink:
-    """A connection with no socket and no thread: what one side sends goes, packed and unpacked
-    as on the wire, into the other side's queue, and closing one side tells the other, as the end
-    of a TCP stream does."""
-
-    def __init__(self) -> None:
-        self.peer: FakeLink | None = None
-        self.inbox: list[Message | LinkEvent] = []
-        self.sent: list[Message] = []
-        self.closed: bool = False
-        self.broken: bool = False  # sending fails, as on a connection that fell
-
-    def send(self, message: Message) -> None:
-        if self.broken or self.closed:
-            raise OSError("the connection fell")
-        self.sent.append(message)
-        if self.peer is not None and not self.peer.closed:
-            self.peer.inbox.append(unpack_from(pack(message), 0))
-
-    def poll(self) -> list[Message | LinkEvent]:
-        items, self.inbox = self.inbox, []
-        return items
-
-    def close(self) -> None:
-        if not self.closed:
-            self.closed = True
-            if self.peer is not None:
-                self.peer.inbox.append(LinkEvent.CLOSED)
 
 
 class LobbyTest(unittest.TestCase):

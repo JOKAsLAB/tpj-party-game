@@ -57,6 +57,21 @@ def _wait_until(condition: Callable[[], bool]) -> bool:
     return True
 
 
+class _ResetBeforeAccept(socket.socket):
+    """A listening socket whose first accept finds the caller already gone: Winsock reports it as
+    WSAECONNRESET, Linux as ECONNABORTED. The next accepts are the real ones."""
+
+    def __init__(self) -> None:
+        super().__init__(socket.AF_INET, socket.SOCK_STREAM)
+        self.resets: int = 1
+
+    def accept(self) -> tuple[socket.socket, tuple[str, int]]:
+        if self.resets > 0:
+            self.resets -= 1
+            raise ConnectionResetError("the caller reset the connection before the accept")
+        return super().accept()
+
+
 def _accepted(listener: LobbyListener, accepted: list[TcpLink]) -> bool:
     """One look at the listener, as a frame of the room's screen; what arrives goes in `accepted`."""
     link = listener.accept()
@@ -227,6 +242,17 @@ class LinkTest(unittest.TestCase):
         self.addCleanup(listener.close)
         self.assertEqual(bool(sock.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR)), REUSE_ADDRESS)
         self.assertEqual(REUSE_ADDRESS, sys.platform != "win32")
+
+    def test_a_caller_gone_before_the_accept_leaves_the_room_listening(self) -> None:
+        listener = LobbyListener(_ResetBeforeAccept(), ANY_FREE_PORT)
+        self.addCleanup(listener.close)
+        self.assertIsNone(listener.accept())
+        self.assertFalse(listener.closed)
+        guest = connect(LOOPBACK, listener.port)
+        self.addCleanup(guest.close)
+        accepted: list[TcpLink] = []
+        self.assertTrue(_wait_until(lambda: _accepted(listener, accepted)))
+        self.addCleanup(accepted[0].close)
 
 
 class LobbiesOverTcpTest(unittest.TestCase):

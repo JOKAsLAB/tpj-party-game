@@ -1,6 +1,6 @@
 # P8 Rede, no nosso código
 
-A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há as salas anunciadas por multicast (#18), a camada TCP do lobby, ainda sem ecrãs (#19), o formato binário das mensagens, das interfaces do M1, e, do M2, a repetição dos comandos do convidado e o estado desenhado com atraso.
+A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há as salas anunciadas por multicast (#18), o lobby por TCP, com os ecrãs até ao início da partida (#19), o formato binário das mensagens, das interfaces do M1, e, do M2, a repetição dos comandos do convidado e o estado desenhado com atraso.
 
 ## Salas por multicast (pp.4, 10, 13 e 18–20)
 
@@ -204,10 +204,20 @@ E o anfitrião é o árbitro: com os dois sins, escolhe o número da partida e m
 - Antes de os dois se conhecerem, o outro lado tem 5 s para dizer quem é (`JOIN_TIMEOUT_NS`). Um programa que se ligue e fique calado não prende a sala. Depois, não há prazo: um jogador pode levar o tempo que quiser a dizer sim. É a política de timeout da P8 Expanded p.43, e vive no lobby, que recebe a duração de cada frame.
 - A fila entre a thread e o loop tem teto, como a P8 Expanded p.28 pede («Bound receive and send queues»). Um PC com este jogo deixa no máximo 5 coisas entre dois frames; acima de 16 (`MAX_QUEUED`), a thread acaba a ligação.
 - O anfitrião espera pelo convidado com um socket que não bloqueia, lido uma vez por frame, como as salas. Com o convidado na fila do `listen`, o `accept` não tem nada a esperar.
-- **Ainda falta:** os ecrãs e o fluxo (passo 2 da #19) e a partida em rede (passo 3).
+- **Os ecrãs e a sala** (passo 2 da #19): o anfitrião espera na sua sala, o convidado escolhe uma da lista e espera pela ligação, e os dois passam ao lobby, onde cada um diz que sim ([`screens.md`](codigo/party/screens.md)). A ligação e o lobby vivem num objeto só, a sala (`RoomSession`, em `party/net/session.py`), que os quatro ecrãs partilham ([`session.md`](codigo/party/net/session.md)).
+- **A porta UDP abre com a sala**, em `party/net/datagrams.py` ([explicação](codigo/party/net/datagrams.md)), porque o `Join` e o `Welcome` levam o número dela. O sistema escolhe uma porta livre:
+
+```python
+        sock.bind((ANY_ADDRESS, ANY_PORT))
+        self.port: int = sock.getsockname()[1]
+```
+
+- O `ANY_PORT` é 0: o `bind` à porta 0 pede ao sistema uma porta livre, e o `getsockname` diz qual. Assim, dois jogos no mesmo PC não disputam a mesma porta UDP. O UDP não tem ligação (p.11): para mandar para esta porta, o outro PC só precisa do IP, que já tem, e deste número, que o lobby lhe dá.
+- **Ainda falta:** a partida em rede (passo 3 da #19), com os comandos e o estado a passar pela porta UDP, e a revanche em rede. O lobby para em «A partida vai começar…» (ADR 0030).
 
 ### Porquê assim, e a alternativa
 
+- **A porta UDP só na partida**, que ficou de fora: o lobby tinha de mandar o número numa mensagem a mais, depois do `Start`, e a porta podia falhar já com a partida combinada. Aberta com a sala, um PC sem porta UDP descobre-o antes de alguém dizer que sim (ADR 0030).
 - **UDP para o lobby**, que ficou de fora: cada mensagem do lobby tem de chegar, e o TCP já garante isso. Repetir e confirmar por UDP era refazer o TCP.
 - **Um socket sem bloquear, lido uma vez por frame** (P8 Expanded p.28), que ficou de fora para a ligação: o loop tinha de acompanhar um `connect` a meio e juntar os bocados de cada mensagem entre frames. Com a thread, o socket fica na forma dos slides, e o loop só lê uma fila (ADR 0029).
 - **Cada lado começar sozinho, com os dois sins**, que ficou de fora: os sins podiam cruzar-se, e cada lado tinha de chegar ao mesmo número. Com o anfitrião árbitro, há um só número (ADR 0029).
@@ -230,6 +240,7 @@ Medido no Windows 11, no loopback, a 2026-11-27: o `close` solta a thread parada
 - "O lobby vai por TCP, porque cada mensagem tem de chegar e pela ordem, e uns milissegundos não pesam: é o caso em que a P8 Expanded p.15 aceita o fluxo fiável. A partida vai por UDP."
 - "O TCP entrega bytes, não mensagens. O primeiro byte é o tipo, e o tipo dá o tamanho, por isso o `MessageReader` só entrega mensagens inteiras: é o *framing* da P8 Expanded p.25."
 - "O `connect` e o `recv` bloqueiam, por isso cada ligação tem uma thread que mete o que chega numa fila com teto, e o loop tira-a uma vez por frame. O anfitrião é o árbitro: com os dois sins, manda o `Start` com o número da partida, e o convidado avança o seu contador para a sala seguinte não o repetir."
+- "O prazo de 5 s é uma decisão de política, como diz a P8 Expanded p.43, e conta-se com o tempo dos frames. O frame em que o anfitrião aceita a ligação não conta: passou quase todo antes de ela existir. E um convidado que desiste antes do `accept` não fecha o jogo do anfitrião: a sala continua à escuta."
 
 ### Perguntas que o júri pode fazer
 
@@ -237,11 +248,12 @@ Medido no Windows 11, no loopback, a 2026-11-27: o `close` solta a thread parada
 2. **Como sabe quem recebe onde acaba cada mensagem?** Pelo primeiro byte, que é o tipo, e o tipo dá o tamanho. O `MessageReader` guarda o resto até a mensagem chegar inteira.
 3. **Porque uma thread por ligação?** Porque o `connect` e o `recv` ficam parados, e um frame tem 16,7 ms. A thread espera e mete o que chega numa `SimpleQueue`; o loop tira uma vez por frame.
 4. **Quem decide quando começa a partida?** O anfitrião, que tem a autoridade (ADR 0026). O convidado só começa com o `Start` dele, e os dois ficam com o mesmo número.
-5. **O que acontece se outro programa se ligar à porta?** A primeira mensagem tem de ser um `Join` com a marca e a versão certas. Se não for, a ligação fecha. Se ficar calado, ao fim de 5 s a sala acaba.
+5. **O que acontece se outro programa se ligar à porta?** A primeira mensagem tem de ser um `Join` com a marca e a versão certas. Se não for, a ligação fecha. Se ficar calado, ao fim de 5 s a ligação fecha. Nos dois casos, a sala volta a esperar por outro convidado.
 6. **E se o outro PC desaparecer sem fechar a ligação?** Antes de os dois se conhecerem, o prazo de 5 s apanha-o. Depois, enquanto ninguém mandar nada, o lobby não dá por isso: não há prazo, porque à espera do sim o silêncio é normal (P8 Expanded p.43). É um limite conhecido.
 7. **E se o outro lado mandar mensagens sem parar?** A fila nunca passa de 16. Um PC com este jogo deixa no máximo 5 entre dois frames; acima de 16, a thread acaba a ligação. É o «Bound receive and send queues» da P8 Expanded p.28.
 8. **Se fechar a ligação já avisa o outro, para que serve o `Leave`?** O fim da ligação não diz porquê. Com o `Leave`, o ecrã sabe que o outro saiu de propósito (`OTHER_LEFT`); sem ele, foi a rede ou um erro (`CONNECTION_LOST`).
 9. **Porque é que o TCP chega para o convidado exigir o `Ready` do anfitrião antes do `Start`?** Porque o anfitrião manda-os por essa ordem na mesma ligação, e o TCP entrega pela ordem (P8 Expanded p.11). Um `Start` sem o `Ready` antes quer dizer que do outro lado não está este jogo.
+10. **E se o convidado desistir entre o seu `connect` e o `accept` do anfitrião?** O sistema já tinha feito a ligação, e o `accept` encontra-a cortada: o Windows dá `ConnectionResetError` e o Linux `ConnectionAbortedError`. O `accept` apanha os dois e devolve `None`, como sem ninguém, e a sala continua à escuta. Foi a revisão que o apanhou, e há um teste ([`link.md`](codigo/party/net/link.md)).
 
 ## Comandos por UDP, repetidos (pp.11 e 20)
 
@@ -280,7 +292,7 @@ O anfitrião não lê o estado, por isso o exemplo passa `None` no lugar dele. O
 ```
 
 - A marca de água (`_newest_tick`) é o tick mais recente que já entrou. Fica fixa durante o datagrama, porque um tick pode ter vários comandos, como um `Charge` e um `Release`.
-- **Ainda falta:** o socket UDP e a thread que recebe, que entram com o lobby (#19).
+- **Ainda falta:** o socket UDP já abre com a sala, no lobby (passo 2 da #19), e o número da porta vai no `Join` e no `Welcome`; falta a thread que recebe e quem manda um datagrama em cada tick, no passo 3.
 
 ### Porquê assim, e a alternativa
 
@@ -358,7 +370,7 @@ O `replace` faz cópias do estado inicial com outro tick ([bases: Dataclasses](b
 - Quando é o anfitrião que para, há uma zona morta. Se a janela dele ficou presa, volta com uma rajada dos ticks em atraso, até 15: parado 3 a 16 ticks, a imagem do convidado para e segue logo que ele volta; parado 17 a 21, a rajada não chega, os estados seguintes chegam todos tarde, e a imagem fica parada mais 0,50 a 1,05 s, até a verificação esperar. Depois de uma pausa não há rajada, porque o loop não corre o tempo em pausa, e o mesmo vale para uma rede que fica de repente mais lenta: 3 a 21 ticks sem estados deixam a imagem parada mais 0,50 a 1,28 s. A partir de 22, nos dois casos, o convidado recomeça. Ficou assim, e o ensaio da #23 diz se faz falta mais.
 - A reserva é de 3 ticks ou mais. Se o estado a seguir a um recomeço se atrasar, o desenho fica parado esse tempo e a reserva fica maior. Numa rede perfeita, a verificação baixa-a em quase 1 s. Numa rede com jitter, não a baixa, porque nunca vê meio segundo de estados todos adiantados. Custa 16,7 ms por tick a mais no desenho, e protege de mais perdas.
 - O `frame` entrega ao desenho dois estados e onde desenhar entre eles, como o loop no jogo local (Double Buffer, P4 p.23). O desenho do hóquei não muda para jogar em rede.
-- **Ainda falta:** o socket UDP e a thread que recebe, que entram com o lobby (#19), e o loop do convidado que chama o `advance` e o `frame` (#23).
+- **Ainda falta:** a thread que recebe, que entra com a partida em rede (passo 3 da #19; o socket UDP já abre com a sala), e o loop do convidado que chama o `advance` e o `frame` (#23).
 
 ### Porquê assim, e a alternativa
 

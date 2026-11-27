@@ -254,8 +254,8 @@ class LobbyListener:
             return None
         try:
             conn, _ = self._sock.accept()
-        except BlockingIOError:
-            return None  # nobody yet
+        except (BlockingIOError, ConnectionError):
+            return None  # nobody yet, or a caller gone before the accept: the room keeps listening
         conn.setblocking(True)  # Windows hands it over without blocking, like the listener, though Python says it blocks
         self.close()
         return TcpLink(conn, None)
@@ -266,6 +266,7 @@ class LobbyListener:
 ```
 
 - O ecrã chama o `accept` uma vez por frame. Sem ninguém à espera, o socket que não bloqueia dá `BlockingIOError`, e o `accept` devolve `None`.
+- Um convidado pode ligar e desistir antes do frame do anfitrião: o sistema já fez a ligação, e o convidado fecha-a. O `accept` encontra-a cortada. O Windows diz `ConnectionResetError` (WSAECONNRESET) e o Linux `ConnectionAbortedError` (ECONNABORTED); as duas são `ConnectionError`. Sem as apanhar, o erro subia até ao `run` e fechava o jogo do anfitrião. Assim, a sala continua à escuta e o convidado seguinte entra. O teste `test_a_caller_gone_before_the_accept_leaves_the_room_listening` simula o corte com um socket que o dá no primeiro `accept`, porque um corte real nesse instante não se provoca de forma fiável.
 - Com um convidado, o `accept` devolve um socket novo, só para essa ligação (`conn`), e o endereço do convidado. O lobby não usa o endereço, e o `_` deita-o fora.
 - O passo 3 da #19 vai precisar dele: o anfitrião manda o estado para o IP do convidado, e a thread dos datagramas só aceita os que vêm desse IP. Nessa altura, o `TcpLink` passa a guardá-lo (ver os limites).
 - `conn.setblocking(True)` põe o socket novo a bloquear, para o `recv` da thread esperar. No Windows, o socket do `accept` herda o modo sem bloquear de quem escuta, embora o Python diga que bloqueia: o `getblocking()` dá `True` e o `recv` dá `BlockingIOError` (medido a 2026-11-27). Sem esta linha, a thread do anfitrião acabava logo no primeiro `recv`. O teste `test_the_accepted_socket_waits_for_the_guest` apanha-o.
@@ -317,8 +318,8 @@ Os tamanhos das mensagens estão no [`p08_rede.md`](../../../p08_rede.md), na se
 
 ## Limites conhecidos
 
-- **Um anfitrião por PC.** A porta 50001 é fixa, e um segundo jogo a criar sala no mesmo PC recebe `OSError`. O ecrã de criar sala (passo 2 da #19) tem de o dizer.
-- **Uma ligação qualquer acaba a sala.** Depois da primeira ligação, o anfitrião deixa de escutar. Se o primeiro a ligar não for um convidado deste jogo, a sala acaba: logo, se ele mandar um byte sem sentido; ao fim de 5 s, se ficar calado (o prazo do lobby, [explicação](lobby.md)). Depois é preciso criar outra.
+- **Um anfitrião por PC.** A porta 50001 é fixa, e um segundo jogo a criar sala no mesmo PC recebe `OSError`. O ecrã de criar sala diz «Este PC já tem uma sala.» e não anuncia nada ([`screens.md`](../screens.md)).
+- **Uma ligação de cada vez.** Depois da primeira ligação, o anfitrião deixa de escutar. Se o primeiro a ligar não for um convidado deste jogo, a ligação acaba: logo, se ele mandar um byte sem sentido; ao fim de 5 s, se ficar calado (o prazo do lobby, [explicação](lobby.md)). Aí, o ecrã da sala abre uma espera nova e aceita outro convidado ([`screens.md`](../screens.md)). Enquanto isso, um convidado a sério que tente ligar-se é recusado e tem de tentar outra vez.
 - **Uma queda sem aviso não se vê logo.** Depois de os dois se conhecerem, o `recv` não tem prazo, e o fim só chega quando um envio esgota os reenvios do TCP ([explicação](lobby.md)).
 - **O endereço do convidado não fica guardado.** O passo 3 da #19 vai precisar dele, e o `TcpLink` terá de o guardar. O `accept` dá-o; o `getpeername()` do socket também.
 - **Linux e macOS não se testaram.** O `SO_REUSEADDR` segue o que esses sistemas documentam, mas os nossos PCs são Windows.
