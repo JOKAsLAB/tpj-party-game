@@ -88,6 +88,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário; o marcador e o resultado | Double Buffer (P4), protocolo binário (P8) |
+| `party/net/rooms.py` | salas: o anfitrião anuncia por multicast em cada placa, quem procura entra no grupo e lista as salas ouvidas; uma sala calada sai | multicast, classe D, TTL, sockets UDP, protocolo binário (P8) |
 | `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física e, a atacar, dá a volta ao disco pelo lado onde cabe e remata do ponto de toque para o poste livre | Command (P4), FSM, Moore e Mealy (P5), NPC (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado, menos no tick do serviço, que é um salto; o L, que não se mexe; as bocas das balizas e o «GOLO» da pausa; liga o modo de debug | Double Buffer (P4) |
 | `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco | hull, decomposição, SAT (P6) |
@@ -102,7 +103,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
-| `party/screens.py` | um objeto por ecrã: os menus, o jogo (que guarda a partida), a pausa e o fim | State (P4); objetos de estado, ciclo de vida (P5) |
+| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), o jogo (que guarda a partida), a pausa e o fim | State (P4); objetos de estado, ciclo de vida (P5) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 | `tools/measure_own_goals.py` | autogolos, golos e custo da IA do hóquei contra um jogador ao acaso, antes e depois de uma mudança | NPC (P10): medir o comportamento |
 
@@ -135,7 +136,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P5 Máquinas de estados: `p05_fsm.md`
 
-- [X] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, jogo, pausa, fim, revanche), com δ numa tabela (estado, evento) → estado e um objeto por ecrã
+- [X] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, criar ou procurar sala, jogo, pausa, fim, revanche), com δ numa tabela (estado, evento) → estado e um objeto por ecrã
 - [ ] NDFA: códigos de teclas no menu, com um conjunto de estados ativos
 - [X] Moore e Mealy: IA do hóquei, em que o comportamento depende só do estado, e o alvo e o comando também do disco e dos tacos
 - [X] FSM de um NPC: IA do hóquei com Defender, Atacar e Recuperar
@@ -159,7 +160,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P8 Rede: `p08_rede.md`
 
-- [ ] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs
+- [X] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs (falta o ensaio em dois PCs no hotspot)
 - [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca
 - [ ] UDP: estado dos três minijogos
 - [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o socket entra com a #19

@@ -14,6 +14,8 @@ class ScreenId(Enum):
     MAIN_MENU = auto()
     CHOOSE_MINIGAME = auto()
     CHOOSE_MODE = auto()
+    HOST_ROOM = auto()  # this PC made a room and announces it
+    FIND_ROOM = auto()  # this PC lists the rooms it hears
     PLAYING = auto()
     PAUSED = auto()
     MATCH_OVER = auto()
@@ -28,6 +30,8 @@ class FlowEvent(Enum):
     PLAY = auto()
     PICKED = auto()  # a minigame was chosen
     VS_AI = auto()  # the mode against the AI was chosen
+    HOST = auto()  # "Criar sala"
+    FIND = auto()  # "Procurar sala"
     BACK = auto()  # Esc
     FOCUS_LOST = auto()  # the window lost focus, as with alt-tab
     MATCH_ENDED = auto()  # the match's state says a seat has won
@@ -45,6 +49,10 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
     (ScreenId.CHOOSE_MINIGAME, FlowEvent.BACK): ScreenId.MAIN_MENU,
     (ScreenId.CHOOSE_MODE, FlowEvent.VS_AI): ScreenId.PLAYING,
     (ScreenId.CHOOSE_MODE, FlowEvent.BACK): ScreenId.CHOOSE_MINIGAME,
+    (ScreenId.CHOOSE_MODE, FlowEvent.HOST): ScreenId.HOST_ROOM,
+    (ScreenId.CHOOSE_MODE, FlowEvent.FIND): ScreenId.FIND_ROOM,
+    (ScreenId.HOST_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+    (ScreenId.FIND_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
     (ScreenId.PLAYING, FlowEvent.BACK): ScreenId.PAUSED,  # in a match, going back is pausing
     (ScreenId.PLAYING, FlowEvent.FOCUS_LOST): ScreenId.PAUSED,
     (ScreenId.PLAYING, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,
