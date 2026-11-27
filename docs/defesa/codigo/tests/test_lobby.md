@@ -121,42 +121,12 @@ Os outros:
 **Problema:** o lobby precisa de uma ligação, e uma ligação a sério precisa de sockets, de uma thread e de tempo. Para testar as regras, basta algo que cumpra o contrato `Link`.
 
 ```python
-class FakeLink:
-    """A connection with no socket and no thread: what one side sends goes, packed and unpacked
-    as on the wire, into the other side's queue, and closing one side tells the other, as the end
-    of a TCP stream does."""
-
-    def __init__(self) -> None:
-        self.peer: FakeLink | None = None
-        self.inbox: list[Message | LinkEvent] = []
-        self.sent: list[Message] = []
-        self.closed: bool = False
-        self.broken: bool = False  # sending fails, as on a connection that fell
-
-    def send(self, message: Message) -> None:
-        if self.broken or self.closed:
-            raise OSError("the connection fell")
-        self.sent.append(message)
-        if self.peer is not None and not self.peer.closed:
-            self.peer.inbox.append(unpack_from(pack(message), 0))
-
-    def poll(self) -> list[Message | LinkEvent]:
-        items, self.inbox = self.inbox, []
-        return items
-
-    def close(self) -> None:
-        if not self.closed:
-            self.closed = True
-            if self.peer is not None:
-                self.peer.inbox.append(LinkEvent.CLOSED)
+from tests.doubles import FakeLink
 ```
 
-- É um **duplo de teste**: um objeto que faz o papel da ligação a sério. Cumpre o contrato `Link` sem herdar dele ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)), e o lobby não nota a diferença.
-- Duas ligações falsas apontam uma para a outra (`peer`). O que um lado manda vai para a caixa de entrada (`inbox`) do outro.
-- A mensagem passa a bytes e volta (`unpack_from(pack(message), 0)`), como na rede. Assim, um teste do lobby também apanha uma mensagem que não sobrevivesse à viagem.
-- `sent` guarda o que este lado mandou, para os testes conferirem.
-- Fechar um lado põe o `CLOSED` na caixa do outro, como o fim de um fluxo TCP.
-- `broken` faz os envios falharem com `OSError`, como numa ligação que caiu.
+- O `FakeLink` é um **duplo de teste**: um objeto que faz o papel da ligação a sério. Nasceu neste ficheiro e passou para o `tests/doubles.py` quando os testes da sala e dos ecrãs também precisaram dele (passo 2 da #19). O código está explicado em [`doubles.md`](doubles.md).
+- Duas ligações falsas apontam uma para a outra (`peer`). O que um lado manda vai para a caixa de entrada (`inbox`) do outro, depois de passar a bytes e voltar, como na rede.
+- `sent` guarda o que cada lado mandou, e `broken` faz os envios falharem, como numa ligação que caiu. Os testes do lobby usam os dois.
 - O teste é que decide quando cada lado lê: nada chega sozinho. Com uma ligação a sério, a ordem dependia das threads e da rede.
 
 ### O lobby: `LobbyTest`

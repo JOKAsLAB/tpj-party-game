@@ -1,5 +1,6 @@
 """The pygame side of the game: the window, its events, the frame time and the flow's screens."""
 
+import random
 import time
 from collections.abc import Callable, Sequence
 
@@ -14,11 +15,18 @@ from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
 from party.minigames.hockey.state import HockeyState
+from party.net.datagrams import open_port
+from party.net.link import connect, open_listener
+from party.net.lobby import MatchNumbers
+from party.net.remote_commands import MATCH_NUMBERS
 from party.net.rooms import RoomAnnouncer, RoomFinder, open_announcer, open_finder
+from party.net.session import Listener, RoomSession
 from party.screens import (
     MINIGAME_NAMES,
     FindRoomScreen,
     HostRoomScreen,
+    JoiningScreen,
+    LobbyScreen,
     MainMenuScreen,
     MatchOverScreen,
     MenuItem,
@@ -42,10 +50,13 @@ def build_flow(
     playing: PlayingScreen[HockeyState],
     announce: Callable[[], RoomAnnouncer],
     find: Callable[[], RoomFinder],
+    listen: Callable[[], Listener],
+    session: RoomSession,
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). The minigame is the hockey, the only one so
-    far. `announce` and `find` open the network of the room screens, so the tests give them a
-    network of their own. "Contra a IA" stays first: it plays with no network."""
+    far. `announce`, `find` and `listen` open the network of the room screens, so the tests give
+    them a network of their own. `session` is the room this PC is in, which the screens of a room
+    share. "Contra a IA" stays first: it plays with no network."""
     return Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
         ScreenId.CHOOSE_MINIGAME: MenuScreen(
@@ -56,8 +67,10 @@ def build_flow(
             MenuItem("Criar sala", FlowEvent.HOST),
             MenuItem("Procurar sala", FlowEvent.FIND),
         )),
-        ScreenId.HOST_ROOM: HostRoomScreen(announce),
-        ScreenId.FIND_ROOM: FindRoomScreen(find),
+        ScreenId.HOST_ROOM: HostRoomScreen(announce, listen, session),
+        ScreenId.FIND_ROOM: FindRoomScreen(find, session),
+        ScreenId.JOINING: JoiningScreen(session),
+        ScreenId.LOBBY: LobbyScreen(session),
         ScreenId.PLAYING: playing,
         ScreenId.PAUSED: PauseScreen(playing),
         ScreenId.MATCH_OVER: MatchOverScreen(playing, playing.new_match),
@@ -105,6 +118,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
     """Open the window on the main menu and run until the flow reaches EXIT or `max_seconds` pass.
     `keys` are pressed and released, in order, before the first frame: the smoke test goes into a
     match with them. Returns the last tick of the match being played, 0 if none was started."""
+    # The first match number is drawn, so a game opened again does not repeat the last one's (ADR 0029).
+    numbers = MatchNumbers(random.randrange(MATCH_NUMBERS))
+    session = RoomSession(MinigameId.HOCKEY, numbers, open_port, connect)
     pygame.init()
     try:
         window = pygame.display.set_mode(WINDOW_SIZE)
@@ -112,7 +128,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         clock = pygame.time.Clock()
         renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
         playing = PlayingScreen(KeyboardController(), hockey_against_ai, renderer, Hud())
-        flow = build_flow(playing, lambda: open_announcer(MinigameId.HOCKEY), open_finder)
+        flow = build_flow(playing, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session)
         for key in keys:
             pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
             pygame.event.post(pygame.event.Event(pygame.KEYUP, key=key))
@@ -132,4 +148,5 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
                 break
         return 0 if playing.match is None else playing.match.current.tick
     finally:
+        session.leave()  # closing the window is a way out of a room too: the other side is told
         pygame.quit()

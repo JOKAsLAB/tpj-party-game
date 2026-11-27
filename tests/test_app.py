@@ -11,9 +11,14 @@ from party.core.loop import NANOSECONDS_PER_SECOND, TICK_NS, GameLoop
 from party.core.state import MinigameId
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
+from party.net.lobby import LobbyEvent, MatchNumbers
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder, pack_announcement
+from party.net.session import RoomSession
 from party.screens import END_INPUT_DELAY_NS, FindRoomScreen, MenuScreen, PlayingScreen, Screen
-from tests.doubles import FakeSocket, won_at_once
+from tests.doubles import FakeRoomNetwork, FakeSocket, won_at_once
+
+FIRST_NUMBER: int = 41  # a PC's first match number; the game draws it at random
+OTHER_FIRST_NUMBER: int = 200  # the other PC's own
 
 LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
 HOST_IP: str = "192.168.1.50"  # the other PC, which made a room
@@ -44,7 +49,13 @@ class AppTest(unittest.TestCase):
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
             KeyboardController(), make_match, HockeyRenderer(), Hud(), self.down.__contains__
         )
-        self.flow: Flow[Screen] = build_flow(self.playing, self._announcer, self._finder)
+        self.net: FakeRoomNetwork = FakeRoomNetwork()
+        self.session: RoomSession = RoomSession(
+            MinigameId.HOCKEY, MatchNumbers(FIRST_NUMBER), self.net.open_port, self.net.connect
+        )
+        self.flow: Flow[Screen] = build_flow(
+            self.playing, self._announcer, self._finder, self.net.listen, self.session
+        )
 
     def _announcer(self) -> RoomAnnouncer:
         """The host's network, on a socket that never touches the real one."""
@@ -212,12 +223,123 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(self.sockets), 2)
         self.assertEqual([sock.closed for sock in self.sockets], [True, False])
 
+    def test_making_a_room_listens_for_the_guest_until_esc(self) -> None:
+        self._choose_mode(1)  # Criar sala
+        self.assertEqual([listener.closed for listener in self.net.listeners], [False])
+        _tap(self.flow, BACK_KEY)
+        self.assertEqual([listener.closed for listener in self.net.listeners], [True])
+
+    def test_closing_the_window_while_joining_ends_the_connection(self) -> None:
+        self._choose_mode(2)  # Procurar sala
+        self.sockets[0].inbox.append((pack_announcement(MinigameId.HOCKEY), (HOST_IP, HOST_PORT)))
+        update_screen(self.flow, TICK_NS)
+        _tap(self.flow, pygame.K_RETURN)  # the room
+        self.assertIs(self.flow.current, ScreenId.JOINING)
+        handle_event(WINDOW_CLOSED, self.flow)
+        self.assertTrue(self.flow.finished)
+        self.assertTrue(self.net.links[0].closed)
+        self.assertTrue(self.net.ports[0].closed)
+
     def test_no_option_of_any_menu_is_a_dead_end(self) -> None:
         """An option with no rule would run its action and leave the player where they were."""
         for screen_id, screen in self.flow.screens.items():
             if isinstance(screen, MenuScreen):
                 for item in screen.items:
                     self.assertIsNot(next_screen(screen_id, item.event), screen_id, (screen_id, item.label))
+
+
+class _Pc:
+    """One PC's game, put together as `run` does it, with a network of its own."""
+
+    def __init__(self, first_number: int) -> None:
+        self.sockets: list[FakeSocket] = []  # the announcer's and the finder's, in the order they opened
+        self.net: FakeRoomNetwork = FakeRoomNetwork()
+        self.session: RoomSession = RoomSession(
+            MinigameId.HOCKEY, MatchNumbers(first_number), self.net.open_port, self.net.connect
+        )
+        playing: PlayingScreen[HockeyState] = PlayingScreen(
+            KeyboardController(), hockey_against_ai, HockeyRenderer(), Hud()
+        )
+        self.flow: Flow[Screen] = build_flow(playing, self._announcer, self._finder, self.net.listen, self.session)
+
+    def _announcer(self) -> RoomAnnouncer:
+        self.sockets.append(FakeSocket())
+        return RoomAnnouncer(MinigameId.HOCKEY, self.sockets[-1], (LOCAL_IP,))
+
+    def _finder(self) -> RoomFinder:
+        self.sockets.append(FakeSocket())
+        return RoomFinder(self.sockets[-1], (LOCAL_IP,))
+
+    def choose_mode(self, option: int) -> None:
+        """From the main menu to the mode, then the option that many lines down."""
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_RETURN)  # Hóquei
+        for _ in range(option):
+            _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)
+
+    def match_number(self) -> int | None:
+        return None if self.session.lobby is None else self.session.lobby.match_number
+
+
+class RoomOnTwoPcsTest(unittest.TestCase):
+    """The host's game and the guest's, each with its own flow, joined by a connection with no
+    socket: the guest has heard the room and picked it, and its connection waits at the host."""
+
+    def setUp(self) -> None:
+        self.host: _Pc = _Pc(FIRST_NUMBER)
+        self.guest: _Pc = _Pc(OTHER_FIRST_NUMBER)
+        self.host.choose_mode(1)  # Criar sala
+        self.guest.choose_mode(2)  # Procurar sala
+        self.guest.sockets[0].inbox.append((pack_announcement(MinigameId.HOCKEY), (HOST_IP, HOST_PORT)))
+        self._frames(1)
+        _tap(self.guest.flow, pygame.K_RETURN)  # the room heard
+        self.host.net.listeners[0].arrived.append(self.guest.net.far_ends[0])
+
+    def _frames(self, count: int) -> None:
+        for _ in range(count):
+            update_screen(self.guest.flow, TICK_NS)
+            update_screen(self.host.flow, TICK_NS)
+
+    def test_picking_the_room_takes_both_pcs_to_the_lobby(self) -> None:
+        self.assertIs(self.guest.flow.current, ScreenId.JOINING)
+        self.assertEqual(self.guest.net.dialled, [HOST_IP])
+        self._frames(3)  # connected, and the Join; accepted, and the Welcome; the guest reads it
+        self.assertIs(self.host.flow.current, ScreenId.LOBBY)
+        self.assertIs(self.guest.flow.current, ScreenId.LOBBY)
+        self.assertTrue(self.host.sockets[0].closed)  # a full room is no longer announced
+        self.assertTrue(self.guest.sockets[0].closed)  # and the guest stopped looking for rooms
+
+    def test_both_yeses_start_the_same_match_on_both_pcs(self) -> None:
+        self._frames(3)
+        _tap(self.guest.flow, pygame.K_RETURN)
+        self._frames(1)
+        self.assertIsNone(self.host.match_number())  # one yes is not enough
+        _tap(self.host.flow, pygame.K_RETURN)
+        self._frames(1)
+        self.assertEqual([self.host.match_number(), self.guest.match_number()], [FIRST_NUMBER, FIRST_NUMBER])
+
+    def test_the_guest_leaving_goes_back_to_the_mode_and_the_host_is_told(self) -> None:
+        self._frames(3)
+        _tap(self.guest.flow, BACK_KEY)
+        self.assertIs(self.guest.flow.current, ScreenId.CHOOSE_MODE)
+        self.assertIsNone(self.guest.session.lobby)
+        self._frames(1)
+        self.assertIs(self.host.flow.current, ScreenId.LOBBY)  # it stays, to say why
+        self.assertIs(self.host.session.ended, LobbyEvent.OTHER_LEFT)
+        _tap(self.host.flow, BACK_KEY)
+        self.assertIs(self.host.flow.current, ScreenId.CHOOSE_MODE)
+        self.assertIsNone(self.host.session.lobby)
+        self.assertTrue(self.host.net.ports[0].closed)
+
+    def test_giving_up_the_join_goes_back_to_the_list_and_the_room_takes_another_guest(self) -> None:
+        self._frames(1)  # connected, and accepted
+        _tap(self.guest.flow, BACK_KEY)
+        self.assertIs(self.guest.flow.current, ScreenId.FIND_ROOM)
+        self.assertTrue(self.guest.net.ports[0].closed)
+        self._frames(1)
+        self.assertIs(self.host.flow.current, ScreenId.HOST_ROOM)
+        self.assertEqual([listener.closed for listener in self.host.net.listeners], [True, False])
 
 
 class SwitchDebugTest(unittest.TestCase):

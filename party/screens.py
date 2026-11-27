@@ -14,7 +14,9 @@ from party.core.hud import BACKDROP_COLOUR, TEXT_COLOUR, Colour, Hud
 from party.core.keyboard import BACK_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, GameLoop
 from party.core.state import MinigameId, Outcome, State
-from party.net.rooms import RoomAnnouncer, RoomFinder
+from party.net.lobby import LobbyEvent
+from party.net.rooms import Room, RoomAnnouncer, RoomFinder
+from party.net.session import Listener, RoomSession
 
 UP_KEYS: frozenset[int] = frozenset({pygame.K_UP, pygame.K_w})
 DOWN_KEYS: frozenset[int] = frozenset({pygame.K_DOWN, pygame.K_s})
@@ -37,7 +39,20 @@ FIND_TITLE: str = "PROCURAR SALA"
 WAITING: str = "À espera de outro jogador…"
 SEARCHING: str = "À procura de salas…"
 NO_NETWORK: tuple[str, ...] = ("Sem rede.", "Liga o Wi-Fi e volta a entrar.")
+ROOM_TAKEN: tuple[str, ...] = ("Este PC já tem uma sala.", "Fecha o outro jogo e volta.")
+JOIN_TITLE: str = "A ENTRAR"
+JOINING: str = "A ligar à sala…"
+JOIN_FAILED: tuple[str, ...] = ("Não deu para entrar.", "A sala fechou ou está cheia.")
+LOBBY_TITLE: str = "SALA"
+YOU_WAITING: str = "Tu: Enter para começar"
+YOU_READY: str = "Tu: a postos"
+OTHER_WAITING: str = "Outro jogador: a decidir"
+OTHER_READY: str = "Outro jogador: a postos"
+MATCH_STARTING: str = "A partida vai começar…"
+OTHER_LEFT: str = "O outro jogador saiu."
+CONNECTION_LOST: str = "A ligação caiu."
 BACK_HINT: str = "Esc: voltar"  # on the screens with no options, where nothing else says how to leave
+LOBBY_HINT: str = "Esc: sair da sala"
 MAX_ROOMS_SHOWN: int = 6  # rooms listed at most; with more, a line says how many are left out
 MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line: Wi-Fi and a few virtual
 
@@ -71,33 +86,37 @@ class Screen:
         """Draw the screen on `surface`."""
 
 
-def render_panels(title: str | None, lines: Sequence[str], choosable: bool = True) -> tuple[pygame.Surface, ...]:
+def render_panels(
+    title: str | None, lines: Sequence[str], choosable: bool = True, choices: int | None = None
+) -> tuple[pygame.Surface, ...]:
     """The title and the lines on a dark backdrop: the look of every menu. With `choosable`, one
     panel for each line that can be chosen, that line in another colour and with the marker on its
-    left; without, one panel with no line chosen. pygame makes a new surface for every text it
-    renders, so this runs once per menu, or when a screen's lines change, never on every frame."""
+    left; without, one panel with no line chosen. The lines that can be chosen are the first
+    `choices`, or all of them. pygame makes a new surface for every text it renders, so this runs
+    once per menu, or when a screen's lines change, never on every frame."""
     pygame.font.init()  # safe to call again; the menu may be made before pygame.init()
     title_font = pygame.font.Font(None, TITLE_SIZE)
     item_font = pygame.font.Font(None, ITEM_SIZE)
     heading = None if title is None else title_font.render(title, True, TEXT_COLOUR)
     marker = item_font.render(MARKER, True, CHOSEN_COLOUR)
+    count = 0 if not choosable else len(lines) if choices is None else choices
     plain = [item_font.render(line, True, TEXT_COLOUR) for line in lines]
-    lit = [item_font.render(line, True, CHOSEN_COLOUR) for line in lines] if choosable else plain
+    lit = [item_font.render(line, True, CHOSEN_COLOUR) for line in lines[:count]]
     lines_width = max(line.get_width() for line in plain) + 2 * (marker.get_width() + MARKER_GAP)
     width = max(lines_width, 0 if heading is None else heading.get_width()) + 2 * PANEL_PADDING
     heading_height = 0 if heading is None else heading.get_height() + LINE_GAP
     lines_height = sum(line.get_height() for line in plain) + LINE_GAP * (len(plain) - 1)
     height = heading_height + lines_height + 2 * PANEL_PADDING
     panels: list[pygame.Surface] = []
-    for chosen in range(len(lines)) if choosable else (None,):
+    for chosen in range(count) if count else (None,):
         panel = pygame.Surface((width, height))
         panel.fill(BACKDROP_COLOUR)
         top = PANEL_PADDING
         if heading is not None:
             panel.blit(heading, ((width - heading.get_width()) / 2, top))
             top += heading_height
-        for index, (normal, highlighted) in enumerate(zip(plain, lit)):
-            line = highlighted if index == chosen else normal
+        for index, normal in enumerate(plain):
+            line = lit[index] if index == chosen else normal
             left = (width - line.get_width()) / 2
             panel.blit(line, (left, top))
             if index == chosen:
@@ -203,21 +222,69 @@ class RoomNetwork(Protocol):
     def close(self) -> None: ...
 
 
-class RoomScreen[N: RoomNetwork](Screen, ABC):
-    """A screen with the network on only while it is on: `enter` opens it and `exit` closes it (P5
-    p.19), so leaving by Esc or by closing the window never leaves a socket open. It has no
-    options: Esc goes back, to the mode, and a line says so. If the network does not open, or fails
-    later, the screen says there is none. Each subclass says what the network shows (`_lines`) and
-    when that changed (`_version`); the panel is rendered again only then."""
+class PanelScreen(Screen, ABC):
+    """A screen with no menu: a title, a few lines, and a last one that says how to leave, on the
+    menus' panel. Esc goes back. Each subclass says what the lines are (`_text`) and when they
+    changed (`_version`); the panels are rendered again only then. A subclass whose first lines can
+    be chosen says how many (`_choices`) and which one is (`_chosen_line`): one panel per choice is
+    rendered, so moving the choice renders nothing."""
 
-    __slots__ = ("_title", "_open", "_network", "_panel", "_shown")
+    __slots__ = ("_title", "_hint", "_panels", "_shown")
+
+    def __init__(self, title: str, hint: str = BACK_HINT) -> None:
+        self._title: str = title
+        self._hint: str = hint
+        self._panels: tuple[pygame.Surface, ...] = ()  # rendered on the first draw, and on each change
+        self._shown: int = 0  # the `_version` the panels show
+
+    def enter(self) -> None:
+        self._panels = ()
+
+    def key_down(self, key: int) -> FlowEvent | None:
+        return FlowEvent.BACK if key == BACK_KEY else None
+
+    def draw(self, surface: pygame.Surface) -> None:
+        surface.fill(MENU_BACKGROUND)
+        version = self._version()
+        if not self._panels or version != self._shown:
+            choices = self._choices()
+            self._panels = render_panels(self._title, (*self._text(), self._hint), choices > 0, choices)
+            self._shown = version
+        panel = self._panels[self._chosen_line()]
+        left = (surface.get_width() - panel.get_width()) / 2
+        top = (surface.get_height() - panel.get_height()) / 2
+        surface.blit(panel, (left, top))
+
+    @abstractmethod
+    def _text(self) -> Sequence[str]:
+        """The lines, above the one that says how to leave."""
+
+    def _version(self) -> int:
+        """A number that changes when `_text` or `_choices` would; they never change, unless a
+        subclass says otherwise."""
+        return 0
+
+    def _choices(self) -> int:
+        """How many of the first lines can be chosen: none, unless a subclass says otherwise."""
+        return 0
+
+    def _chosen_line(self) -> int:
+        """Which of the lines that can be chosen is; always below `_choices`, or 0 with none."""
+        return 0
+
+
+class RoomScreen[N: RoomNetwork](PanelScreen):
+    """A screen with the network on only while it is on: `enter` opens it and `exit` closes it (P5
+    p.19), so leaving by Esc or by closing the window never leaves a socket open. If the network
+    does not open, or fails later, the screen says there is none. Each subclass says what the
+    network shows (`_lines`)."""
+
+    __slots__ = ("_open", "_network")
 
     def __init__(self, title: str, open_network: Callable[[], N]) -> None:
-        self._title: str = title
+        super().__init__(title)
         self._open: Callable[[], N] = open_network
         self._network: N | None = None  # None off this screen, or with no network
-        self._panel: pygame.Surface | None = None  # rendered on the first draw, and on each change
-        self._shown: int = 0  # the `_version` the panel shows
 
     @property
     def network(self) -> N | None:
@@ -225,7 +292,7 @@ class RoomScreen[N: RoomNetwork](Screen, ABC):
         return self._network
 
     def enter(self) -> None:
-        self._panel = None
+        super().enter()
         try:
             self._network = self._open()
         except OSError:
@@ -236,48 +303,96 @@ class RoomScreen[N: RoomNetwork](Screen, ABC):
             self._network.close()
             self._network = None
 
-    def key_down(self, key: int) -> FlowEvent | None:
-        return FlowEvent.BACK if key == BACK_KEY else None
-
     def update(self, frame_ns: int) -> FlowEvent | None:
         if self._network is not None:
             try:
                 self._network.update(frame_ns)
             except OSError:
-                self.exit()  # closed, and the panel says there is no network
-                self._panel = None
+                self._fail()
         return None
 
-    def draw(self, surface: pygame.Surface) -> None:
-        surface.fill(MENU_BACKGROUND)
-        version = self._version()
-        if self._panel is None or version != self._shown:
-            lines = NO_NETWORK if self._network is None else self._lines(self._network)
-            self._panel = render_panels(self._title, (*lines, BACK_HINT), choosable=False)[0]
-            self._shown = version
-        left = (surface.get_width() - self._panel.get_width()) / 2
-        top = (surface.get_height() - self._panel.get_height()) / 2
-        surface.blit(self._panel, (left, top))
+    def _fail(self) -> None:
+        """The network failed: all this screen opened is closed, and the panel says so."""
+        self.exit()
+        self._panels = ()
+
+    def _text(self) -> Sequence[str]:
+        return NO_NETWORK if self._network is None else self._lines(self._network)
 
     @abstractmethod
     def _lines(self, network: N) -> Sequence[str]:
         """What the open network shows, above the line that says how to leave."""
 
-    def _version(self) -> int:
-        """A number that changes when `_lines` would; the lines never change, unless a subclass
-        says otherwise."""
-        return 0
-
 
 class HostRoomScreen(RoomScreen[RoomAnnouncer]):
-    """The "Criar sala" screen: this PC announces its room while the screen is on (ADR 0028). It
-    shows the minigame and this PC's IP, which the other player sees next to the room in their
-    list. Nobody can join yet: the lobby comes with #19."""
+    """The "Criar sala" screen: this PC announces its room while the screen is on (ADR 0028), and
+    listens for the guest (ADR 0029). It shows the minigame and this PC's IP, which the other
+    player sees next to the room in their list. The accept is read once per frame. The guest that
+    connects has the lobby's deadline to say who it is: if it does, the flow moves to the lobby,
+    and one that stays silent, or is not this game, is dropped, and the room listens again. Leaving
+    the screen closes the listener, and a room that is full is no longer announced."""
 
-    __slots__ = ()
+    __slots__ = ("_listen", "_listener", "_session", "_taken")
 
-    def __init__(self, open_announcer: Callable[[], RoomAnnouncer]) -> None:
+    def __init__(
+        self, open_announcer: Callable[[], RoomAnnouncer], listen: Callable[[], Listener], session: RoomSession
+    ) -> None:
         super().__init__(HOST_TITLE, open_announcer)
+        self._listen: Callable[[], Listener] = listen
+        self._listener: Listener | None = None  # None off this screen, and while a guest is joining
+        self._session: RoomSession = session
+        self._taken: bool = False  # the lobby's port is in use: another game on this PC has a room
+
+    def enter(self) -> None:
+        super().enter()
+        self._taken = False
+        if self.network is not None:
+            self._start_listening()
+
+    def exit(self) -> None:
+        super().exit()
+        if self._listener is not None:
+            self._listener.close()
+            self._listener = None
+        if not self._session.joined:
+            self._session.leave()  # a guest that never said who it is; a joined one goes on to the lobby
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        super().update(frame_ns)
+        if self._session.lobby is not None:
+            return self._greet(frame_ns)
+        if self._listener is not None:
+            link = self._listener.accept()
+            if link is not None:
+                self._listener = None  # it closed on the accept: one guest per room
+                try:
+                    # The lobby's first update is the next frame's: most of this frame went by
+                    # before the connection was there, and must not count for the guest's deadline.
+                    self._session.host(link)
+                except OSError:  # no UDP port to give the guest: this PC's network is gone
+                    self._fail()
+        return None
+
+    def _greet(self, frame_ns: int) -> FlowEvent | None:
+        """A guest is connected: one frame of its deadline to say who it is. One that is gone by the
+        end of the frame, even if it said who it was, never opens the lobby."""
+        self._session.update(frame_ns)
+        if self._session.joined:
+            return FlowEvent.JOINED
+        if self._session.ended is not None:  # silent, gone, or not this game: the room takes another guest
+            self._session.leave()
+            self._start_listening()
+        return None
+
+    def _start_listening(self) -> None:
+        try:
+            self._listener = self._listen()
+        except OSError:  # the lobby's port is taken (ADR 0029: one host per PC)
+            self._fail()  # nobody could join, so the room is not announced either
+            self._taken = True
+
+    def _text(self) -> Sequence[str]:
+        return ROOM_TAKEN if self._taken else super()._text()
 
     def _lines(self, network: RoomAnnouncer) -> Sequence[str]:
         addresses = network.addresses[:MAX_ADDRESSES_SHOWN]
@@ -285,14 +400,51 @@ class HostRoomScreen(RoomScreen[RoomAnnouncer]):
 
 
 class FindRoomScreen(RoomScreen[RoomFinder]):
-    """The "Procurar sala" screen: the rooms heard, each with its minigame and its host's IP,
-    in the order they were first heard. The list has no chosen line yet, because Enter does not
-    join a room until the lobby (#19)."""
+    """The "Procurar sala" screen: the rooms heard, each with its minigame and its host's IP, in
+    the order they were first heard. Up and down move the choice among the rooms shown, and Enter
+    joins the chosen one: the connection starts, and the flow moves on to wait for it (ADR 0029).
+    The choice is kept as the room's IP, so it stays on its room when another leaves the list."""
 
-    __slots__ = ()
+    __slots__ = ("_session", "_chosen_ip")
 
-    def __init__(self, open_finder: Callable[[], RoomFinder]) -> None:
+    def __init__(self, open_finder: Callable[[], RoomFinder], session: RoomSession) -> None:
         super().__init__(FIND_TITLE, open_finder)
+        self._session: RoomSession = session
+        self._chosen_ip: str | None = None  # None, or a room no longer shown: the first room is chosen
+
+    def key_down(self, key: int) -> FlowEvent | None:
+        if self._choices():
+            if key in UP_KEYS:
+                self._choose(self._chosen_line() - 1)
+            elif key in DOWN_KEYS:
+                self._choose(self._chosen_line() + 1)
+            elif key in CONFIRM_KEYS:
+                return self._join()
+        return super().key_down(key)
+
+    def _choose(self, line: int) -> None:
+        self._chosen_ip = self._rooms()[line % self._choices()].ip
+
+    def _join(self) -> FlowEvent | None:
+        try:
+            self._session.join(self._rooms()[self._chosen_line()].ip)
+        except OSError:  # no UDP port, or no socket to connect with: this PC's network is gone
+            self._fail()
+            return None
+        return FlowEvent.JOIN
+
+    def _rooms(self) -> tuple[Room, ...]:
+        return () if self._network is None else self._network.rooms
+
+    def _choices(self) -> int:
+        return min(len(self._rooms()), MAX_ROOMS_SHOWN)
+
+    def _chosen_line(self) -> int:
+        rooms = self._rooms()
+        for line in range(self._choices()):
+            if rooms[line].ip == self._chosen_ip:
+                return line
+        return 0
 
     def _lines(self, network: RoomFinder) -> Sequence[str]:
         rooms = network.rooms
@@ -305,6 +457,85 @@ class FindRoomScreen(RoomScreen[RoomFinder]):
 
     def _version(self) -> int:
         return 0 if self._network is None else self._network.version
+
+
+class JoiningScreen(PanelScreen):
+    """Guest side, between picking a room and its lobby: the link connects and the two PCs say who
+    they are, each step with its deadline (ADR 0029). If the room cannot be joined, the screen says
+    so. Esc gives up and goes back to the list; leaving before the two know each other ends the
+    connection under way."""
+
+    __slots__ = ("_session",)
+
+    def __init__(self, session: RoomSession) -> None:
+        super().__init__(JOIN_TITLE)
+        self._session: RoomSession = session
+
+    def exit(self) -> None:
+        if not self._session.joined:
+            self._session.leave()
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        self._session.update(frame_ns)
+        return FlowEvent.JOINED if self._session.joined else None
+
+    def _text(self) -> Sequence[str]:
+        return (JOINING,) if self._session.ended is None else JOIN_FAILED
+
+    def _version(self) -> int:
+        return 0 if self._session.ended is None else 1
+
+
+class LobbyScreen(PanelScreen):
+    """The room, once the two PCs know each other (ADR 0029): the minigame, and whether each player
+    said yes. Enter is this player's yes, and it is not taken back; the host starts the match once
+    it has both. Esc leaves the room, and the other side is told. If the other player leaves, or
+    the connection falls, the screen says which. Once a match starts, no more keys of the lobby are
+    read: a second yes would already be the yes to the rematch. The match itself comes with step 3
+    of #19, so until then this screen stops at the start."""
+
+    __slots__ = ("_session", "_changes")
+
+    def __init__(self, session: RoomSession) -> None:
+        super().__init__(LOBBY_TITLE, LOBBY_HINT)
+        self._session: RoomSession = session
+        self._changes: int = 0  # goes up when the lines may have changed
+
+    def key_down(self, key: int) -> FlowEvent | None:
+        if key == BACK_KEY:
+            self._session.leave()  # every way out of a room leaves it, or the link stays open
+            return FlowEvent.BACK
+        if key in CONFIRM_KEYS and not self._started():
+            self._session.ready()
+            self._changes += 1
+        return None
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        if self._session.update(frame_ns):
+            self._changes += 1
+        return None
+
+    def _started(self) -> bool:
+        lobby = self._session.lobby
+        return lobby is not None and lobby.match_number is not None
+
+    def _text(self) -> Sequence[str]:
+        lobby = self._session.lobby
+        if self._session.ended is LobbyEvent.OTHER_LEFT:
+            return (OTHER_LEFT,)
+        if lobby is None or lobby.minigame is None or self._session.ended is not None:
+            return (CONNECTION_LOST,)  # no room that is open and joined: there is nobody on the other side
+        name = MINIGAME_NAMES[lobby.minigame]
+        if self._started():
+            return (name, MATCH_STARTING)
+        return (
+            name,
+            YOU_READY if lobby.local_ready else YOU_WAITING,
+            OTHER_READY if lobby.remote_ready else OTHER_WAITING,
+        )
+
+    def _version(self) -> int:
+        return self._changes
 
 
 class MatchRenderer[S](Protocol):
