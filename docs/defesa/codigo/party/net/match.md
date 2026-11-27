@@ -31,7 +31,7 @@ def match_header(match_number: int) -> bytes:
     return MATCH_HEADER.pack(match_number)
 ```
 
-- O anfitrião e o convidado vão combinar o número no lobby, por TCP, antes de a partida começar (#19). Cada lado dá-o ao criar os seus objetos de rede, e a função passa-o para bytes uma vez por partida.
+- O anfitrião e o convidado combinam o número no lobby, por TCP, antes de a partida começar ([explicação](lobby.md)). Cada lado dá-o ao criar a sua partida em rede (`HostMatch` ou `GuestMatch`, [explicação](remote_match.md)), e a função passa-o para bytes uma vez por partida. O `GuestMatch` também manda o número sozinho, nos ticks em que não tem comandos, para o anfitrião saber que ele continua lá.
 - O número tem de mudar de uma partida para a seguinte, também numa sala nova. Nada neste ficheiro o garante: quem o faz é o lobby, e por isso a regra está escrita na docstring.
 - Um número que não cabe num byte dá `ValueError` logo ao criar o objeto ([bases: Erros](../../../bases.md#erros-raise-try-e-with)). Sem esta verificação, o `struct` dava outro erro, o `struct.error`, e o projeto usa sempre `ValueError` para valores inválidos.
 - Vai em cada datagrama porque o UDP não tem ligação (P8 p.11: o TCP é "connection oriented", o UDP "stateless"). Não há uma sessão onde dizer o número uma vez só.
@@ -56,4 +56,4 @@ def match_header(match_number: int) -> bytes:
 1. **Porque é preciso um número da partida, se cada pacote já leva o tick?** Porque os ticks voltam ao 0 na revanche. Um pacote atrasado da partida anterior, com o tick 5000, parecia o mais recente de todos.
 2. **Porque chega um byte?** O número só tem de ser diferente nas partidas cujos pacotes ainda podem chegar. Somando 1 em cada partida, as 255 anteriores têm todas outro número.
 3. **Porque não está dentro do `State`?** Porque o `State` é do jogo e é um contrato. Lá dentro, o minijogo teria de receber o número só para o pôr em cada tick, e o contrato mudava para os dois lados do grupo.
-4. **O número impede que outro PC mande pacotes?** Não. Diz de que partida é o pacote, não quem o mandou. Isso fica para a thread de rede, que só vai aceitar o endereço do outro PC (#19).
+4. **O número impede que outro PC mande pacotes?** Não. Diz de que partida é o pacote, não quem o mandou. Isso fica para a porta da sala, que só aceita datagramas do endereço do outro PC, mas sem os autenticar ([explicação](datagrams.md)).

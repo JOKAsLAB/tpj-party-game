@@ -13,10 +13,12 @@ from party.core.state import Outcome
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
+from party.net.link import ANY_ADDRESS
 from party.net.lobby import LinkEvent, Message, pack, unpack_from
 
 ANY_CARD: str = "0.0.0.0"  # what a socket sends through before it is told a card
 FIRST_UDP_PORT: int = 50200  # the first port a fake network gives; each one after is one more
+SOME_PC_IP: str = "192.168.1.77"  # a fake PC's IP, where a test does not say another
 
 
 class WonAtOnce:
@@ -95,7 +97,9 @@ class FakeLink:
     as on the wire, into the other side's queue, and closing one side tells the other, as the end
     of a TCP stream does."""
 
-    def __init__(self) -> None:
+    def __init__(self, peer_ip: str = SOME_PC_IP, local_ip: str = ANY_ADDRESS) -> None:
+        self.peer_ip: str = peer_ip  # the other end's PC
+        self.local_ip: str = local_ip  # this end's PC, as the other end dialled it
         self.peer: FakeLink | None = None
         self.inbox: list[Message | LinkEvent] = []
         self.sent: list[Message] = []
@@ -139,11 +143,28 @@ class FakeListener:
 
 
 class FakePort:
-    """A room's UDP port with no socket."""
+    """A room's UDP port with no socket: it writes down what it sends, and hands out, once, the
+    datagrams a test puts in `inbox`."""
 
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, ip: str = ANY_ADDRESS) -> None:
         self.port: int = port
+        self.ip: str = ip  # the network card it was bound to; ANY_ADDRESS for every card
+        self.peer: tuple[str, int] | None = None  # where it was aimed
+        self.sent: list[bytes] = []
+        self.inbox: list[bytes] = []
         self.closed: bool = False
+
+    def aim(self, peer: tuple[str, int]) -> None:
+        self.peer = peer
+
+    def send(self, datagram: bytes) -> None:
+        if self.peer is None:
+            raise RuntimeError("no other PC to send to: aim the port first")
+        self.sent.append(datagram)
+
+    def receive(self) -> list[bytes]:
+        received, self.inbox = self.inbox, []
+        return received
 
     def close(self) -> None:
         self.closed = True
@@ -155,7 +176,8 @@ class FakeRoomNetwork:
     connection it starts is one end of a pair; the other end, in `far_ends`, is the host's, for the
     test to hand to a listener or to speak through itself."""
 
-    def __init__(self) -> None:
+    def __init__(self, ip: str = SOME_PC_IP) -> None:
+        self.ip: str = ip  # this PC's, as the host it connects to sees it
         self.ports: list[FakePort] = []
         self.listeners: list[FakeListener] = []
         self.links: list[FakeLink] = []  # this PC's end of each connection it started
@@ -165,10 +187,10 @@ class FakeRoomNetwork:
         self.port_taken: bool = False  # another game on this PC listens on the lobby's port
         self.refused: bool = False  # nobody listens where this PC connects
 
-    def open_port(self) -> FakePort:
+    def open_port(self, ip: str) -> FakePort:
         if self.no_ports:
             raise OSError("no socket")
-        self.ports.append(FakePort(FIRST_UDP_PORT + len(self.ports)))
+        self.ports.append(FakePort(FIRST_UDP_PORT + len(self.ports), ip))
         return self.ports[-1]
 
     def listen(self) -> FakeListener:
@@ -179,7 +201,7 @@ class FakeRoomNetwork:
 
     def connect(self, ip: str) -> FakeLink:
         """This PC's end of a new connection to `ip`, with the thread's report already queued."""
-        near, far = FakeLink(), FakeLink()
+        near, far = FakeLink(peer_ip=ip), FakeLink(peer_ip=self.ip, local_ip=ip)
         near.peer, far.peer = far, near
         near.inbox.append(LinkEvent.REFUSED if self.refused else LinkEvent.CONNECTED)
         self.links.append(near)

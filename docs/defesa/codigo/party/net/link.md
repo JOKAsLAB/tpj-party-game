@@ -69,15 +69,21 @@ class TcpLink:
     thread touches nothing else of the game, so there is no lock. The thread is a daemon: one that
     is still waiting never keeps the game from closing."""
 
-    __slots__ = ("_sock", "_inbox", "_items", "_thread")
+    __slots__ = ("_sock", "_inbox", "_items", "_thread", "peer_ip", "local_ip")
 
-    def __init__(self, sock: socket.socket, address: tuple[str, int] | None) -> None:
-        """With `address` None, `sock` is already connected, as the host's accepted socket is.
-        Otherwise the thread first connects it there, as the guest does, and reports how it went."""
+    def __init__(self, sock: socket.socket, address: tuple[str, int], connected: bool = False) -> None:
+        """`address` is the other PC's. With `connected`, `sock` is already connected there, as the
+        host's accepted socket is. Otherwise the thread first connects it, as the guest does, and
+        reports how it went."""
+        self.peer_ip: str = address[0]  # the match's datagrams are kept only from there (ADR 0031)
+        # This PC's IP on the connection, the one the guest dialled: the host's UDP port binds to it (ADR 0031). The
+        # guest's is known only once connected, and it needs none: ANY_ADDRESS, every card.
+        self.local_ip: str = sock.getsockname()[0] if connected else ANY_ADDRESS
         self._sock: socket.socket = sock
         self._inbox: queue.SimpleQueue[Message | LinkEvent] = queue.SimpleQueue()
         self._items: list[Message | LinkEvent] = []  # reused by every poll
-        self._thread: threading.Thread = threading.Thread(target=self._run, args=(address,), name="lobby-link", daemon=True)
+        to_connect = None if connected else address
+        self._thread: threading.Thread = threading.Thread(target=self._run, args=(to_connect,), name="lobby-link", daemon=True)
         self._thread.start()
 ```
 
@@ -88,7 +94,10 @@ class TcpLink:
 - Mas o modo do socket também é partilhado, e foi aí que esteve um erro. Um socket com prazo (`settimeout`) faz o `sendall` do Python esperar que o socket possa escrever antes de mandar. Com o `connect` a meio, o socket só pode escrever quando a ligação se faz. Antes da correção, um jogador que saísse da sala com o `connect` a meio ficava com o jogo congelado até ao fim do prazo: 5,0 s, medido no Windows.
 - Por isso o lobby não manda nada antes de a ligação se fazer: o `Join` só sai depois do `CONNECTED`, e o `leave` só manda o `Leave` depois de os dois se conhecerem ([explicação](lobby.md)). Depois de ligado, o socket pode escrever logo, e um `sendall` de 8 bytes volta em microssegundos, com o prazo ou sem ele: 1000 envios por loopback, no Windows, deram uma média de 3,7 µs com o prazo de 5 s e de 2,6 µs sem prazo. O prazo que a thread tira depois do `connect` é uma regra do `recv`, não do envio (ver o `_run`).
 - `_items` é a lista que o `poll` devolve, sempre a mesma, para não criar uma por frame.
-- O mesmo `TcpLink` serve os dois lados. No anfitrião, o socket já vem ligado do `accept`, e `address` é `None`. No convidado, a thread liga-se primeiro a `address`.
+- O mesmo `TcpLink` serve os dois lados, e os dois dão o endereço do outro PC. No anfitrião, o socket já vem ligado do `accept`, e `connected` é verdadeiro. No convidado, `connected` fica no valor por defeito, falso, e a thread liga-se primeiro a `address`. `to_connect` é o que a thread recebe: o endereço, se tiver de ligar, ou `None`.
+- `peer_ip` é o IP do outro PC, o primeiro elemento do par (IP, porta). A sala usa-o para apontar a porta UDP, que depois só aceita datagramas desse IP ([`session.md`](session.md), [`datagrams.md`](datagrams.md)). É um atributo público porque a sala o lê, e cumpre o contrato `PeerLink`.
+- `local_ip` é o contrário: o IP deste PC na ligação. No anfitrião, o `getsockname()` do socket aceite dá o endereço deste lado, e o `[0]` é o IP, o mesmo que o convidado marcou. A sala abre ali a porta UDP do anfitrião, para os estados saírem do IP de onde o convidado os espera, mesmo num PC com duas placas na mesma rede ([`datagrams.md`](datagrams.md)). No convidado, o socket ainda não está ligado quando o objeto nasce, e no Windows o `getsockname` de um socket assim dá erro (medido: erro 10022). O convidado também não precisa dele, e fica `ANY_ADDRESS`, todas as placas. A expressão `a if condição else b` vale `a` quando a condição é verdadeira e `b` quando é falsa.
+- `connected: bool = False` é um parâmetro com valor por defeito ([bases: Funções](../../../bases.md#funções)): quem não o dá, como o `connect` do convidado, fica com `False`.
 - `threading.Thread(target=self._run, ...)` prepara a thread para correr o método `_run`, e o `start` põe-na a correr. O nome `lobby-link` aparece nas ferramentas de depuração.
 - `daemon=True` quer dizer que esta thread não segura o programa: quando o jogo fecha, ela acaba com ele, mesmo que esteja à espera de um `recv` ou de um `connect`.
 - `__slots__` fixa os atributos, como nas dataclasses com `slots=True` ([bases: Dataclasses](../../../bases.md#dataclasses)).
@@ -253,12 +262,12 @@ class LobbyListener:
         if self.closed:
             return None
         try:
-            conn, _ = self._sock.accept()
+            conn, address = self._sock.accept()
         except (BlockingIOError, ConnectionError):
             return None  # nobody yet, or a caller gone before the accept: the room keeps listening
         conn.setblocking(True)  # Windows hands it over without blocking, like the listener, though Python says it blocks
         self.close()
-        return TcpLink(conn, None)
+        return TcpLink(conn, address, connected=True)
 
     def close(self) -> None:
         self.closed = True
@@ -267,12 +276,11 @@ class LobbyListener:
 
 - O ecrã chama o `accept` uma vez por frame. Sem ninguém à espera, o socket que não bloqueia dá `BlockingIOError`, e o `accept` devolve `None`.
 - Um convidado pode ligar e desistir antes do frame do anfitrião: o sistema já fez a ligação, e o convidado fecha-a. O `accept` encontra-a cortada. O Windows diz `ConnectionResetError` (WSAECONNRESET) e o Linux `ConnectionAbortedError` (ECONNABORTED); as duas são `ConnectionError`. Sem as apanhar, o erro subia até ao `run` e fechava o jogo do anfitrião. Assim, a sala continua à escuta e o convidado seguinte entra. O teste `test_a_caller_gone_before_the_accept_leaves_the_room_listening` simula o corte com um socket que o dá no primeiro `accept`, porque um corte real nesse instante não se provoca de forma fiável.
-- Com um convidado, o `accept` devolve um socket novo, só para essa ligação (`conn`), e o endereço do convidado. O lobby não usa o endereço, e o `_` deita-o fora.
-- O passo 3 da #19 vai precisar dele: o anfitrião manda o estado para o IP do convidado, e a thread dos datagramas só aceita os que vêm desse IP. Nessa altura, o `TcpLink` passa a guardá-lo (ver os limites).
+- Com um convidado, o `accept` devolve um socket novo, só para essa ligação (`conn`), e o endereço do convidado, o par (IP, porta). O `TcpLink` guarda o IP: o anfitrião manda o estado para lá, e a porta UDP só aceita os datagramas que vêm de lá (ADR 0031).
 - `conn.setblocking(True)` põe o socket novo a bloquear, para o `recv` da thread esperar. No Windows, o socket do `accept` herda o modo sem bloquear de quem escuta, embora o Python diga que bloqueia: o `getblocking()` dá `True` e o `recv` dá `BlockingIOError` (medido a 2026-11-27). Sem esta linha, a thread do anfitrião acabava logo no primeiro `recv`. O teste `test_the_accepted_socket_waits_for_the_guest` apanha-o.
 - Porque é que o Python se engana. O `accept` do Python, em `socket.py`, só força o socket novo a bloquear se quem escuta tiver um prazo: `if getdefaulttimeout() is None and self.gettimeout():` (comentário «Issue #7995» no código). Um socket sem bloquear tem o prazo `0.0`, e o `0.0` conta como falso, por isso o Python não mexe no socket novo. O objeto Python nasce a achar que bloqueia, e o Windows deu-lhe o modo de quem escuta. Os dois discordam, e manda o Windows. Confirmado no `socket.py` do Python 3.14 do `.venv`.
 - Depois do primeiro convidado, o anfitrião deixa de escutar (`self.close()`): uma sala tem um convidado, e o `connect` do seguinte é recusado.
-- Devolve um `TcpLink` com o socket já ligado, por isso sem endereço.
+- Devolve um `TcpLink` com o socket já ligado (`connected=True`), e com o endereço do convidado, para o IP dele.
 
 ### `open_listener` e `connect`: as duas portas de entrada do código
 
@@ -320,8 +328,7 @@ Os tamanhos das mensagens estão no [`p08_rede.md`](../../../p08_rede.md), na se
 
 - **Um anfitrião por PC.** A porta 50001 é fixa, e um segundo jogo a criar sala no mesmo PC recebe `OSError`. O ecrã de criar sala diz «Este PC já tem uma sala.» e não anuncia nada ([`screens.md`](../screens.md)).
 - **Uma ligação de cada vez.** Depois da primeira ligação, o anfitrião deixa de escutar. Se o primeiro a ligar não for um convidado deste jogo, a ligação acaba: logo, se ele mandar um byte sem sentido; ao fim de 5 s, se ficar calado (o prazo do lobby, [explicação](lobby.md)). Aí, o ecrã da sala abre uma espera nova e aceita outro convidado ([`screens.md`](../screens.md)). Enquanto isso, um convidado a sério que tente ligar-se é recusado e tem de tentar outra vez.
-- **Uma queda sem aviso não se vê logo.** Depois de os dois se conhecerem, o `recv` não tem prazo, e o fim só chega quando um envio esgota os reenvios do TCP ([explicação](lobby.md)).
-- **O endereço do convidado não fica guardado.** O passo 3 da #19 vai precisar dele, e o `TcpLink` terá de o guardar. O `accept` dá-o; o `getpeername()` do socket também.
+- **Uma queda sem aviso não se vê logo.** Depois de os dois se conhecerem, o `recv` não tem prazo, e o fim só chega quando um envio esgota os reenvios do TCP ([explicação](lobby.md)). Durante a partida, quem a vê é o silêncio da porta UDP: 3 s sem datagramas ([`remote_match.md`](remote_match.md)).
 - **Linux e macOS não se testaram.** O `SO_REUSEADDR` segue o que esses sistemas documentam, mas os nossos PCs são Windows.
 - **O firewall do Windows** pode bloquear a porta 50001 no anfitrião. Não se testou; o ensaio em dois PCs vai dizer.
 
@@ -364,3 +371,4 @@ Fora dos slides: as threads e o `daemon`, a `SimpleQueue`, o `recv_into` com `me
 11. **E se o outro lado mandar mensagens sem parar?** A thread nunca deixa a fila passar de 16 (`MAX_QUEUED`). Um PC com este jogo deixa no máximo 5 entre dois frames; acima de 16, a thread deita fora as novas e acaba a ligação. Sem teto, 1 MB de bytes punha um milhão de objetos na fila antes do frame seguinte. É o «Bound receive and send queues» da P8 Expanded p.28. Há dois testes: 16 esperam pelo loop, 17 acabam a ligação.
 12. **Porque é que acabam a ligação, em vez de deitar fora só as que não cabem?** Porque no TCP a conversa vai pela ordem, e uma mensagem perdida a meio estragava-a: um `Ready` perdido deixava os dois à espera para sempre. E quem passa de 16 não é este jogo.
 13. **Para que serve o `SO_REUSEADDR`, e porque não no Windows?** Em Linux e macOS, a porta de uma ligação que acabou fica presa algum tempo (`TIME_WAIT`), e a opção deixa uma sala nova abri-la logo. No Windows, a opção deixa um segundo programa escutar na mesma porta ao mesmo tempo, e dois jogos a criar sala no mesmo PC deixavam de dar erro. Medimos isso, e que no Windows a porta volta logo sem a opção. Linux e macOS não se testaram.
+14. **Para que guarda o `TcpLink` o IP do outro PC, se o lobby não o usa?** Para a partida. A ligação TCP é o único sítio onde o anfitrião fica a saber o IP do convidado: o `accept` dá-o. A sala junta-o à porta UDP que o convidado disse no `Join`, e a porta UDP passa a aceitar só os datagramas desse endereço (ADR 0031).

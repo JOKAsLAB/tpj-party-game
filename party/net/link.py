@@ -37,15 +37,21 @@ class TcpLink:
     thread touches nothing else of the game, so there is no lock. The thread is a daemon: one that
     is still waiting never keeps the game from closing."""
 
-    __slots__ = ("_sock", "_inbox", "_items", "_thread")
+    __slots__ = ("_sock", "_inbox", "_items", "_thread", "peer_ip", "local_ip")
 
-    def __init__(self, sock: socket.socket, address: tuple[str, int] | None) -> None:
-        """With `address` None, `sock` is already connected, as the host's accepted socket is.
-        Otherwise the thread first connects it there, as the guest does, and reports how it went."""
+    def __init__(self, sock: socket.socket, address: tuple[str, int], connected: bool = False) -> None:
+        """`address` is the other PC's. With `connected`, `sock` is already connected there, as the
+        host's accepted socket is. Otherwise the thread first connects it, as the guest does, and
+        reports how it went."""
+        self.peer_ip: str = address[0]  # the match's datagrams are kept only from there (ADR 0031)
+        # This PC's IP on the connection, the one the guest dialled: the host's UDP port binds to it (ADR 0031). The
+        # guest's is known only once connected, and it needs none: ANY_ADDRESS, every card.
+        self.local_ip: str = sock.getsockname()[0] if connected else ANY_ADDRESS
         self._sock: socket.socket = sock
         self._inbox: queue.SimpleQueue[Message | LinkEvent] = queue.SimpleQueue()
         self._items: list[Message | LinkEvent] = []  # reused by every poll
-        self._thread: threading.Thread = threading.Thread(target=self._run, args=(address,), name="lobby-link", daemon=True)
+        to_connect = None if connected else address
+        self._thread: threading.Thread = threading.Thread(target=self._run, args=(to_connect,), name="lobby-link", daemon=True)
         self._thread.start()
 
     @property
@@ -137,12 +143,12 @@ class LobbyListener:
         if self.closed:
             return None
         try:
-            conn, _ = self._sock.accept()
+            conn, address = self._sock.accept()
         except (BlockingIOError, ConnectionError):
             return None  # nobody yet, or a caller gone before the accept: the room keeps listening
         conn.setblocking(True)  # Windows hands it over without blocking, like the listener, though Python says it blocks
         self.close()
-        return TcpLink(conn, None)
+        return TcpLink(conn, address, connected=True)
 
     def close(self) -> None:
         self.closed = True

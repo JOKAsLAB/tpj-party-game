@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes usam sockets verdadeiros, com os dois lados no mesmo PC, para provar que a ligação TCP liga, entrega as mensagens inteiras, fecha depressa, não deixa a fila crescer sem fim e recusa o que deve. Os dois últimos juntam a ligação e o lobby, como os ecrãs os vão usar. Quase tudo passa pelo loopback, o endereço do próprio PC; os dois testes que esperam num `connect` sem resposta precisam de rede (ver o `UNROUTABLE`).
 
-São 19 testes: 17 da ligação (`LinkTest`) e 2 dos dois lobbies a falar por sockets verdadeiros (`LobbiesOverTcpTest`). Correm com `python -m unittest tests.test_link`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
+São 21 testes: 19 da ligação (`LinkTest`) e 2 dos dois lobbies a falar por sockets verdadeiros (`LobbiesOverTcpTest`). Correm com `python -m unittest tests.test_link`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
 
 ## O código, bloco a bloco
 
@@ -12,6 +12,7 @@ São 19 testes: 17 da ligação (`LinkTest`) e 2 dos dois lobbies a falar por so
 
 ```python
 LOOPBACK: str = "127.0.0.1"  # both ends on this PC: real sockets, no network needed
+OTHER_LOOPBACK: str = "127.0.0.2"  # another of this PC's IPs, as a second network card is
 ANY_FREE_PORT: int = 0  # the system picks one
 UDP_PORT: int = 50123  # carried in the messages only; nothing listens on it
 GUEST_UDP_PORT: int = 50124  # the same, for the guest
@@ -29,6 +30,7 @@ INVALID_BYTE: bytes = b"\x00"  # no message starts with it
 ```
 
 - O **loopback** (127.0.0.1) é o endereço do próprio PC. Os bytes não saem do PC, mas passam pelos mesmos sockets e pelo mesmo TCP do sistema.
+- `OTHER_LOOPBACK` (127.0.0.2) também é o próprio PC, no Windows e no Linux, mas é outro IP: faz o papel de uma segunda placa de rede. No macOS só responde o 127.0.0.1, e o teste que o usa não corre lá.
 - A porta 0 pede ao sistema uma porta livre. Assim, os testes nunca disputam a 50001 com um jogo aberto.
 - As portas UDP só viajam dentro das mensagens; ninguém escuta nelas. São diferentes, para o teste ver que cada lado ficou com a do outro.
 - `HOST_FIRST` e `GUEST_FIRST` são os primeiros números de partida de cada PC. São diferentes de propósito: o teste confere que a partida fica com o número do anfitrião, que é o árbitro.
@@ -153,6 +155,35 @@ O caminho normal.
 
 - O convidado liga, o anfitrião aceita, e o convidado recebe o `CONNECTED`. Depois, um `Join` vai num sentido e um `Welcome` no outro, e cada um chega inteiro e igual.
 - `test_nobody_has_connected_yet`: sem convidado, o `accept` devolve `None` e não espera.
+
+**Problema:** a porta UDP de cada PC tem de ser apontada ao IP do outro, e o anfitrião só sabe o IP do convidado pelo que o `accept` viu.
+
+```python
+    def test_each_side_knows_the_other_pcs_ip(self) -> None:
+        guest = self._link(connect(LOOPBACK, self.listener.port))
+        host = self._accept()
+        self.assertEqual(guest.peer_ip, LOOPBACK)  # the one it dialled
+        self.assertEqual(host.peer_ip, LOOPBACK)  # the one the accept saw
+```
+
+- O convidado guarda o IP a que ligou. O anfitrião guarda o IP que o `accept` devolveu com a ligação nova ([`link.md`](../party/net/link.md)). É daqui que a sala tira o IP para apontar a porta UDP ([`session.md`](../party/net/session.md)).
+- No loopback os dois IPs são `127.0.0.1`. O teste prova que cada lado guarda um IP e que é o do outro; com dois PCs, seriam dois IPs diferentes. Que o anfitrião usa o IP do convidado, e não o seu, prova-se no `test_session`, com IPs diferentes nos dois lados.
+
+**Problema:** o anfitrião tem de saber qual dos seus IP o convidado marcou, para abrir ali a porta UDP. Num PC com duas placas, pode ser qualquer um dos dois.
+
+```python
+    @unittest.skipIf(sys.platform == "darwin", "macOS answers only on 127.0.0.1 unless told otherwise")
+    def test_the_host_knows_which_of_its_ips_the_guest_dialled(self) -> None:
+        guest = self._link(connect(OTHER_LOOPBACK, self.listener.port))
+        host = self._accept()
+        self.assertEqual(host.local_ip, OTHER_LOOPBACK)  # its UDP port binds there
+        self.assertEqual(guest.local_ip, ANY_ADDRESS)  # the guest needs none
+```
+
+- O convidado liga ao 127.0.0.2, a «segunda placa». O anfitrião escuta em todas as placas, por isso aceita.
+- O `local_ip` do anfitrião é o 127.0.0.2, o IP que o convidado marcou, e não o 127.0.0.1. É daqui que a sala tira o IP da porta UDP do anfitrião ([`session.md`](../party/net/session.md)).
+- O convidado fica com `ANY_ADDRESS`: o socket dele ainda não estava ligado quando o objeto nasceu, e ele não precisa deste IP.
+- Um mutante confirma: com o `local_ip` igual ao `peer_ip`, o teste falha.
 
 O fluxo de bytes.
 

@@ -49,7 +49,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick` e `tools/measure_own_goals`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick` e `tools/measure_own_goals`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -103,8 +103,9 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/net/match.py` | o número da partida, no início de cada datagrama, para um datagrama atrasado da partida anterior não entrar na nova | UDP, protocolo binário (P8) |
 | `party/net/remote_commands.py` | os comandos do convidado por UDP, repetidos em cada datagrama, e o filtro do anfitrião pelo tick e pelo número da partida | Command, Event Queue (P4); UDP, protocolo binário (P8) |
 | `party/net/remote_state.py` | o estado do anfitrião por UDP, um por tick; o convidado desenha 3 ticks atrás, e um estado perdido não se nota | Double Buffer (P4); UDP, perdas e ordem trocada (P8) |
-| `party/net/session.py` | a sala em que este PC está: o seu lado do lobby e a sua porta UDP, num objeto que os ecrãs das salas partilham | TCP e UDP (P8); injeção de dependências |
-| `party/net/datagrams.py` | a porta UDP da sala, numa porta livre que o sistema escolhe e que o lobby diz ao outro PC | sockets UDP (P8) |
+| `party/net/session.py` | a sala em que este PC está: o seu lado do lobby, a sua porta UDP, apontada ao outro PC quando o lobby abre, e o papel, num objeto que os ecrãs das salas partilham | TCP e UDP (P8); injeção de dependências |
+| `party/net/datagrams.py` | a porta UDP da sala: numa porta livre que o lobby diz ao outro PC, lida sem bloquear, no máximo 30 datagramas por frame, e só do outro PC | sockets UDP, sem bloquear, orçamento de leitura (P8) |
+| `party/net/remote_match.py` | a partida em rede: o anfitrião corre o minijogo e manda os estados, o convidado manda os comandos e desenha; a queda vê-se por 3 s de silêncio | autoridade do anfitrião, UDP sem ligação, timeout (P8); Command, Game Loop (P4) |
 | `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição e atrito | Newton, convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, pares e impulsos | Game Loop (P4); Newton, deteção contínua (P6) |
 | `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
@@ -163,14 +164,14 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [ ] Event loop: o game loop consome os eventos PyGame
 - [ ] Eventos próprios com `pygame.event.custom_type()`: golo e fim de ronda
-- [ ] Eventos da rede: a thread de rede alimenta o loop por uma fila (em parte: a thread do lobby está explicada no `p04_padroes.md`, na Event Queue, e em `codigo/party/net/link.md`; falta o `p07_eventos.md`)
+- [ ] Eventos da rede: a thread do lobby alimenta o loop por uma fila, e a porta UDP da partida lê-se no loop, uma vez por frame (em parte: a thread do lobby está explicada no `p04_padroes.md`, na Event Queue, e em `codigo/party/net/link.md`; a porta UDP no `p08_rede.md`, na "Partida em rede"; falta o `p07_eventos.md`)
 
 ## P8 Rede: `p08_rede.md`
 
 - [X] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs (falta o ensaio em dois PCs no hotspot)
 - [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca (em parte: o lobby por TCP, com o framing, a thread, o prazo, o anfitrião árbitro e os ecrãs até ao início da partida, está explicado; faltam a revanche em rede e a petanca)
 - [ ] UDP: estado dos três minijogos
-- [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); o socket UDP abre com a sala (passo 2 da #19), e a receção entra no passo 3
+- [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); a partida em rede lê a porta da sala uma vez por frame, só do outro PC, e vê a queda pelo silêncio (ADR 0031); o ecrã entra no passo 3b da #19
 - [X] Protocolo binário com `struct`: comandos e estado do hóquei, com os tamanhos medidos
 - [ ] MTU e envio de diferenças: a grelha da Pinta
 
