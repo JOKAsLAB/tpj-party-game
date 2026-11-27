@@ -1,6 +1,6 @@
 # `tests/test_state.py`
 
-Os testes do formato do estado, com o hóquei como exemplo (`party/core/state.py` e `party/minigames/hockey/state.py`). Comando: `python -m unittest tests.test_state`, na raiz e com o `.venv` ativo. São 10 testes.
+Os testes do formato do estado, com o hóquei como exemplo (`party/core/state.py` e `party/minigames/hockey/state.py`). Comando: `python -m unittest tests.test_state`, na raiz e com o `.venv` ativo. São 13 testes.
 
 ## O código, bloco a bloco
 
@@ -11,21 +11,25 @@ import math
 import struct
 import unittest
 
+from party.core.state import SCORE_MAX, Outcome
 from party.minigames.hockey.state import (
-    SCORE_MAX,
+    POWERUP_KIND_MAX,
     HockeyEvent,
     HockeyState,
     PaddleState,
+    PowerUpState,
     PuckState,
 )
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
-HOCKEY_STATE_BYTES: int = 49  # 7 of header and 42 of body; changing the format changes this
-PUCK_X_OFFSET: int = 7  # first float after the header
+HOCKEY_STATE_BYTES: int = 59  # 10 of header and 49 of body; changing the format changes this
+OUTCOME_OFFSET: int = 9  # the last byte of the header
+PUCK_X_OFFSET: int = 10  # first float after the header
 
 
 def _state(
-    events: HockeyEvent = HockeyEvent(0), puck_x: float = 400.0, score: tuple[int, int] = (3, 4)
+    events: HockeyEvent = HockeyEvent(0), puck_x: float = 400.0, score: tuple[int, int] = (3, 4),
+    powerup_kind: int = 2,
 ) -> HockeyState:
     """Every number different, so that two swapped fields give a different state."""
     return HockeyState(
@@ -33,20 +37,27 @@ def _state(
         events=events,
         puck=PuckState(puck_x, 300.25, -12.5, 6.0),
         paddles=(PaddleState(100.0, 250.5, 0.5), PaddleState(700.0, 350.75, -1.5)),
+        powerup=PowerUpState(powerup_kind, 200.5, 150.25),
         score=score,
+        outcome=Outcome.SEAT_0_WON,
     )
 ```
 
+- `SCORE_MAX` e `Outcome` vêm agora do `party/core/state.py`, porque o marcador e o resultado passaram para o cabeçalho comum (ADR 0021).
 - `MAX_UDP_PAYLOAD`: o maior datagrama UDP que não se fragmenta numa rede Ethernet. Os 1500 bytes do MTU (P8 p.7), menos 20 do cabeçalho IP (p.6) e 8 do UDP (p.12). Fica no teste porque só o teste o usa; a rede (M2) terá a sua.
-- `HOCKEY_STATE_BYTES` fixa o tamanho do formato. Se alguém mudar o `BODY`, o teste falha e obriga a decidir de propósito (e a atualizar os números da defesa).
-- `PUCK_X_OFFSET`: o `x` do disco começa no byte 7, logo a seguir ao cabeçalho. Serve para estragar esse número de propósito.
+- O estado de exemplo tem também um power-up (tipo 2, em (200,5; 150,25)), para o teste de ida e volta apanhar um engano na ordem dos seus campos.
+- O resultado de exemplo é `SEAT_0_WON` (o número 1), diferente do tipo do power-up (2) e do marcador (3 e 4). Com `PLAYING` (0), um resultado perdido na ida e volta passava despercebido.
+- `HOCKEY_STATE_BYTES` fixa o tamanho do formato. Se alguém mudar o cabeçalho ou o `BODY`, o teste falha e obriga a decidir de propósito (e a atualizar os números da defesa).
+- `OUTCOME_OFFSET`: o resultado é o último byte do cabeçalho (o 9, a contar do 0). Serve para o estragar de propósito.
+- `PUCK_X_OFFSET`: o `x` do disco começa no byte 10, logo a seguir ao cabeçalho. Serve para estragar esse número de propósito.
+- O `_state` passa tudo por nome, por isso a ordem dos campos não importa aqui. No simulador, o estado faz-se por posição, porque é feito a cada tick (ver `party/core/state.md`).
 - `_state` faz um estado de exemplo com todos os números diferentes, para uma troca de campos se notar. Na primeira versão os dois tacos tinham `y = 300`, e trocar o `left.y` com o `right.y` passava despercebido. Os valores são exatos em `float32` (250.5, -12.5…), para a comparação poder ser exata. Os parâmetros deixam cada teste mudar só o que lhe interessa.
 
 ### Ida e volta e precisão
 
 ```python
     def test_survives_pack_and_unpack(self) -> None:
-        state = _state(HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_WALL)
+        state = _state(HockeyEvent.GOAL | HockeyEvent.PUCK_HIT_WALL | HockeyEvent.POWERUP_TAKEN)
         self.assertEqual(HockeyState.unpack(state.pack()), state)
 
     def test_floats_keep_float32_precision(self) -> None:
@@ -70,6 +81,25 @@ def _state(
 - O estado que chega tem de se usar como o do anfitrião. Antes de o `_from_body` converter para `HockeyEvent`, o `in` dava `TypeError` no estado que chegava e funcionava no do anfitrião.
 - O `assert isinstance` prova em runtime que chega mesmo um `HockeyEvent`. O pyright já sabe o tipo, porque o `HockeyState` é um `State[HockeyEvent]`, mas os genéricos desaparecem quando o programa corre. Quem garante o tipo no outro PC é a conversão no `_from_body`, e este teste verifica-a.
 
+### O resultado no outro PC
+
+**Problema:** o outro PC só sabe que a partida acabou pelo byte do resultado, por isso esse byte tem de chegar como um valor do `Outcome`, e um valor que não existe tem de ser recusado.
+
+```python
+    def test_decoded_outcome_is_an_outcome_not_a_bare_number(self) -> None:
+        decoded = HockeyState.unpack(_state().pack())
+        self.assertIs(decoded.outcome, Outcome.SEAT_0_WON)
+
+    def test_unknown_outcome_from_the_network_is_rejected(self) -> None:
+        packed = bytearray(_state().pack())
+        packed[OUTCOME_OFFSET] = max(Outcome) + 1
+        with self.assertRaisesRegex(ValueError, "Outcome"):
+            HockeyState.unpack(bytes(packed))
+```
+
+- **O primeiro** pede o próprio valor da lista (`assertIs`), e não só um número igual. Um `IntEnum` é igual ao seu número (`Outcome.SEAT_0_WON == 1` é verdade), por isso o teste de ida e volta não notava um `unpack` que deixasse o byte como número solto. Com `is`, nota.
+- **O segundo** escreve no byte do resultado o primeiro valor que não existe (`max(Outcome) + 1`, hoje 3), como faria uma versão mais nova do jogo ou um pacote estragado. O `unpack` tem de dar `ValueError`, e a mensagem tem de falar do `Outcome` (`assertRaisesRegex`). Sem isso, o teste também passava se o byte escrito fosse o errado, por exemplo um dos eventos, que dá outro `ValueError`.
+
 ### Tamanho
 
 ```python
@@ -80,7 +110,7 @@ def _state(
         self.assertLess(len(packed), MAX_UDP_PAYLOAD)
 ```
 
-- O tamanho tem de ser o conhecido (49 bytes), tanto o real como o anunciado, e caber num datagrama sem fragmentar. Quando os power-ups entrarem no estado, este teste obriga a atualizar o número e avisa se o formato crescer demais.
+- O tamanho tem de ser o conhecido (59 bytes), tanto o real como o anunciado, e caber num datagrama sem fragmentar. **Este teste falhou quando os power-ups entraram no estado** (58 em vez de 49), como devia: obrigou a atualizar o número, e com ele os da defesa (ADR 0018). Voltou a falhar quando o marcador e o resultado passaram para o cabeçalho (59 em vez de 58; ADR 0021).
 
 ### Erros
 
@@ -109,6 +139,11 @@ def _state(
             with self.subTest(score=score), self.assertRaises(ValueError):
                 _state(score=score)
 
+    def test_power_up_kind_outside_one_byte_is_rejected(self) -> None:
+        for kind in (-1, POWERUP_KIND_MAX + 1):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                _state(powerup_kind=kind)
+
     def test_unknown_event_bit_is_rejected(self) -> None:
         unknown = HockeyEvent(HockeyState.EVENT_BITS + 1)  # IntFlag keeps bits it does not name
         with self.assertRaises(ValueError):
@@ -120,11 +155,12 @@ def _state(
                 self.assertTrue(HockeyState.EVENT_BITS & event)
 ```
 
+- **Tipo de power-up fora de um byte**: −1 e 256 dão erro ao criar o estado, no anfitrião, e não só ao empacotar.
 - **Tamanho errado**: um byte a menos e um a mais.
 - **Outro minijogo**: muda o primeiro byte (o id do minijogo) para 99. O `bytearray` é uma cópia dos bytes que se pode alterar.
 - **NaN e infinito**: o `struct.pack_into` escreve um `float32` estragado por cima do `x` do disco, como faria um pacote corrompido. Os três valores têm de dar `ValueError` ao chegar.
-- **Marcador fora de um byte**: -1 e 256, criados no anfitrião. Dão `ValueError` logo, e não só no `pack`.
-- **Bit desconhecido**: `EVENT_BITS` é 7 (os bits 1, 2 e 4), e 7 + 1 = 8 é o primeiro bit que nenhum evento usa. `HockeyEvent(8)` não dá erro, porque um `IntFlag` guarda os bits que não conhece (o comportamento `KEEP`, por omissão desde o Python 3.11); é o `State` que o rejeita, e é isso que se testa. **Este teste apanhou um erro**: o `~` de um `IntFlag` só inverte os bits definidos, por isso a verificação nunca disparava (ver `party/core/state.md`).
+- **Marcador fora de um byte**: -1 e 256, criados no anfitrião. Dão `ValueError` logo, e não só no `pack`. A verificação está agora no `State` comum, que vale para todos os minijogos.
+- **Bit desconhecido**: `EVENT_BITS` é 15 (os bits 1, 2, 4 e 8), e 15 + 1 = 16 é o primeiro bit que nenhum evento usa. `HockeyEvent(16)` não dá erro, porque um `IntFlag` guarda os bits que não conhece (o comportamento `KEEP`, por omissão desde o Python 3.11); é o `State` que o rejeita, e é isso que se testa. **Este teste apanhou um erro**: o `~` de um `IntFlag` só inverte os bits definidos, por isso a verificação nunca disparava (ver `party/core/state.md`).
 - **Todos os eventos conhecidos**: se alguém acrescentar um `HockeyEvent` e se esquecer do `EVENT_BITS`, este teste falha.
 
 ## Perguntas que o docente pode fazer

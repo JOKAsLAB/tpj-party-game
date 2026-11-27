@@ -1,112 +1,30 @@
 # Roadmap
 
-Marcos, datas e tarefas, em duas frentes que avançam em paralelo (ADR 0011). Muda-se por PR, como o resto.
+Marcos, datas, regras de trabalho e o que se corta se o tempo apertar. As tarefas são as issues do GitHub, uma por tarefa, em milestones com os nomes dos marcos (ADR 0023). Muda-se por PR, como o resto.
 
-Entrega a 21 dez 2026. Dezembro tem entregas de outras cadeiras, por isso o código fecha a 11 dez e o resto é acabamento. Cada tarefa marcada aqui tem a explicação em `docs/defesa/`.
+Entrega a 21 dez 2026. Dezembro tem entregas de outras cadeiras, por isso o código fecha a 11 dez e o resto é acabamento. Cada tarefa feita tem a explicação em `docs/defesa/`.
 
-## Frentes
+## Como se trabalha
 
-- **Frente A, Joaquim Martins:** motor (`party/app.py`, `party/core/`), rede e Pinta a arena.
-- **Frente B, @AntoniovonHafe:** física (`party/physics/`), hóquei (`party/minigames/hockey/`) e petanca.
+Ninguém é dono de nada. Regras para trabalhar sem esperar pelo outro:
 
-Regras para trabalhar sem esperar pelo outro:
-
-- **Contratos:** `core/commands.py`, `core/state.py`, a API de `physics/body.py` e `physics/world.py` (ADR 0008) e a classe `Minigame`, quando existir. Mudar um contrato é um PR pequeno só com essa mudança, lido pelos dois e integrado antes do resto.
-- Cada um mexe só nos ficheiros da sua frente. Se precisar de mexer nos do outro, avisa e faz um PR à parte.
-- Quem começa uma tarefa marca-a com `[~]` e o nome do ramo, no próprio ramo.
+- **Issues:** dentro de um milestone, a ordem é a prioridade. Pega-se na primeira issue livre cujas dependências («Depende de») já estão na `main`, e quem pega põe-se como responsável antes de criar o ramo. O PR diz `Closes #N`.
+- **Contratos:** `core/commands.py`, `core/state.py`, a API de `physics/body.py` e `physics/world.py` (ADR 0008) e a classe `Minigame`, em `core/minigame.py` (ADR 0021). Mudar um contrato é um PR pequeno só com essa mudança, lido pelos dois e integrado antes do resto.
 - `git pull` da `main` antes de cada ramo. Nada entra direto na `main`: PR lido pelo outro.
-- Cada um escreve em `docs/defesa/` a explicação do seu código; o outro lê-a no PR. Na defesa, os dois explicam tudo.
-- Dependências entre frentes, todas resolvidas até ao fim do M2: a Pinta precisa do voo em arco (B) e a petanca da camada TCP (A).
+- Quem escreve o código escreve, no mesmo PR, a explicação dele em `docs/defesa/`; o outro lê-a no PR. Na defesa, os dois explicam tudo.
+- Duas dependências entre minijogos fecham no M2: a Pinta precisa do voo em arco e a petanca da camada TCP.
 
 ## Marcos
 
-- **M0 Arranque, até 11 out:** os dois PCs descobrem-se por multicast e trocam mensagens por TCP e UDP.
-- **M1 Motor e hóquei contra a IA, até 15 nov:** escolhe-se o hóquei no menu, joga-se contra a IA até ao fim, com revanche e modo de debug, e os testes passam.
+- **M0 Arranque, até 11 out:** os dois PCs descobrem-se por multicast e trocam mensagens por TCP e UDP. Feito, com o protótipo de `prototypes/network/`.
+- **M1 Motor e hóquei contra a IA, até 15 nov:** escolhe-se o hóquei no menu, joga-se contra a IA até ao fim, com revanche e modo de debug, e os testes passam. Fechado a 14 nov.
 - **M2 Hóquei em rede, até 22 nov:** joga-se o hóquei entre os dois PCs sem escrever IPs.
 - **M3 Pinta a arena e petanca, até 11 dez:** os três minijogos escolhem-se no menu e jogam-se em rede e contra a IA, com revanche.
 - **M4 Acabamento, até 18 dez:** todas as ações têm resposta no ecrã e som, o README está completo e `docs/defesa/` cobre todos os tópicos.
 
-## Feito
-
-- [X] Repositório, regras comuns (`CLAUDE.md`) e este roadmap
-- [X] Protótipo descartável de TCP, UDP e multicast entre os dois PCs
-- [X] Escolher a rede: Wi-Fi da UA, hotspot ou cabo (ADR 0007: hotspot de um telemóvel)
-- [X] Interfaces: comandos, API da física e formato do estado (ADR 0008)
-- [X] Game loop em passo fixo, Update Method e Double Buffer (P4) (ADR 0009)
-- [X] Controladores com Command: teclado e IA dão os mesmos comandos (P4) (ADR 0010; o da rede está na frente A, M2)
-
-## Os dois
-
-- [ ] M0: nos dois PCs, repo clonado, `.venv` criado, testes e smoke test a passar e o `CLAUDE.md` visível no `/context` do Claude Code
-- [ ] M4: README final: arquitetura, subsistemas, porquê PyGame e SDL, limitações do hardware, medições, créditos
-- [ ] M4: revisão de `docs/defesa/` inteira, para os dois saberem explicar tudo
-
-## Frente A: motor, rede e Pinta a arena
-
-M1:
-
-- [ ] `Minigame` com Subclass Sandbox e entidades com componentes (P4, P9). Primeiro, porque é contrato: o PR adapta o hóquei e é lido pelos dois
-- [ ] Fluxo do jogo como DFA, com o padrão State: menu, escolha do minijogo e do modo, pausa, fim com revanche ou sair (P4, P5)
-- [ ] Eventos: Observer, Event Queue e eventos PyGame (P4, P7)
-- [ ] Serviços por Service Locator, com `NullAudio` para os testes (P4, P9)
-- [ ] UI como scene graph (P9)
-
-M2:
-
-- [ ] Confirmar a autoridade no anfitrião (ADR)
-- [ ] Salas anunciadas por multicast, com o minijogo escolhido (P8)
-- [ ] Lobby e revanche em TCP; a revanche espera pelo sim dos dois (P8)
-- [ ] Estado em UDP, com mensagens binárias em `struct` (P8)
-- [~] Controlador da rede: os comandos do outro PC chegam ao anfitrião como os do teclado (P4, P8) (`feat/network-commands`: a parte sem socket)
-
-M3:
-
-- [ ] Broad phase com grelha e AABB, medida antes e depois (P6)
-- [ ] Gotas em ECS com arrays, comparadas com sprites (P9)
-- [ ] Flyweight na grelha do chão e Prototype nos disparos (P4)
-- [ ] Arena gerada por semente (PCG) e IA com A* (P10)
-- [ ] Rede: só as casas que mudaram, em pacotes abaixo do MTU (P8)
-- [ ] Menu: códigos de teclas com NDFA (P5)
-
-M4:
-
-- [ ] Som do menu, da interface e da Pinta: um efeito por ação
-- [ ] Extra: imagens do menu, da interface e da Pinta em PNG gerados por script
-
-## Frente B: física, hóquei e petanca
-
-M1:
-
-- [ ] Corpos circulares, atrito e impulsos (P6)
-- [ ] Narrow phase e SAT (P6)
-- [ ] Peça em L: convex hull e decomposição (P6)
-- [ ] Deteção contínua com time of impact (P6)
-- [ ] Modo de debug: hitboxes e normais
-- [ ] Hóquei: obstáculos e power-ups em JSON (Type Object) e power-ups em bytecode (P4)
-- [ ] Hóquei: IA com FSM (Defender, Atacar, Recuperar); Moore e Mealy (P5, P10)
-
-M2 (o que sobrar do M1 acaba aqui):
-
-- [ ] Voo em arco com gravidade e sombra, no módulo da física (ficha). Antes do M3, porque a Pinta precisa dele
-
-M3:
-
-- [ ] GJK contra as pedras, comparado com o SAT (P6)
-- [ ] MINIMAX nos níveis fácil e médio e MCTS no difícil, comparados em jogos IA contra IA (P10)
-- [ ] Rede neuronal que dá a direção e a força (P10)
-- [ ] Desfazer o último lançamento contra a IA (P4)
-- [ ] Turnos por TCP, com a camada da frente A (P8)
-
-M4:
-
-- [ ] Som do hóquei e da petanca: um efeito por ação
-- [ ] Extra: imagens do hóquei e da petanca em PNG gerados por script
-
-Entrega: 21 dez 2026.
-
 ## Defesa
 
-Data por definir. Antes dela, simula-se a apresentação e as perguntas a partir de `docs/defesa/`, com cada um a explicar a frente do outro.
+Data por definir. As explicações que faltam em `docs/defesa/`, a revisão e a simulação são as issues do milestone Defesa. Antes dela, simula-se a apresentação e as perguntas a partir de `docs/defesa/`, com cada um a explicar sobretudo o que o outro escreveu.
 
 ## Se o tempo apertar
 

@@ -1,0 +1,268 @@
+# `party/core/flow.py`
+
+**Em resumo:** o jogo passa por vários ecrãs: o menu, a escolha do minijogo e do modo, o jogo, a pausa e o fim. Este ficheiro diz, numa tabela, para que ecrã leva cada escolha em cada ecrã. É a máquina de estados do jogo inteiro, e testa-se sem abrir janela.
+
+## A ideia, sem código
+
+Pensa nas placas de um edifício. Em cada sala há placas que dizem para onde leva cada porta: «Jogar» leva à sala onde se escolhe o minijogo, «Voltar» à sala de onde vieste. Se numa sala não houver placa para uma porta, essa porta não abre e ficas onde estás. O edifício inteiro cabe numa folha, com a lista de todas as placas.
+
+Aqui, as salas são os ecrãs (`ScreenId`), as portas são os acontecimentos (`FlowEvent`) e a folha das placas é a tabela `TRANSITIONS`. Quem anda pelo edifício é o `Flow`: sabe em que sala está e, a cada acontecimento, lê a folha e muda de sala.
+
+Na matéria, é um **DFA**, um autómato finito determinístico (P5 pp.7–10): um conjunto de estados Q, um alfabeto de entrada Σ, uma função de transição δ, um estado inicial q₀ e um conjunto F de estados de aceitação. O `Flow` junta-lhe **objetos de estado**, um por ecrã, como nas pp.20–24 da P5 e no padrão **State** da P4 (pp.20–22). A decisão está no [ADR 0024](../../../../decisoes/adr_0024_fluxo_do_jogo.md). Os objetos de cada ecrã explicam-se em [`screens.md`](../screens.md).
+
+## O código, bloco a bloco
+
+### Importações
+
+**Problema:** a tabela e o executor só precisam de enumerações, de um contrato e de um dicionário, e nada do pygame.
+
+```python
+from collections.abc import Mapping
+from enum import Enum, auto
+from typing import Protocol
+```
+
+- Não há `import pygame`. O fluxo decide para onde se vai e não desenha nada, por isso testa-se sem janela ([`test_flow.md`](../../tests/test_flow.md)). O que precisa do pygame, os ecrãs, está em `party/screens.py`.
+- `Enum` e `auto` dão nomes a um conjunto fechado de valores ([bases: Enum, IntEnum e IntFlag](../../../bases.md#enum-intenum-e-intflag)). O `auto()` dá a cada nome um número diferente, que nunca usamos: só importa o nome.
+- `Protocol` é um contrato sem herança ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)). `Mapping` é o tipo de qualquer dicionário que só se lê.
+
+### Q: os estados
+
+**Problema:** o jogo tem de saber em que ecrã está, e só pode estar num de cada vez.
+
+```python
+class ScreenId(Enum):
+    """Q, the states (P5 p.7): one per screen. EXIT is terminal, since no rule leaves it; it is not
+    an accepting state, because the flow is not a recogniser of words (P5 p.7)."""
+
+    MAIN_MENU = auto()
+    CHOOSE_MINIGAME = auto()
+    CHOOSE_MODE = auto()
+    PLAYING = auto()
+    PAUSED = auto()
+    MATCH_OVER = auto()
+    EXIT = auto()
+```
+
+- Sete estados: o menu principal, a escolha do minijogo, a escolha do modo, o jogo, a pausa, o fim da partida e a saída. É o Q do 5-tuplo (P5 p.7).
+- Um `Enum` garante que o estado atual é sempre um destes sete. Com textos soltos, um erro de escrita («PAUSE» em vez de «PAUSED») criava um estado que não existe, sem aviso.
+- **O EXIT é terminal:** nenhuma regra sai de lá, e o jogo fecha quando lá chega. Não é um estado de aceitação. O F do 5-tuplo só faz sentido num *reconhecedor*, uma máquina que lê uma palavra e diz «aceito» ou «rejeito». A P5 p.7 avisa que acabar o jogo não é o mesmo que aceitar uma palavra. No nosso fluxo, o F não se aplica.
+- Os estados da rede (criar ou procurar sala, lobby) entram aqui com o #18 e o #19.
+
+### Σ: o alfabeto de entrada
+
+**Problema:** o fluxo precisa de uma lista fechada de tudo o que pode fazer mudar de ecrã.
+
+```python
+class FlowEvent(Enum):
+    """Σ, the input alphabet (P5 p.7): what the player chooses, and what the window or the match
+    reports. FOCUS_LOST is a symbol of its own, not BACK, so that losing focus on a menu does not
+    go back a screen."""
+
+    PLAY = auto()
+    PICKED = auto()  # a minigame was chosen
+    VS_AI = auto()  # the mode against the AI was chosen
+    BACK = auto()  # Esc
+    FOCUS_LOST = auto()  # the window lost focus, as with alt-tab
+    MATCH_ENDED = auto()  # the match's state says a seat has won
+    RESUME = auto()
+    REMATCH = auto()
+    TO_MENU = auto()
+    QUIT = auto()  # "Sair", or the window was closed
+```
+
+- Cada símbolo é uma coisa que acontece. O jogador escolhe uma opção (`PLAY`, `PICKED`, `VS_AI`, `RESUME`, `REMATCH`, `TO_MENU`, `QUIT`), carrega no Esc (`BACK`), a janela perde o foco (`FOCUS_LOST`) ou a partida acaba (`MATCH_ENDED`). É o Σ do 5-tuplo (P5 p.7).
+- Os símbolos dizem o que aconteceu, e não que tecla foi. Quem traduz a tecla em símbolo é o ecrã que está aberto (o padrão State, em [`screens.md`](../screens.md)), e a tabela só vê símbolos.
+- **O `FOCUS_LOST` é um símbolo à parte,** e não o `BACK`. Se perder o foco fosse «voltar», um alt-tab no ecrã do modo levava-te ao ecrã anterior. Com um símbolo próprio, só o jogo tem regra para ele, e nos outros ecrãs não faz nada (bloco seguinte).
+- O `QUIT` tem duas origens: a opção «Sair» e o fechar da janela.
+
+### q₀ e δ: a tabela
+
+**Problema:** é preciso saber onde o jogo começa e, para cada ecrã e cada acontecimento, para onde vai.
+
+```python
+START: ScreenId = ScreenId.MAIN_MENU  # q0 (P5 p.7)
+
+TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5 pp.9 and 17)
+    (ScreenId.MAIN_MENU, FlowEvent.PLAY): ScreenId.CHOOSE_MINIGAME,
+    (ScreenId.CHOOSE_MINIGAME, FlowEvent.PICKED): ScreenId.CHOOSE_MODE,
+    (ScreenId.CHOOSE_MINIGAME, FlowEvent.BACK): ScreenId.MAIN_MENU,
+    (ScreenId.CHOOSE_MODE, FlowEvent.VS_AI): ScreenId.PLAYING,
+    (ScreenId.CHOOSE_MODE, FlowEvent.BACK): ScreenId.CHOOSE_MINIGAME,
+    (ScreenId.PLAYING, FlowEvent.BACK): ScreenId.PAUSED,  # in a match, going back is pausing
+    (ScreenId.PLAYING, FlowEvent.FOCUS_LOST): ScreenId.PAUSED,
+    (ScreenId.PLAYING, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,
+    (ScreenId.PAUSED, FlowEvent.RESUME): ScreenId.PLAYING,
+    (ScreenId.PAUSED, FlowEvent.BACK): ScreenId.PLAYING,
+    (ScreenId.PAUSED, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
+    (ScreenId.MATCH_OVER, FlowEvent.REMATCH): ScreenId.PLAYING,
+    (ScreenId.MATCH_OVER, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
+    (ScreenId.MATCH_OVER, FlowEvent.BACK): ScreenId.MAIN_MENU,
+} | {  # quitting leads to EXIT from every other screen
+    (screen, FlowEvent.QUIT): ScreenId.EXIT for screen in ScreenId if screen is not ScreenId.EXIT
+}
+```
+
+- O `START` é o q₀: o jogo abre no menu principal.
+- O `TRANSITIONS` é o δ em tabela, a primeira das duas formas de programar da P5 (p.16, com o código da p.17). A chave é o par (estado, evento) e o valor é o próximo estado, como na tabela do DFA da p.9. Em português:
+
+| Estado | Evento | Próximo |
+|---|---|---|
+| Menu principal | jogar | Escolher minijogo |
+| Escolher minijogo | escolheu | Escolher modo |
+| Escolher minijogo | voltar | Menu principal |
+| Escolher modo | contra a IA | Jogo |
+| Escolher modo | voltar | Escolher minijogo |
+| Jogo | voltar (Esc) | Pausa |
+| Jogo | perdeu o foco | Pausa |
+| Jogo | a partida acabou | Fim |
+| Pausa | continuar | Jogo |
+| Pausa | voltar | Jogo |
+| Pausa | menu principal | Menu principal |
+| Fim | revanche | Jogo |
+| Fim | menu principal | Menu principal |
+| Fim | voltar | Menu principal |
+| todos menos a Saída | sair | Saída |
+
+- A parte depois do `|` gera as seis regras de sair: de cada ecrã menos o EXIT, o `QUIT` leva ao EXIT. O `|` junta dois dicionários num novo. O `{... for screen in ScreenId if ...}` é um dicionário feito por compreensão: como uma lista por compreensão, mas com chave e valor. As seis linhas escritas à mão diziam o mesmo, mas um ecrã novo podia ficar sem a sua.
+- **No jogo, voltar é pausar:** `(PLAYING, BACK)` leva à pausa. O mesmo Esc que recua um ecrã num menu abre a pausa no jogo.
+- O menu principal não tem regra para o `BACK`: lá, o Esc não sai do jogo (explicado em [`screens.md`](../screens.md)).
+
+### δ completa: o que falta na tabela
+
+**Problema:** a tabela tem 20 regras, mas há 7 × 10 = 70 pares (estado, evento). Num DFA, cada par tem de ter um resultado.
+
+```python
+def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
+    """δ(screen, event) (P5 p.8). A pair the table leaves out keeps the screen, as a self-loop
+    would, so every pair has exactly one result and the DFA is complete (P5 p.8; the `dict.get`
+    of p.17)."""
+    return TRANSITIONS.get((screen, event), screen)
+```
+
+- O `get` de um dicionário devolve o valor da chave ou, se a chave não existir, o segundo argumento. Aqui, o segundo argumento é o próprio ecrã: um par que não está na tabela deixa o jogo onde está.
+- É como se cada par em falta tivesse um **laço** (*self-loop*), uma regra que vai para o mesmo estado. A P5 p.8 diz que, num DFA, todos os pares têm resultado, nem que seja um laço, e que num jogo isso se escreve com a regra «evento não tratado → fica», que é o `dict.get` da p.17. Assim, a função δ dá resultado nos 70 pares, e o fluxo é um DFA.
+- Exemplo: o `FOCUS_LOST` só tem regra no jogo. No menu, perder o foco devolve o próprio menu.
+
+### O contrato do ciclo de vida
+
+**Problema:** quem muda de ecrã tem de avisar o ecrã que sai e o que entra, sem saber o que cada um faz.
+
+```python
+class Lifecycle(Protocol):
+    """The two calls of a state's life cycle that the flow makes when it moves (P5 p.19)."""
+
+    def enter(self) -> None: ...
+
+    def exit(self) -> None: ...
+```
+
+- A P5 p.19 dá a cada estado três momentos: o `enter`, uma vez ao entrar; o `update`, em cada tick; e o `exit`, uma vez ao sair. O executor só faz o primeiro e o último. O `update` chama-o a janela, uma vez por frame ([`app.md`](../app.md)).
+- Um `Protocol` diz que métodos um objeto tem de ter, sem o obrigar a herdar de nada. Qualquer objeto com `enter` e `exit` serve: os ecrãs a sério e os que os testes inventam.
+
+### O executor: `Flow`
+
+**Problema:** alguém tem de guardar o ecrã atual, ler a tabela a cada acontecimento e avisar os ecrãs quando o jogo muda.
+
+```python
+class Flow[S: Lifecycle]:
+    """The DFA at run time, with one object per state (State, P4 pp.20-22; P5 pp.20-24): the table
+    picks the next screen, and `_change` is the only place where the current one changes (P5
+    p.16)."""
+
+    __slots__ = ("_screens", "_current")
+
+    def __init__(self, screens: Mapping[ScreenId, S]) -> None:
+        missing = [screen.name for screen in ScreenId if screen not in screens]
+        if missing:
+            raise ValueError(f"every screen needs an object, missing {missing}")
+        self._screens: dict[ScreenId, S] = dict(screens)
+        self._current: ScreenId = START
+        self._screens[START].enter()
+```
+
+- `Flow[S: Lifecycle]` é uma classe genérica ([bases: Genéricos](../../../bases.md#genéricos)). O `S` é o tipo dos objetos dos ecrãs e tem de cumprir o `Lifecycle`. No jogo, o `S` é o `Screen` de `screens.py`, e por isso o `flow.screen` devolve um `Screen`, com todos os seus métodos.
+- O construtor recebe um objeto para cada estado, num dicionário `ScreenId → objeto`. Se faltar algum, rebenta logo com `ValueError`, em vez de rebentar a meio do jogo, quando se chegasse a esse ecrã.
+- Começa no q₀ e chama logo o `enter` do menu principal, como a FSM da P5 p.22 faz no construtor.
+- O `__slots__` fixa os atributos do objeto ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
+
+### O que se lê de fora
+
+**Problema:** a janela precisa de saber em que ecrã está, de falar com o objeto desse ecrã e de saber quando fechar.
+
+```python
+    @property
+    def current(self) -> ScreenId:
+        return self._current
+
+    @property
+    def screen(self) -> S:
+        """The current screen's object, which the window loop hands the keys, the frames and the
+        drawing to."""
+        return self._screens[self._current]
+
+    @property
+    def screens(self) -> Mapping[ScreenId, S]:
+        """The object of every state, read-only: to look at them all, as a test that walks every
+        option of every menu does."""
+        return self._screens
+
+    @property
+    def finished(self) -> bool:
+        """True once the flow is at EXIT, which no rule leaves: the game closes."""
+        return self._current is ScreenId.EXIT
+```
+
+- O `current` é o estado atual, o `screen` é o objeto desse estado e o `finished` diz se o jogo chegou ao EXIT. São propriedades: leem-se como atributos, mas ninguém de fora as pode mudar ([bases: property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)).
+- O ciclo da janela, na `app.py`, usa o `screen` para entregar as teclas, o tempo e o desenho ao ecrã aberto, e o `finished` para saber quando parar.
+- O `screens` dá os objetos de todos os estados. O tipo `Mapping` só deixa ler, por isso quem o recebe não troca ecrãs. Usa-o um teste da `app.py` que percorre as opções de todos os menus e confirma que nenhuma fica sem regra ([`test_app.md`](../../tests/test_app.md)).
+
+### Ler um símbolo e mudar de estado
+
+**Problema:** cada acontecimento tem de passar pela tabela, e a mudança de ecrã tem de acontecer sempre da mesma maneira.
+
+```python
+    def fire(self, event: FlowEvent) -> None:
+        """Read one input symbol (P5 p.23): look the pair up in the table and move there."""
+        self._change(next_screen(self._current, event))
+
+    def _change(self, target: ScreenId) -> None:
+        """Exit the old screen, switch, enter the new one (P5 p.22). A self-loop runs neither, so an
+        event that a screen ignores never restarts it."""
+        if target is self._current:
+            return
+        self._screens[self._current].exit()
+        self._current = target
+        self._screens[target].enter()
+```
+
+- O `fire` lê um símbolo: procura o par na tabela e muda para lá. É o primeiro passo do tick da FSM da P5 p.23.
+- O `_change` é o **único sítio que muda o estado atual** (P5 p.16). Faz três coisas por esta ordem, como o `change` da P5 p.22: o `exit` do ecrã que sai, a troca e o `enter` do que entra. O `_` no início do nome diz que é interno: de fora, só se muda de ecrã com o `fire`, ou seja, só pela tabela.
+- **Um laço não faz nada:** se o alvo é o ecrã atual, não corre nem o `exit` nem o `enter`. Isto importa. Um alt-tab no menu dá um laço, e se o laço corresse o `enter`, o menu voltava à primeira opção sem o jogador perceber porquê. A P5 p.22 tem a mesma regra pelo mesmo motivo.
+
+## Matéria usada
+
+| Tópico | Slides | No código |
+|---|---|---|
+| Q, Σ, δ e q₀: o 5-tuplo | P5 p.7 | `ScreenId`, `FlowEvent`, `TRANSITIONS`, `START` |
+| O F e o aviso sobre a aceitação | P5 p.7 | o EXIT é terminal, não de aceitação |
+| DFA: um resultado por par, tabela completa com laços | P5 p.8 | `next_screen` e o `get(..., screen)` |
+| A tabela de transição | P5 pp.9 e 17 | `TRANSITIONS` |
+| Duas formas de programar; um só sítio muda o estado | P5 p.16 | a tabela mais os objetos; o `_change` |
+| O ciclo de vida: enter, update, exit | P5 p.19 | `Lifecycle`; o `update` está nos ecrãs |
+| Mudar de estado: exit, troca, enter; o laço não reentra | P5 p.22 | `_change` |
+| Um tick: a tabela escolhe e depois o estado trabalha | P5 p.23 | o `fire`, e o `update` dos ecrãs na `app.py` |
+| State: um objeto por estado | P4 pp.20–22 | o `Flow` guarda um objeto por `ScreenId` |
+
+Fora dos slides: o `Protocol`, as classes genéricas, o `|` entre dicionários e o dicionário por compreensão.
+
+## Perguntas que o docente pode fazer
+
+1. **Qual é o 5-tuplo do vosso fluxo?** Q são os sete `ScreenId`; Σ são os dez `FlowEvent`; δ é a tabela `TRANSITIONS`, com a regra «sem regra, fica»; q₀ é o menu principal. O F não se aplica: o fluxo não reconhece palavras, e o EXIT é terminal, não de aceitação (P5 p.7).
+2. **É mesmo determinístico? E completo?** Sim. Cada par (estado, evento) tem um só resultado: o da tabela ou, se não estiver lá, o próprio estado. São 70 pares, 20 na tabela e 50 laços (P5 p.8). Um teste verifica os 50 laços e outro as 20 regras, e assim os 70 estão todos verificados.
+3. **Porque é que perder o foco não é «voltar»?** Porque «voltar» num menu recua um ecrã, e um alt-tab não deve fazer isso. Com um símbolo próprio, só o jogo tem regra para ele.
+4. **Se usam objetos de estado, para que querem a tabela?** A P5 p.16 apresenta as duas formas e as pp.20–24 juntam-nas. A tabela diz para onde se vai e os objetos dizem o que se faz em cada estado. Com a tabela, todas as transições leem-se num sítio e testam-se sem janela.
+5. **Porque é que os estados são um `Enum` e não os próprios objetos, como na p.24?** Para a tabela ser só dados, sem pygame, e se testar sem janela. Cada `ScreenId` tem o seu objeto no `Flow`.
+6. **O que acontece se um ecrã disparar um evento que não tem regra lá?** Nada: é um laço, e não corre nem o `exit` nem o `enter`.
+7. **Onde fica a partida, se o DFA só se lembra do estado?** No objeto do ecrã do jogo, fora de Q ([`screens.md`](../screens.md)). O DFA decide os ecrãs; os dados da partida são outra coisa e sobrevivem à pausa.
+8. **A IA do hóquei também é uma máquina de estados. Porque é que não usa objetos?** Porque os três estados dela só mudam o alvo do taco, e uma tabela chega (ADR 0019). Os ecrãs do fluxo fazem coisas muito diferentes (desenhar menus, correr a partida), e aí os objetos pagam-se.

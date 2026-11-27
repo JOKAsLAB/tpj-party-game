@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009) e a Event Queue (fila do teclado, ADR 0010).
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018) e o Subclass Sandbox (base dos minijogos, ADR 0021).
 
 ## Command (pp.3–7)
 
@@ -51,11 +51,11 @@ Em cada tick, o minijogo pede comandos aos dois controladores (`poll`) e executa
             commands.append(Move(tick, float(move_x), float(move_y)))
 ```
 
-E a IA chega ao mesmo `Move` por outro caminho, a partir da posição do disco:
+E a IA chega ao mesmo `Move` por outro caminho, a partir do alvo que a sua máquina de estados escolhe ([`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md)):
 
 ```python
-        move_x = _stick(self._guard_x - paddle.x)
-        move_y = _stick(guard_y - paddle.y)
+        move_x = _stick(self._target[0] - paddle.x)
+        move_y = _stick(self._target[1] - paddle.y)
         if move_x != self._move_x or move_y != self._move_y:
             self._move_x, self._move_y = move_x, move_y
             commands.append(Move(tick, move_x, move_y))
@@ -107,6 +107,7 @@ A terceira tem duas soluções. Com passo variável, cada frame multiplica as ve
 
 - `party/core/loop.py`: o `FixedStep` (o acumulador) e o `GameLoop` (input e update, tick a tick). Explicação em [`codigo/party/core/loop.md`](codigo/party/core/loop.md).
 - `party/app.py`: a janela, a fila de eventos, o relógio e o render, uma vez por frame. Explicação em [`codigo/party/app.md`](codigo/party/app.md).
+- `party/screens.py`: o ecrã do jogo, que entrega cada frame à partida. Explicação em [`codigo/party/screens.md`](codigo/party/screens.md).
 
 ```python
     def advance(self, frame_ns: int) -> int:
@@ -117,19 +118,35 @@ A terceira tem duas soluções. Com passo variável, cada frame multiplica as ve
         return ticks
 ```
 
+O ciclo da janela passa cada frame ao ecrã que estiver aberto (o padrão State, mais abaixo):
+
 ```python
-        while running:
+        while not flow.finished:
             for event in pygame.event.get():  # never waits: the game keeps moving without input
-                ...
+                if not switch_debug(event, renderer):
+                    handle_event(event, flow)
             now = time.perf_counter_ns()
-            loop.advance(now - last)
+            update_screen(flow, now - last)  # the match advances only on its own screen
             last = now
-            renderer.draw(screen, loop.previous, loop.current, loop.alpha)
+            flow.screen.draw(window)
             pygame.display.flip()  # Double Buffer (P4 p.23): the finished frame goes on screen at once
             clock.tick(MAX_FPS)
 ```
 
-As três exigências: o `event.get()` não bloqueia; o `clock.tick(120)` controla o ritmo do desenho; o acumulador separa o tempo de jogo (ticks de 1/60 s, arredondados a 16 666 666 ns) do tempo real (frames do tamanho que tiverem).
+O `switch_debug` fica com o F3 do modo de debug, e os outros eventos vão para o fluxo pelo `handle_event` ([`app.md`](codigo/party/app.md)). O `update_screen` chama o `update` do ecrã aberto. No ecrã do jogo, o `update` avança a partida e o `draw` desenha-a:
+
+```python
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        loop = self._loop()
+        loop.advance(frame_ns)
+        return None if loop.current.outcome is Outcome.PLAYING else FlowEvent.MATCH_ENDED
+
+    def draw(self, surface: pygame.Surface) -> None:
+        loop = self._loop()
+        self._renderer.draw(surface, loop.previous, loop.current, loop.alpha)
+```
+
+As três exigências: o `event.get()` não bloqueia; o `clock.tick(120)` controla o ritmo do desenho; o acumulador separa o tempo de jogo (ticks de 1/60 s, arredondados a 16 666 666 ns) do tempo real (frames do tamanho que tiverem). Nos menus e na pausa, o `update` do ecrã não avança a partida, e o tempo do jogo fica parado.
 
 ### Porquê assim, e o que ficou de fora
 
@@ -159,32 +176,43 @@ O mundo tem uma coleção de objetos, e cada um tem um método `update` que simu
 
 Em dois níveis:
 
-- O `GameLoop` chama o `update` do minijogo, uma vez por tick, através do contrato `Simulation` (`party/core/loop.py`, ver [`codigo/party/core/loop.md`](codigo/party/core/loop.md)).
-- O `HockeySimulation` chama o `update` de cada taco (`party/minigames/hockey/simulation.py`, ver [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md)).
+- O `GameLoop` chama o `update` do minijogo, uma vez por tick, através do contrato `Simulation` (`party/core/loop.py`, ver [`codigo/party/core/loop.md`](codigo/party/core/loop.md)). Esse `update` é o da base `Minigame`, o mesmo nos três minijogos: corre as regras do minijogo, no `_play`, enquanto ninguém ganhou, e devolve o estado do tick (`party/core/minigame.py`, ver [`codigo/party/core/minigame.md`](codigo/party/core/minigame.md)).
+- O `_play` do hóquei chama o `update` de cada taco (`party/minigames/hockey/simulation.py`, ver [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md)).
 
 ```python
-    def update(self, tick: int, intents: Sequence[PlayerIntent], dt: float) -> HockeyState:
+    def update(self, tick: int, intents: Sequence[PlayerIntent], dt: float) -> S:
+        ...
+        self._events = self._no_events
+        if self._outcome is Outcome.PLAYING:
+            self._play(intents, dt)
+        return self._snapshot(tick, self._events)
+```
+
+```python
+    def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
+        """One tick of hockey. While the puck is in play: the paddles follow their intents, the
+        physics moves everything, the paddles go back inside their halves, a puck wholly in a goal
+        scores, the power-up appears or is taken, and a puck that has stopped is served again.
+        After a goal the world stands still for GOAL_PAUSE, with the puck in the goal and the
+        intents ignored, and then the seat that conceded serves."""
         ...
         for paddle, intent in zip(self._paddles, intents):
             paddle.update(intent, dt)
-        self._world.step(dt)
-        for paddle in self._paddles:
-            paddle.confine()
-        return self._snapshot(tick, HockeyEvent(0))
+        ...
 ```
 
-O `Paddle.update` transforma a intenção do jogador em velocidade e ângulo; a física move o corpo a seguir.
+O `Paddle.update` transforma a intenção do jogador em velocidade; a física move o corpo a seguir.
 
 ### Porquê assim, e a diferença para o slide
 
 - O `update` do minijogo recebe o tick, as intenções e o dt, e devolve o `State`: os dados entram por argumento e saem pelo retorno (data coupling, P3 p.9), e o loop não precisa de saber como o minijogo guarda as coisas.
 - O taco muda a velocidade, não a posição. Mover corpos é trabalho da física, que vai precisar da velocidade do taco para os choques.
 - **Ficou de fora:** o `pygame.sprite.Group.update` que o `design.md` previa. Os objetos do jogo são Python puro, sem pygame, para se testarem sem janela (regra do `CLAUDE.md`).
-- Quando entrar o `Minigame` com Subclass Sandbox e os componentes (P4, P9), o segundo nível passa a ser o `update` de cada componente.
+- Os componentes (P4 pp.32–33) ficaram para o jogador da Pinta (ADR 0021). No hóquei, o segundo nível continua a ser o `update` de cada taco.
 
 ### Perguntas que o júri pode fazer
 
-1. **Onde está o Update Method?** O loop chama `Simulation.update` uma vez por tick; o hóquei chama `Paddle.update` em cada taco.
+1. **Onde está o Update Method?** O loop chama `Simulation.update` uma vez por tick. Esse `update` é da base `Minigame` e corre o `_play` do hóquei, que chama `Paddle.update` em cada taco.
 2. **Porque é que o loop não chama os tacos diretamente?** Porque o loop serve os três minijogos e não sabe o que há dentro de cada um. Só sabe que o minijogo tem um `update`.
 
 ## Double Buffer (p.23)
@@ -281,3 +309,298 @@ O `press` é quem envia: põe o pedido na fila e volta. O `poll` é quem process
 2. **Que problema resolve?** O input chega quando o jogador carrega, e o jogo aplica-o ao seu ritmo. Sem a fila, os toques no espaço mais curtos do que um tick perdiam-se.
 3. **Porque não usam uma fila thread-safe (`queue.Queue`)?** Porque aqui só há uma thread: quem põe e quem tira são o mesmo ciclo do jogo. A `queue.Queue` entra com a rede, que corre noutra thread.
 4. **E um toque rápido no W também espera na fila?** Não. Os eixos são estado e não passam pela fila, por isso um toque mais curto do que um tick não mexe o taco. É de propósito, e há um teste a fixá-lo (`test_a_movement_tap_between_two_ticks_moves_nothing`).
+
+## Type Object (pp.30–31)
+
+### O conceito
+
+Num jogo há muitas coisas do mesmo "tipo" que só diferem em poucos dados: dois obstáculos iguais em sítios diferentes, dez inimigos da mesma raça. A maneira ingénua é uma subclasse por tipo (`class LPiece(Obstacle)`, `class Bar(Obstacle)`), o que obriga a escrever código para cada tipo novo.
+
+O **Type Object** troca isso por dados (P4 p.30): uma **classe de tipo**, em que cada instância é um tipo lógico diferente, e uma **classe de objeto com tipo**, em que cada objeto guarda uma referência para o tipo que o descreve. O que é igual em todos os objetos de um tipo guarda-se uma vez, no tipo; o objeto só guarda o que é seu. Um tipo novo é uma instância nova, e pode vir de um ficheiro.
+
+Um exemplo pequeno, fora do nosso código (testado):
+
+```python
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Breed:            # a classe de tipo
+    name: str
+    health: int
+
+@dataclass
+class Monster:          # o objeto com tipo
+    breed: Breed
+    x: float
+
+troll = Breed("troll", 50)
+pack = [Monster(troll, 1.0), Monster(troll, 5.0)]
+assert pack[0].breed is pack[1].breed   # o mesmo tipo, partilhado
+```
+
+### Onde está no nosso código
+
+- `party/minigames/hockey/obstacles.py`: o `ObstacleType` (a classe de tipo: contorno, forma, restituição, cor) e o `Obstacle` (o objeto com tipo: o tipo, a posição, o ângulo). Explicação linha a linha em [`codigo/party/minigames/hockey/obstacles.md`](codigo/party/minigames/hockey/obstacles.md).
+- `party/minigames/hockey/obstacles.json`: os tipos (o L e a barra) e a pista (um L e duas barras rodadas), em dados.
+- `party/minigames/hockey/simulation.py`: um corpo por obstáculo, com a forma e a restituição do tipo e a posição e o ângulo do obstáculo. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+```python
+    kinds = {name: _kind(name, fields) for name, fields in field(data, "types").items()}
+    obstacles: list[Obstacle] = []
+    for placed in field(data, "arena"):
+        name = field(placed, "type")
+        if name not in kinds:
+            raise ValueError(f"unknown obstacle type {name!r}")
+        x, y, angle = (float(field(placed, key)) for key in ("x", "y", "angle"))
+        obstacles.append(Obstacle(kinds[name], x, y, angle))
+```
+
+- Primeiro lêem-se os tipos, um objeto por tipo. Depois cada obstáculo da pista vai buscar o seu tipo ao dicionário: as duas barras ficam com o mesmo objeto `ObstacleType`.
+
+### Porquê assim, e o que ficou de fora
+
+- **Type Object, e não uma subclasse por obstáculo** (ADR 0017): um obstáculo novo é uma entrada no JSON, sem código.
+- **A forma descobre-se do contorno**: convexo dá `Polygon`, côncavo dá `Compound` (P6 pp.10–12). Quem escreve o ficheiro não precisa de saber.
+- **Validação ao carregar**: um erro no ficheiro dá `ValueError` com a mensagem certa, não um choque estranho a meio do jogo.
+- **Os power-ups** também são Type Object (`PowerUpType`, em `powerups.json`), com uma diferença: o power-up no gelo aponta para o seu tipo por um número, e não pelo objeto, porque vai no estado pela rede, num byte (ADR 0018). O efeito de cada tipo é Bytecode (tópico seguinte).
+
+### O que dizer na defesa
+
+- "Os obstáculos do hóquei usam Type Object: o `ObstacleType` é a classe de tipo, com a forma, a restituição e a cor, e cada `Obstacle` aponta para o seu tipo e só guarda a posição e o ângulo (P4 p.30)."
+- "Os tipos e a pista estão num JSON. Pôr um obstáculo novo é escrever dados, não código, e um erro no ficheiro é apanhado ao carregar."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre o Type Object e uma subclasse por tipo?** Com subclasses, cada tipo novo é código novo. Com o Type Object, cada tipo é uma instância, e pode vir de dados.
+2. **O que guarda o tipo e o que guarda o objeto?** O tipo guarda o que todos partilham (forma, restituição, cor); o objeto guarda o que é só seu (posição, ângulo) e uma referência para o tipo.
+3. **Como provam a partilha?** Um teste confirma com `assertIs` que as duas barras têm o mesmo objeto tipo.
+
+## Bytecode (p.27)
+
+### O conceito
+
+O slide diz três coisas: "Data > Code", transformar comportamentos de código em dados, e criar uma máquina virtual (VM) que interpreta e executa esse bytecode (P4 p.27).
+
+A ideia: em vez de escrever cada comportamento (o efeito de um feitiço, de um power-up) como código, escreve-se como uma lista de instruções simples, guardada em dados. Uma pequena máquina, escrita uma vez, lê as instruções e executa-as. Um comportamento novo é uma lista nova, sem tocar no código.
+
+A maneira mais simples de fazer essa máquina é com uma **pilha**, como uma calculadora de bolso das antigas: cada instrução tira do topo os números de que precisa e põe lá o resultado. Fora dos slides: a VM de pilha vem do capítulo "Bytecode" do livro que a P4 segue (Nystrom, *Game Programming Patterns*).
+
+Um exemplo pequeno, fora do nosso código (testado):
+
+```python
+def run(code: list[object]) -> list[float]:
+    stack: list[float] = []
+    position = 0
+    while position < len(code):
+        op = code[position]
+        position += 1
+        if op == "PUSH":
+            stack.append(float(code[position]))  # o número vem a seguir à instrução
+            position += 1
+        elif op == "MUL":
+            right, left = stack.pop(), stack.pop()
+            stack.append(left * right)
+    return stack
+
+print(run(["PUSH", 100, "PUSH", 1.5, "MUL"]))   # [150.0]
+```
+
+### Onde está no nosso código
+
+- `party/minigames/hockey/bytecode.py`: as 8 instruções (`Op`), o montador (`assemble`), que traduz os nomes para números e verifica a pilha, e a VM (`run`). Explicação linha a linha em [`codigo/party/minigames/hockey/bytecode.md`](codigo/party/minigames/hockey/bytecode.md).
+- `party/minigames/hockey/powerups.json`: o programa de cada power-up, em dados. Explicação em [`codigo/party/minigames/hockey/powerups.md`](codigo/party/minigames/hockey/powerups.md).
+- `party/minigames/hockey/simulation.py`: o `_update_powerup` corre o programa quando o disco apanha o power-up, e o `_Effects` é a única porta da VM para o jogo. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+O efeito do `boost`, no JSON:
+
+```json
+"program": ["PUCK_VX", ["PUSH", 1.5], "MUL", "PUCK_VY", ["PUSH", 1.5], "MUL", "SET_PUCK_VELOCITY"]
+```
+
+- Lê a velocidade x do disco, multiplica por 1,5; o mesmo com a y; e escreve as duas de volta. A VM executa isto sem saber o que é um `boost`.
+
+### Porquê assim, e o que ficou de fora
+
+- **Bytecode, e não uma função Python por power-up** (ADR 0018): um power-up novo é uma entrada no JSON.
+- **Verificação ao carregar:** o montador conta a pilha e recusa um programa que tiraria de uma pilha vazia ou deixaria valores. A VM nunca falha a meio do jogo por um programa mal escrito.
+- **Uma porta estreita para o jogo:** o programa só lê e muda o que o `PowerUpTarget` deixa (a velocidade do disco e dos tacos). É a ideia das "operações dadas", a mesma do Subclass Sandbox (p.28, secção seguinte).
+- **Só 8 instruções:** as que os quatro power-ups usam. Sem saltos nem condições: os efeitos não precisam, e cada instrução a mais era código sem uso.
+- **Ficou de fora uma linguagem de texto** com o seu parser: dava trabalho sem acrescentar matéria. Os programas escrevem-se como listas JSON.
+
+### Números
+
+Os quatro programas têm entre 4 e 7 instruções e correm só quando o disco apanha um power-up, de 6 em 6 segundos no máximo; não pesam no tick. Com os power-ups, o tick do hóquei passou de ~111 para ~117 µs, sobretudo pelo calendário e pela distância testada em cada tick.
+
+### O que dizer na defesa
+
+- "Os efeitos dos power-ups são Bytecode (P4 p.27): programas em dados, numa lista JSON, corridos por uma VM de pilha com 8 instruções. Um power-up novo é dados, não código."
+- "O montador conta a pilha ao carregar e recusa programas que iam partir; a VM só chega ao jogo pelas operações do `PowerUpTarget`."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é o padrão Bytecode?** Pôr comportamento em dados e ter uma máquina virtual que o interpreta (P4 p.27).
+2. **Porque uma VM de pilha?** Cada instrução tira o que precisa do topo e põe o resultado; não há variáveis nem registos. É a forma mais simples de VM.
+3. **Como impedem um programa de partir o jogo?** O montador conta a pilha e recusa-o ao carregar; e o programa só pode usar as operações do `PowerUpTarget`.
+4. **Qual é a diferença entre o Bytecode e o Type Object nos power-ups?** O Type Object diz que tipos há e o que cada um partilha (cor e programa); o Bytecode é a forma do programa e a máquina que o corre.
+
+## Subclass Sandbox (pp.28–29)
+
+### O conceito
+
+Um jogo tem muitas coisas parecidas que usam os mesmos sistemas do motor: dezenas de superpoderes, por exemplo, cada um com física e som. Se cada poder falar diretamente com esses sistemas, há dezenas de classes presas ao motor inteiro, e mudar o sistema de som obriga a mexer em todas.
+
+O **Subclass Sandbox** resolve isto com herança (P4 p.28). A classe base define um método abstrato, o **método sandbox**, e várias **operações dadas**, marcadas como *protected* para deixar claro que são para as subclasses. Cada subclasse escreve o método sandbox só com essas operações. É como uma caixa de areia: a subclasse brinca à vontade, mas só com os brinquedos que a base lá pôs. Só a base fala com os sistemas do motor.
+
+No slide (p.29), a base é `Superpower`, o método sandbox é `activate()` e as operações são `move()` e `play_sound()`. Um exemplo pequeno no mesmo molde, fora do nosso código (testado):
+
+```python
+from abc import ABC, abstractmethod
+
+
+class Superpower(ABC):
+    def __init__(self) -> None:
+        self.height = 0
+        self.sounds: list[str] = []
+
+    @abstractmethod
+    def activate(self) -> None:
+        """O sandbox: cada poder escreve o seu."""
+
+    def _move(self, dy: int) -> None:            # operação dada
+        self.height += dy
+
+    def _play_sound(self, name: str) -> None:    # operação dada
+        self.sounds.append(name)                 # aqui estaria o sistema de som
+
+
+class SkyLaunch(Superpower):
+    def activate(self) -> None:
+        self._play_sound("sprong")
+        self._move(5)
+
+
+power = SkyLaunch()
+power.activate()
+print(power.height, power.sounds)   # 5 ['sprong']
+```
+
+- O `SkyLaunch` não sabe como se move o herói nem como se toca um som: pede à base.
+- O `Superpower` sozinho não se pode criar, porque o `activate` é abstrato: o Python dá `TypeError` ([bases: Herança e classes abstratas](bases.md#herança-e-classes-abstratas)).
+- O `_` à frente das operações faz de *protected*: quer dizer "para as subclasses" ([bases: Classes e objetos](bases.md#classes-e-objetos)).
+
+### Onde está no nosso código
+
+- `party/core/minigame.py`: a base `Minigame`. O método sandbox é o `_play`, e as operações dadas são quatro: `_add_body` e `_step_physics` para a física, `_emit` para os eventos do tick e `_award_point` para o marcador. Explicação linha a linha em [`codigo/party/core/minigame.md`](codigo/party/core/minigame.md).
+- `party/minigames/hockey/simulation.py`: o `HockeySimulation`, a primeira subclasse. O seu `_play` são as regras de um tick de hóquei. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
+
+O sandbox do hóquei:
+
+```python
+    def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
+        """One tick of hockey. While the puck is in play: the paddles follow their intents, the
+        physics moves everything, the paddles go back inside their halves, a puck wholly in a goal
+        scores, the power-up appears or is taken, and a puck that has stopped is served again.
+        After a goal the world stands still for GOAL_PAUSE, with the puck in the goal and the
+        intents ignored, and then the seat that conceded serves."""
+        if self._serve_wait > 0:
+            self._serve_wait -= 1
+            if self._serve_wait == 0:
+                self._serve(self._server)
+            return
+        for paddle, intent in zip(self._paddles, intents):
+            paddle.update(intent, dt)
+        self._emit(self._puck_hits(self._step_physics(dt)))
+        for paddle in self._paddles:
+            paddle.confine()
+        if self._score_goal(dt):
+            return
+        self._emit(self._update_powerup(dt))
+        self._serve_stopped_puck(dt)
+```
+
+- O hóquei não toca no mundo da física (o `PhysicsWorld`): pede um passo com `_step_physics` e recebe os choques desse passo.
+- Também não escreve no estado: levanta os eventos com `_emit`, e a base junta-os aos do tick. O marcador muda pelo `_award_point`, que o `_score_goal` chama quando o disco entra numa baliza.
+- O resto é só do hóquei: os tacos, o disco, os power-ups, a pausa depois do golo e o serviço. Os corpos são seus, e muda-lhes a velocidade e a posição pela API dos corpos (ADR 0008).
+- A pausa e o serviço ficaram no hóquei e não na base, porque só ele os usa. Sobem para a base quando a petanca precisar de uma pausa entre rondas, que é o segundo uso (ADR 0022).
+
+O `update` da base, que o loop chama, só corre o `_play` enquanto ninguém ganhou (excerto no Update Method, acima). Quando um lugar chega a `points_to_win` pontos, o `_award_point` muda o resultado, os pontos seguintes deixam de contar, e a partir do tick seguinte o `_play` deixa de correr. O `update` e as operações são `@final`: um minijogo usa-os, mas o Pyright recusa que os redefina.
+
+### Porquê assim, e o que ficou de fora
+
+- **Só a base guarda o mundo da física, os eventos e o marcador.** Se a forma de tratar um deles mudar, muda um método da base, e não os três minijogos.
+- **A regra do fim da partida está num só sítio:** é o `update` da base que decide se o `_play` corre. Com composição, cada minijogo teria de a verificar.
+- **Herança numa só camada** (`Minigame` → minijogo), longe das cadeias de herança de que a P9 p.8 fala.
+- **Uma operação só entra na base quando um minijogo a usa** (fora dos slides). O risco deste padrão é a base crescer, porque junta as operações de todas as subclasses. Hoje são quatro. O `_award_point` entrou um PR antes do primeiro uso, porque é contrato; o primeiro uso são as balizas do hóquei (`_score_goal`).
+- **Diferença para o slide: a base não desenha nem toca sons.** O minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas desenha e toca o mesmo. O desenho lê o estado, e o som vai reagir aos eventos (Observer, semana do M2).
+- **O marcador e o resultado ficam na base e vão no estado** (`party/core/state.py`, ver [`codigo/party/core/state.md`](codigo/party/core/state.md)): os três minijogos têm marcador, e o outro PC fica a saber pelo estado que a partida acabou. Hoje a base só acaba a partida por pontos, como o hóquei e a petanca. A Pinta acaba aos 60 s, por área, e vai precisar de mais uma operação, no M3 (ADR 0021).
+- **Ficaram de fora** (ADR 0021): a composição, com um objeto de partida dentro de cada minijogo e sem base, que deixava o Subclass Sandbox sem casa no projeto; e o taco e o disco já feitos de componentes, que mexia muito no hóquei a quatro dias do M1, para dois tipos de entidade. Os componentes ficam para o jogador da Pinta (P4 pp.32–33).
+- **Sandbox ou Template Method?** (Gang of Four, fora dos slides) O `update` da base chama o `_play` da filha, e isso, sozinho, seria um Template Method: a base tem o algoritmo e a filha preenche um passo. O que faz disto um Sandbox é que, dentro do `_play`, o minijogo só chega aos sistemas pelas operações da base.
+
+### Números
+
+Medido com o `measure_tick` a 2026-11-11, antes e depois da base, no mesmo PC: o tick do hóquei ficou nos ~65 µs, e a memória temporária passou de 664 para 680 bytes por tick. O estado ganhou um campo, o resultado; o marcador já lá estava e só mudou de lugar. A tabela está em [`codigo/party/core/minigame.md`](codigo/party/core/minigame.md#números).
+
+### O que dizer na defesa
+
+- "A base dos minijogos é um Subclass Sandbox (P4 p.28): o `Minigame` dá as operações protegidas `_add_body`, `_step_physics`, `_emit` e `_award_point`, e cada minijogo escreve as suas regras no `_play`, o método sandbox, só com elas."
+- "Só a base guarda o mundo da física, os eventos e o marcador. Se a forma de tratar um deles mudar, muda um método da base, e não cada minijogo."
+- "A base também acaba a partida: quando alguém chega aos pontos para ganhar, os pontos seguintes não contam e o `update` deixa de chamar o `_play`."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é o Subclass Sandbox?** Uma classe base com um método abstrato, o sandbox, e operações protegidas; cada subclasse escreve o sandbox só com essas operações (P4 p.28).
+2. **Qual é o método sandbox e quais são as operações?** O `_play`; e `_add_body`, `_step_physics`, `_emit` e `_award_point`.
+3. **Qual é a diferença para o Template Method?** No Template Method, a base tem o algoritmo e a filha preenche passos. No Sandbox, é a filha que escreve o algoritmo, com as peças que a base lhe dá.
+4. **A P9 aponta os problemas da herança. Porque é que usaram herança?** Porque é numa só camada, sem netos nem herança múltipla, e é a forma do padrão no slide. Os componentes ficaram para o jogador da Pinta (ADR 0021).
+5. **A base não acaba enorme?** É o risco do padrão. Por isso só entra uma operação quando um minijogo a usa; hoje são quatro.
+6. **Porque é que a base não toca sons, como o `play_sound` do slide?** Porque o minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas tem de tocar os mesmos sons; por isso o som vai sair dos eventos do estado.
+7. **O que impede um minijogo de fugir ao sandbox, redefinindo o `update`?** O `@final`: o `update`, o `initial_state` e as quatro operações estão marcados, e o Pyright recusa quem os redefina. O Python não o verifica a correr, por isso não custa nada.
+
+## State (pp.20–22)
+
+### O conceito
+
+- **A definição** (P4 p.20): um objeto muda de comportamento quando o seu estado interno muda, e parece mudar de classe.
+- **O diagrama** (p.21): uma heroína que, de pé, salta com o B e se agacha com a seta para baixo, e que no ar mergulha. Cada estado só aceita certas entradas.
+- **Um estado de cada vez** (p.22): um só campo com o estado atual e um `if/elif` por estado. Com uma flag por situação, nada impede duas de estarem ligadas ao mesmo tempo, parado e a andar (P5 p.5).
+- **O padrão em si:** cada estado é um objeto com os mesmos métodos, e quem guarda o estado entrega-lhe o trabalho. A mesma chamada faz coisas diferentes consoante o estado, sem nenhum `if` sobre qual é (P5 p.21). A P5 mostra-o em código (pp.20–24), com uma classe base de métodos vazios. O exemplo pequeno está em [`p05_fsm.md`](p05_fsm.md), no fluxo do jogo.
+
+### Onde está no nosso código
+
+- `party/screens.py`: a base `Screen`, com os métodos vazios, e um objeto por ecrã do fluxo. Explicação em [`codigo/party/screens.md`](codigo/party/screens.md).
+- `party/app.py`: o `handle_event` entrega cada tecla ao ecrã aberto, sem perguntar qual é ([`codigo/party/app.md`](codigo/party/app.md)):
+
+```python
+    elif event.type == pygame.KEYDOWN:
+        meaning = flow.screen.key_down(event.key)
+        if meaning is not None:
+            flow.fire(meaning)
+```
+
+A mesma tecla, o Esc, em cada ecrã:
+
+| Ecrã | O Esc |
+|---|---|
+| Escolher minijogo, Escolher modo | volta um ecrã |
+| Menu principal | leva a escolha para Sair, sem sair |
+| Jogo | abre a pausa |
+| Pausa | volta ao jogo |
+| Fim | vai ao menu principal, depois de meio segundo |
+
+### Porquê assim, e o que ficou de fora
+
+- **Ficou de fora o `if/elif` da p.22.** Com sete ecrãs e seis métodos (premir e largar teclas, tempo, desenho, entrar e sair), cada método teria sete ramos, e um ecrã novo obrigava a mexer em todos. Com objetos, o código de cada ecrã está num sítio, e um ecrã novo é uma classe nova.
+- **Ficou de fora cada estado devolver o seguinte**, como no livro que a P4 segue (Nystrom, *Game Programming Patterns*, P4 p.2). Os nossos objetos dizem só o que aconteceu (um `FlowEvent`), e a tabela do DFA decide para onde se vai, num só sítio (P5 p.16; ver [`p05_fsm.md`](p05_fsm.md)).
+- Os menus que só diferem nas opções são objetos da mesma classe, `MenuScreen`. Só os ecrãs com comportamento próprio são subclasses.
+
+### O que dizer na defesa
+
+- "Cada ecrã é um objeto com os mesmos métodos. A janela chama `flow.screen.key_down(tecla)` sem saber que ecrã está aberto: o Esc recua num menu, abre a pausa no jogo e leva a escolha para Sair no menu principal."
+- "Os objetos dizem o que aconteceu, e a tabela do DFA diz para onde se vai."
+
+### Perguntas que o júri pode fazer
+
+1. **Onde está o State?** Nos ecrãs: um objeto por estado do fluxo, todos com os mesmos métodos, e a janela fala sempre com o que está aberto.
+2. **Qual é a diferença para o `if/elif` da p.22?** Com o `if/elif`, cada método tinha um ramo por ecrã. Com objetos, cada ecrã tem o seu código num sítio.
+3. **Os vossos estados devolvem o estado seguinte?** Não: devolvem o que aconteceu, e a tabela do DFA decide. É a forma da P5 pp.20–24.
+4. **O objeto "parece mudar de classe" (p.20). Onde se vê isso?** No `flow.screen`: a janela chama-o sempre da mesma maneira, e o que ele faz muda quando o fluxo muda de ecrã, como se fosse outro objeto.

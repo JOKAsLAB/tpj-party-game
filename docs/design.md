@@ -20,25 +20,27 @@ mesmo PC. Controlo por teclado. O tema é livre; na defesa avaliam-se os tópico
 - Controlos: mover e apontar nos três; carregar a força enquanto a tecla está premida na Pinta e na
   petanca.
 - Modo em rede e modo contra a IA em todos, com a mesma arquitetura: o anfitrião simula, o estado
-  segue por UDP e o controlo por TCP; a IA entra como mais um controlador.
+  e os comandos de tempo real seguem por UDP, e o lobby, a revanche e os turnos da petanca por TCP
+  (ADR 0026); a IA entra como mais um controlador.
 
 ## 1. Hóquei no gelo (tempo real, UDP)
 
-Vista de cima. Cada jogador tem um taco (retângulo que roda para apontar) e defende uma baliza. O
+Vista de cima. Cada jogador tem um taco redondo, como no hóquei de mesa (ADR 0020), e defende uma baliza. O
 disco é muito rápido. A meio da pista há barras rodadas e uma peça em forma de L. Aparecem
-power-ups no gelo. Ganha quem marcar primeiro 5 golos.
+power-ups no gelo. Ganha quem marcar primeiro 5 golos. O golo conta quando o disco passa a linha
+inteiro; depois, o mundo para 1 s e serve quem sofreu. Um disco parado 3 s volta a ser servido (ADR 0022).
 
 | Matéria | Como entra |
 |---|---|
 | P6 p.2, leis de Newton | inércia e atrito do disco; massas diferentes no impulso taco-disco; ação-reação no choque |
 | P6 pp.9–10, narrow phase | disco contra taco e barras: ponto do polígono mais próximo do centro, normal e penetração |
-| P6 pp.13–15, SAT | taco contra barras, ambos retângulos rodados: teste pelas normais das arestas |
+| P6 pp.13–15, SAT | polígono contra polígono, pelas normais das arestas; na física e nos testes. Com os tacos redondos (ADR 0020), já não corre durante a partida: entra no jogo na petanca, comparado com o GJK |
 | P6 pp.10–12, convexo/côncavo, hull, decomposição | a peça em L é côncava: o convex hull (quickhull) serve de teste rápido e a decomposição em dois retângulos de teste exato |
 | P6 pp.17–18, deteção contínua | à velocidade máxima o disco atravessa uma barra num frame (tunneling); calcula-se o time of impact |
 | P4 p.27, Bytecode | cada power-up é um programa pequeno em dados, corrido por uma VM de pilha |
 | P4 pp.30–31, Type Object | tipos de obstáculo e de power-up definidos em JSON |
 | P5 e P10, FSM e NPC | IA com Defender, Atacar e Recuperar; prevê a trajetória do disco simulando a física para a frente |
-| P5 pp.14–15, Moore/Mealy | o sprite da IA depende só do estado (Moore); o som sai na transição (Mealy) |
+| P5 pp.14–15, Moore/Mealy | o comportamento da IA (guardar a linha, rematar, voltar ao sítio) depende só do estado (Moore); o alvo do taco e o comando dependem também do disco e dos tacos (Mealy). Com a arte e o som (M4), também o sprite pelo estado e o som na transição (ADR 0019) |
 
 É o primeiro minijogo: obriga a montar o motor, e a matéria (P4 a P6) é a das próximas aulas.
 
@@ -84,12 +86,12 @@ apresenta-o como extensão.
 
 | Peça | Matéria | O que faz |
 |---|---|---|
-| Fluxo do jogo | P5 (5-tuplo, DFA), P4 State | Menu → Escolher minijogo → Modo → (em rede: Criar ou Procurar sala → Lobby) → Minijogo → Fim → Revanche (volta ao Minijogo) ou Sair (volta ao Menu); em rede, a revanche espera pelo sim dos dois. δ é a tabela (estado, evento) → estado |
+| Fluxo do jogo | P5 (5-tuplo, DFA), P4 State | Menu → Escolher minijogo → Modo → (em rede: Criar ou Procurar sala → Lobby) → Minijogo → Fim → Revanche (volta ao Minijogo) ou Menu principal; em rede, a revanche espera pelo sim dos dois. Contra a IA, o Esc ou a perda de foco abrem a Pausa (Continuar, Menu principal, Sair). δ é a tabela (estado, evento) → estado, e cada ecrã é um objeto (ADR 0024) |
 | Controladores | P4 Command | teclado, IA e rede produzem os mesmos comandos; o minijogo não sabe de onde vêm |
 | Game loop | P4 Game Loop, Update Method, Double Buffer; PyGame 101 | passo fixo de 1/60 s (16 666 666 ns) com acumulador, para a física (e a deteção contínua) não depender dos FPS; o loop chama o `update` do minijogo e o minijogo o de cada entidade; o desenho interpola entre os dois últimos estados; `display.flip` (ADR 0009) |
 | Física | P6, ficha | um só módulo: corpos circulares com atrito e impulsos, voo em arco com sombra; usado pelos três minijogos |
-| Base dos minijogos | P4 Subclass Sandbox | `Minigame` com operações dadas (`_award_points`, `_spawn`, `_play_sound`, `_timer`); cada minijogo implementa `setup`, `update` e `draw` |
-| Entidades | P4 Component, P9 actor | entidades feitas de componentes; o ECS fica só para as gotas da Pinta |
+| Base dos minijogos | P4 Subclass Sandbox | `Minigame` com operações dadas (`_add_body`, `_step_physics`, `_emit`, `_award_point`); cada minijogo escreve as regras de um tick no `_play`; a base guarda o marcador e acaba a partida por pontos (a Pinta, que acaba por tempo, vai precisar de mais uma operação); o desenho lê o estado e o som sai dos eventos (ADR 0021) |
+| Entidades | P4 Component, P9 actor | o jogador da Pinta feito de componentes (ADR 0021); o ECS fica só para as gotas da Pinta |
 | Eventos | P7, P4 Observer e Event Queue | eventos PyGame para golo e fim de ronda; a thread de rede mete mensagens num `queue.Queue` e o loop converte-as em eventos |
 | Serviços | P4 Service Locator, P9 pp.5–6 | áudio e rede por locator, com `NullAudio` para testes; nenhum Singleton, e o README explica porquê |
 | UI | P9 p.16, scene graph | menus, HUD e ecrã de fim como árvore de nós com posições relativas ao pai |
@@ -122,12 +124,13 @@ nos créditos do README.
 |---|---|
 | P8 pp.4, 10, 13, 18–19: multicast, classe D, TTL | o anfitrião anuncia a sala e o minijogo por multicast; ninguém escreve IPs |
 | P8 pp.14–17: sockets, TCP, estados | lobby, revanche e os lançamentos da petanca |
-| P8 pp.11 e 20: UDP | estado dos três minijogos (na petanca, enquanto as bolas voam e rolam) |
+| P8 pp.11 e 20: UDP | estado dos três minijogos (na petanca, enquanto as bolas voam e rolam) e comandos do hóquei e da Pinta, repetidos em cada datagrama (ADR 0026) |
 | P8 p.20: protocolo binário | mensagens com `struct` em vez de texto |
 
-Proposta de autoridade: o PC que cria a sala é o anfitrião e corre a simulação. O outro envia
+Autoridade (ADR 0026): o PC que cria a sala é o anfitrião e corre a simulação. O outro envia
 comandos e recebe o estado. Assim há uma só versão da verdade sobre golos, área pintada e bolas
-mais perto do bolim.
+mais perto do bolim. O preço é o atraso do convidado, que vê o seu taco com um RTT de atraso, mais
+a espera do estado e a interpolação; as contas e as alternativas estão no ADR.
 
 Factos verificados:
 - O `mc_client.py` do docente não corre no Windows: `bind` ao endereço do grupo dá WinError 10049;
@@ -156,9 +159,9 @@ A e B são os dois PCs. TCP: abrir a ligação e trocar uma mensagem. Sem respos
 | P3, coesão, acoplamento, herança | todo o código; README com diagrama | é critério de qualidade, não feature |
 | P9, subsistemas de um engine | README: que módulo faz de rendering, física, som, IA e rede | |
 | P11, engines e bibliotecas | README: porquê PyGame/SDL | |
-| P8 p.21, previsão no cliente | não entra | é tema de investigação dos slides, não matéria |
+| P8 p.21, "predictive state updates" (poupar dados) | não entra | é tema de investigação dos slides, não matéria. A previsão no cliente também não entra, e não está nos slides |
 | Ficha, vídeo | não entra | só se o docente o exigir |
 
 ## Ordem de trabalho
 
-Marcos, datas, tarefas e o que se corta se o tempo apertar estão no `docs/ROADMAP.md`.
+Marcos, datas e o que se corta se o tempo apertar estão no `docs/ROADMAP.md`. As tarefas são as issues do GitHub (ADR 0023).
