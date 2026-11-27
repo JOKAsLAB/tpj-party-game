@@ -18,7 +18,7 @@ from party.minigames.hockey.state import HockeyState
 from party.net.datagrams import open_port
 from party.net.link import connect, open_listener
 from party.net.lobby import MatchNumbers
-from party.net.remote_commands import MATCH_NUMBERS
+from party.net.match import MATCH_NUMBERS
 from party.net.rooms import RoomAnnouncer, RoomFinder, open_announcer, open_finder
 from party.net.session import Listener, RoomSession
 from party.screens import (
