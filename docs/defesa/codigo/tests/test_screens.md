@@ -1,6 +1,6 @@
 # `tests/test_screens.py`
 
-**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. São 79 testes.
+**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. São 105 testes.
 
 ## O código, bloco a bloco
 
@@ -847,26 +847,22 @@ class LobbyScreenTest(unittest.TestCase):
         self.guest.update(TICK_NS)
         self.host.update(TICK_NS)
         self.guest.update(TICK_NS)
-        self.here: LobbyScreen = LobbyScreen(self.guest)
-        self.there: LobbyScreen = LobbyScreen(self.host)
+        self.here_matches: _Matches = _Matches()
+        self.there_matches: _Matches = _Matches()
+        self.here: LobbyScreen = LobbyScreen(self.guest, _room_screen(self.guest, self.here_matches))
+        self.there: LobbyScreen = LobbyScreen(self.host, _room_screen(self.host, self.there_matches))
         self.here.enter()
         self.there.enter()
 
     def _lines(self, *lines: str) -> bytes:
         return _window_with(LOBBY_TITLE, lines, LOBBY_HINT)
-
-    def _both_say_yes(self) -> None:
-        self.here.key_down(pygame.K_RETURN)
-        self.there.update(TICK_NS)
-        self.there.key_down(pygame.K_RETURN)
-        self.here.update(TICK_NS)
 ```
 
 - O `setUp` põe dois PCs na mesma sala, sem os ecrãs de antes: o convidado liga-se, o anfitrião recebe a outra ponta da ligação, e três `update` chegam para os dois se conhecerem (o convidado diz quem é, o anfitrião responde, o convidado lê). Depois, cada um tem o seu ecrã de lobby: `here` é o do convidado e `there` o do anfitrião.
+- Cada lobby recebe o ecrã da partida em rede do seu PC, porque é o lobby que lhe pede para fazer a partida quando ela começa ([`screens.md`](../party/screens.md)). O `_room_screen` e o `_Matches` explicam-se no fim, nos ecrãs da partida em rede: as partidas que o `_Matches` faz não usam rede, e ficam guardadas para o teste ver o número e o lado de cada uma.
 - O `_lines` é a janela que o lobby devia mostrar com aquelas linhas, com a dica dele por baixo («Esc: sair da sala»).
-- O `_both_say_yes` faz os dois dizerem que sim: o convidado carrega no Enter, o anfitrião lê-o e carrega no Enter, e o convidado lê a resposta.
 
-**Problema:** cada jogador tem de ver o seu «sim» e o do outro, os dois «sim» têm de começar a mesma partida, e um Enter depois do início não pode contar.
+**Problema:** cada jogador tem de ver o seu «sim» e o do outro, os dois «sim» têm de começar a mesma partida nos dois PCs, e um Enter depois do início não pode contar.
 
 ```python
     def test_it_shows_the_minigame_and_that_nobody_said_yes_yet(self) -> None:
@@ -881,28 +877,32 @@ class LobbyScreenTest(unittest.TestCase):
 
     ...
 
-    def test_with_both_yeses_the_host_starts_the_match_on_both_sides(self) -> None:
-        self._both_say_yes()
-        for screen in (self.here, self.there):
-            self.assertEqual(_drawn(screen), self._lines(HOCKEY, MATCH_STARTING))
-        self.assertEqual(_lobby(self.host).match_number, FIRST_NUMBER)
-        self.assertEqual(_lobby(self.guest).match_number, FIRST_NUMBER)
+    def test_with_both_yeses_the_host_starts_the_match_and_both_go_to_it(self) -> None:
+        self.here.key_down(pygame.K_RETURN)
+        self.assertIsNone(self.there.update(TICK_NS))
+        self.there.key_down(pygame.K_RETURN)  # the host's yes starts the match inside the lobby's `ready`
+        self.assertIs(self.there.update(TICK_NS), FlowEvent.STARTED)
+        self.assertIs(self.here.update(TICK_NS), FlowEvent.STARTED)  # the host's start came
+        self.assertEqual([(match.number, match.hosting) for match in self.there_matches.made], [(FIRST_NUMBER, True)])
+        self.assertEqual([(match.number, match.hosting) for match in self.here_matches.made], [(FIRST_NUMBER, False)])
 
     def test_after_the_start_another_enter_is_not_a_yes_to_the_rematch(self) -> None:
-        """The lobby would take it for one (its contract): the screen reads no more of its keys."""
-        self._both_say_yes()
-        for screen in (self.here, self.there):
-            self.assertIsNone(screen.key_down(pygame.K_RETURN))
+        """The lobby would take it for one (its contract): in the frame of the host's own yes,
+        before the update moves the flow, the screen reads no more of its keys."""
+        self.here.key_down(pygame.K_RETURN)
+        self.there.update(TICK_NS)
+        self.there.key_down(pygame.K_RETURN)  # starts the match
+        self.assertIsNone(self.there.key_down(pygame.K_RETURN))  # a second press in the same frame
+        self.assertIsNone(self.here.key_down(pygame.K_RETURN))  # the guest's, before its update reads the start
         self.assertFalse(_lobby(self.host).local_ready)
-        self.assertFalse(_lobby(self.guest).local_ready)
-        self.assertEqual(self.here_net.links[0].sent.count(Ready()), 1)
         self.assertEqual(self.here_net.far_ends[0].sent.count(Ready()), 1)
+        self.assertEqual(self.here_net.links[0].sent.count(Ready()), 1)
 ```
 
 - **Ao entrar**, os dois ecrãs mostram o minijogo e que ninguém disse que sim ainda.
 - **O Enter é o «sim» deste jogador**, e o outro lado vê-o no frame seguinte: o convidado vê «Tu: a postos», e o anfitrião vê «Outro jogador: a postos».
-- **Com os dois «sim», o anfitrião começa a partida nos dois lados.** Os dois ecrãs mostram «A partida vai começar…», e os dois lobbies têm o número de partida do anfitrião. O passo 2 da #19 acaba aqui: a partida em rede é o passo 3 (ADR 0030).
-- **Depois do início, outro Enter não é um «sim» à revanche.** O lobby aceitava-o como um «sim» à partida seguinte, porque é assim o contrato dele ([`lobby.md`](../party/net/lobby.md)). Por isso o ecrã deixa de ler as teclas do lobby. O teste confirma que nenhum dos dois ficou «a postos» outra vez e que cada lado mandou um só `Ready`.
+- **Com os dois «sim», os dois PCs vão para a partida.** O sim do anfitrião começa a partida dentro do `ready` do lobby, sem mensagem a chegar. Por isso o ecrã não espera por um evento: no `update`, pergunta ao lobby se começou uma partida nova e devolve `STARTED` (ADR 0032). O convidado devolve-o quando lê o `Start` do anfitrião. Cada ecrã fez uma partida, com o número do anfitrião (`FIRST_NUMBER`), e o lado certo: o anfitrião corre-a (`hosting` verdadeiro), o convidado não.
+- **Depois do início, outro Enter não é um «sim» à revanche.** O lobby aceitava-o como um «sim» à partida seguinte, porque é assim o contrato dele ([`lobby.md`](../party/net/lobby.md)). O perigo está no frame do sim do anfitrião: a partida já começou, mas o fluxo só muda de ecrã no `update`. Um segundo Enter do anfitrião nesse frame não conta, e é aí que a guarda do ecrã trabalha. O teste confirma que o anfitrião não ficou «a postos» outra vez e que cada lado mandou um só `Ready`. A linha do convidado passa com ou sem guarda: ele já disse que sim, e o lobby dele não manda mais nada. Fica para mostrar que o Enter do convidado também não faz mal.
 - Um teste a mais, no lugar do `...`, confirma que um frame sem nada novo desenha o mesmo, como na lista de salas.
 
 **Problema:** cada jogador tem de poder sair da sala com o Esc, e o outro tem de saber se ele saiu ou se a ligação caiu.
@@ -938,6 +938,184 @@ class LobbyScreenTest(unittest.TestCase):
 - **Sem sala**, o ecrã diz que a ligação caiu, em vez de rebentar. Não acontece no jogo, porque o fluxo só entra no lobby com uma sala, mas o ecrã não depende disso.
 - O teste no lugar do `...` desenha cada texto do lobby, do início à saída do outro, e confirma que o painel cabe sempre na janela.
 
+### Os ecrãs da partida em rede: os auxiliares
+
+**Problema:** os ecrãs da partida em rede testam-se sem rede UDP, mas com dois PCs na mesma sala, para o início, a revanche e a saída passarem pelo lobby verdadeiro.
+
+```python
+class _StubMatch:
+    """A room's match with no network: it notes each frame, and a test sets its state and whether
+    the other PC fell silent."""
+
+    def __init__(self, number: int, hosting: bool) -> None:
+        self.number: int = number
+        self.hosting: bool = hosting
+        self.previous: HockeyState = INITIAL
+        self.current: HockeyState = INITIAL
+        self.alpha: float = 0.0
+        self.peer_silent: bool = False
+        self.frames: list[int] = []
+
+    def advance(self, frame_ns: int) -> int:
+        self.frames.append(frame_ns)
+        return 0
+
+
+class _Matches:
+    """Makes a room's matches as the game does, the host's or the guest's, and keeps each one."""
+
+    def __init__(self) -> None:
+        self.made: list[_StubMatch] = []
+
+    def __call__(self, session: RoomSession, number: int, keyboard: KeyboardController) -> _StubMatch:
+        self.made.append(_StubMatch(number, session.hosting))
+        return self.made[-1]
+```
+
+- O `_StubMatch` é uma partida de mentira com a forma do `RoomMatch` ([`screens.md`](../party/screens.md)): tem o `previous`, o `current`, o `alpha`, o `peer_silent` e o `advance`. Não herda de nada. O `Protocol` só pede a forma, e o Pyright confirma-a ([`bases.md`](../../bases.md#protocol-contrato-sem-herança)). O teste muda-lhe o estado (para a partida acabar) e o silêncio (para a ligação cair), e lê os frames que recebeu.
+- O `INITIAL` é o estado do tick 0 do hóquei, calculado uma vez para o ficheiro todo.
+- O `_Matches` faz o papel do `hockey_in_room` do jogo: recebe a sala, o número e o teclado, e faz uma partida. O `__call__` deixa chamar o objeto como uma função. Guarda cada partida em `made`, para o teste ver quantas houve, com que número e de que lado.
+- O `_LifeKeyboard` é o teclado espião com mais uma lista: escreve quando larga as teclas (`let_go`) e quando lê as premidas (`hold_pressed`), para o teste ver a ordem.
+- O `_room_screen` monta o `RoomMatchScreen` com o desenho verdadeiro, um teclado e as partidas do `_Matches`. O `_over_match` desenha, à mão, o fim que o ecrã devia mostrar: o último frame da partida e o painel abaixo do centro, preso dentro da janela, como no fim contra a IA.
+
+```python
+class _TwoPCsInARoom(unittest.TestCase):
+    def setUp(self) -> None:
+        ...  # the two rooms joined, as in the lobby's test
+        self.guest_keyboard: _LifeKeyboard = _LifeKeyboard()
+        self.host_matches: _Matches = _Matches()
+        self.guest_matches: _Matches = _Matches()
+        self.host_room: RoomMatchScreen[HockeyState] = _room_screen(self.host, self.host_matches)
+        self.guest_room: RoomMatchScreen[HockeyState] = _room_screen(self.guest, self.guest_matches, self.guest_keyboard)
+
+    def _both_say_yes(self) -> None:
+        """The guest first, then the host, whose yes starts the match in both lobbies."""
+        self.guest.ready()
+        self.host.update(TICK_NS)
+        self.host.ready()
+        self.guest.update(TICK_NS)
+
+    def _start(self) -> tuple[_StubMatch, _StubMatch]:
+        self._both_say_yes()
+        for room in (self.host_room, self.guest_room):
+            room.follow_lobby()
+            room.enter()
+        return self.host_matches.made[-1], self.guest_matches.made[-1]
+```
+
+- O `setUp` junta as duas salas como o teste do lobby, e dá a cada PC o seu ecrã da partida. O `_both_say_yes` faz os dois sins direto nas salas, sem o ecrã do lobby. O `_start` faz o que o fluxo faz quando o lobby diz `STARTED`: o ecrã segue o lobby (`follow_lobby`, que faz a partida) e entra. Devolve as duas partidas.
+
+### A partida em rede: `RoomMatchScreenTest`
+
+**Problema:** o ecrã tem de fazer a partida que o lobby começou, uma vez, do lado certo, correr-lhe um frame de cada vez sem nunca parar, e acabar a sala quando o outro sai ou a rede se cala.
+
+```python
+    def test_it_makes_the_match_the_lobby_started_once_with_this_pcs_side(self) -> None:
+        self.assertFalse(self.host_room.start_pending())
+        self.assertFalse(self.host_room.follow_lobby())
+        self._both_say_yes()
+        self.assertTrue(self.host_room.start_pending())
+        self.assertTrue(self.host_room.follow_lobby())
+        self.assertFalse(self.host_room.start_pending())
+        self.assertFalse(self.host_room.follow_lobby())
+        self.assertTrue(self.guest_room.follow_lobby())
+        ...
+
+    def test_each_frame_runs_the_match_which_never_stops(self) -> None:
+        host_match, _ = self._start()
+        self.assertIsNone(self.host_room.update(TICK_NS))
+        self.host_room.exit()  # to the menu over it: nothing stops
+        self.host_room.update(TICK_NS)
+        self.assertEqual(host_match.frames, [TICK_NS, TICK_NS])
+
+    def test_silence_ends_the_room_as_a_fall_on_both_pcs(self) -> None:
+        host_match, _ = self._start()
+        host_match.peer_silent = True
+        self.assertIs(self.host_room.update(TICK_NS), FlowEvent.ROOM_ENDED)
+        self.assertIs(self.host.ended, LobbyEvent.CONNECTION_LOST)
+        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.ROOM_ENDED)
+        self.assertIs(self.guest.ended, LobbyEvent.CONNECTION_LOST)  # not that the host's player left
+```
+
+- **Uma partida por início.** Antes dos sins, não há início pendente. Depois, há um, e o `follow_lobby` faz a partida e diz que fez. Uma segunda chamada não faz outra: o ecrã guarda o número da partida que fez e compara-o com o do lobby. O resto do teste confirma o número do anfitrião nos dois PCs e o lado de cada um.
+- **Sem pausa.** O `exit` do ecrã (o fluxo vai para o menu por cima) não para nada: o frame seguinte ainda chega à partida. Contra a IA, o `exit` para o relógio; aqui não, e é por isso que o ecrã não é uma subclasse do da partida contra a IA (ADR 0032).
+- **O silêncio é queda nos dois PCs.** Quando a partida diz que o outro se calou, o ecrã chama o `lose` da sala e devolve `ROOM_ENDED`. O `lose` fecha a ligação sem `Leave`, e por isso o outro PC também vê «A ligação caiu.», e não «O outro jogador saiu.».
+- Os outros testes da classe: sem partida, o `update` rebenta com `RuntimeError` (um erro do programa, não do jogador); o Esc devolve `BACK` e as outras teclas vão para o teclado; o `exit` larga as teclas e o `enter` lê as premidas; o fim da partida devolve `MATCH_ENDED`; o outro sair devolve `ROOM_ENDED` com `OTHER_LEFT`; a revanche faz uma partida nova com o número seguinte nos dois PCs; e um início numa sala que acabou antes de o ecrã fazer a partida não se segue (`lobby.closed`).
+- **O «TU» do lado de cada PC.** O teste do HUD desenha os dois ecrãs com o mesmo estado e compara cada um com o desenho do hóquei mais um `Hud(HOST_SEAT)` no anfitrião e um `Hud(GUEST_SEAT)` no convidado. Assim prova que o anfitrião fica com o lugar 0 e o convidado com o 1. Antes, o teste só via que os dois desenhos eram diferentes, e passava com os lados trocados.
+
+**Problema:** cada PC sorteia o primeiro número de partida quando o jogo arranca, por isso duas salas seguidas podem começar uma partida com o mesmo número. O ecrã tem de ver a partida da sala nova como nova.
+
+```python
+    def test_a_match_in_another_room_with_the_same_number_is_a_new_one(self) -> None:
+        self._start()  # the match numbered FIRST_NUMBER, in the host's room
+        self.guest.leave()
+        other_host = _session(FakeRoomNetwork())  # its first number is FIRST_NUMBER too
+        self.guest.join(HOST_IP)
+        other_host.host(self.guest_net.far_ends[-1])
+        ...  # the two meet and both say yes
+        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.STARTED)
+        self.assertEqual([match.number for match in self.guest_matches.made], [FIRST_NUMBER, FIRST_NUMBER])
+```
+
+- O convidado joga a partida `FIRST_NUMBER` na primeira sala, sai e entra na sala de um terceiro PC, cujo primeiro número também é `FIRST_NUMBER`. O `far_ends[-1]` é a ponta da ligação nova, a última que o convidado abriu.
+- Com os dois sins, o ecrã do convidado tem de devolver `STARTED` e fazer a segunda partida, com o mesmo número. Antes da correção, devolvia `None`: o ecrã comparava só o número, via o mesmo e achava que já tinha a partida. O convidado ficava no lobby, o anfitrião jogava sozinho, e 3 s depois os dois liam «A ligação caiu.». Agora o ecrã guarda também o lobby da partida, e um número só conta como já tido no mesmo lobby ([`screens.md`](../party/screens.md)).
+- O teste falhou antes da correção e passa depois. A revisão independente encontrou o caso com três PCs; com dois, acontece quando o anfitrião reinicia o jogo e volta a sortear o mesmo número.
+
+### O menu por cima: `RoomMenuScreenTest`
+
+**Problema:** o menu da partida em rede tem de ter «Continuar» primeiro, sair da sala avisando o outro, e deixar a partida correr por baixo até ao fim.
+
+```python
+    def test_continue_comes_first_and_esc_goes_back_to_the_match(self) -> None:
+        self.assertEqual([item.label for item in self.menu.items], ["Continuar", LEAVE_ROOM])
+        self.assertIs(self.menu.key_down(BACK_KEY), FlowEvent.BACK)
+        self.assertIs(self.menu.key_down(pygame.K_RETURN), FlowEvent.RESUME)
+
+    def test_the_match_goes_on_under_it_to_its_end(self) -> None:
+        self.assertIsNone(self.menu.update(TICK_NS))
+        self.assertEqual(self.host_match.frames, [TICK_NS])
+        self.host_match.current = replace(INITIAL, outcome=Outcome.SEAT_1_WON)
+        self.assertIs(self.menu.update(TICK_NS), FlowEvent.MATCH_ENDED)
+```
+
+- «Continuar» vem primeiro, e um Enter sem pensar volta ao jogo, como na pausa. O Esc também volta.
+- O `update` do menu corre a partida de baixo: o frame chega a ela. Quando a partida acaba com o menu aberto, o menu devolve `MATCH_ENDED`, e o fluxo vai para o fim.
+- «Sair da sala» devolve `LEAVE`, sai da sala, e o ecrã do outro PC devolve `ROOM_ENDED` com `OTHER_LEFT`.
+- O desenho: a partida tal como está, sem escurecer, e o painel com o título «A PARTIDA CONTINUA». Contra a IA, a pausa escurece o jogo parado; aqui, escurecer escondia uma partida que continua, e o título diz porquê o jogo se mexe.
+
+### O fim em rede: `RoomMatchOverScreenTest`
+
+**Problema:** o fim em rede tem de ignorar as teclas um momento, oferecer a revanche primeiro, dizer se o outro já disse que sim, esperar pelo sim do outro sem deixar um segundo Enter sair da sala, e começar a revanche nos dois PCs.
+
+```python
+    def test_the_yes_waits_for_the_other_player_with_only_esc_to_leave(self) -> None:
+        self.guest_end.update(END_INPUT_DELAY_NS)
+        self.assertIs(self.guest_end.key_down(pygame.K_RETURN), FlowEvent.REMATCH)
+        self.assertTrue(_lobby(self.guest).local_ready)
+        self.assertIsNone(self.guest_end.key_down(pygame.K_DOWN))
+        self.assertIsNone(self.guest_end.key_down(pygame.K_RETURN))  # a second Enter does not leave the room
+        self.assertIsNotNone(self.guest.lobby)
+        lines = (YOU_READY, OTHER_WAITING, LOBBY_HINT)
+        self.assertEqual(_drawn(self.guest_end), _over_match(self.guest_room, lines))
+        self.assertIs(self.guest_end.key_down(BACK_KEY), FlowEvent.BACK)
+        self.assertIsNone(self.guest.lobby)
+
+    def test_with_both_yeses_the_rematch_starts_on_both_and_a_second_enter_is_no_yes(self) -> None:
+        self.guest_end.update(END_INPUT_DELAY_NS)
+        self.guest_end.key_down(pygame.K_RETURN)
+        self.host_end.update(END_INPUT_DELAY_NS)
+        self.assertIs(self.host_end.key_down(pygame.K_RETURN), FlowEvent.REMATCH)  # starts it inside `ready`
+        self.assertIsNone(self.host_end.key_down(pygame.K_RETURN))  # same frame: it would be a yes to the next
+        self.assertFalse(_lobby(self.host).local_ready)
+        self.assertIs(self.host_end.update(TICK_NS), FlowEvent.STARTED)
+        self.assertIs(self.guest_end.update(TICK_NS), FlowEvent.STARTED)
+        ...
+```
+
+- **O sim espera, só com o Esc.** Depois de «Revanche», o convidado está «a postos» no lobby. As setas e outro Enter já não fazem nada: sem isto, o Enter seguinte podia cair em «Sair da sala». O painel passa a dizer «Tu: a postos», «Outro jogador: a decidir» e a dica do Esc, como o lobby. O Esc sai da sala.
+- **Com os dois sins, a revanche começa nos dois.** O sim do anfitrião começa a partida dentro do `ready`, e um segundo Enter no mesmo frame não conta, pela mesma razão do lobby. No `update` seguinte, os dois ecrãs devolvem `STARTED`, e cada PC fez uma partida nova com o número seguinte.
+- Os outros testes da classe: no primeiro meio segundo, as teclas não contam (nem o Esc) e só se vê o resultado; depois, «Revanche» vem primeiro, e a linha de baixo diz se o outro já disse que sim, antes de este o dizer; «Sair da sala» avisa o outro PC; a partida continua por baixo (o anfitrião continua a mandar o estado final); cada visita ao fim volta a ignorar as teclas e põe a escolha na revanche; as linhas cabem na janela sem tapar o resultado; e o mesmo ecrã, já desenhado, volta a fazer os painéis quando chega um sim (o anfitrião passa a ver «Outro jogador: a postos», e o convidado «Tu: a postos»). Este último prova a cache dos painéis: os outros testes desenhavam só depois da mudança, num ecrã que ainda não tinha painéis.
+
 ## Matéria usada
 
 | Tópico | Slides | No teste |
@@ -948,8 +1126,12 @@ class LobbyScreenTest(unittest.TestCase):
 | Command: as teclas viram comandos | P4 pp.3–7 | o D chega ao taco pelo teclado; o Esc não |
 | Cliente e servidor TCP: o servidor espera e aceita, o cliente liga-se | P8 pp.14–17 | `HostRoomScreenTest` aceita o convidado; `JoiningScreenTest` liga-se e espera a resposta |
 | Ciclo de vida: o exit corre em qualquer saída | P5 p.19 | a espera pelo convidado fecha no `exit`; a ligação a meio fecha ao desistir |
+| Cliente e servidor: o anfitrião decide, o convidado propõe e desenha | P8 Expanded p.30 | `RoomMatchScreenTest`: cada PC faz a partida do seu lado, com o número do anfitrião nos dois |
+| Um timeout é uma decisão de política | P8 Expanded p.43 | o silêncio do outro PC acaba a sala como uma queda nos dois (`peer_silent`, `lose`) |
+| O DFA só se lembra do estado | P5 p.7 | a partida em rede vive no `RoomMatchScreen`; o `RoomMenuScreenTest` e o `RoomMatchOverScreenTest` veem-na correr por baixo |
+| Ciclo de vida: enter e exit | P5 p.19 | em rede, o `exit` larga as teclas e o `enter` lê as premidas, mas nenhum para a partida |
 
-Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_Painted`, e o `won_at_once`, o `FakeSocket` e o `FakeRoomNetwork` de [`doubles.md`](doubles.md)), os prazos do lobby (ADR 0029), a regra de a sala só contar como entrada se ainda estiver aberta no fim do frame (ADR 0030), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
+Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboard`, o `_Painted`, o `_StubMatch`, o `_Matches`, e o `won_at_once`, o `FakeSocket` e o `FakeRoomNetwork` de [`doubles.md`](doubles.md)), a classe base de testes `_TwoPCsInARoom`, o `__call__`, os prazos do lobby (ADR 0029), a regra de a sala só contar como entrada se ainda estiver aberta no fim do frame (ADR 0030), o princípio de substituição de Liskov (o ecrã em rede não é uma subclasse do da partida contra a IA, ADR 0032), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
 
 ## Perguntas que o docente pode fazer
 
@@ -966,3 +1148,8 @@ Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_Painted`, 
 11. **E se o convidado se ligar e nunca disser quem é?** Tem um prazo de 5 s (`JOIN_TIMEOUT_NS`). Ao fim dele, o anfitrião fecha a ligação e volta a esperar por outro convidado. O frame em que a ligação chegou não conta, porque quase todo ele passou antes de a ligação existir.
 12. **O que impede um segundo Enter no lobby de contar como «sim» à revanche?** O ecrã deixa de ler as teclas do lobby assim que a partida começa. O lobby, sozinho, aceitava-o, porque o «sim» seguinte é o da partida seguinte. Um teste carrega no Enter depois do início e confirma que cada lado só mandou um `Ready`.
 13. **Como testam o lobby dos dois lados?** Com duas salas, uma de cada PC, ligadas por uma ligação de mentira: o que um lado manda chega ao outro. O teste carrega nas teclas de um ecrã e vê o que o outro desenha no frame seguinte.
+14. **Como sabem que o Esc em rede não pausa?** O `RoomMatchScreenTest` corre um frame, faz o `exit` que o fluxo faz ao abrir o menu, e corre outro: a partida de mentira recebeu os dois frames. No `RoomMenuScreenTest`, o `update` do menu também chega à partida, e uma partida que acaba com o menu aberto leva ao fim (`MATCH_ENDED`).
+15. **Como testam a queda por silêncio sem esperar 3 s?** A partida de mentira tem um `peer_silent` que o teste põe a verdadeiro. O ecrã chama o `lose` da sala, e os dois PCs ficam com `CONNECTION_LOST`, e não com `OTHER_LEFT`. Os 3 s contados ao frame testam-se na partida verdadeira ([`test_remote_match.md`](test_remote_match.md)) e nos dois jogos inteiros ([`test_app.md`](test_app.md)).
+16. **Como testam a revanche em rede?** Com os dois ecrãs de fim, um por PC, sobre as duas salas ligadas. O convidado diz que sim, o anfitrião diz que sim, e os dois ecrãs devolvem `STARTED` no `update` seguinte. Cada PC fez uma partida nova com o número seguinte. Um segundo Enter do anfitrião no mesmo frame não conta, pela mesma razão do lobby (pergunta 12).
+17. **Porque é que, depois da revanche, o fim em rede só aceita o Esc?** Porque o sim não se retira. Se as opções ficassem, um segundo Enter com a escolha em «Sair da sala» acabava a sala para os dois. O teste carrega nas setas e no Enter, confirma que a sala continua, compara o desenho com as linhas do lobby («Tu: a postos», o estado do outro e a dica do Esc) e só depois sai com o Esc.
+18. **Porque é que o menu em rede não escurece o jogo, como a pausa?** Porque a partida continua por baixo. Escurecer escondia uma partida que ainda se mexe, e o título «A PARTIDA CONTINUA» diz porquê. O teste do desenho compara o ecrã com a partida tal como está e o painel por cima.

@@ -169,9 +169,9 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 ## P8 Rede: `p08_rede.md`
 
 - [X] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs (falta o ensaio em dois PCs no hotspot)
-- [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca (em parte: o lobby por TCP, com o framing, a thread, o prazo, o anfitrião árbitro e os ecrãs até ao início da partida, está explicado; faltam a revanche em rede e a petanca)
+- [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca (em parte: o lobby por TCP, com o framing, a thread, o prazo, o anfitrião árbitro, os ecrãs, a partida e a revanche em rede, está explicado; falta a petanca)
 - [ ] UDP: estado dos três minijogos
-- [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); a partida em rede lê a porta da sala uma vez por frame, só do outro PC, e vê a queda pelo silêncio (ADR 0031); o ecrã entra no passo 3b da #19
+- [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); a partida em rede lê a porta da sala uma vez por frame, só do outro PC, e vê a queda pelo silêncio (ADR 0031); o silêncio fecha a sala, e o lobby diz que a ligação caiu (ADR 0032)
 - [X] Protocolo binário com `struct`: comandos e estado do hóquei, com os tamanhos medidos
 - [ ] MTU e envio de diferenças: a grelha da Pinta
 

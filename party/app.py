@@ -3,14 +3,15 @@
 import random
 import time
 from collections.abc import Callable, Sequence
+from typing import Any
 
 import pygame
 
 from party.core.flow import Flow, FlowEvent, ScreenId
 from party.core.hud import Hud
 from party.core.keyboard import DEBUG_KEY, KeyboardController
-from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop
-from party.core.state import MinigameId
+from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulation
+from party.core.state import MinigameId, State
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
@@ -19,6 +20,7 @@ from party.net.datagrams import open_port
 from party.net.link import connect, open_listener
 from party.net.lobby import MatchNumbers
 from party.net.match import MATCH_NUMBERS
+from party.net.remote_match import GuestMatch, HostMatch
 from party.net.rooms import RoomAnnouncer, RoomFinder, open_announcer, open_finder
 from party.net.session import Listener, RoomSession
 from party.screens import (
@@ -33,6 +35,10 @@ from party.screens import (
     MenuScreen,
     PauseScreen,
     PlayingScreen,
+    RoomMatch,
+    RoomMatchOverScreen,
+    RoomMatchScreen,
+    RoomMenuScreen,
     Screen,
 )
 
@@ -46,17 +52,40 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
     return GameLoop(HockeySimulation(), (keyboard, HockeyAI(seat=1)), FixedStep())
 
 
+def match_in_room[S: State[Any]](
+    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: KeyboardController
+) -> RoomMatch[S]:
+    """A room's match, number `number` (ADR 0031): the host runs the minigame, with its keyboard on
+    seat 0; the guest runs none, sends its keyboard's commands and draws the host's states, from the
+    tick-0 state, the same on both PCs. `make_simulation` makes the minigame, so a test can give one
+    that ends at once."""
+    port = session.port
+    if port is None:
+        raise RuntimeError("no room: a match starts only in one")
+    simulation = make_simulation()
+    if session.hosting:
+        return HostMatch(simulation, keyboard, port, number)
+    return GuestMatch(keyboard, simulation.initial_state(), port, number)
+
+
+def hockey_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[HockeyState]:
+    """The M2 match: the hockey between two PCs, this one's keyboard on its side."""
+    return match_in_room(HockeySimulation, session, number, keyboard)
+
+
 def build_flow(
     playing: PlayingScreen[HockeyState],
+    room: RoomMatchScreen[HockeyState],
     announce: Callable[[], RoomAnnouncer],
     find: Callable[[], RoomFinder],
     listen: Callable[[], Listener],
     session: RoomSession,
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). The minigame is the hockey, the only one so
-    far. `announce`, `find` and `listen` open the network of the room screens, so the tests give
-    them a network of their own. `session` is the room this PC is in, which the screens of a room
-    share. "Contra a IA" stays first: it plays with no network."""
+    far. `playing` is the match against the AI and `room` the match between two PCs, each with the
+    screens over it. `announce`, `find` and `listen` open the network of the room screens, so the
+    tests give them a network of their own. `session` is the room this PC is in, which the screens
+    of a room share. "Contra a IA" stays first: it plays with no network."""
     return Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
         ScreenId.CHOOSE_MINIGAME: MenuScreen(
@@ -70,10 +99,13 @@ def build_flow(
         ScreenId.HOST_ROOM: HostRoomScreen(announce, listen, session),
         ScreenId.FIND_ROOM: FindRoomScreen(find, session),
         ScreenId.JOINING: JoiningScreen(session),
-        ScreenId.LOBBY: LobbyScreen(session),
+        ScreenId.LOBBY: LobbyScreen(session, room),
         ScreenId.PLAYING: playing,
         ScreenId.PAUSED: PauseScreen(playing),
         ScreenId.MATCH_OVER: MatchOverScreen(playing, playing.new_match),
+        ScreenId.ROOM_MATCH: room,
+        ScreenId.ROOM_MENU: RoomMenuScreen(room, session),
+        ScreenId.ROOM_MATCH_OVER: RoomMatchOverScreen(room, session),
         ScreenId.EXIT: Screen(),  # terminal: nothing to do, and the window closes
     })
 
@@ -127,8 +159,12 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
-        playing = PlayingScreen(KeyboardController(), hockey_against_ai, renderer, Hud())
-        flow = build_flow(playing, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session)
+        keyboard = KeyboardController()  # this PC's, for whichever match is on
+        playing = PlayingScreen(keyboard, hockey_against_ai, renderer, Hud())
+        room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer)
+        flow = build_flow(
+            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session
+        )
         for key in keys:
             pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
             pygame.event.post(pygame.event.Event(pygame.KEYUP, key=key))

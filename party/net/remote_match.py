@@ -16,6 +16,8 @@ from party.net.remote_state import RemoteStates, StateSender
 # This long with nothing from the other PC, and the connection fell: both PCs send 60 datagrams
 # per second, so 3 s is 180 lost in a row (ADR 0031).
 PEER_SILENCE_NS: int = 3 * NANOSECONDS_PER_SECOND
+HOST_SEAT: int = 0  # the host's keyboard plays seat 0, the left paddle
+GUEST_SEAT: int = 1  # the guest's player, through the network, seat 1, the right paddle
 
 
 class MatchPort(Protocol):
@@ -63,6 +65,7 @@ class HostMatch[S: State[Any]]:
     def __init__(self, simulation: Simulation[S], keyboard: Controller[S], port: MatchPort, match_number: int) -> None:
         self._port: MatchPort = port
         self._guest: NetworkController = NetworkController(match_number)
+        # The controllers in seat order: HOST_SEAT first, then GUEST_SEAT.
         self._loop: GameLoop[S] = GameLoop(simulation, (keyboard, self._guest), FixedStep())
         self._sender: StateSender = StateSender(match_number)
         self._silence: PeerSilence = PeerSilence()

@@ -161,6 +161,17 @@ class RoomSession:
         self._peer_ip = ""
         self._hosting = False
 
+    def lose(self) -> None:
+        """The match heard nothing from the other PC for too long (ADR 0031): the room ends as if
+        the connection fell, and the lobby closes without a word, so the other side, if it is
+        still there, says the same. The UDP port stays until this PC leaves, as after any ending.
+        In no room, or in one that already ended, it does nothing: the first reason stays."""
+        lobby = self._lobby
+        if lobby is None or lobby.closed:
+            return
+        lobby.drop()
+        self._ended = LobbyEvent.CONNECTION_LOST
+
     def _handle_events(self, lobby: Lobby, events: Sequence[LobbyEvent]) -> Sequence[LobbyEvent]:
         """What the room does with the lobby's events, which it then hands on unchanged. Two things:
         an ending is kept, as why the room ended; JOINED aims the port, since the lobby has just

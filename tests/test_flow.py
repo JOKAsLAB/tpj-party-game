@@ -82,11 +82,43 @@ class TransitionTableTest(unittest.TestCase):
     def test_the_pause_leads_to_the_main_menu(self) -> None:
         self.assertIs(next_screen(ScreenId.PAUSED, FlowEvent.TO_MENU), ScreenId.MAIN_MENU)
 
-    def test_losing_focus_pauses_a_match_and_nothing_else(self) -> None:
+    def test_losing_focus_stops_a_match_against_the_ai_opens_the_menu_in_a_room_and_nothing_else(self) -> None:
         self.assertIs(next_screen(ScreenId.PLAYING, FlowEvent.FOCUS_LOST), ScreenId.PAUSED)
+        self.assertIs(next_screen(ScreenId.ROOM_MATCH, FlowEvent.FOCUS_LOST), ScreenId.ROOM_MENU)
         for screen in ScreenId:
-            if screen is not ScreenId.PLAYING:
+            if screen not in (ScreenId.PLAYING, ScreenId.ROOM_MATCH):
                 self.assertIs(next_screen(screen, FlowEvent.FOCUS_LOST), screen, screen)
+
+    def test_a_room_match_starts_from_the_lobby_and_again_from_its_end(self) -> None:
+        self.assertIs(next_screen(ScreenId.LOBBY, FlowEvent.STARTED), ScreenId.ROOM_MATCH)
+        self.assertIs(next_screen(ScreenId.ROOM_MATCH, FlowEvent.MATCH_ENDED), ScreenId.ROOM_MATCH_OVER)
+        self.assertIs(next_screen(ScreenId.ROOM_MATCH_OVER, FlowEvent.STARTED), ScreenId.ROOM_MATCH)
+
+    def test_a_yes_to_the_rematch_keeps_the_end_of_a_room_match(self) -> None:
+        """The yes changes the lobby, not the screen: the host's start does (ADR 0032)."""
+        self.assertIs(next_screen(ScreenId.ROOM_MATCH_OVER, FlowEvent.REMATCH), ScreenId.ROOM_MATCH_OVER)
+
+    def test_esc_opens_the_menu_over_a_room_match_and_closes_it(self) -> None:
+        self.assertIs(next_screen(ScreenId.ROOM_MATCH, FlowEvent.BACK), ScreenId.ROOM_MENU)
+        self.assertIs(next_screen(ScreenId.ROOM_MENU, FlowEvent.BACK), ScreenId.ROOM_MATCH)
+        self.assertIs(next_screen(ScreenId.ROOM_MENU, FlowEvent.RESUME), ScreenId.ROOM_MATCH)
+
+    def test_no_screen_of_a_room_match_leads_to_the_pause(self) -> None:
+        for screen in (ScreenId.ROOM_MATCH, ScreenId.ROOM_MENU, ScreenId.ROOM_MATCH_OVER):
+            for event in FlowEvent:
+                self.assertIsNot(next_screen(screen, event), ScreenId.PAUSED, (screen, event))
+
+    def test_the_end_of_a_room_match_shows_with_the_menu_open_too(self) -> None:
+        self.assertIs(next_screen(ScreenId.ROOM_MENU, FlowEvent.MATCH_ENDED), ScreenId.ROOM_MATCH_OVER)
+
+    def test_leaving_a_room_from_its_match_goes_back_to_the_mode_as_from_the_lobby(self) -> None:
+        self.assertIs(next_screen(ScreenId.ROOM_MENU, FlowEvent.LEAVE), ScreenId.CHOOSE_MODE)
+        self.assertIs(next_screen(ScreenId.ROOM_MATCH_OVER, FlowEvent.LEAVE), ScreenId.CHOOSE_MODE)
+        self.assertIs(next_screen(ScreenId.ROOM_MATCH_OVER, FlowEvent.BACK), ScreenId.CHOOSE_MODE)
+
+    def test_a_room_that_ends_during_its_match_lands_on_the_lobby_which_says_why(self) -> None:
+        for screen in (ScreenId.ROOM_MATCH, ScreenId.ROOM_MENU, ScreenId.ROOM_MATCH_OVER):
+            self.assertIs(next_screen(screen, FlowEvent.ROOM_ENDED), ScreenId.LOBBY, screen)
 
     def test_a_finished_match_offers_a_rematch_or_the_menu(self) -> None:
         self.assertIs(next_screen(ScreenId.PLAYING, FlowEvent.MATCH_ENDED), ScreenId.MATCH_OVER)
@@ -105,8 +137,8 @@ class TransitionTableTest(unittest.TestCase):
                 if (screen, event) not in TRANSITIONS:
                     self.assertIs(next_screen(screen, event), screen, (screen, event))
 
-    def test_the_table_holds_these_thirty_three_rules_and_no_other(self) -> None:
-        """With the self-loops above, every one of the 154 pairs (state, event) is checked: a rule
+    def test_the_table_holds_these_fifty_rules_and_no_other(self) -> None:
+        """With the self-loops above, every one of the 238 pairs (state, event) is checked: a rule
         too many fails here, one too few fails here and in the tests of the paths."""
         leaving = {(screen, FlowEvent.QUIT): ScreenId.EXIT for screen in ScreenId if screen is not ScreenId.EXIT}
         self.assertEqual(TRANSITIONS, leaving | {
@@ -133,7 +165,22 @@ class TransitionTableTest(unittest.TestCase):
             (ScreenId.MATCH_OVER, FlowEvent.REMATCH): ScreenId.PLAYING,
             (ScreenId.MATCH_OVER, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
             (ScreenId.MATCH_OVER, FlowEvent.BACK): ScreenId.MAIN_MENU,
+            (ScreenId.LOBBY, FlowEvent.STARTED): ScreenId.ROOM_MATCH,
+            (ScreenId.ROOM_MATCH, FlowEvent.BACK): ScreenId.ROOM_MENU,
+            (ScreenId.ROOM_MATCH, FlowEvent.FOCUS_LOST): ScreenId.ROOM_MENU,
+            (ScreenId.ROOM_MATCH, FlowEvent.MATCH_ENDED): ScreenId.ROOM_MATCH_OVER,
+            (ScreenId.ROOM_MATCH, FlowEvent.ROOM_ENDED): ScreenId.LOBBY,
+            (ScreenId.ROOM_MENU, FlowEvent.RESUME): ScreenId.ROOM_MATCH,
+            (ScreenId.ROOM_MENU, FlowEvent.BACK): ScreenId.ROOM_MATCH,
+            (ScreenId.ROOM_MENU, FlowEvent.LEAVE): ScreenId.CHOOSE_MODE,
+            (ScreenId.ROOM_MENU, FlowEvent.MATCH_ENDED): ScreenId.ROOM_MATCH_OVER,
+            (ScreenId.ROOM_MENU, FlowEvent.ROOM_ENDED): ScreenId.LOBBY,
+            (ScreenId.ROOM_MATCH_OVER, FlowEvent.STARTED): ScreenId.ROOM_MATCH,
+            (ScreenId.ROOM_MATCH_OVER, FlowEvent.LEAVE): ScreenId.CHOOSE_MODE,
+            (ScreenId.ROOM_MATCH_OVER, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+            (ScreenId.ROOM_MATCH_OVER, FlowEvent.ROOM_ENDED): ScreenId.LOBBY,
         })
+        self.assertEqual(len(TRANSITIONS), 50)
 
     def test_no_rule_leaves_exit(self) -> None:
         self.assertEqual([pair for pair in TRANSITIONS if pair[0] is ScreenId.EXIT], [])

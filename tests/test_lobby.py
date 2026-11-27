@@ -254,6 +254,17 @@ class LobbyTest(unittest.TestCase):
         self.host.ready()  # a second key press in the same frame: a yes to the rematch
         self.assertEqual(events, [LobbyEvent.STARTED])
 
+    def test_dropping_closes_without_a_word_and_the_other_side_sees_a_fall(self) -> None:
+        self._join()
+        self._start()
+        sent = len(self.host_link.sent)
+        self.host.drop()  # the match heard nothing from the guest for too long
+        self.assertTrue(self.host.closed and self.host_link.closed)
+        self.assertEqual(len(self.host_link.sent), sent)  # no Leave: the guest did not choose to go
+        self.assertEqual(self.guest.update(FRAME_NS), [LobbyEvent.CONNECTION_LOST])
+        self.host.drop()  # once closed, nothing more happens
+        self.assertEqual(len(self.host_link.sent), sent)
+
     def test_leaving_after_the_connection_fell_still_closes(self) -> None:
         self._join()
         self.guest_link.broken = True

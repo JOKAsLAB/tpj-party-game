@@ -3,7 +3,9 @@ from collections.abc import Callable
 
 import pygame
 
-from party.app import build_flow, handle_event, hockey_against_ai, switch_debug, update_screen
+from party.app import (
+    build_flow, handle_event, hockey_against_ai, hockey_in_room, match_in_room, switch_debug, update_screen
+)
 from party.core.flow import Flow, ScreenId, next_screen
 from party.core.hud import Hud
 from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyboardController
@@ -12,10 +14,13 @@ from party.core.state import MinigameId
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
 from party.net.lobby import LobbyEvent, MatchNumbers
+from party.net.remote_match import PEER_SILENCE_NS, GuestMatch, HostMatch
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder, pack_announcement
 from party.net.session import RoomSession
-from party.screens import END_INPUT_DELAY_NS, FindRoomScreen, MenuScreen, PlayingScreen, Screen
-from tests.doubles import FakeRoomNetwork, FakeSocket, won_at_once
+from party.screens import (
+    END_INPUT_DELAY_NS, FindRoomScreen, MenuScreen, PlayingScreen, RoomMatch, RoomMatchScreen, Screen
+)
+from tests.doubles import FakeRoomNetwork, FakeSocket, WonAtOnce, won_at_once
 
 FIRST_NUMBER: int = 41  # a PC's first match number; the game draws it at random
 OTHER_FIRST_NUMBER: int = 200  # the other PC's own
@@ -27,6 +32,17 @@ FOCUS_LOST: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSLOST)
 FOCUS_GAINED: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSGAINED)
 WINDOW_CLOSED: pygame.event.Event = pygame.event.Event(pygame.QUIT)
 WATCHED_TICKS: int = 10  # the AI sees each state a tick late; ten ticks leave it time to answer
+# Frames for a match won on its first tick to end on the guest too: in one the host plays that tick
+# and sends the state; in the next the guest reads it and draws it at once, still, as it draws any
+# first state until its drawn moment gets there.
+END_TO_GUEST_FRAMES: int = 2
+
+RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[HockeyState]]
+
+
+def won_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[HockeyState]:
+    """A room's match, made as `party.app` makes one, that the host's seat wins on its first tick."""
+    return match_in_room(WonAtOnce, session, number, keyboard)
 
 
 def _key(event_type: int, key: int) -> pygame.event.Event:
@@ -46,15 +62,17 @@ class AppTest(unittest.TestCase):
 
     def _assemble(self, make_match: Callable[[KeyboardController], GameLoop[HockeyState]]) -> None:
         """The game put together as `run` does it, with the matches `make_match` makes."""
+        keyboard, renderer = KeyboardController(), HockeyRenderer()
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
-            KeyboardController(), make_match, HockeyRenderer(), Hud(), self.down.__contains__
+            keyboard, make_match, renderer, Hud(), self.down.__contains__
         )
         self.net: FakeRoomNetwork = FakeRoomNetwork()
         self.session: RoomSession = RoomSession(
             MinigameId.HOCKEY, MatchNumbers(FIRST_NUMBER), self.net.open_port, self.net.connect
         )
+        room = RoomMatchScreen(self.session, keyboard, hockey_in_room, renderer, self.down.__contains__)
         self.flow: Flow[Screen] = build_flow(
-            self.playing, self._announcer, self._finder, self.net.listen, self.session
+            self.playing, room, self._announcer, self._finder, self.net.listen, self.session
         )
 
     def _announcer(self) -> RoomAnnouncer:
@@ -251,16 +269,23 @@ class AppTest(unittest.TestCase):
 class _Pc:
     """One PC's game, put together as `run` does it, with a network of its own."""
 
-    def __init__(self, first_number: int) -> None:
+    def __init__(self, first_number: int, make_room: RoomFactory) -> None:
         self.sockets: list[FakeSocket] = []  # the announcer's and the finder's, in the order they opened
+        self.down: set[int] = set()  # the keys SDL would say are down
         self.net: FakeRoomNetwork = FakeRoomNetwork()
         self.session: RoomSession = RoomSession(
             MinigameId.HOCKEY, MatchNumbers(first_number), self.net.open_port, self.net.connect
         )
+        keyboard, renderer = KeyboardController(), HockeyRenderer()
         playing: PlayingScreen[HockeyState] = PlayingScreen(
-            KeyboardController(), hockey_against_ai, HockeyRenderer(), Hud()
+            keyboard, hockey_against_ai, renderer, Hud(), self.down.__contains__
         )
-        self.flow: Flow[Screen] = build_flow(playing, self._announcer, self._finder, self.net.listen, self.session)
+        self.room: RoomMatchScreen[HockeyState] = RoomMatchScreen(
+            self.session, keyboard, make_room, renderer, self.down.__contains__
+        )
+        self.flow: Flow[Screen] = build_flow(
+            playing, self.room, self._announcer, self._finder, self.net.listen, self.session
+        )
 
     def _announcer(self) -> RoomAnnouncer:
         self.sockets.append(FakeSocket())
@@ -281,14 +306,24 @@ class _Pc:
     def match_number(self) -> int | None:
         return None if self.session.lobby is None else self.session.lobby.match_number
 
+    def match(self) -> RoomMatch[HockeyState]:
+        if self.room.match is None:
+            raise AssertionError("no room match started")
+        return self.room.match
 
-class RoomOnTwoPcsTest(unittest.TestCase):
+
+class _TwoPcsInARoom(unittest.TestCase):
     """The host's game and the guest's, each with its own flow, joined by a connection with no
-    socket: the guest has heard the room and picked it, and its connection waits at the host."""
+    socket: the guest has heard the room and picked it, and its connection waits at the host. The
+    datagrams each PC sends reach the other one frame later, none lost, while `lan_up` holds."""
+
+    def _make_room(self) -> RoomFactory:
+        return hockey_in_room
 
     def setUp(self) -> None:
-        self.host: _Pc = _Pc(FIRST_NUMBER)
-        self.guest: _Pc = _Pc(OTHER_FIRST_NUMBER)
+        self.lan_up: bool = True
+        self.host: _Pc = _Pc(FIRST_NUMBER, self._make_room())
+        self.guest: _Pc = _Pc(OTHER_FIRST_NUMBER, self._make_room())
         self.host.choose_mode(1)  # Criar sala
         self.guest.choose_mode(2)  # Procurar sala
         self.guest.sockets[0].inbox.append((pack_announcement(MinigameId.HOCKEY), (HOST_IP, HOST_PORT)))
@@ -296,11 +331,34 @@ class RoomOnTwoPcsTest(unittest.TestCase):
         _tap(self.guest.flow, pygame.K_RETURN)  # the room heard
         self.host.net.listeners[0].arrived.append(self.guest.net.far_ends[0])
 
-    def _frames(self, count: int) -> None:
+    def _frames(self, count: int, frame_ns: int = TICK_NS) -> None:
         for _ in range(count):
-            update_screen(self.guest.flow, TICK_NS)
-            update_screen(self.host.flow, TICK_NS)
+            update_screen(self.guest.flow, frame_ns)
+            self._carry(self.guest, self.host)
+            update_screen(self.host.flow, frame_ns)
+            self._carry(self.host, self.guest)
 
+    def _carry(self, sender: _Pc, receiver: _Pc) -> None:
+        """The datagrams `sender` sent this frame go to `receiver`'s room port, for its next read."""
+        if not self.lan_up or not sender.net.ports or not receiver.net.ports:
+            return
+        sent = sender.net.ports[-1].sent
+        receiver.net.ports[-1].inbox.extend(sent)
+        sent.clear()
+
+    def _start(self) -> None:
+        """Into the lobby, a yes from each, and the host starts the match."""
+        self._frames(3)
+        _tap(self.guest.flow, pygame.K_RETURN)
+        self._frames(1)
+        _tap(self.host.flow, pygame.K_RETURN)
+        self._frames(1)
+
+    def _screens(self) -> list[ScreenId]:
+        return [self.host.flow.current, self.guest.flow.current]
+
+
+class RoomOnTwoPcsTest(_TwoPcsInARoom):
     def test_picking_the_room_takes_both_pcs_to_the_lobby(self) -> None:
         self.assertIs(self.guest.flow.current, ScreenId.JOINING)
         self.assertEqual(self.guest.net.dialled, [HOST_IP])
@@ -340,6 +398,90 @@ class RoomOnTwoPcsTest(unittest.TestCase):
         self._frames(1)
         self.assertIs(self.host.flow.current, ScreenId.HOST_ROOM)
         self.assertEqual([listener.closed for listener in self.host.net.listeners], [True, False])
+
+    def test_the_host_runs_the_match_and_the_guests_keys_move_the_right_paddle_on_both_pcs(self) -> None:
+        self._start()
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH, ScreenId.ROOM_MATCH])
+        self.assertIsInstance(self.host.match(), HostMatch)
+        self.assertIsInstance(self.guest.match(), GuestMatch)
+        start = self.host.match().current.paddles
+        handle_event(_key(pygame.KEYDOWN, pygame.K_s), self.guest.flow)  # down, on the guest's keyboard
+        self._frames(WATCHED_TICKS)
+        on_host, on_guest = self.host.match().current.paddles, self.guest.match().current.paddles
+        self.assertGreater(on_host[1].y, start[1].y)
+        self.assertGreater(on_guest[1].y, start[1].y)  # the host's state, drawn a few ticks behind
+        self.assertEqual(on_host[0].y, start[0].y)  # the host's paddle never heard that key
+
+    def test_esc_in_a_room_match_opens_the_menu_and_the_match_goes_on(self) -> None:
+        self._start()
+        _tap(self.host.flow, BACK_KEY)
+        self.assertIs(self.host.flow.current, ScreenId.ROOM_MENU)
+        before = self.host.match().current.tick
+        self._frames(1)
+        self.assertGreater(self.host.match().current.tick, before)  # no pause: the other PC plays on
+        _tap(self.host.flow, BACK_KEY)
+        self.assertIs(self.host.flow.current, ScreenId.ROOM_MATCH)
+
+    def test_leaving_mid_match_takes_this_pc_to_the_mode_and_the_other_to_the_lobby_told_why(self) -> None:
+        self._start()
+        _tap(self.guest.flow, BACK_KEY)
+        _tap(self.guest.flow, pygame.K_DOWN)  # Sair da sala
+        _tap(self.guest.flow, pygame.K_RETURN)
+        self.assertIs(self.guest.flow.current, ScreenId.CHOOSE_MODE)
+        self.assertTrue(self.guest.net.ports[0].closed)
+        self._frames(1)
+        self.assertIs(self.host.flow.current, ScreenId.LOBBY)
+        self.assertIs(self.host.session.ended, LobbyEvent.OTHER_LEFT)
+
+    def test_a_network_silent_for_three_seconds_ends_the_match_on_both_pcs_as_a_fall(self) -> None:
+        self._start()
+        self.lan_up = False
+        self._frames(PEER_SILENCE_NS // TICK_NS)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH, ScreenId.ROOM_MATCH])  # not yet 3 s
+        self._frames(2)  # the host falls first, as the guest still had a frame's states to read
+        self.assertEqual(self._screens(), [ScreenId.LOBBY, ScreenId.LOBBY])
+        self.assertEqual([self.host.session.ended, self.guest.session.ended], [LobbyEvent.CONNECTION_LOST] * 2)
+
+
+class RoomMatchToTheEndTest(_TwoPcsInARoom):
+    """A room match that the host's seat wins on its first tick."""
+
+    def _make_room(self) -> RoomFactory:
+        return won_in_room
+
+    def _to_the_end(self) -> None:
+        self._start()
+        self._frames(END_TO_GUEST_FRAMES)
+        self._frames(1, END_INPUT_DELAY_NS)  # the moment the end ignores keys goes by
+
+    def test_the_end_reaches_both_pcs(self) -> None:
+        self._start()
+        self._frames(1)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH])  # the state is on its way
+        self._frames(END_TO_GUEST_FRAMES - 1)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH_OVER])
+
+    def test_two_yeses_on_the_end_start_the_rematch_on_both_pcs(self) -> None:
+        self._to_the_end()
+        old = self.host.match()
+        _tap(self.guest.flow, pygame.K_RETURN)  # Revanche
+        self._frames(1)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH_OVER])  # one yes waits
+        _tap(self.host.flow, pygame.K_RETURN)
+        self._frames(1)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH, ScreenId.ROOM_MATCH])
+        self.assertIsNot(self.host.match(), old)
+        self.assertNotEqual(self.host.match_number(), FIRST_NUMBER)
+        self.assertEqual(self.guest.match_number(), self.host.match_number())
+
+    def test_leaving_from_the_end_tells_the_other_pc_which_waits_on_the_lobby(self) -> None:
+        self._to_the_end()
+        _tap(self.host.flow, pygame.K_DOWN)  # Sair da sala
+        _tap(self.host.flow, pygame.K_RETURN)
+        self.assertIs(self.host.flow.current, ScreenId.CHOOSE_MODE)
+        self._frames(1)
+        self.assertIs(self.guest.flow.current, ScreenId.LOBBY)
+        self.assertIs(self.guest.session.ended, LobbyEvent.OTHER_LEFT)
 
 
 class SwitchDebugTest(unittest.TestCase):
