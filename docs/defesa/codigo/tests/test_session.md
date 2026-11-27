@@ -191,6 +191,8 @@ class RoomSessionTest(unittest.TestCase):
 - **O fim fica guardado.** O `update` só devolve o `OTHER_LEFT` uma vez. O `ended` continua a dizê-lo nos frames seguintes, e o lobby fica lá, fechado, para o ecrã o ler. A porta deste PC só fecha quando ele próprio sai; aí, o `ended` e o lobby voltam a `None`.
 - **Queda ou saída:** fechar a ligação por baixo, sem `Leave`, é o que acontece quando o Wi-Fi cai. O outro lado recebe `CONNECTION_LOST`, e não `OTHER_LEFT`. O ecrã mostra uma frase diferente em cada caso.
 
+**Problema:** uma entrada que falha, ou uma sala nova por cima de outra, não podem deixar a razão do fim antigo nem a ligação antiga para a sala seguinte.
+
 ```python
     def test_a_room_that_is_gone_fails_the_join(self) -> None:
         self.second_net.refused = True

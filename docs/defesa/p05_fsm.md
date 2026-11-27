@@ -199,8 +199,9 @@ O único sítio que muda o estado, como o `change` da p.22:
         self._screens[target].enter()
 ```
 
-- Q = {Menu principal, Escolher minijogo, Escolher modo, Criar sala, Procurar sala, Jogo, Pausa, Fim, Saída}; Σ = {jogar, escolheu, contra a IA, criar sala, procurar sala, voltar, perdeu o foco, a partida acabou, continuar, revanche, menu principal, sair}; q₀ = Menu principal; o F não se aplica.
-- São 9 × 12 = 108 pares (estado, evento): 26 na tabela e 82 laços. Todos têm resultado. Um teste verifica os 82 laços e outro as 26 regras, e assim os 108 estão todos verificados ([`codigo/tests/test_flow.md`](codigo/tests/test_flow.md)).
+- Q = {Menu principal, Escolher minijogo, Escolher modo, Criar sala, Procurar sala, A entrar, Lobby, Jogo, Pausa, Fim, Saída}; Σ = {jogar, escolheu, contra a IA, criar sala, procurar sala, escolheu uma sala, os dois conhecem-se, voltar, perdeu o foco, a partida acabou, continuar, revanche, menu principal, sair}; q₀ = Menu principal; o F não se aplica.
+- São 11 × 14 = 154 pares (estado, evento): 33 na tabela e 121 laços. Todos têm resultado. Um teste verifica os 121 laços e outro as 33 regras, e assim os 154 estão todos verificados ([`codigo/tests/test_flow.md`](codigo/tests/test_flow.md)).
+- **Dois caminhos para o lobby, com o mesmo símbolo.** O anfitrião chega lá de «Criar sala», quando um convidado entra; o convidado chega de «A entrar», quando a sala o aceita. Nos dois, o símbolo é «os dois conhecem-se» (`JOINED`), que vem da rede e não de uma tecla, como «a partida acabou» vem da partida ([`codigo/party/core/flow.md`](codigo/party/core/flow.md)).
 
 ### Porquê assim, e o que ficou de fora
 
@@ -209,19 +210,22 @@ O único sítio que muda o estado, como o `change` da p.22:
 - **Q é um `Enum`**, e não os próprios objetos como nas pp.23–24, para a tabela não precisar de pygame.
 - **A partida fica fora de Q**, no objeto do ecrã do jogo: o DFA só se lembra do estado, e a partida tem de sobreviver à pausa.
 - **«Perdeu o foco» é um símbolo à parte** de «voltar»: só o jogo tem regra para ele, e num menu um alt-tab não recua um ecrã.
-- Criar e procurar sala entraram com a #18; o lobby entra com a #19. Uma FSM hierárquica (p.36) não faz falta com nove estados.
-- **Os estados das salas não têm regra para «perdeu o foco»:** um alt-tab deixa a sala aberta, a anunciar ou a ouvir. O enter de cada um abre a rede e o exit fecha-a (p.19), e o fluxo corre o exit em qualquer saída, até ao fechar a janela.
+- Criar e procurar sala entraram com a #18; «A entrar» e o lobby, com o passo 2 da #19. Uma FSM hierárquica (p.36) ainda não faz falta com onze estados: os quatro das salas podiam ser um superestado «Em rede», mas não partilham regras que ele poupasse: o Esc de «A entrar» volta à lista e o dos outros três ao modo, e o fechar a janela já vale em todos os estados.
+- **«A entrar» é um estado, e não uma espera dentro de «Procurar sala»** (ADR 0030). Entre escolher a sala e estar nela, o Esc quer dizer outra coisa (desistir da ligação, e não sair da lista), e o ecrã mostra outra coisa. Escondida no ecrã de procurar, a espera precisava de um `if` em cada método.
+- **Os estados das salas não têm regra para «perdeu o foco»:** um alt-tab deixa a sala aberta, a anunciar, a ouvir ou ligada. Em «Criar sala» e «Procurar sala», o enter abre a rede e o exit fecha-a (p.19), e o fluxo corre o exit em qualquer saída, até ao fechar a janela. O exit de «Criar sala» e de «A entrar» também sai da sala, mas só se o convidado ainda não disse quem é; se já disse, a sala passa ao lobby, que continua com ela. O lobby não tem enter nem exit: o Esc sai da sala no próprio ecrã, e o fechar da janela sai no `finally` do `run` (ADR 0030).
+- **O lobby para em «A partida vai começar…».** Ainda não há regra do lobby para o jogo: a partida em rede é o passo 3 da #19 (ADR 0030).
 
 ### O que dizer na defesa
 
-- "O fluxo do jogo é um DFA: Q são os nove ecrãs, Σ os doze acontecimentos, δ uma tabela com a regra 'sem regra, fica', e q₀ o menu principal. O F não se aplica, porque não é um reconhecedor: a saída é terminal."
+- "O fluxo do jogo é um DFA: Q são os onze ecrãs, Σ os catorze acontecimentos, δ uma tabela com a regra 'sem regra, fica', e q₀ o menu principal. O F não se aplica, porque não é um reconhecedor: a saída é terminal."
 - "Juntamos as duas formas da P5: a tabela decide para onde se vai, e cada ecrã é um objeto com enter, exit e o seu comportamento. Só o change muda o estado, e um laço não reentra."
 
 ### Perguntas que o júri pode fazer
 
-1. **O vosso fluxo é um DFA completo?** Sim. Os 82 pares que não estão na tabela dão o próprio estado, e há um teste que os verifica todos. Outro confirma as 26 regras da tabela, nem mais nem menos.
+1. **O vosso fluxo é um DFA completo?** Sim. Os 121 pares que não estão na tabela dão o próprio estado, e há um teste que os verifica todos. Outro confirma as 33 regras da tabela, nem mais nem menos.
 2. **Qual é o F?** Não se aplica: o fluxo não lê palavras para as aceitar. A saída é terminal, e a P5 p.7 distingue as duas coisas.
 3. **Para que querem objetos, se já têm a tabela?** A tabela só diz o próximo estado. O que cada ecrã faz com as teclas, com o tempo e com o desenho está no objeto dele.
 4. **Onde fica a partida quando se vai à pausa?** No objeto do ecrã do jogo, fora de Q. O `exit` do jogo para o relógio, e o `enter` retoma-o.
 5. **A IA também é uma FSM. Porque é que é diferente?** A IA tem três estados que só mudam o alvo do taco, e chega-lhe a tabela. O fluxo tem ecrãs com comportamentos muito diferentes, e aí os objetos pagam-se.
 6. **Se o DFA só se lembra do estado, onde ficam a opção escolhida num menu e o meio segundo do fim?** No objeto de cada ecrã, que os põe a zero no `enter`. É o «pôr um temporizador a zero» do ciclo de vida (P5 p.19). O DFA diz em que ecrã se está; o que um ecrã guarda enquanto está aberto é dele.
+7. **E a ligação à sala, que passa de ecrã em ecrã?** Também fica fora de Q, num objeto que dura o jogo todo, a sala (`RoomSession`), que os quatro ecrãs das salas recebem. Como a partida no ecrã do jogo: o DFA diz onde se está, e a sala guarda com quem (ADR 0030; [`codigo/party/net/session.md`](codigo/party/net/session.md)).

@@ -41,17 +41,20 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 
 ### `build_flow`: um objeto por ecrã
 
-**Problema:** cada estado do DFA precisa do seu objeto, os ecrãs que mexem na partida têm de partilhar a mesma, e os das salas precisam de uma maneira de abrir a rede que os testes possam trocar.
+**Problema:** cada estado do DFA precisa do seu objeto, os ecrãs que mexem na partida têm de partilhar a mesma, os de uma sala têm de partilhar a mesma sala, e os das salas precisam de uma maneira de abrir a rede que os testes possam trocar.
 
 ```python
 def build_flow(
     playing: PlayingScreen[HockeyState],
     announce: Callable[[], RoomAnnouncer],
     find: Callable[[], RoomFinder],
+    listen: Callable[[], Listener],
+    session: RoomSession,
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). The minigame is the hockey, the only one so
-    far. `announce` and `find` open the network of the room screens, so the tests give them a
-    network of their own. "Contra a IA" stays first: it plays with no network."""
+    far. `announce`, `find` and `listen` open the network of the room screens, so the tests give
+    them a network of their own. `session` is the room this PC is in, which the screens of a room
+    share. "Contra a IA" stays first: it plays with no network."""
     return Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
         ScreenId.CHOOSE_MINIGAME: MenuScreen(
@@ -62,8 +65,10 @@ def build_flow(
             MenuItem("Criar sala", FlowEvent.HOST),
             MenuItem("Procurar sala", FlowEvent.FIND),
         )),
-        ScreenId.HOST_ROOM: HostRoomScreen(announce),
-        ScreenId.FIND_ROOM: FindRoomScreen(find),
+        ScreenId.HOST_ROOM: HostRoomScreen(announce, listen, session),
+        ScreenId.FIND_ROOM: FindRoomScreen(find, session),
+        ScreenId.JOINING: JoiningScreen(session),
+        ScreenId.LOBBY: LobbyScreen(session),
         ScreenId.PLAYING: playing,
         ScreenId.PAUSED: PauseScreen(playing),
         ScreenId.MATCH_OVER: MatchOverScreen(playing, playing.new_match),
@@ -73,8 +78,10 @@ def build_flow(
 
 - É a lista dos objetos de estado da P5 pp.20–24: um por cada `ScreenId`. O `Flow` confirma que não falta nenhum ([`flow.md`](core/flow.md)).
 - **Os dois menus de escolha** são objetos da mesma classe, `MenuScreen`, com opções diferentes. O minijogo tem uma opção só, o hóquei, com o nome do `MINIGAME_NAMES`, o mesmo que as salas mostram. A Pinta e a Petanca entram quando existirem, para nenhuma opção ser um beco sem saída (ADR 0024).
-- **O modo tem três opções.** «Contra a IA» fica em primeiro: joga-se sem rede, e os três Enter do smoke test continuam a levar a uma partida. «Criar sala» e «Procurar sala» levam aos ecrãs das salas da #18 ([`screens.md`](screens.md)). Ainda não levam a um jogo: o lobby é a #19.
-- **Os ecrãs das salas recebem uma função que abre a rede**, e não a rede aberta. O `announce` e o `find` vêm de fora, como o `playing`: o `run` dá-lhe as que abrem sockets verdadeiros, e os testes dão as que abrem um socket de mentira ([`test_app.md`](../tests/test_app.md)). `Callable[[], RoomAnnouncer]` é o tipo de uma função sem argumentos que devolve um `RoomAnnouncer` ([bases: Funções](../../bases.md#funções)).
+- **O modo tem três opções.** «Contra a IA» fica em primeiro: joga-se sem rede, e os três Enter do smoke test continuam a levar a uma partida. «Criar sala» e «Procurar sala» levam aos ecrãs das salas da #18 ([`screens.md`](screens.md)).
+- **Os quatro ecrãs de uma sala:** o anfitrião espera na sua sala (`HOST_ROOM`) até um convidado se ligar e dizer quem é, e passa ao lobby. O convidado escolhe uma sala da lista (`FIND_ROOM`), espera pela ligação (`JOINING`) e passa ao lobby (`LOBBY`). Ainda não levam a um jogo: o lobby para em «A partida vai começar…», e a partida em rede é o passo 3 da #19 (ADR 0030).
+- **Os ecrãs das salas recebem uma função que abre a rede**, e não a rede aberta. O `announce`, o `find` e o `listen` vêm de fora, como o `playing`: o `run` dá-lhe as que abrem sockets verdadeiros, e os testes dão as que abrem um socket de mentira ([`test_app.md`](../tests/test_app.md)). `Callable[[], RoomAnnouncer]` é o tipo de uma função sem argumentos que devolve um `RoomAnnouncer` ([bases: Funções](../../bases.md#funções)). O `listen` abre a porta TCP onde o anfitrião espera a ligação do convidado ([`link.md`](net/link.md)).
+- **A sala é um só objeto** (`session`), partilhado pelos quatro ecrãs: o anfitrião aceita a ligação na sua sala e o lobby continua com ela; o convidado começa a ligar-se na lista, e o ecrã de espera e o lobby leem a mesma ligação. É a mesma ideia do `playing`, que os ecrãs da partida partilham. Sem esse objeto, a ligação teria de passar de ecrã em ecrã ou viver numa global ([`session.md`](net/session.md)).
 - **O ecrã do jogo é um só objeto** (`playing`), partilhado: a pausa e o fim desenham-no por baixo, e a opção «Contra a IA» e a «Revanche» recebem o `new_match` dele como ação. É assim que a partida criada por uma opção é a mesma que o jogo corre e a pausa mostra.
 - O `playing` vem de fora para o `run` e os testes o criarem como precisam. Os testes trocam-lhe a pergunta das teclas premidas por um conjunto deles.
 - O EXIT é um `Screen` tal como está, que não faz nada.
@@ -153,13 +160,16 @@ def update_screen(flow: Flow[Screen], frame_ns: int) -> None:
 
 ### `run`: abrir e preparar
 
-**Problema:** antes do primeiro frame, é preciso a janela, os ecrãs e, no smoke test, as teclas que levam o jogo até uma partida.
+**Problema:** antes do primeiro frame, é preciso a sala (ainda vazia), a janela, os ecrãs e, no smoke test, as teclas que levam o jogo até uma partida.
 
 ```python
 def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
     """Open the window on the main menu and run until the flow reaches EXIT or `max_seconds` pass.
     `keys` are pressed and released, in order, before the first frame: the smoke test goes into a
     match with them. Returns the last tick of the match being played, 0 if none was started."""
+    # The first match number is drawn, so a game opened again does not repeat the last one's (ADR 0029).
+    numbers = MatchNumbers(random.randrange(MATCH_NUMBERS))
+    session = RoomSession(MinigameId.HOCKEY, numbers, open_port, connect)
     pygame.init()
     try:
         window = pygame.display.set_mode(WINDOW_SIZE)
@@ -167,7 +177,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         clock = pygame.time.Clock()
         renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
         playing = PlayingScreen(KeyboardController(), hockey_against_ai, renderer, Hud())
-        flow = build_flow(playing, lambda: open_announcer(MinigameId.HOCKEY), open_finder)
+        flow = build_flow(playing, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session)
         for key in keys:
             pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
             pygame.event.post(pygame.event.Event(pygame.KEYUP, key=key))
@@ -175,7 +185,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         started = last = time.perf_counter_ns()
 ```
 
-- O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre ([bases: Erros](../../bases.md#erros-raise-try-e-with)).
+- **Os números das partidas:** cada partida em rede leva um número, que vai à frente de cada datagrama dela, para um datagrama atrasado da partida anterior não entrar na nova ([`match.md`](net/match.md)). O `MatchNumbers` dá o número seguinte a cada partida, e o primeiro sai ao calhas, com o `random.randrange`, entre 0 e 255. Se começasse sempre no 0, um jogo fechado e aberto outra vez repetia os números do anterior, e um datagrama atrasado dele podia passar (ADR 0029; [`lobby.md`](net/lobby.md)).
+- **A sala:** o `RoomSession` nasce vazio, antes da janela, e dura o jogo todo. Recebe o minijogo, os números e duas funções que abrem a rede: o `open_port` abre a porta UDP da sala ([`datagrams.md`](net/datagrams.md)) e o `connect` liga o convidado ao anfitrião por TCP ([`link.md`](net/link.md)). Nenhuma delas corre aqui: correm quando o jogador cria uma sala ou escolhe uma ([`session.md`](net/session.md)). Não precisa do pygame, por isso fica antes do `pygame.init()`.
+- O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre ([bases: Erros](../../bases.md#erros-raise-try-e-with)). Também garante a saída da sala (bloco seguinte).
 - **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida, o desenho do hóquei e o HUD. O `build_flow` faz os outros ecrãs à volta dele. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
 - **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
 - O desenho do hóquei fica numa variável, `renderer`, porque o `switch_debug` liga o debug nele, seja qual for o ecrã aberto. É o mesmo objeto que o ecrã do jogo usa para desenhar.
@@ -202,6 +214,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
                 break
         return 0 if playing.match is None else playing.match.current.tick
     finally:
+        session.leave()  # closing the window is a way out of a room too: the other side is told
         pygame.quit()
 ```
 
@@ -213,6 +226,8 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 - `pygame.display.flip()` é o Double Buffer do ecrã (P4 p.23): o desenho foi feito numa superfície que não se vê (o buffer de trás), e o `flip` mostra-a de uma vez. Sem isto, o monitor podia mostrar um frame a meio de ser desenhado.
 - `clock.tick(MAX_FPS)` espera o que falta para o frame durar pelo menos 1/120 s. É a segunda exigência do game loop: controlar o ritmo. O tempo da espera conta no frame seguinte, porque o `now` se mede antes do `update`. Assim, nada do tempo real se perde.
 - O `run` devolve o último tick da partida, ou 0 se nenhuma começou. Se o menu não levar o smoke test até à partida, o smoke falha com 0 ticks.
+- **Fechar a janela no lobby também é sair da sala.** Em «Criar sala» e «A entrar», o `exit` do ecrã já sai, e o fluxo corre o `exit` em qualquer saída, até ao fechar da janela. O lobby sai no Esc, no próprio ecrã, e não tem `exit`: fechar a janela leva o fluxo ao EXIT sem passar pelo Esc. Por isso o `finally` chama o `session.leave()`: o outro PC recebe o aviso de saída, se a ligação ainda servir, e a ligação e a porta UDP fecham. Fora de uma sala, ou numa sala que um `exit` já fechou, o `leave` não faz nada.
+- Este caminho não tem teste. O `run` cria a sala com o `open_port` e o `connect` verdadeiros, escritos lá dentro, e um teste não os consegue trocar pelos de mentira, como faz com o `build_flow`. O smoke test corre o `run` sem janela real, mas não entra numa sala. O `leave` testa-se sozinho ([`test_session.md`](../tests/test_session.md)), e o fecho da janela nos outros ecrãs da sala testa-se pelo `build_flow` ([`test_app.md`](../tests/test_app.md)).
 - Sobre o alt-tab, há um pormenor do SDL2: pelo código dele, a perda de foco parece gerar `KEYUP` para as teclas premidas, mas não o confirmámos a correr. O `Neutral` do teclado não depende disso: se esses `KEYUP` chegarem antes da perda de foco, no mesmo frame, o `let_go` tira-os da fila; se chegarem depois, já é a pausa que os recebe, e o teclado nunca os vê.
 
 ## Matéria usada
@@ -227,8 +242,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 | Um tick: as transições e depois o trabalho do estado | P5 p.23 | os eventos, depois o `update_screen` |
 | Command e Event Queue: as teclas esperam pelo tick | P4 pp.3–7 e 34–35 | no jogo, as teclas vão para o `KeyboardController` |
 | Event loop | P7 | o `for event in pygame.event.get()` (a matéria da P7 explica-se com os eventos, numa tarefa seguinte) |
+| TCP para o lobby, UDP para a partida | P8 pp.11 e 14–17 | o `connect` e o `open_listener` (TCP), o `open_port` (UDP), entregues à sala |
 
-Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio e o F3 do modo de debug fora do fluxo (ADR 0016 e 0024).
+Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio, o F3 do modo de debug fora do fluxo (ADR 0016 e 0024), o primeiro número de partida ao calhas (ADR 0029) e a sala como um objeto partilhado pelos ecrãs (ADR 0030).
 
 ## Perguntas que o docente pode fazer
 
@@ -244,3 +260,5 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 10. **Como sabem que uma partida chega ao fim e à revanche, se o smoke test não joga até ao fim?** Um teste usa uma partida que a esquerda ganha no primeiro tick. O `update_screen` leva o fluxo ao fim, e um Enter, meio segundo depois, começa outra partida ([`test_app.md`](../tests/test_app.md)).
 11. **Porque é que o F3 não passa pelo fluxo, como o Esc?** Porque não muda de ecrã nem quer dizer coisas diferentes em cada um: liga o debug em todos, também na pausa. Como símbolo do DFA, precisava de uma regra em cada estado, sempre para o mesmo estado. Fica no `switch_debug`, que o apanha antes do `handle_event`. Como nunca chega ao teclado, também nunca vira comando nem vai pela rede.
 12. **Porque é que o `build_flow` recebe funções que abrem a rede, e não os sockets?** Para os ecrãs abrirem a rede só quando o jogador lá entra, e para os testes trocarem a rede verdadeira por uma de mentira. Os testes da `app.py` percorrem os ecrãs das salas sem tocar na rede.
+13. **O que acontece ao outro PC se eu fechar a janela no lobby?** O fluxo vai para o EXIT, o ciclo acaba, e o `finally` do `run` chama o `session.leave()`. O lobby manda o aviso de saída pela ligação TCP e fecha-a, e a porta UDP fecha. O outro PC mostra que o outro jogador saiu. Se o jogo rebentar, o `finally` corre na mesma.
+14. **Porque é que o primeiro número de partida é ao calhas?** Porque um jogo fechado e aberto outra vez começava no mesmo número, e um datagrama atrasado da sessão anterior podia entrar na partida nova. Ao calhas, a hipótese de repetir é de 1 em 256, e daí em diante cada partida soma 1 (ADR 0029).
