@@ -55,8 +55,8 @@ class Controller[S: State[Any]](Protocol):
 
 - **`KeyboardController`**, em `party/core/keyboard.py`: o jogador ao teclado deste PC. Serve qualquer minijogo, porque não lê o estado. Explicação em `keyboard.md`.
 - **`HockeyAI`**, em `party/minigames/hockey/ai.py`: a IA do hóquei, um `Controller[HockeyState]`. Explicação em `../minigames/hockey/ai.md`.
-- **O controlador da rede** entra no M2.
-- Os dois que existem só mandam um comando quando alguma coisa muda, e devolvem sempre a mesma lista, esvaziada no início de cada `poll` (para não criar uma lista nova a cada tick). O contrato não o exige: um controlador que devolva uma lista nova em cada tick também o cumpre, e os falsos dos testes fazem isso.
+- **`NetworkController`**, em `party/net/remote_commands.py`: no anfitrião, o jogador do outro PC. Devolve os comandos que chegaram pela rede, cada um uma vez e pela ordem. Explicação em `../net/remote_commands.md`.
+- Os três devolvem sempre a mesma lista, esvaziada no início de cada `poll` (para não criar uma lista nova a cada tick). O contrato não o exige: um controlador que devolva uma lista nova em cada tick também o cumpre, e os falsos dos testes fazem isso. O teclado e a IA só mandam um comando quando alguma coisa muda.
 
 ## Matéria usada
 
