@@ -8,11 +8,16 @@ from party.core.flow import Flow, ScreenId, next_screen
 from party.core.hud import Hud
 from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, TICK_NS, GameLoop
+from party.core.state import MinigameId
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
-from party.screens import END_INPUT_DELAY_NS, MenuScreen, PlayingScreen, Screen
-from tests.doubles import won_at_once
+from party.net.rooms import Room, RoomAnnouncer, RoomFinder, pack_announcement
+from party.screens import END_INPUT_DELAY_NS, FindRoomScreen, MenuScreen, PlayingScreen, Screen
+from tests.doubles import FakeSocket, won_at_once
 
+LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
+HOST_IP: str = "192.168.1.50"  # the other PC, which made a room
+HOST_PORT: int = 61000  # whatever port the host's announcements leave from
 FOCUS_LOST: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSLOST)
 FOCUS_GAINED: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSGAINED)
 WINDOW_CLOSED: pygame.event.Event = pygame.event.Event(pygame.QUIT)
@@ -31,6 +36,7 @@ def _tap(flow: Flow[Screen], key: int) -> None:
 class AppTest(unittest.TestCase):
     def setUp(self) -> None:
         self.down: set[int] = set()  # the keys SDL would say are down
+        self.sockets: list[FakeSocket] = []  # every socket the room screens opened, in order
         self._assemble(hockey_against_ai)
 
     def _assemble(self, make_match: Callable[[KeyboardController], GameLoop[HockeyState]]) -> None:
@@ -38,7 +44,24 @@ class AppTest(unittest.TestCase):
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
             KeyboardController(), make_match, HockeyRenderer(), Hud(), self.down.__contains__
         )
-        self.flow: Flow[Screen] = build_flow(self.playing)
+        self.flow: Flow[Screen] = build_flow(self.playing, self._announcer, self._finder)
+
+    def _announcer(self) -> RoomAnnouncer:
+        """The host's network, on a socket that never touches the real one."""
+        self.sockets.append(FakeSocket())
+        return RoomAnnouncer(MinigameId.HOCKEY, self.sockets[-1], (LOCAL_IP,))
+
+    def _finder(self) -> RoomFinder:
+        self.sockets.append(FakeSocket())
+        return RoomFinder(self.sockets[-1], (LOCAL_IP,))
+
+    def _choose_mode(self, option: int) -> None:
+        """From the main menu to the mode, then the option that many lines down."""
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_RETURN)  # Hóquei
+        for _ in range(option):
+            _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)
 
     def _match(self) -> GameLoop[HockeyState]:
         loop = self.playing.match
@@ -148,6 +171,46 @@ class AppTest(unittest.TestCase):
         self.assertIs(self.flow.current, ScreenId.PLAYING)
         self.assertIsNot(self._match(), old)
         self.assertEqual(self._match().current.tick, 0)
+
+    def test_against_the_ai_stays_the_first_mode_so_three_enters_still_play(self) -> None:
+        """The smoke test goes into a match with three Enters (README, how to run)."""
+        mode = self.flow.screens[ScreenId.CHOOSE_MODE]
+        if not isinstance(mode, MenuScreen):
+            raise AssertionError("the mode screen is not a menu")
+        self.assertEqual([item.label for item in mode.items], ["Contra a IA", "Criar sala", "Procurar sala"])
+
+    def test_making_a_room_announces_it_until_esc_goes_back_to_the_mode(self) -> None:
+        self._choose_mode(1)  # Criar sala
+        self.assertIs(self.flow.current, ScreenId.HOST_ROOM)
+        update_screen(self.flow, TICK_NS)
+        self.assertEqual(len(self.sockets[0].sent), 1)  # announced on the first frame
+        _tap(self.flow, BACK_KEY)
+        self.assertIs(self.flow.current, ScreenId.CHOOSE_MODE)
+        self.assertTrue(self.sockets[0].closed)
+
+    def test_finding_rooms_lists_the_one_announced(self) -> None:
+        self._choose_mode(2)  # Procurar sala
+        self.assertIs(self.flow.current, ScreenId.FIND_ROOM)
+        self.sockets[0].inbox.append((pack_announcement(MinigameId.HOCKEY), (HOST_IP, HOST_PORT)))
+        update_screen(self.flow, TICK_NS)
+        screen = self.flow.screens[ScreenId.FIND_ROOM]
+        if not isinstance(screen, FindRoomScreen) or screen.network is None:
+            raise AssertionError("no room finder open")
+        self.assertEqual(screen.network.rooms, (Room(HOST_IP, MinigameId.HOCKEY),))
+
+    def test_closing_the_window_on_a_room_screen_closes_its_socket(self) -> None:
+        self._choose_mode(2)
+        handle_event(WINDOW_CLOSED, self.flow)
+        self.assertTrue(self.flow.finished)
+        self.assertTrue(self.sockets[0].closed)
+
+    def test_each_visit_to_a_room_screen_opens_a_new_socket(self) -> None:
+        self._choose_mode(1)
+        _tap(self.flow, BACK_KEY)
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # Criar sala again
+        self.assertEqual(len(self.sockets), 2)
+        self.assertEqual([sock.closed for sock in self.sockets], [True, False])
 
     def test_no_option_of_any_menu_is_a_dead_end(self) -> None:
         """An option with no rule would run its action and leave the player where they were."""

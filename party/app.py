@@ -1,7 +1,7 @@
 """The pygame side of the game: the window, its events, the frame time and the flow's screens."""
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import pygame
 
@@ -9,11 +9,16 @@ from party.core.flow import Flow, FlowEvent, ScreenId
 from party.core.hud import Hud
 from party.core.keyboard import DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop
+from party.core.state import MinigameId
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
 from party.minigames.hockey.state import HockeyState
+from party.net.rooms import RoomAnnouncer, RoomFinder, open_announcer, open_finder
 from party.screens import (
+    MINIGAME_NAMES,
+    FindRoomScreen,
+    HostRoomScreen,
     MainMenuScreen,
     MatchOverScreen,
     MenuItem,
@@ -33,15 +38,26 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
     return GameLoop(HockeySimulation(), (keyboard, HockeyAI(seat=1)), FixedStep())
 
 
-def build_flow(playing: PlayingScreen[HockeyState]) -> Flow[Screen]:
-    """One object per state of the DFA (P5 pp.20-24). The choices are the ones M1 has, the hockey
-    against the AI; the network's screens come in with #18 and #19."""
+def build_flow(
+    playing: PlayingScreen[HockeyState],
+    announce: Callable[[], RoomAnnouncer],
+    find: Callable[[], RoomFinder],
+) -> Flow[Screen]:
+    """One object per state of the DFA (P5 pp.20-24). The minigame is the hockey, the only one so
+    far. `announce` and `find` open the network of the room screens, so the tests give them a
+    network of their own. "Contra a IA" stays first: it plays with no network."""
     return Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
-        ScreenId.CHOOSE_MINIGAME: MenuScreen("ESCOLHE O MINIJOGO", (MenuItem("Hóquei", FlowEvent.PICKED),)),
-        ScreenId.CHOOSE_MODE: MenuScreen(
-            "ESCOLHE O MODO", (MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match),)
+        ScreenId.CHOOSE_MINIGAME: MenuScreen(
+            "ESCOLHE O MINIJOGO", (MenuItem(MINIGAME_NAMES[MinigameId.HOCKEY], FlowEvent.PICKED),)
         ),
+        ScreenId.CHOOSE_MODE: MenuScreen("ESCOLHE O MODO", (
+            MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match),
+            MenuItem("Criar sala", FlowEvent.HOST),
+            MenuItem("Procurar sala", FlowEvent.FIND),
+        )),
+        ScreenId.HOST_ROOM: HostRoomScreen(announce),
+        ScreenId.FIND_ROOM: FindRoomScreen(find),
         ScreenId.PLAYING: playing,
         ScreenId.PAUSED: PauseScreen(playing),
         ScreenId.MATCH_OVER: MatchOverScreen(playing, playing.new_match),
@@ -96,7 +112,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         clock = pygame.time.Clock()
         renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
         playing = PlayingScreen(KeyboardController(), hockey_against_ai, renderer, Hud())
-        flow = build_flow(playing)
+        flow = build_flow(playing, lambda: open_announcer(MinigameId.HOCKEY), open_finder)
         for key in keys:
             pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
             pygame.event.post(pygame.event.Event(pygame.KEYUP, key=key))

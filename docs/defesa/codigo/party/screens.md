@@ -1,6 +1,6 @@
 # `party/screens.py`
 
-**Em resumo:** cada ecrã do jogo (o menu, a escolha, o jogo, a pausa, o fim) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é. A mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu e abre a pausa no jogo.
+**Em resumo:** cada ecrã do jogo (o menu, a escolha, criar e procurar sala, o jogo, a pausa, o fim) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é. A mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu e abre a pausa no jogo.
 
 ## A ideia, sem código
 
@@ -32,6 +32,15 @@ DIM_ALPHA: int = 150  # of 255: how much the pause darkens the stopped match und
 END_MENU_OFFSET: int = 110  # pixels below the centre: the end's options go under the HUD's result
 END_INPUT_DELAY_NS: int = NANOSECONDS_PER_SECOND // 2  # how long the end of a match ignores keys
 GAME_TITLE: str = "PARTY GAME"
+MINIGAME_NAMES: dict[MinigameId, str] = {MinigameId.HOCKEY: "Hóquei"}
+HOST_TITLE: str = "CRIAR SALA"
+FIND_TITLE: str = "PROCURAR SALA"
+WAITING: str = "À espera de outro jogador…"
+SEARCHING: str = "À procura de salas…"
+NO_NETWORK: tuple[str, ...] = ("Sem rede.", "Liga o Wi-Fi e volta a entrar.")
+BACK_HINT: str = "Esc: voltar"  # on the screens with no options, where nothing else says how to leave
+MAX_ROOMS_SHOWN: int = 6  # rooms listed at most; with more, a line says how many are left out
+MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line: Wi-Fi and a few virtual
 ```
 
 - **As teclas dos menus:** as setas ou o W e o S mexem a escolha; o Enter, o Enter do teclado numérico ou o Espaço confirmam. Assim, a mão esquerda chega a tudo (WASD, Espaço e Esc), o que ajuda quem joga só com uma mão. São `frozenset`, conjuntos que não mudam, e perguntar se uma tecla está num conjunto é rápido.
@@ -39,6 +48,9 @@ GAME_TITLE: str = "PARTY GAME"
 - **Os tamanhos de letra** são grandes por defeito, em constantes. Um tamanho ajustável fica para as Opções, quando existirem.
 - **O `END_INPUT_DELAY_NS`:** meio segundo, em nanossegundos, como o resto do tempo do jogo ([bases: Tempo em nanossegundos](../../bases.md#tempo-em-nanossegundos)). Explica-se no ecrã do fim.
 - A cor do texto e a do fundo dos painéis vêm do HUD (`TEXT_COLOUR`, `BACKDROP_COLOUR`), para os menus e o marcador terem o mesmo aspeto ([`hud.md`](core/hud.md)).
+- **O nome de cada minijogo** vive num só sítio, o `MINIGAME_NAMES`: o menu da escolha e as salas mostram o mesmo. Hoje só tem o hóquei; cada minijogo novo acrescenta uma linha.
+- **Os textos das salas:** os dois títulos, a espera, a procura e o «Sem rede», que diz também o que fazer. O `BACK_HINT` só aparece nos ecrãs das salas: não têm opções, e sem ele nada dizia como sair. Nos menus, o Esc volta atrás por convenção.
+- **Os dois limites** (6 salas e 3 IPs) guardam o painel dentro da janela, com a letra de 48 px. Um teste confirma que cabe ([`test_screens.md`](../tests/test_screens.md)).
 
 ### A base: `Screen`
 
@@ -107,9 +119,8 @@ class MenuItem:
 class MenuScreen(Screen):
     """A list of options: up and down move the choice, Enter or Space confirms it, and Esc goes
     back. The menus that differ only in their options are objects of this class; the screens that
-    behave differently are subclasses. pygame makes a new surface for every text it renders, so a
-    menu renders its lines once, the first time it is drawn, as one panel per chosen option, and
-    every frame after that reuses them (as the HUD does)."""
+    behave differently are subclasses. A menu renders its panels once, the first time it is drawn,
+    one per chosen option, and every frame after that reuses them (as the HUD does)."""
 
     __slots__ = ("_title", "_items", "_chosen", "_panels")
 
@@ -174,7 +185,7 @@ class MenuScreen(Screen):
     def draw(self, surface: pygame.Surface) -> None:
         self._draw_under(surface)
         if not self._panels:
-            self._panels = self._render_panels()
+            self._panels = render_panels(self._title, [item.label for item in self._items])
         panel = self._panels[self._chosen]
         left = (surface.get_width() - panel.get_width()) / 2
         surface.blit(panel, (left, self._panel_top(surface, panel)))
@@ -192,49 +203,55 @@ class MenuScreen(Screen):
 - O `blit` cola uma imagem noutra, na posição dada. O painel fica centrado na horizontal.
 - O `draw` segue sempre os mesmos passos e deixa duas perguntas às subclasses: o que fica por baixo do menu (`_draw_under`) e a que altura fica o painel (`_panel_top`). A pausa e o fim respondem de outra maneira. Esta forma de organizar, um método da base com passos fixos e pontos que as filhas redefinem, é o padrão *Template Method*, que não está nos slides.
 
-**Problema:** o painel tem de mostrar o título e as opções, com a escolhida bem marcada.
+### O painel de texto: `render_panels`
+
+**Problema:** o painel tem de mostrar o título e as linhas, com a escolhida bem marcada. Os ecrãs das salas querem o mesmo aspeto, mas sem linha escolhida.
 
 ```python
-    def _render_panels(self) -> tuple[pygame.Surface, ...]:
-        """The title and the options on a dark backdrop, once for each option that can be chosen:
-        the chosen one in another colour and with the marker on its left."""
-        pygame.font.init()  # safe to call again; the menu may be made before pygame.init()
-        title_font = pygame.font.Font(None, TITLE_SIZE)
-        item_font = pygame.font.Font(None, ITEM_SIZE)
-        title = None if self._title is None else title_font.render(self._title, True, TEXT_COLOUR)
-        marker = item_font.render(MARKER, True, CHOSEN_COLOUR)
-        plain = [item_font.render(item.label, True, TEXT_COLOUR) for item in self._items]
-        lit = [item_font.render(item.label, True, CHOSEN_COLOUR) for item in self._items]
-        lines_width = max(line.get_width() for line in plain) + 2 * (marker.get_width() + MARKER_GAP)
-        width = max(lines_width, 0 if title is None else title.get_width()) + 2 * PANEL_PADDING
-        title_height = 0 if title is None else title.get_height() + LINE_GAP
-        lines_height = sum(line.get_height() for line in plain) + LINE_GAP * (len(plain) - 1)
-        height = title_height + lines_height + 2 * PANEL_PADDING
-        panels: list[pygame.Surface] = []
-        for chosen in range(len(self._items)):
-            panel = pygame.Surface((width, height))
-            panel.fill(BACKDROP_COLOUR)
-            top = PANEL_PADDING
-            if title is not None:
-                panel.blit(title, ((width - title.get_width()) / 2, top))
-                top += title_height
-            for index, (normal, highlighted) in enumerate(zip(plain, lit)):
-                line = highlighted if index == chosen else normal
-                left = (width - line.get_width()) / 2
-                panel.blit(line, (left, top))
-                if index == chosen:
-                    panel.blit(marker, (left - MARKER_GAP - marker.get_width(), top))
-                top += line.get_height() + LINE_GAP
-            panels.append(panel)
-        return tuple(panels)
+def render_panels(title: str | None, lines: Sequence[str], choosable: bool = True) -> tuple[pygame.Surface, ...]:
+    """The title and the lines on a dark backdrop: the look of every menu. With `choosable`, one
+    panel for each line that can be chosen, that line in another colour and with the marker on its
+    left; without, one panel with no line chosen. pygame makes a new surface for every text it
+    renders, so this runs once per menu, or when a screen's lines change, never on every frame."""
+    pygame.font.init()  # safe to call again; the menu may be made before pygame.init()
+    title_font = pygame.font.Font(None, TITLE_SIZE)
+    item_font = pygame.font.Font(None, ITEM_SIZE)
+    heading = None if title is None else title_font.render(title, True, TEXT_COLOUR)
+    marker = item_font.render(MARKER, True, CHOSEN_COLOUR)
+    plain = [item_font.render(line, True, TEXT_COLOUR) for line in lines]
+    lit = [item_font.render(line, True, CHOSEN_COLOUR) for line in lines] if choosable else plain
+    lines_width = max(line.get_width() for line in plain) + 2 * (marker.get_width() + MARKER_GAP)
+    width = max(lines_width, 0 if heading is None else heading.get_width()) + 2 * PANEL_PADDING
+    heading_height = 0 if heading is None else heading.get_height() + LINE_GAP
+    lines_height = sum(line.get_height() for line in plain) + LINE_GAP * (len(plain) - 1)
+    height = heading_height + lines_height + 2 * PANEL_PADDING
+    panels: list[pygame.Surface] = []
+    for chosen in range(len(lines)) if choosable else (None,):
+        panel = pygame.Surface((width, height))
+        panel.fill(BACKDROP_COLOUR)
+        top = PANEL_PADDING
+        if heading is not None:
+            panel.blit(heading, ((width - heading.get_width()) / 2, top))
+            top += heading_height
+        for index, (normal, highlighted) in enumerate(zip(plain, lit)):
+            line = highlighted if index == chosen else normal
+            left = (width - line.get_width()) / 2
+            panel.blit(line, (left, top))
+            if index == chosen:
+                panel.blit(marker, (left - MARKER_GAP - marker.get_width(), top))
+            top += line.get_height() + LINE_GAP
+        panels.append(panel)
+    return tuple(panels)
 ```
 
+- É uma função do módulo, não um método: no ficheiro, fica antes do `MenuItem`. Era um método do `MenuScreen` até à #18. Os ecrãs das salas precisavam do mesmo painel e não são menus, por isso saiu da classe. Recebe o título e os textos, e não sabe quem a chama.
 - `pygame.font.Font(None, tamanho)` é a letra que vem com o pygame, com a altura em píxeis. O `render` escreve um texto numa imagem nova; o `True` suaviza as bordas das letras.
-- Cada opção é escrita duas vezes, uma em cada cor (`plain` e `lit`). O marcador é escrito uma vez.
-- A largura dá espaço ao marcador dos dois lados, para a opção mais larga ficar centrada com o marcador à esquerda. A altura soma o título, as linhas e os espaços entre elas.
-- O ciclo de fora faz um painel por cada opção que pode estar escolhida. O de dentro escreve as linhas de cima para baixo e, na escolhida, usa a outra cor e põe o marcador à esquerda.
+- Cada linha é escrita duas vezes, uma em cada cor (`plain` e `lit`). O marcador é escrito uma vez. Sem `choosable`, o `lit` é a própria lista `plain`, e nada se escreve duas vezes.
+- A largura dá espaço ao marcador dos dois lados, para a linha mais larga ficar centrada com o marcador à esquerda. A altura soma o título, as linhas e os espaços entre elas.
+- O ciclo de fora faz um painel por cada linha que pode estar escolhida. O de dentro escreve as linhas de cima para baixo e, na escolhida, usa a outra cor e põe o marcador à esquerda.
+- **Sem `choosable`**, o ciclo de fora corre uma vez, com `chosen` a `None`. Nenhum número é igual a `None`, por isso nenhuma linha fica acesa, e sai um painel só.
 - Com dois ou três itens, são dois ou três painéis por menu, feitos uma vez.
-- O título é opcional: o fim da partida não tem, porque o HUD já mostra quem ganhou.
+- O título é opcional: o fim da partida não tem, porque o HUD já mostra quem ganhou. Chama-se `heading` lá dentro para não se confundir com o texto `title` que entra.
 
 ### O menu principal: `MainMenuScreen`
 
@@ -259,6 +276,163 @@ class MainMenuScreen(MenuScreen):
 - Redefine só o `back`: o Esc leva a escolha para «Sair» e devolve `None`, ou seja, o fluxo não muda. Sair pede um Enter a seguir. É o padrão State num caso pequeno: o Esc faz uma coisa num submenu e outra aqui.
 - Por isso a tabela do fluxo não tem regra para (menu principal, voltar).
 - O `super().__init__` chama o construtor do `MenuScreen` com o título e as duas opções.
+
+### A base das salas: `RoomNetwork` e `RoomScreen`
+
+**Problema:** os dois ecrãs das salas abrem a rede ao entrar, fecham-na ao sair, dizem «Sem rede» quando ela falha e só redesenham quando a lista muda. Só diferem no que mostram.
+
+```python
+class RoomNetwork(Protocol):
+    """What a room's screen needs from its part of the network: the frame's time, and the end."""
+
+    def update(self, frame_ns: int) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class RoomScreen[N: RoomNetwork](Screen, ABC):
+    """A screen with the network on only while it is on: `enter` opens it and `exit` closes it (P5
+    p.19), so leaving by Esc or by closing the window never leaves a socket open. It has no
+    options: Esc goes back, to the mode, and a line says so. If the network does not open, or fails
+    later, the screen says there is none. Each subclass says what the network shows (`_lines`) and
+    when that changed (`_version`); the panel is rendered again only then."""
+
+    __slots__ = ("_title", "_open", "_network", "_panel", "_shown")
+
+    def __init__(self, title: str, open_network: Callable[[], N]) -> None:
+        self._title: str = title
+        self._open: Callable[[], N] = open_network
+        self._network: N | None = None  # None off this screen, or with no network
+        self._panel: pygame.Surface | None = None  # rendered on the first draw, and on each change
+        self._shown: int = 0  # the `_version` the panel shows
+
+    @property
+    def network(self) -> N | None:
+        """The open part of the network, or None off this screen or with no network."""
+        return self._network
+
+    def enter(self) -> None:
+        self._panel = None
+        try:
+            self._network = self._open()
+        except OSError:
+            self._network = None
+
+    def exit(self) -> None:
+        if self._network is not None:
+            self._network.close()
+            self._network = None
+```
+
+- O `RoomNetwork` é um contrato (`Protocol`): o ecrã só precisa de dar o tempo do frame à rede (`update`) e de a fechar (`close`). O `RoomAnnouncer` e o `RoomFinder` de [`rooms.md`](net/rooms.md) cumprem-no sem herdar dele ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)). O ecrã depende do contrato, e não das classes da rede.
+- `RoomScreen[N: RoomNetwork]` é genérica ([bases: Genéricos](../../bases.md#genéricos)). O `N` é o tipo da rede de cada ecrã: no anfitrião é o `RoomAnnouncer`, em quem procura é o `RoomFinder`. Assim, cada filha lê os atributos da sua rede (os IPs, as salas) sem perguntar que rede é.
+- Herda do `Screen` e do `ABC`: é uma classe abstrata, um molde incompleto de que não se cria nenhum objeto, só das filhas ([bases: Herança e classes abstratas](../../bases.md#herança-e-classes-abstratas)).
+- **Recebe a função que abre a rede, e não a rede aberta.** Um socket só se abre quando o jogador entra no ecrã. Na `app.py`, a função cria um socket verdadeiro; nos testes, cria um com o `FakeSocket` ([`doubles.md`](../tests/doubles.md)).
+- **O `enter` abre e o `exit` fecha**, as ações de entrada e de saída da P5 p.19. O fluxo corre o `exit` em qualquer saída: no Esc e também ao fechar a janela, que é o `QUIT` para o EXIT ([`flow.md`](core/flow.md)). Assim nunca fica um socket aberto, nem um anfitrião a anunciar uma sala que já não existe. Cada visita abre um socket novo, e as placas de rede leem-se outra vez.
+- Um `OSError` ao abrir (por exemplo, nenhuma placa de rede ligada) deixa a rede a `None`, e o painel diz «Sem rede». O jogo não rebenta.
+- O `network` deixa os testes ver a rede aberta. É só de leitura.
+
+```python
+    def key_down(self, key: int) -> FlowEvent | None:
+        return FlowEvent.BACK if key == BACK_KEY else None
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        if self._network is not None:
+            try:
+                self._network.update(frame_ns)
+            except OSError:
+                self.exit()  # closed, and the panel says there is no network
+                self._panel = None
+        return None
+
+    def draw(self, surface: pygame.Surface) -> None:
+        surface.fill(MENU_BACKGROUND)
+        version = self._version()
+        if self._panel is None or version != self._shown:
+            lines = NO_NETWORK if self._network is None else self._lines(self._network)
+            self._panel = render_panels(self._title, (*lines, BACK_HINT), choosable=False)[0]
+            self._shown = version
+        left = (surface.get_width() - self._panel.get_width()) / 2
+        top = (surface.get_height() - self._panel.get_height()) / 2
+        surface.blit(self._panel, (left, top))
+```
+
+- Sem opções, só o Esc faz alguma coisa: devolve `BACK`, e a tabela leva de volta à escolha do modo.
+- O `update` passa o tempo do frame à rede, que anuncia ou lê. Um `OSError` aqui quer dizer que a rede caiu a meio: o ecrã fecha o socket com o seu próprio `exit` e apaga o painel, que se volta a fazer com «Sem rede». Para tentar outra vez, sai-se e volta-se a entrar. Quando o fluxo sair do ecrã, o `exit` corre outra vez e não faz nada, porque a rede já é `None`.
+- **O painel só se refaz quando muda:** na primeira vez (`_panel` a `None`) ou quando a `_version` deixa de ser a que o painel mostra (`_shown`). Escrever texto cria imagens novas, como nos menus, e a lista de salas só muda quando uma sala entra ou sai.
+- O painel é o dos menus, com `choosable=False`: o mesmo aspeto, nenhuma linha acesa, e por baixo a dica «Esc: voltar». O `(*lines, BACK_HINT)` faz um tuplo com as linhas e a dica no fim: o `*` espalha as linhas lá dentro, como espalha os argumentos de uma função ([bases: Funções](../../bases.md#funções)).
+
+```python
+    @abstractmethod
+    def _lines(self, network: N) -> Sequence[str]:
+        """What the open network shows, above the line that says how to leave."""
+
+    def _version(self) -> int:
+        """A number that changes when `_lines` would; the lines never change, unless a subclass
+        says otherwise."""
+        return 0
+```
+
+- O `@abstractmethod` obriga cada filha a dizer o que mostra. Uma filha sem `_lines` não se deixa criar: o Python dá `TypeError`.
+- O `_version` tem uma resposta por omissão, 0: as linhas nunca mudam. O anfitrião fica com ela; quem procura redefine-a. É o *Template Method* do menu outra vez: o `draw` tem os passos fixos, e as filhas preenchem dois.
+
+### Criar sala: `HostRoomScreen`
+
+**Problema:** enquanto o anfitrião espera, o ecrã tem de dizer que a sala existe e como o outro jogador a reconhece.
+
+```python
+class HostRoomScreen(RoomScreen[RoomAnnouncer]):
+    """The "Criar sala" screen: this PC announces its room while the screen is on (ADR 0028). It
+    shows the minigame and this PC's IP, which the other player sees next to the room in their
+    list. Nobody can join yet: the lobby comes with #19."""
+
+    __slots__ = ()
+
+    def __init__(self, open_announcer: Callable[[], RoomAnnouncer]) -> None:
+        super().__init__(HOST_TITLE, open_announcer)
+
+    def _lines(self, network: RoomAnnouncer) -> Sequence[str]:
+        addresses = network.addresses[:MAX_ADDRESSES_SHOWN]
+        return [MINIGAME_NAMES[network.minigame], WAITING, *(f"Este PC: {ip}" for ip in addresses)]
+```
+
+- A rede deste ecrã é o `RoomAnnouncer`, que manda o anúncio a cada meio segundo enquanto o ecrã está aberto ([ADR 0028](../../../decisoes/adr_0028_salas_por_multicast.md)).
+- Mostra o minijogo, a espera e os IPs deste PC, um por linha e no máximo três. Quem procura vê o mesmo IP ao lado da sala, e assim sabe qual é a vossa se houver outras na rede. Um PC com placas virtuais (WSL, Hyper-V) tem mais de um IP.
+- O `*(... for ip in addresses)` espalha uma linha por IP dentro da lista. O `[:MAX_ADDRESSES_SHOWN]` fica com os três primeiros.
+- Ainda ninguém entra na sala: o lobby é a #19.
+
+### Procurar sala: `FindRoomScreen`
+
+**Problema:** quem procura tem de ver as salas que ouve, com o minijogo e o anfitrião, e o painel não pode refazer-se a cada anúncio.
+
+```python
+class FindRoomScreen(RoomScreen[RoomFinder]):
+    """The "Procurar sala" screen: the rooms heard, each with its minigame and its host's IP,
+    in the order they were first heard. The list has no chosen line yet, because Enter does not
+    join a room until the lobby (#19)."""
+
+    __slots__ = ()
+
+    def __init__(self, open_finder: Callable[[], RoomFinder]) -> None:
+        super().__init__(FIND_TITLE, open_finder)
+
+    def _lines(self, network: RoomFinder) -> Sequence[str]:
+        rooms = network.rooms
+        if not rooms:
+            return (SEARCHING,)
+        lines = [f"{MINIGAME_NAMES[room.minigame]} · {room.ip}" for room in rooms[:MAX_ROOMS_SHOWN]]
+        if len(rooms) > MAX_ROOMS_SHOWN:
+            lines.append(f"e mais {len(rooms) - MAX_ROOMS_SHOWN}")
+        return lines
+
+    def _version(self) -> int:
+        return 0 if self._network is None else self._network.version
+```
+
+- Sem salas, diz que está à procura. Com salas, uma linha por sala, com o minijogo e o IP do anfitrião, pela ordem em que se ouviram: uma sala não salta de lugar quando chega um anúncio.
+- No máximo seis linhas de salas; as outras contam-se numa linha «e mais N».
+- **O `_version` é a versão da lista de salas**, que só sobe quando uma sala entra ou sai ([`rooms.md`](net/rooms.md)). Cada sala anuncia-se duas vezes por segundo; sem a versão, o painel refazia-se a cada anúncio. Sem rede, é 0.
+- **Nenhuma linha está escolhida.** Entrar numa sala só chega com a #19, e uma linha marcada prometia ao Enter uma ação que ainda não existe.
 
 ### O desenho de um minijogo e o estado das teclas
 
@@ -485,9 +659,11 @@ class MatchOverScreen(MenuScreen):
 | O DFA só se lembra do estado | P5 p.7 | a partida vive no `PlayingScreen`, fora de Q |
 | Command e Event Queue: as teclas viram comandos na fila | P4 pp.3–7 e 34–35 | o `PlayingScreen` passa as teclas ao `KeyboardController` |
 | Game Loop | P4 p.24 | o `update` do jogo avança o `GameLoop` |
-| Herança para uma interface comum | P3, P5 p.20 | `Screen`, `MenuScreen` |
+| Herança para uma interface comum | P3, P5 p.20 | `Screen`, `MenuScreen`, `RoomScreen` |
+| Ciclo de vida: o enter abre a rede e o exit fecha-a | P5 p.19 | `RoomScreen` |
+| Sockets UDP e multicast | P8 pp.14 e 18–19 | os ecrãs das salas abrem-nos e fecham-nos ([`rooms.md`](net/rooms.md)) |
 
-Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`), o `Protocol` genérico, os painéis feitos uma vez (uma cache, como no HUD), o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade).
+Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_lines` e `_version`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, os painéis feitos uma vez (uma cache, como no HUD) e refeitos só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade).
 
 ## Perguntas que o docente pode fazer
 
@@ -499,3 +675,8 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`), o `Protocol
 6. **Porque é que os menus não escrevem o texto em cada frame?** Porque o pygame cria uma imagem nova de cada vez que escreve um texto. Os painéis fazem-se uma vez, um por cada opção escolhida, e os frames seguintes reaproveitam-nos.
 7. **Como é que a pausa desenha o jogo por baixo sem conhecer a partida?** Recebe o ecrã do jogo como um `Screen` e pede-lhe que se desenhe. Depois, escurece-o.
 8. **O Esc no menu principal sai do jogo?** Não. Leva a escolha para «Sair», e é preciso um Enter. Assim, dois Esc seguidos num submenu nunca fecham o jogo por engano.
+9. **Porque abrem o socket ao entrar no ecrã e não no arranque do jogo?** Porque só esse ecrã precisa dele. O `enter` abre e o `exit` fecha (P5 p.19), e o fluxo corre o `exit` em qualquer saída, até ao fechar a janela. Um anfitrião que saiu nunca fica a anunciar uma sala vazia, e cada visita lê outra vez as placas de rede.
+10. **O que acontece se a rede cair a meio?** O `update` da rede dá `OSError`. O ecrã fecha o socket e mostra «Sem rede», com o que fazer. O jogo continua, e o Esc volta ao modo.
+11. **Porque é que a lista de salas não tem uma linha escolhida?** Porque escolher uma sala para entrar só chega com o lobby (#19). Uma linha marcada prometia ao Enter uma ação que ainda não existe.
+12. **Porque é que o `RoomScreen` é abstrato e o `MenuScreen` não?** Os menus que só mudam nos dados são objetos do `MenuScreen`. Os dois ecrãs das salas mudam no código: cada um diz o que mostra (`_lines`), e o `@abstractmethod` obriga-os a isso.
+13. **Como sabe o ecrã de procura quando redesenhar?** Pela versão da lista de salas, que só sobe quando uma sala entra ou sai. Os anúncios que repetem uma sala conhecida não mudam a versão, e o painel fica.

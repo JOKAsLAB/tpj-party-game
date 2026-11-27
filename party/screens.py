@@ -2,6 +2,7 @@
 P4 pp.20-22; P5 pp.19-24). The window loop hands the screen that is on each key, each frame and
 the drawing, and the same key does something different on each screen."""
 
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -12,7 +13,8 @@ from party.core.flow import FlowEvent
 from party.core.hud import BACKDROP_COLOUR, TEXT_COLOUR, Colour, Hud
 from party.core.keyboard import BACK_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, GameLoop
-from party.core.state import Outcome, State
+from party.core.state import MinigameId, Outcome, State
+from party.net.rooms import RoomAnnouncer, RoomFinder
 
 UP_KEYS: frozenset[int] = frozenset({pygame.K_UP, pygame.K_w})
 DOWN_KEYS: frozenset[int] = frozenset({pygame.K_DOWN, pygame.K_s})
@@ -29,6 +31,15 @@ DIM_ALPHA: int = 150  # of 255: how much the pause darkens the stopped match und
 END_MENU_OFFSET: int = 110  # pixels below the centre: the end's options go under the HUD's result
 END_INPUT_DELAY_NS: int = NANOSECONDS_PER_SECOND // 2  # how long the end of a match ignores keys
 GAME_TITLE: str = "PARTY GAME"
+MINIGAME_NAMES: dict[MinigameId, str] = {MinigameId.HOCKEY: "Hóquei"}
+HOST_TITLE: str = "CRIAR SALA"
+FIND_TITLE: str = "PROCURAR SALA"
+WAITING: str = "À espera de outro jogador…"
+SEARCHING: str = "À procura de salas…"
+NO_NETWORK: tuple[str, ...] = ("Sem rede.", "Liga o Wi-Fi e volta a entrar.")
+BACK_HINT: str = "Esc: voltar"  # on the screens with no options, where nothing else says how to leave
+MAX_ROOMS_SHOWN: int = 6  # rooms listed at most; with more, a line says how many are left out
+MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line: Wi-Fi and a few virtual
 
 
 class Screen:
@@ -60,6 +71,42 @@ class Screen:
         """Draw the screen on `surface`."""
 
 
+def render_panels(title: str | None, lines: Sequence[str], choosable: bool = True) -> tuple[pygame.Surface, ...]:
+    """The title and the lines on a dark backdrop: the look of every menu. With `choosable`, one
+    panel for each line that can be chosen, that line in another colour and with the marker on its
+    left; without, one panel with no line chosen. pygame makes a new surface for every text it
+    renders, so this runs once per menu, or when a screen's lines change, never on every frame."""
+    pygame.font.init()  # safe to call again; the menu may be made before pygame.init()
+    title_font = pygame.font.Font(None, TITLE_SIZE)
+    item_font = pygame.font.Font(None, ITEM_SIZE)
+    heading = None if title is None else title_font.render(title, True, TEXT_COLOUR)
+    marker = item_font.render(MARKER, True, CHOSEN_COLOUR)
+    plain = [item_font.render(line, True, TEXT_COLOUR) for line in lines]
+    lit = [item_font.render(line, True, CHOSEN_COLOUR) for line in lines] if choosable else plain
+    lines_width = max(line.get_width() for line in plain) + 2 * (marker.get_width() + MARKER_GAP)
+    width = max(lines_width, 0 if heading is None else heading.get_width()) + 2 * PANEL_PADDING
+    heading_height = 0 if heading is None else heading.get_height() + LINE_GAP
+    lines_height = sum(line.get_height() for line in plain) + LINE_GAP * (len(plain) - 1)
+    height = heading_height + lines_height + 2 * PANEL_PADDING
+    panels: list[pygame.Surface] = []
+    for chosen in range(len(lines)) if choosable else (None,):
+        panel = pygame.Surface((width, height))
+        panel.fill(BACKDROP_COLOUR)
+        top = PANEL_PADDING
+        if heading is not None:
+            panel.blit(heading, ((width - heading.get_width()) / 2, top))
+            top += heading_height
+        for index, (normal, highlighted) in enumerate(zip(plain, lit)):
+            line = highlighted if index == chosen else normal
+            left = (width - line.get_width()) / 2
+            panel.blit(line, (left, top))
+            if index == chosen:
+                panel.blit(marker, (left - MARKER_GAP - marker.get_width(), top))
+            top += line.get_height() + LINE_GAP
+        panels.append(panel)
+    return tuple(panels)
+
+
 @dataclass(frozen=True, slots=True)
 class MenuItem:
     """One option of a menu: its words, the input symbol it gives the flow, and what it does just
@@ -73,9 +120,8 @@ class MenuItem:
 class MenuScreen(Screen):
     """A list of options: up and down move the choice, Enter or Space confirms it, and Esc goes
     back. The menus that differ only in their options are objects of this class; the screens that
-    behave differently are subclasses. pygame makes a new surface for every text it renders, so a
-    menu renders its lines once, the first time it is drawn, as one panel per chosen option, and
-    every frame after that reuses them (as the HUD does)."""
+    behave differently are subclasses. A menu renders its panels once, the first time it is drawn,
+    one per chosen option, and every frame after that reuses them (as the HUD does)."""
 
     __slots__ = ("_title", "_items", "_chosen", "_panels")
 
@@ -121,7 +167,7 @@ class MenuScreen(Screen):
     def draw(self, surface: pygame.Surface) -> None:
         self._draw_under(surface)
         if not self._panels:
-            self._panels = self._render_panels()
+            self._panels = render_panels(self._title, [item.label for item in self._items])
         panel = self._panels[self._chosen]
         left = (surface.get_width() - panel.get_width()) / 2
         surface.blit(panel, (left, self._panel_top(surface, panel)))
@@ -133,39 +179,6 @@ class MenuScreen(Screen):
     def _panel_top(self, surface: pygame.Surface, panel: pygame.Surface) -> float:
         """Where the menu's panel starts: centred, unless a subclass says otherwise."""
         return (surface.get_height() - panel.get_height()) / 2
-
-    def _render_panels(self) -> tuple[pygame.Surface, ...]:
-        """The title and the options on a dark backdrop, once for each option that can be chosen:
-        the chosen one in another colour and with the marker on its left."""
-        pygame.font.init()  # safe to call again; the menu may be made before pygame.init()
-        title_font = pygame.font.Font(None, TITLE_SIZE)
-        item_font = pygame.font.Font(None, ITEM_SIZE)
-        title = None if self._title is None else title_font.render(self._title, True, TEXT_COLOUR)
-        marker = item_font.render(MARKER, True, CHOSEN_COLOUR)
-        plain = [item_font.render(item.label, True, TEXT_COLOUR) for item in self._items]
-        lit = [item_font.render(item.label, True, CHOSEN_COLOUR) for item in self._items]
-        lines_width = max(line.get_width() for line in plain) + 2 * (marker.get_width() + MARKER_GAP)
-        width = max(lines_width, 0 if title is None else title.get_width()) + 2 * PANEL_PADDING
-        title_height = 0 if title is None else title.get_height() + LINE_GAP
-        lines_height = sum(line.get_height() for line in plain) + LINE_GAP * (len(plain) - 1)
-        height = title_height + lines_height + 2 * PANEL_PADDING
-        panels: list[pygame.Surface] = []
-        for chosen in range(len(self._items)):
-            panel = pygame.Surface((width, height))
-            panel.fill(BACKDROP_COLOUR)
-            top = PANEL_PADDING
-            if title is not None:
-                panel.blit(title, ((width - title.get_width()) / 2, top))
-                top += title_height
-            for index, (normal, highlighted) in enumerate(zip(plain, lit)):
-                line = highlighted if index == chosen else normal
-                left = (width - line.get_width()) / 2
-                panel.blit(line, (left, top))
-                if index == chosen:
-                    panel.blit(marker, (left - MARKER_GAP - marker.get_width(), top))
-                top += line.get_height() + LINE_GAP
-            panels.append(panel)
-        return tuple(panels)
 
 
 class MainMenuScreen(MenuScreen):
@@ -180,6 +193,118 @@ class MainMenuScreen(MenuScreen):
     def back(self) -> FlowEvent | None:
         self._chosen = len(self._items) - 1  # "Sair", the last option
         return None
+
+
+class RoomNetwork(Protocol):
+    """What a room's screen needs from its part of the network: the frame's time, and the end."""
+
+    def update(self, frame_ns: int) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class RoomScreen[N: RoomNetwork](Screen, ABC):
+    """A screen with the network on only while it is on: `enter` opens it and `exit` closes it (P5
+    p.19), so leaving by Esc or by closing the window never leaves a socket open. It has no
+    options: Esc goes back, to the mode, and a line says so. If the network does not open, or fails
+    later, the screen says there is none. Each subclass says what the network shows (`_lines`) and
+    when that changed (`_version`); the panel is rendered again only then."""
+
+    __slots__ = ("_title", "_open", "_network", "_panel", "_shown")
+
+    def __init__(self, title: str, open_network: Callable[[], N]) -> None:
+        self._title: str = title
+        self._open: Callable[[], N] = open_network
+        self._network: N | None = None  # None off this screen, or with no network
+        self._panel: pygame.Surface | None = None  # rendered on the first draw, and on each change
+        self._shown: int = 0  # the `_version` the panel shows
+
+    @property
+    def network(self) -> N | None:
+        """The open part of the network, or None off this screen or with no network."""
+        return self._network
+
+    def enter(self) -> None:
+        self._panel = None
+        try:
+            self._network = self._open()
+        except OSError:
+            self._network = None
+
+    def exit(self) -> None:
+        if self._network is not None:
+            self._network.close()
+            self._network = None
+
+    def key_down(self, key: int) -> FlowEvent | None:
+        return FlowEvent.BACK if key == BACK_KEY else None
+
+    def update(self, frame_ns: int) -> FlowEvent | None:
+        if self._network is not None:
+            try:
+                self._network.update(frame_ns)
+            except OSError:
+                self.exit()  # closed, and the panel says there is no network
+                self._panel = None
+        return None
+
+    def draw(self, surface: pygame.Surface) -> None:
+        surface.fill(MENU_BACKGROUND)
+        version = self._version()
+        if self._panel is None or version != self._shown:
+            lines = NO_NETWORK if self._network is None else self._lines(self._network)
+            self._panel = render_panels(self._title, (*lines, BACK_HINT), choosable=False)[0]
+            self._shown = version
+        left = (surface.get_width() - self._panel.get_width()) / 2
+        top = (surface.get_height() - self._panel.get_height()) / 2
+        surface.blit(self._panel, (left, top))
+
+    @abstractmethod
+    def _lines(self, network: N) -> Sequence[str]:
+        """What the open network shows, above the line that says how to leave."""
+
+    def _version(self) -> int:
+        """A number that changes when `_lines` would; the lines never change, unless a subclass
+        says otherwise."""
+        return 0
+
+
+class HostRoomScreen(RoomScreen[RoomAnnouncer]):
+    """The "Criar sala" screen: this PC announces its room while the screen is on (ADR 0028). It
+    shows the minigame and this PC's IP, which the other player sees next to the room in their
+    list. Nobody can join yet: the lobby comes with #19."""
+
+    __slots__ = ()
+
+    def __init__(self, open_announcer: Callable[[], RoomAnnouncer]) -> None:
+        super().__init__(HOST_TITLE, open_announcer)
+
+    def _lines(self, network: RoomAnnouncer) -> Sequence[str]:
+        addresses = network.addresses[:MAX_ADDRESSES_SHOWN]
+        return [MINIGAME_NAMES[network.minigame], WAITING, *(f"Este PC: {ip}" for ip in addresses)]
+
+
+class FindRoomScreen(RoomScreen[RoomFinder]):
+    """The "Procurar sala" screen: the rooms heard, each with its minigame and its host's IP,
+    in the order they were first heard. The list has no chosen line yet, because Enter does not
+    join a room until the lobby (#19)."""
+
+    __slots__ = ()
+
+    def __init__(self, open_finder: Callable[[], RoomFinder]) -> None:
+        super().__init__(FIND_TITLE, open_finder)
+
+    def _lines(self, network: RoomFinder) -> Sequence[str]:
+        rooms = network.rooms
+        if not rooms:
+            return (SEARCHING,)
+        lines = [f"{MINIGAME_NAMES[room.minigame]} · {room.ip}" for room in rooms[:MAX_ROOMS_SHOWN]]
+        if len(rooms) > MAX_ROOMS_SHOWN:
+            lines.append(f"e mais {len(rooms) - MAX_ROOMS_SHOWN}")
+        return lines
+
+    def _version(self) -> int:
+        return 0 if self._network is None else self._network.version
 
 
 class MatchRenderer[S](Protocol):

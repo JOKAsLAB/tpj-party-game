@@ -32,12 +32,14 @@ pip install -r requirements.txt
 Com o `.venv` ativo, na raiz do repositório:
 
 ```
-python -m party                              # jogar: abre no menu (por agora, o hóquei contra a IA)
+python -m party                              # jogar: abre no menu (o hóquei contra a IA; as salas encontram-se, mas ainda não jogam)
 python -m party --smoke 5                    # smoke test: entra numa partida pelo menu e joga 5 s sem janela real
 python -m unittest discover -s tests -t .    # testes
 python -m tools.measure_tick                 # medições do tick e do desenho
 python -m tools.measure_own_goals            # autogolos, golos e custo da IA do hóquei (--rev <commit> para outra versão)
 ```
+
+O modo tem três opções: «Contra a IA» joga-se já. «Criar sala» anuncia a sala na rede local e «Procurar sala» lista as salas anunciadas, com o IP de cada anfitrião, sem escrever IPs; juntar os dois PCs numa partida chega com o lobby. Para experimentar, os dois PCs ligam-se à mesma rede (o hotspot de um telemóvel serve), um cria a sala e o outro procura-a. Na primeira vez, o Windows pode pedir para deixar o Python usar a rede: é preciso aceitar, e numa rede marcada como pública a firewall pode cortar os anúncios.
 
 ## Controlos
 
