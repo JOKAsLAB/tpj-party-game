@@ -160,7 +160,7 @@ class RoomSession:
 ```
 
 - Uma `@property` lê-se como um atributo, sem parênteses, e não se pode escrever de fora ([bases: property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)).
-- `port` é a porta UDP da sala. O ecrã da partida (passo 3b) vai entregá-la ao `HostMatch` ou ao `GuestMatch`, já apontada ao outro PC ([`remote_match.md`](remote_match.md)).
+- `port` é a porta UDP da sala. Quando o lobby começa uma partida, a `app.py` entrega-a ao `HostMatch` ou ao `GuestMatch`, já apontada ao outro PC ([`app.md`](../app.md), [`remote_match.md`](remote_match.md)).
 - `hosting` diz que papel este PC tem na partida: o anfitrião corre o jogo, o convidado manda comandos e desenha (ADR 0026). É o que vai decidir qual dos dois se cria.
 - `lobby` é o lado deste PC, ou `None` fora de uma sala. Depois de a sala acabar, o lobby fica lá, fechado, até este PC sair: o ecrã ainda o lê para mostrar o que aconteceu.
 - **`joined` pede duas coisas ao lobby:** os dois já se conhecem (trocaram o `Join` e o `Welcome`) *e* o lobby ainda está aberto. A segunda parte apanha um caso raro: um convidado que diz quem é e sai no mesmo frame. O lobby do anfitrião dá então «entrou» e «a ligação caiu» juntos. Sem o `not closed`, o anfitrião ia para um lobby vazio.
@@ -244,6 +244,17 @@ class RoomSession:
         self._peer_ip = ""
         self._hosting = False
 
+    def lose(self) -> None:
+        """The match heard nothing from the other PC for too long (ADR 0031): the room ends as if
+        the connection fell, and the lobby closes without a word, so the other side, if it is
+        still there, says the same. The UDP port stays until this PC leaves, as after any ending.
+        In no room, or in one that already ended, it does nothing: the first reason stays."""
+        lobby = self._lobby
+        if lobby is None or lobby.closed:
+            return
+        lobby.drop()
+        self._ended = LobbyEvent.CONNECTION_LOST
+
     def _handle_events(self, lobby: Lobby, events: Sequence[LobbyEvent]) -> Sequence[LobbyEvent]:
         """What the room does with the lobby's events, which it then hands on unchanged. Two things:
         an ending is kept, as why the room ended; JOINED aims the port, since the lobby has just
@@ -263,13 +274,16 @@ class RoomSession:
 - **A primeira: guarda o fim.** Se um acontecimento acabou a sala, fica em `_ended`.
 - **A segunda: aponta a porta.** No frame em que os dois PCs se conhecem (`JOINED`), o lobby acabou de saber a porta UDP do outro, que veio no `Join` ou no `Welcome` ([`lobby.md`](lobby.md)). Junta-se ao IP que a sala já guardava, e a porta passa a mandar só para lá e a aceitar só o que vem de lá ([`datagrams.md`](datagrams.md)). Antes disso, a porta não aceita nada. As duas condições a seguir ao `JOINED` são só para o verificador de tipos: depois de um `JOINED` há sempre porta e porta do outro.
 - **`leave` fecha tudo o que a sala abriu.** O `leave` do lobby manda o `Leave` ao outro lado, se os dois já se conhecem, e fecha a ligação. A porta UDP fecha a seguir. O `_ended`, o IP e o papel voltam ao início, para nada de uma sala aparecer na seguinte.
-- **Fora de uma sala, o `leave` não faz nada.** Por isso todas as saídas o podem chamar sem perguntar: o Esc, o fecho da janela, a desistência a meio da ligação. É o contrato do passo 2, escrito nos limites do [`lobby.md`](lobby.md).
+- **Fora de uma sala, o `leave` não faz nada.** Por isso todas as saídas o podem chamar sem perguntar: o Esc, «Sair da sala», o fecho da janela, a desistência a meio da ligação. É o contrato do passo 2, escrito nos limites do [`lobby.md`](lobby.md).
+- **`lose` acaba a sala como uma queda** (passo 3b da #19). O ecrã da partida em rede chama-o quando a partida fica 3 s sem ouvir o outro PC ([`screens.md`](../screens.md)). O lobby fecha sem `Leave` (`drop`, [`lobby.md`](lobby.md)), e o fim guardado é o `CONNECTION_LOST`: este PC mostra «A ligação caiu.», e o outro, se ainda lá estiver, lê o fim da ligação e mostra o mesmo.
+- **O `lose` não fecha a porta, nem esquece a sala.** Fica como depois de qualquer fim: o lobby mostra a mensagem, e só o Esc limpa tudo com o `leave`.
+- **O primeiro fim fica.** Se a sala já acabou (o outro saiu, por exemplo), o `lose` não faz nada, e o motivo que o ecrã mostra continua a ser o primeiro.
 
 ## Limites conhecidos
 
 - **Uma sala de cada vez.** A sessão guarda um lobby e uma porta. Um PC não pode ser anfitrião de uma sala e convidado de outra ao mesmo tempo.
 - **O minijogo é fixo.** A sessão recebe-o quando é criada, e hoje é o hóquei. Escolher o minijogo da sala entra com os outros minijogos (M3).
-- **A sala aponta a porta, mas ainda ninguém a usa.** A partida em rede que manda e recebe por ela está em [`remote_match.md`](remote_match.md); o ecrã que a cria é o passo 3b da #19.
+- **A sala dá a porta à partida.** A partida em rede que manda e recebe por ela está em [`remote_match.md`](remote_match.md); quem a cria, com a porta da sala, é a `app.py` ([`app.md`](../app.md)).
 - **A sessão não sabe se há uma partida a decorrer.** Só passa as chamadas ao lobby. Quem decide quando o «sim» se pode dar é o ecrã.
 
 ## Matéria usada
@@ -295,7 +309,7 @@ Fora dos slides: a injeção de dependências, o `Protocol` e a segregação de 
 1. **Porque é que a sala é um objeto à parte, e não vive num ecrã?** Porque passa por quatro ecrãs. O fluxo é um DFA, e um DFA só se lembra do estado em que está (P5 p.7). O que tem de durar de um ecrã para o seguinte vive fora, como a partida vive no ecrã do jogo e não na tabela.
 2. **Isto não é um Singleton?** Não. Há um só objeto porque a `app.py` só cria um, e não porque a classe o proíba. E não há acesso global: quem precisa recebe-o no construtor. A P4 pp.18–19 define o Singleton pelas duas coisas juntas.
 3. **Porque recebe funções, em vez de abrir os sockets ela própria?** Para não depender da rede. No jogo, recebe o `open_port` e o `connect` verdadeiros. Nos testes, recebe os de mentira, e os ecrãs de uma sala testam-se sem um único socket.
-4. **O que acontece se o jogador fechar a janela a meio de uma sala?** Depende do ecrã. Em «Criar sala» e «A entrar», o fluxo corre o `exit` do ecrã, que sai da sala; como os dois ainda não se conheciam, não há `Leave` a mandar, e a ligação fecha. No lobby, que não tem `exit`, é o `finally` do `run` da `app.py` que chama o `leave`. O outro PC recebe o `Leave` e mostra «O outro jogador saiu».
+4. **O que acontece se o jogador fechar a janela a meio de uma sala?** Depende do ecrã. Em «Criar sala» e «A entrar», o fluxo corre o `exit` do ecrã, que sai da sala; como os dois ainda não se conheciam, não há `Leave` a mandar, e a ligação fecha. No lobby e nos ecrãs da partida em rede, que não saem da sala no `exit`, é o `finally` do `run` da `app.py` que chama o `leave`. O outro PC recebe o `Leave` e mostra «O outro jogador saiu».
 5. **Porque é que o `join` abre a porta antes de ligar?** Para um PC sem porta UDP nem chegar a ligar-se. E se a ligação falhar logo, a porta fecha: em nenhum dos dois casos fica alguma coisa aberta.
 6. **Para que serve o `ended`, se o `update` já devolve os acontecimentos?** O `update` devolve cada um só uma vez. O ecrã desenha depois, e continua a desenhar nos frames seguintes. A sala guarda o fim até este PC sair.
 7. **Porque é que `joined` também olha para o `closed`?** Por causa de um convidado que entra e sai no mesmo frame. O lobby do anfitrião diz as duas coisas nesse frame, e sem o `closed` o anfitrião abria um lobby sem ninguém do outro lado. Há um teste.
@@ -304,3 +318,4 @@ Fora dos slides: a injeção de dependências, o `Protocol` e a segregação de 
 10. **Como é que a porta UDP fica a saber para onde mandar?** No frame em que o lobby abre, a sala junta o IP do outro PC, que tirou da ligação TCP, à porta UDP dele, que veio no `Join` ou no `Welcome`, e aponta a porta com o `aim`. Antes disso, a porta não manda nem aceita nada.
 11. **Porque é que o `Link` do lobby não tem o `peer_ip`?** Porque o lobby não o usa. Quem precisa é a sala, e por isso o contrato maior, o `PeerLink`, está aqui. Cada parte pede só o que usa.
 12. **Porque é que a porta do anfitrião abre num IP, e a do convidado em todos?** Num PC com duas placas na mesma rede, uma porta em todas as placas pode mandar pela outra, e o convidado deitava fora os estados. O anfitrião abre-a no IP que o convidado marcou, que a ligação TCP sabe (`local_ip`). O convidado manda para o mesmo IP pela ligação e pelos datagramas, e o sistema usa a mesma placa nos dois. Há um teste com sockets de mentira e outro com sockets verdadeiros, em que o 127.0.0.2 faz de segunda placa.
+13. **O que é o `lose`, e porque não basta o `leave`?** O `lose` acaba a sala quando a partida fica 3 s sem ouvir o outro PC. O `leave` mandava o `Leave`, e o outro PC dizia «O outro jogador saiu.», o que era falso. O `lose` fecha a ligação sem aviso e guarda o `CONNECTION_LOST`: os dois PCs dizem «A ligação caiu.» (ADR 0032).

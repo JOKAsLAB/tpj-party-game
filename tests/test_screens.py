@@ -1,5 +1,6 @@
 import unittest
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import pygame
 
@@ -7,12 +8,13 @@ from party.core.flow import FlowEvent
 from party.core.hud import BACKDROP_COLOUR, Hud
 from party.core.keyboard import BACK_KEY, KeyboardController
 from party.core.loop import TICK_NS, FixedStep, GameLoop
-from party.core.state import MinigameId
+from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
 from party.minigames.hockey.state import HockeyState
-from party.net.lobby import JOIN_TIMEOUT_NS, Lobby, MatchNumbers, Ready, Welcome
+from party.net.lobby import JOIN_TIMEOUT_NS, Lobby, LobbyEvent, MatchNumbers, Ready, Welcome
+from party.net.remote_match import GUEST_SEAT, HOST_SEAT
 from party.net.rooms import ROOM_TIMEOUT_NS, RoomAnnouncer, RoomFinder, pack_announcement
 from party.net.session import RoomSession
 from party.screens import (
@@ -20,14 +22,15 @@ from party.screens import (
     CHOSEN_COLOUR,
     CONNECTION_LOST,
     END_INPUT_DELAY_NS,
+    END_MENU_OFFSET,
     FIND_TITLE,
     HOST_TITLE,
     JOIN_FAILED,
     JOIN_TITLE,
     JOINING,
+    LEAVE_ROOM,
     LOBBY_HINT,
     LOBBY_TITLE,
-    MATCH_STARTING,
     MAX_ADDRESSES_SHOWN,
     MAX_ROOMS_SHOWN,
     MENU_BACKGROUND,
@@ -36,6 +39,8 @@ from party.screens import (
     OTHER_LEFT,
     OTHER_READY,
     OTHER_WAITING,
+    ROOM_END_OPTIONS,
+    ROOM_MENU_TITLE,
     ROOM_TAKEN,
     WAITING,
     YOU_READY,
@@ -50,6 +55,9 @@ from party.screens import (
     MenuScreen,
     PauseScreen,
     PlayingScreen,
+    RoomMatchOverScreen,
+    RoomMatchScreen,
+    RoomMenuScreen,
     Screen,
     render_panels,
 )
@@ -95,6 +103,58 @@ def _loop(playing: PlayingScreen[HockeyState]) -> GameLoop[HockeyState]:
     if loop is None:
         raise AssertionError("no match")
     return loop
+
+
+INITIAL: HockeyState = HockeySimulation().initial_state()
+
+
+class _LifeKeyboard(_SpyKeyboard):
+    """The keyboard controller, noting also when it lets go of every key and takes those held down."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[str] = []
+
+    def let_go(self) -> None:
+        self.calls.append("let_go")
+        super().let_go()
+
+    def hold_pressed(self, is_down: Callable[[int], bool]) -> None:
+        self.calls.append("hold_pressed")
+        super().hold_pressed(is_down)
+
+
+class _StubMatch:
+    """A room's match with no network: it notes each frame, and a test sets its state and whether
+    the other PC fell silent."""
+
+    def __init__(self, number: int, hosting: bool) -> None:
+        self.number: int = number
+        self.hosting: bool = hosting
+        self.previous: HockeyState = INITIAL
+        self.current: HockeyState = INITIAL
+        self.alpha: float = 0.0
+        self.peer_silent: bool = False
+        self.frames: list[int] = []
+
+    def advance(self, frame_ns: int) -> int:
+        self.frames.append(frame_ns)
+        return 0
+
+
+class _Matches:
+    """Makes a room's matches as the game does, the host's or the guest's, and keeps each one."""
+
+    def __init__(self) -> None:
+        self.made: list[_StubMatch] = []
+
+    def __call__(self, session: RoomSession, number: int, keyboard: KeyboardController) -> _StubMatch:
+        self.made.append(_StubMatch(number, session.hosting))
+        return self.made[-1]
+
+
+def _never_down(key: int) -> bool:
+    return False
 
 
 def _pixels(surface: pygame.Surface, colour: tuple[int, int, int]) -> pygame.mask.Mask:
@@ -362,6 +422,23 @@ def _lobby(session: RoomSession) -> Lobby:
     if lobby is None:
         raise AssertionError("in no room")
     return lobby
+
+
+def _room_screen(
+    session: RoomSession, matches: _Matches, keyboard: KeyboardController | None = None
+) -> RoomMatchScreen[HockeyState]:
+    return RoomMatchScreen(session, keyboard or KeyboardController(), matches, HockeyRenderer(), _never_down)
+
+
+def _over_match(under: Screen, lines: Sequence[str], choices: int = 0, chosen: int = 0) -> bytes:
+    """The pixels of the end of a room's match: its last frame, and these lines under the centre.
+    With `choices`, the first that many lines can be chosen, and the one at `chosen` is."""
+    surface = pygame.Surface(SIZE)
+    under.draw(surface)
+    panel = render_panels(None, lines, choices > 0, choices)[chosen]
+    top = min(SIZE[1] / 2 + END_MENU_OFFSET, SIZE[1] - panel.get_height())
+    surface.blit(panel, ((SIZE[0] - panel.get_width()) / 2, top))
+    return pygame.image.tobytes(surface, "RGB")
 
 
 class RenderPanelsTest(unittest.TestCase):
@@ -757,19 +834,15 @@ class LobbyScreenTest(unittest.TestCase):
         self.guest.update(TICK_NS)
         self.host.update(TICK_NS)
         self.guest.update(TICK_NS)
-        self.here: LobbyScreen = LobbyScreen(self.guest)
-        self.there: LobbyScreen = LobbyScreen(self.host)
+        self.here_matches: _Matches = _Matches()
+        self.there_matches: _Matches = _Matches()
+        self.here: LobbyScreen = LobbyScreen(self.guest, _room_screen(self.guest, self.here_matches))
+        self.there: LobbyScreen = LobbyScreen(self.host, _room_screen(self.host, self.there_matches))
         self.here.enter()
         self.there.enter()
 
     def _lines(self, *lines: str) -> bytes:
         return _window_with(LOBBY_TITLE, lines, LOBBY_HINT)
-
-    def _both_say_yes(self) -> None:
-        self.here.key_down(pygame.K_RETURN)
-        self.there.update(TICK_NS)
-        self.there.key_down(pygame.K_RETURN)
-        self.here.update(TICK_NS)
 
     def test_it_shows_the_minigame_and_that_nobody_said_yes_yet(self) -> None:
         for screen in (self.here, self.there):
@@ -786,22 +859,26 @@ class LobbyScreenTest(unittest.TestCase):
         self.here.update(TICK_NS)
         self.assertEqual(_drawn(self.here), before)
 
-    def test_with_both_yeses_the_host_starts_the_match_on_both_sides(self) -> None:
-        self._both_say_yes()
-        for screen in (self.here, self.there):
-            self.assertEqual(_drawn(screen), self._lines(HOCKEY, MATCH_STARTING))
-        self.assertEqual(_lobby(self.host).match_number, FIRST_NUMBER)
-        self.assertEqual(_lobby(self.guest).match_number, FIRST_NUMBER)
+    def test_with_both_yeses_the_host_starts_the_match_and_both_go_to_it(self) -> None:
+        self.here.key_down(pygame.K_RETURN)
+        self.assertIsNone(self.there.update(TICK_NS))
+        self.there.key_down(pygame.K_RETURN)  # the host's yes starts the match inside the lobby's `ready`
+        self.assertIs(self.there.update(TICK_NS), FlowEvent.STARTED)
+        self.assertIs(self.here.update(TICK_NS), FlowEvent.STARTED)  # the host's start came
+        self.assertEqual([(match.number, match.hosting) for match in self.there_matches.made], [(FIRST_NUMBER, True)])
+        self.assertEqual([(match.number, match.hosting) for match in self.here_matches.made], [(FIRST_NUMBER, False)])
 
     def test_after_the_start_another_enter_is_not_a_yes_to_the_rematch(self) -> None:
-        """The lobby would take it for one (its contract): the screen reads no more of its keys."""
-        self._both_say_yes()
-        for screen in (self.here, self.there):
-            self.assertIsNone(screen.key_down(pygame.K_RETURN))
+        """The lobby would take it for one (its contract): in the frame of the host's own yes,
+        before the update moves the flow, the screen reads no more of its keys."""
+        self.here.key_down(pygame.K_RETURN)
+        self.there.update(TICK_NS)
+        self.there.key_down(pygame.K_RETURN)  # starts the match
+        self.assertIsNone(self.there.key_down(pygame.K_RETURN))  # a second press in the same frame
+        self.assertIsNone(self.here.key_down(pygame.K_RETURN))  # the guest's: its yes is given, so the lobby sends nothing
         self.assertFalse(_lobby(self.host).local_ready)
-        self.assertFalse(_lobby(self.guest).local_ready)
-        self.assertEqual(self.here_net.links[0].sent.count(Ready()), 1)
         self.assertEqual(self.here_net.far_ends[0].sent.count(Ready()), 1)
+        self.assertEqual(self.here_net.links[0].sent.count(Ready()), 1)
 
     def test_esc_leaves_the_room_and_the_other_side_is_told(self) -> None:
         self.assertIs(self.here.key_down(BACK_KEY), FlowEvent.BACK)
@@ -841,6 +918,274 @@ class LobbyScreenTest(unittest.TestCase):
         self.guest.leave()
         self.here.enter()
         self.assertEqual(_drawn(self.here), self._lines(CONNECTION_LOST))
+
+
+class _TwoPCsInARoom(unittest.TestCase):
+    """Two PCs in the same room, joined, each with the screen of the room's match and matches that
+    need no network: `host` and `guest` are their rooms."""
+
+    def setUp(self) -> None:
+        self.guest_net: FakeRoomNetwork = FakeRoomNetwork()
+        self.host_net: FakeRoomNetwork = FakeRoomNetwork()
+        self.guest: RoomSession = _session(self.guest_net, OTHER_FIRST_NUMBER)
+        self.host: RoomSession = _session(self.host_net)
+        self.guest.join(HOST_IP)
+        self.host.host(self.guest_net.far_ends[0])
+        self.guest.update(TICK_NS)
+        self.host.update(TICK_NS)
+        self.guest.update(TICK_NS)
+        self.guest_keyboard: _LifeKeyboard = _LifeKeyboard()
+        self.host_matches: _Matches = _Matches()
+        self.guest_matches: _Matches = _Matches()
+        self.host_room: RoomMatchScreen[HockeyState] = _room_screen(self.host, self.host_matches)
+        self.guest_room: RoomMatchScreen[HockeyState] = _room_screen(self.guest, self.guest_matches, self.guest_keyboard)
+
+    def _both_say_yes(self) -> None:
+        """The guest first, then the host, whose yes starts the match in both lobbies."""
+        self.guest.ready()
+        self.host.update(TICK_NS)
+        self.host.ready()
+        self.guest.update(TICK_NS)
+
+    def _start(self) -> tuple[_StubMatch, _StubMatch]:
+        """Both say yes, and each screen makes its match and is entered; returns the host's and the
+        guest's."""
+        self._both_say_yes()
+        for room in (self.host_room, self.guest_room):
+            room.follow_lobby()
+            room.enter()
+        return self.host_matches.made[-1], self.guest_matches.made[-1]
+
+
+class RoomMatchScreenTest(_TwoPCsInARoom):
+    def test_it_makes_the_match_the_lobby_started_once_with_this_pcs_side(self) -> None:
+        self.assertFalse(self.host_room.start_pending())
+        self.assertFalse(self.host_room.follow_lobby())
+        self._both_say_yes()
+        self.assertTrue(self.host_room.start_pending())
+        self.assertTrue(self.host_room.follow_lobby())
+        self.assertFalse(self.host_room.start_pending())
+        self.assertFalse(self.host_room.follow_lobby())
+        self.assertTrue(self.guest_room.follow_lobby())
+        self.assertEqual([(match.number, match.hosting) for match in self.host_matches.made], [(FIRST_NUMBER, True)])
+        self.assertEqual([(match.number, match.hosting) for match in self.guest_matches.made], [(FIRST_NUMBER, False)])
+
+    def test_there_is_no_match_before_the_lobby_starts_one(self) -> None:
+        with self.assertRaises(RuntimeError):
+            self.host_room.update(TICK_NS)
+
+    def test_esc_goes_back_and_the_other_keys_go_to_the_keyboard(self) -> None:
+        self._start()
+        self.assertIs(self.guest_room.key_down(BACK_KEY), FlowEvent.BACK)
+        self.assertIsNone(self.guest_room.key_down(pygame.K_d))
+        self.assertEqual(self.guest_keyboard.pressed, [pygame.K_d])
+
+    def test_leaving_lets_go_of_the_keys_and_coming_back_takes_those_held_down(self) -> None:
+        self._start()
+        self.guest_room.exit()
+        self.guest_room.enter()
+        self.assertEqual(self.guest_keyboard.calls, ["hold_pressed", "let_go", "hold_pressed"])
+
+    def test_each_frame_runs_the_match_which_never_stops(self) -> None:
+        host_match, _ = self._start()
+        self.assertIsNone(self.host_room.update(TICK_NS))
+        self.host_room.exit()  # to the menu over it: nothing stops
+        self.host_room.update(TICK_NS)
+        self.assertEqual(host_match.frames, [TICK_NS, TICK_NS])
+
+    def test_the_end_of_the_match_ends_the_screen(self) -> None:
+        _, guest_match = self._start()
+        guest_match.current = replace(INITIAL, outcome=Outcome.SEAT_0_WON)
+        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.MATCH_ENDED)
+
+    def test_silence_ends_the_room_as_a_fall_on_both_pcs(self) -> None:
+        host_match, _ = self._start()
+        host_match.peer_silent = True
+        self.assertIs(self.host_room.update(TICK_NS), FlowEvent.ROOM_ENDED)
+        self.assertIs(self.host.ended, LobbyEvent.CONNECTION_LOST)
+        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.ROOM_ENDED)
+        self.assertIs(self.guest.ended, LobbyEvent.CONNECTION_LOST)  # not that the host's player left
+
+    def test_the_other_player_leaving_ends_the_room(self) -> None:
+        self._start()
+        self.guest.leave()
+        self.assertIs(self.host_room.update(TICK_NS), FlowEvent.ROOM_ENDED)
+        self.assertIs(self.host.ended, LobbyEvent.OTHER_LEFT)
+
+    def test_a_rematch_the_lobby_starts_makes_a_new_match_on_both_pcs(self) -> None:
+        self._start()
+        self._both_say_yes()  # at the end, the two say yes again
+        self.assertIs(self.host_room.update(TICK_NS), FlowEvent.STARTED)
+        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.STARTED)
+        self.assertEqual([match.number for match in self.host_matches.made], [FIRST_NUMBER, FIRST_NUMBER + 1])
+        self.assertEqual([match.number for match in self.guest_matches.made], [FIRST_NUMBER, FIRST_NUMBER + 1])
+
+    def test_the_hud_says_which_side_is_this_pcs(self) -> None:
+        self._start()  # both matches show the same state: only the word under one number moves
+        for room, seat in ((self.host_room, HOST_SEAT), (self.guest_room, GUEST_SEAT)):
+            surface = pygame.Surface(SIZE)
+            HockeyRenderer().draw(surface, INITIAL, INITIAL, 0.0)
+            Hud(seat).draw(surface, INITIAL)
+            self.assertEqual(_drawn(room), pygame.image.tobytes(surface, "RGB"), seat)
+
+    def test_a_start_in_a_room_that_then_ended_is_not_followed(self) -> None:
+        self._both_say_yes()  # the host's yes started the match inside its lobby
+        self.guest.leave()
+        self.host.update(TICK_NS)  # the Leave: the room ended before the screen made the match
+        self.assertFalse(self.host_room.start_pending())
+        self.assertFalse(self.host_room.follow_lobby())
+
+    def test_a_match_in_another_room_with_the_same_number_is_a_new_one(self) -> None:
+        """The game draws each PC's first number at random, so two rooms in a row may share one."""
+        self._start()  # the match numbered FIRST_NUMBER, in the host's room
+        self.guest.leave()
+        other_host = _session(FakeRoomNetwork())  # its first number is FIRST_NUMBER too
+        self.guest.join(HOST_IP)
+        other_host.host(self.guest_net.far_ends[-1])
+        self.guest.update(TICK_NS)
+        other_host.update(TICK_NS)
+        self.guest.update(TICK_NS)
+        self.guest.ready()
+        other_host.update(TICK_NS)
+        other_host.ready()
+        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.STARTED)
+        self.assertEqual([match.number for match in self.guest_matches.made], [FIRST_NUMBER, FIRST_NUMBER])
+
+
+class RoomMenuScreenTest(_TwoPCsInARoom):
+    def setUp(self) -> None:
+        super().setUp()
+        self.host_match, _ = self._start()
+        self.menu: RoomMenuScreen = RoomMenuScreen(self.host_room, self.host)
+        self.menu.enter()
+
+    def test_continue_comes_first_and_esc_goes_back_to_the_match(self) -> None:
+        self.assertEqual([item.label for item in self.menu.items], ["Continuar", LEAVE_ROOM])
+        self.assertIs(self.menu.key_down(BACK_KEY), FlowEvent.BACK)
+        self.assertIs(self.menu.key_down(pygame.K_RETURN), FlowEvent.RESUME)
+
+    def test_leaving_the_room_tells_the_other_side(self) -> None:
+        self.menu.key_down(pygame.K_DOWN)
+        self.assertIs(self.menu.key_down(pygame.K_RETURN), FlowEvent.LEAVE)
+        self.assertIsNone(self.host.lobby)
+        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.ROOM_ENDED)
+        self.assertIs(self.guest.ended, LobbyEvent.OTHER_LEFT)
+
+    def test_the_match_goes_on_under_it_to_its_end(self) -> None:
+        self.assertIsNone(self.menu.update(TICK_NS))
+        self.assertEqual(self.host_match.frames, [TICK_NS])
+        self.host_match.current = replace(INITIAL, outcome=Outcome.SEAT_1_WON)
+        self.assertIs(self.menu.update(TICK_NS), FlowEvent.MATCH_ENDED)
+
+    def test_the_title_says_the_match_goes_on_and_the_match_is_not_darkened(self) -> None:
+        surface = pygame.Surface(SIZE)
+        self.host_room.draw(surface)
+        panel = render_panels(ROOM_MENU_TITLE, ("Continuar", LEAVE_ROOM))[0]
+        surface.blit(panel, ((SIZE[0] - panel.get_width()) / 2, (SIZE[1] - panel.get_height()) / 2))
+        self.assertEqual(_drawn(self.menu), pygame.image.tobytes(surface, "RGB"))
+
+
+class RoomMatchOverScreenTest(_TwoPCsInARoom):
+    def setUp(self) -> None:
+        super().setUp()
+        self.host_match, self.guest_match = self._start()
+        for match in (self.host_match, self.guest_match):
+            match.current = replace(INITIAL, score=(5, 3), outcome=Outcome.SEAT_0_WON)
+        self.host_end: RoomMatchOverScreen = RoomMatchOverScreen(self.host_room, self.host)
+        self.guest_end: RoomMatchOverScreen = RoomMatchOverScreen(self.guest_room, self.guest)
+        for end in (self.host_end, self.guest_end):
+            end.enter()
+
+    def _options(self, other: str, chosen: int = 0) -> bytes:
+        return _over_match(self.host_room, (*ROOM_END_OPTIONS, other), len(ROOM_END_OPTIONS), chosen)
+
+    def test_the_keys_are_ignored_for_a_moment_and_the_result_shows_alone(self) -> None:
+        self.host_end.update(END_INPUT_DELAY_NS - 1)
+        self.assertIsNone(self.host_end.key_down(pygame.K_RETURN))
+        self.assertIsNone(self.host_end.key_down(BACK_KEY))
+        self.assertIsNotNone(self.host.lobby)  # Esc did not leave the room
+        self.assertEqual(_drawn(self.host_end), _drawn(self.host_room))
+
+    def test_then_rematch_comes_first_with_the_other_players_answer_under_the_options(self) -> None:
+        self.host_end.update(END_INPUT_DELAY_NS)
+        self.assertEqual(_drawn(self.host_end), self._options(OTHER_WAITING))
+        self.host_end.key_down(pygame.K_DOWN)
+        self.assertEqual(_drawn(self.host_end), self._options(OTHER_WAITING, chosen=1))
+
+    def test_the_yes_waits_for_the_other_player_with_only_esc_to_leave(self) -> None:
+        self.guest_end.update(END_INPUT_DELAY_NS)
+        self.assertIs(self.guest_end.key_down(pygame.K_RETURN), FlowEvent.REMATCH)
+        self.assertTrue(_lobby(self.guest).local_ready)
+        self.assertIsNone(self.guest_end.key_down(pygame.K_DOWN))
+        self.assertIsNone(self.guest_end.key_down(pygame.K_RETURN))  # a second Enter does not leave the room
+        self.assertIsNotNone(self.guest.lobby)
+        lines = (YOU_READY, OTHER_WAITING, LOBBY_HINT)
+        self.assertEqual(_drawn(self.guest_end), _over_match(self.guest_room, lines))
+        self.assertIs(self.guest_end.key_down(BACK_KEY), FlowEvent.BACK)
+        self.assertIsNone(self.guest.lobby)
+
+    def test_the_other_players_yes_shows_before_this_one(self) -> None:
+        self.guest_end.update(END_INPUT_DELAY_NS)
+        self.guest_end.key_down(pygame.K_RETURN)
+        self.host_end.update(END_INPUT_DELAY_NS)  # reads the guest's yes
+        self.assertEqual(_drawn(self.host_end), self._options(OTHER_READY))
+
+    def test_the_same_end_draws_new_lines_when_a_yes_comes(self) -> None:
+        """The panels are made once and kept; a yes must make them again on the screen that shows."""
+        for end in (self.host_end, self.guest_end):
+            end.update(END_INPUT_DELAY_NS)
+            _drawn(end)  # the lines with no yes, kept for the frames that follow
+        self.guest_end.key_down(pygame.K_RETURN)
+        self.host_end.update(TICK_NS)  # reads the guest's yes
+        self.assertEqual(_drawn(self.host_end), self._options(OTHER_READY))
+        self.assertEqual(_drawn(self.guest_end), _over_match(self.guest_room, (YOU_READY, OTHER_WAITING, LOBBY_HINT)))
+
+    def test_with_both_yeses_the_rematch_starts_on_both_and_a_second_enter_is_no_yes(self) -> None:
+        self.guest_end.update(END_INPUT_DELAY_NS)
+        self.guest_end.key_down(pygame.K_RETURN)
+        self.host_end.update(END_INPUT_DELAY_NS)
+        self.assertIs(self.host_end.key_down(pygame.K_RETURN), FlowEvent.REMATCH)  # starts it inside `ready`
+        self.assertIsNone(self.host_end.key_down(pygame.K_RETURN))  # same frame: it would be a yes to the next
+        self.assertFalse(_lobby(self.host).local_ready)
+        self.assertIs(self.host_end.update(TICK_NS), FlowEvent.STARTED)
+        self.assertIs(self.guest_end.update(TICK_NS), FlowEvent.STARTED)
+        self.assertEqual([match.number for match in self.host_matches.made], [FIRST_NUMBER, FIRST_NUMBER + 1])
+        self.assertEqual([match.number for match in self.guest_matches.made], [FIRST_NUMBER, FIRST_NUMBER + 1])
+
+    def test_leaving_the_room_is_the_other_option_and_the_other_side_is_told(self) -> None:
+        self.host_end.update(END_INPUT_DELAY_NS)
+        self.host_end.key_down(pygame.K_DOWN)
+        self.assertIs(self.host_end.key_down(pygame.K_RETURN), FlowEvent.LEAVE)
+        self.assertIsNone(self.host.lobby)
+        self.assertIs(self.guest_end.update(TICK_NS), FlowEvent.ROOM_ENDED)
+        self.assertIs(self.guest.ended, LobbyEvent.OTHER_LEFT)
+
+    def test_the_match_goes_on_under_it(self) -> None:
+        frames = len(self.host_match.frames)
+        self.host_end.update(TICK_NS)
+        self.assertEqual(len(self.host_match.frames), frames + 1)
+
+    def test_each_end_waits_again_and_offers_the_rematch_first(self) -> None:
+        self.host_end.update(END_INPUT_DELAY_NS)
+        self.host_end.key_down(pygame.K_DOWN)
+        self.host_end.exit()
+        self.host_end.enter()
+        self.assertIsNone(self.host_end.key_down(pygame.K_RETURN))
+        self.host_end.update(END_INPUT_DELAY_NS)
+        self.assertIs(self.host_end.key_down(pygame.K_RETURN), FlowEvent.REMATCH)
+
+    def test_the_lines_go_under_the_result_without_covering_it_or_leaving_the_window(self) -> None:
+        self.guest_end.update(END_INPUT_DELAY_NS)
+        self.host_end.update(END_INPUT_DELAY_NS)
+        self.guest_end.key_down(pygame.K_RETURN)  # the guest's lines after its yes; the host's before
+        for end in (self.host_end, self.guest_end):
+            surface = pygame.Surface(SIZE)
+            end.draw(surface)
+            # The HUD's result and the end's lines are each on a dark backdrop: the two big ones.
+            backdrops = [rect for rect in _pixels(surface, BACKDROP_COLOUR).get_bounding_rects() if rect.width > 100]
+            result, lines = sorted(backdrops, key=lambda rect: rect.top)
+            self.assertGreaterEqual(lines.top, result.bottom)
+            self.assertLessEqual(lines.bottom, SIZE[1])
 
 
 if __name__ == "__main__":

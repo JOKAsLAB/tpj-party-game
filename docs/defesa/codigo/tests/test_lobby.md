@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes provam as regras do lobby sem rede nenhuma. Uma ligação falsa leva as mensagens de um lado ao outro, e o teste decide o que chega, quando e por que ordem, também os casos que uma rede real raramente dá. O tempo também é o teste que o dá: o prazo de 5 s prova-se sem esperar 5 s.
 
-São 50 testes: 10 das mensagens, 6 do leitor que corta o fluxo, 30 do lobby e 4 dos números de partida. Correm com `python -m unittest tests.test_lobby`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
+São 51 testes: 10 das mensagens, 6 do leitor que corta o fluxo, 31 do lobby e 4 dos números de partida. Correm com `python -m unittest tests.test_lobby`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
 
 ## O código, bloco a bloco
 
@@ -262,6 +262,27 @@ As saídas e as falhas.
 - A lista do primeiro `ready` tem de continuar com o `STARTED`. Antes da correção, os dois `ready` partilhavam uma lista, e o segundo esvaziava-a: o ecrã nunca sabia que a partida tinha começado. O teste falhou antes da correção e passa depois.
 - Que o segundo sim conte para a revanche é outra coisa, e quem a evita é o ecrã, que não lê mais teclas do lobby no frame do `STARTED` ([explicação](../party/net/lobby.md)).
 
+**Problema:** quando a partida deixa de ouvir o outro PC durante 3 s, a sala acaba como uma queda. O lobby tem de fechar a ligação sem mandar o `Leave`, para o outro lado, se ainda lá estiver, também dizer que a ligação caiu, e não que este jogador saiu.
+
+```python
+    def test_dropping_closes_without_a_word_and_the_other_side_sees_a_fall(self) -> None:
+        self._join()
+        self._start()
+        sent = len(self.host_link.sent)
+        self.host.drop()  # the match heard nothing from the guest for too long
+        self.assertTrue(self.host.closed and self.host_link.closed)
+        self.assertEqual(len(self.host_link.sent), sent)  # no Leave: the guest did not choose to go
+        self.assertEqual(self.guest.update(FRAME_NS), [LobbyEvent.CONNECTION_LOST])
+        self.host.drop()  # once closed, nothing more happens
+        self.assertEqual(len(self.host_link.sent), sent)
+```
+
+- Os dois lados conhecem-se e começam a partida. O teste conta as mensagens que o anfitrião já mandou, para ver depois se o `drop` mandou mais alguma.
+- O `drop` fecha o lobby e a ligação, e o número de mensagens mandadas fica igual: não saiu nenhum `Leave`.
+- No frame seguinte, o convidado vê a ligação acabar sem `Leave` e recebe `CONNECTION_LOST`, e não `OTHER_LEFT`. É a mesma regra do `test_a_connection_that_ends_after_the_join_is_lost`: o `OTHER_LEFT` fica só para quem avisou.
+- Um segundo `drop` não faz nada nem rebenta. A sala pode chamá-lo depois de o lobby já ter fechado por outra razão.
+- Porque não usar o `leave`: o `leave` manda o `Leave`, e o outro PC mostrava «O outro jogador saiu.» a um jogador cujo adversário não saiu, só ficou sem rede. Quem decide que houve silêncio é a partida (ADR 0031); o lobby só fecha da maneira certa.
+
 Os outros:
 
 - `test_leaving_tells_the_other_side_and_closes_both`: depois de se conhecerem, o convidado sai; o anfitrião recebe o `OTHER_LEFT`, e as duas ligações ficam fechadas.
@@ -413,7 +434,7 @@ Fora dos slides: o duplo de teste (`FakeLink`), o `subTest` e o tempo dado à m�
 
 - "O lobby testa-se sem rede, com uma ligação falsa que passa as mensagens por bytes e de volta. O teste decide o que chega e quando, e também o tempo: o prazo de 5 s prova-se ao nanossegundo, sem esperar."
 - "Os testes fixam o anfitrião como árbitro: o convidado nunca começa sozinho, e os dois ficam com o mesmo número. E uma sala nova nunca repete o número da última partida, mesmo com os papéis trocados."
-- "Cada mensagem fora do sítio tem o seu caso, antes e depois de os dois se conhecerem. Antes, o fim é `FAILED`; depois, é `CONNECTION_LOST`, e o `OTHER_LEFT` fica só para quem avisou que saía."
+- "Cada mensagem fora do sítio tem o seu caso, antes e depois de os dois se conhecerem. Antes, o fim é `FAILED`; depois, é `CONNECTION_LOST`, e o `OTHER_LEFT` fica só para quem avisou que saía. Por isso, quando a partida se cala, o lobby fecha com o `drop`, sem `Leave`, e o outro lado também lê uma queda."
 
 ## Perguntas que o docente pode fazer
 
@@ -424,3 +445,4 @@ Fora dos slides: o duplo de teste (`FakeLink`), o `subTest` e o tempo dado à m�
 5. **E a revanche?** Tem o seu teste: os sins voltam a falso, um sim só não chega, e a revanche tem o número seguinte nos dois lados.
 6. **Como testam um prazo de 5 s sem o teste demorar 5 s?** O `update` recebe a duração do frame como argumento, e o teste passa-lhe os nanossegundos que quiser: 5 s menos 1 ns, e depois 1 ns. No jogo, o ecrã passa o tempo real do frame.
 7. **Como sabem que os testes apanham os erros?** Os cinco erros das revisões (o `leave` com o `connect` a meio, o `settimeout` fora do `try`, a lista partilhada pelo `update` e pelo `ready`, o frame da ligação a contar para o prazo e o segundo `ready` a esvaziar a lista do primeiro) tiveram o teste escrito primeiro, a falhar, e só depois a correção. Para duas correções fez-se a prova ao contrário: com o `leave` antigo e com a fila sem teto, os testes novos falham.
+8. **Porque é que o lobby tem um `drop` além do `leave`?** Porque são duas coisas diferentes para quem está do outro lado. O `leave` diz «saí» com um `Leave`; o `drop` fecha calado, como uma queda. Quando a partida deixa de ouvir o outro PC, ninguém escolheu sair, e o teste confirma que não sai nenhuma mensagem e que o outro lado recebe `CONNECTION_LOST`.

@@ -1,0 +1,13 @@
+# ADR 0032: o fluxo da partida em rede, com três estados próprios, sem pausa, e o fim da sala no lobby
+
+Data: 2026-11-27. Quem decidiu: Joaquim Martins, por confirmar pelo grupo no PR.
+
+Contexto: issue #19, passo 3b. A partida em rede já corre sem ecrã (ADR 0031). Falta o fluxo: entrar na partida quando o anfitrião a começa, o fim e a revanche, sair a meio, e o que fazem o Esc e a perda de foco, sabendo que o relógio do outro PC não para. Decidido a 27 nov: a revanche espera no ecrã de fim, onde «Menu principal» passa a «Sair da sala»; o Esc e perder o foco abrem «Continuar / Sair da sala» por cima da partida, que continua; o HUD diz «TU» por baixo do número deste PC e, no fim, «GANHASTE» ou «PERDESTE».
+
+Opções para os estados: (a) três estados novos no DFA, `ROOM_MATCH`, `ROOM_MENU` e `ROOM_MATCH_OVER`, com ecrãs próprios; (b) os de contra a IA (`PLAYING`, `PAUSED`, `MATCH_OVER`) com um modo de rede; (c) o ecrã da partida em rede como subclasse do `PlayingScreen`. Para uma sala que acaba a meio, porque o outro saiu ou a ligação caiu: (d) ir para o `LOBBY`; (e) ir para o menu do modo, com uma mensagem nova.
+
+Decisão: (a) e (d). Na (b), a regra (`PLAYING`, `FOCUS_LOST`) → `PAUSED` pararia o relógio contra a IA e não em rede: o mesmo estado faria duas coisas, e a tabela δ deixava de as mostrar (P5 pp.20–24). A (c) partia a promessa do `PlayingScreen`, que para o relógio ao sair do ecrã (Liskov, o L de SOLID). A (d) reaproveita o lobby, que já diz «O outro jogador saiu.» ou «A ligação caiu.» e sai com o Esc, sem outro ecrã.
+
+Consequências: o DFA passa a 14 estados, 17 símbolos e 50 regras, e nenhum estado da sala leva a `PAUSED`. A partida começa quando o lobby tem um número de partida novo, lido do estado e não dos eventos, porque o sim do anfitrião começa a partida dentro do `ready()`. Um Enter a mais no frame em que a partida começa não conta como sim à revanche seguinte, e depois do sim no ecrã de fim só o Esc sai, como no lobby. O silêncio de 3 s fecha a ligação sem `Leave` (`Lobby.drop`), e o outro PC lê «A ligação caiu.» e não «saiu». Ao abrir o menu, o teclado larga as teclas, e o jogador para de se mover. Risco que fica: sem pausa, quem precisa de parar a meio só pode sair da sala. As Game Accessibility Guidelines não têm uma regra sobre a pausa; a mais próxima pede que o tempo preciso não seja essencial, com alternativas, ações durante a pausa ou forma de saltar (nível avançado).
+
+Fontes: P5 pp.20–24; P8 Expanded p.30; ADR 0024 e 0029 a 0031; https://gameaccessibilityguidelines.com/do-not-make-precise-timing-essential-to-gameplay-offer-alternatives-actions-that-can-be-carried-out-while-paused-or-a-skip-mechanism/

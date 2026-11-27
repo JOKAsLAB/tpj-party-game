@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, até ao lobby, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. São 27 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. São 34 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -36,6 +36,26 @@ def _tap(flow: Flow[Screen], key: int) -> None:
 - O `LOCAL_IP` é a placa deste PC nos testes das salas; o `HOST_IP` e o `HOST_PORT` são de onde vem o anúncio do outro PC. A porta não conta para nada, mas o socket entrega sempre um endereço com porta.
 - O `WATCHED_TICKS` é quanto tempo o teste da IA observa. A IA vê cada estado com um tick de atraso, e dez ticks chegam e sobram para ela reagir, se fosse reagir.
 
+**Problema:** os testes de dois PCs precisam de uma partida em rede que acabe logo, e de saber quantos frames leva esse fim a chegar ao convidado.
+
+```python
+# Frames for a match won on its first tick to end on the guest too: in one the host plays that tick
+# and sends the state; in the next the guest reads it and draws it at once, still, as it draws any
+# first state until its drawn moment gets there.
+END_TO_GUEST_FRAMES: int = 2
+
+RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[HockeyState]]
+
+
+def won_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[HockeyState]:
+    """A room's match, made as `party.app` makes one, that the host's seat wins on its first tick."""
+    return match_in_room(WonAtOnce, session, number, keyboard)
+```
+
+- O `END_TO_GUEST_FRAMES` conta o caminho do estado final. No primeiro frame, o anfitrião joga o tick que a partida ganha e manda o estado; no segundo, o convidado lê-o. O convidado não espera os 3 ticks de atraso (`PLAYOUT_DELAY_TICKS`): até o momento desenhado chegar ao primeiro estado, desenha-o parado ([`remote_state.md`](../party/net/remote_state.md), o `frame`). Aqui, esse primeiro estado já é o fim. Num hóquei a sério, o fim nunca é o primeiro estado, e chega com o atraso de sempre.
+- O `RoomFactory` é um nome para o tipo da função que faz a partida de uma sala: recebe a sala, o número da partida e o teclado. É a mesma forma do `hockey_in_room` de [`app.md`](../party/app.md). Um nome para um tipo comprido chama-se *alias* de tipo ([`bases.md`](../../bases.md#genéricos)).
+- O `won_in_room` faz uma partida de sala como o jogo a faz, pelo mesmo `match_in_room`, mas com o `WonAtOnce` ([`doubles.md`](doubles.md)): o lugar do anfitrião ganha no primeiro tick. Assim, o fim e a revanche em rede testam-se sem jogar um hóquei inteiro. O `HostMatch` e o `GuestMatch` são os verdadeiros; só o minijogo é de mentira.
+
 **Problema:** cada teste precisa do jogo montado como na `app.py`, e muitos precisam de começar já numa partida.
 
 ```python
@@ -47,15 +67,17 @@ class AppTest(unittest.TestCase):
 
     def _assemble(self, make_match: Callable[[KeyboardController], GameLoop[HockeyState]]) -> None:
         """The game put together as `run` does it, with the matches `make_match` makes."""
+        keyboard, renderer = KeyboardController(), HockeyRenderer()
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
-            KeyboardController(), make_match, HockeyRenderer(), Hud(), self.down.__contains__
+            keyboard, make_match, renderer, Hud(), self.down.__contains__
         )
         self.net: FakeRoomNetwork = FakeRoomNetwork()
         self.session: RoomSession = RoomSession(
             MinigameId.HOCKEY, MatchNumbers(FIRST_NUMBER), self.net.open_port, self.net.connect
         )
+        room = RoomMatchScreen(self.session, keyboard, hockey_in_room, renderer, self.down.__contains__)
         self.flow: Flow[Screen] = build_flow(
-            self.playing, self._announcer, self._finder, self.net.listen, self.session
+            self.playing, room, self._announcer, self._finder, self.net.listen, self.session
         )
 
     def _announcer(self) -> RoomAnnouncer:
@@ -92,7 +114,7 @@ class AppTest(unittest.TestCase):
             update_screen(self.flow, TICK_NS)
 ```
 
-- O `_assemble` monta o jogo com as mesmas peças do `run`: o ecrã do jogo e o `build_flow` à volta dele. Há duas diferenças: a pergunta das teclas premidas, que aqui é um conjunto que o teste controla (`self.down`, vazio), e a rede das salas.
+- O `_assemble` monta o jogo com as mesmas peças do `run`: o ecrã do jogo, o da partida em rede e o `build_flow` à volta deles. Os dois ecrãs partilham o teclado e o desenho, como no `run` ([`app.md`](../party/app.md)), porque há um só teclado e uma só janela. Há duas diferenças: a pergunta das teclas premidas, que aqui é um conjunto que o teste controla (`self.down`, vazio), e a rede das salas.
 - **A rede das salas:** o `_announcer` e o `_finder` são as funções que os ecrãs das salas chamam ao entrar. Fazem o anúncio e a procura verdadeiros, mas sobre um `FakeSocket` ([`doubles.md`](doubles.md)), e guardam cada socket em `self.sockets`, pela ordem em que abriu. Assim, o teste vê o que saiu, põe anúncios para ler e confirma que o socket fechou.
 - **A sala:** o `RoomSession` é o mesmo do jogo, montado como no `run`, mas sobre um `FakeRoomNetwork` ([`doubles.md`](doubles.md)): as portas UDP, as esperas pelo convidado e as ligações são de mentira, e o duplo guarda cada uma, para o teste ver se fechou.
 - O `_choose_mode` leva do menu principal ao modo e escolhe a opção que está tantas linhas abaixo: 1 é «Criar sala», 2 é «Procurar sala».
@@ -337,34 +359,48 @@ class AppTest(unittest.TestCase):
 - O `isinstance` deixa de fora os ecrãs que não são menus: o jogo e a saída.
 - As opções «Criar sala» e «Procurar sala» da #18 passaram por aqui: sem as regras delas na tabela, este teste falhava. O mesmo vale para as opções que vierem.
 
-### Dois PCs, do anúncio ao lobby: `RoomOnTwoPcsTest`
+### Dois PCs, do anúncio ao fim: `RoomOnTwoPcsTest` e `RoomMatchToTheEndTest`
 
-**Problema:** cada ecrã testa-se sozinho no [`test_screens.md`](test_screens.md), mas o caminho completo só se vê com dois jogos a falar um com o outro: o anfitrião cria a sala, o convidado ouve-a, escolhe-a, liga-se, e os dois chegam ao lobby.
+**Problema:** cada ecrã testa-se sozinho no [`test_screens.md`](test_screens.md), mas o caminho completo só se vê com dois jogos a falar um com o outro: o anfitrião cria a sala, o convidado ouve-a, escolhe-a, liga-se, os dois chegam ao lobby, jogam a partida e chegam ao fim.
 
 ```python
 class _Pc:
     """One PC's game, put together as `run` does it, with a network of its own."""
 
-    def __init__(self, first_number: int) -> None:
+    def __init__(self, first_number: int, make_room: RoomFactory) -> None:
         self.sockets: list[FakeSocket] = []  # the announcer's and the finder's, in the order they opened
+        self.down: set[int] = set()  # the keys SDL would say are down
         self.net: FakeRoomNetwork = FakeRoomNetwork()
         self.session: RoomSession = RoomSession(
             MinigameId.HOCKEY, MatchNumbers(first_number), self.net.open_port, self.net.connect
         )
+        keyboard, renderer = KeyboardController(), HockeyRenderer()
         playing: PlayingScreen[HockeyState] = PlayingScreen(
-            KeyboardController(), hockey_against_ai, HockeyRenderer(), Hud()
+            keyboard, hockey_against_ai, renderer, Hud(), self.down.__contains__
         )
-        self.flow: Flow[Screen] = build_flow(playing, self._announcer, self._finder, self.net.listen, self.session)
+        self.room: RoomMatchScreen[HockeyState] = RoomMatchScreen(
+            self.session, keyboard, make_room, renderer, self.down.__contains__
+        )
+        self.flow: Flow[Screen] = build_flow(
+            playing, self.room, self._announcer, self._finder, self.net.listen, self.session
+        )
 ```
 
-- O `_Pc` é um jogo inteiro, montado como no `run`, com a sua rede de mentira. O teste cria dois: o anfitrião e o convidado. O `_announcer`, o `_finder` e o `choose_mode` são os do `AppTest`, repetidos para cada PC. O `match_number` diz o número da partida que o lobby deste PC começou, ou `None`.
+- O `_Pc` é um jogo inteiro, montado como no `run`, com a sua rede de mentira. O teste cria dois: o anfitrião e o convidado. O `_announcer`, o `_finder` e o `choose_mode` são os do `AppTest`, repetidos para cada PC.
+- O `make_room` é a função que faz a partida da sala: o `hockey_in_room` do jogo, ou o `won_in_room`, que acaba no primeiro tick. Cada PC tem o seu `down`, o conjunto das teclas premidas, vazio, para o alt-tab não depender do teclado de quem corre os testes.
+- O `match_number` diz o número da partida que o lobby deste PC começou, ou `None`. O `match` devolve a partida em rede que o ecrã deste PC está a correr, e falha o teste se não houver nenhuma, em vez de devolver `None` e deixar o erro aparecer mais à frente.
 
-**Problema:** cada teste precisa de dois PCs já ligados pela mesma rede de mentira, um na sala e outro na lista, e de os fazer avançar frame a frame.
+**Problema:** cada teste precisa de dois PCs já ligados pela mesma rede de mentira, um na sala e outro na lista, de os fazer avançar frame a frame e de levar os datagramas da partida de um para o outro.
 
 ```python
+class _TwoPcsInARoom(unittest.TestCase):
+    def _make_room(self) -> RoomFactory:
+        return hockey_in_room
+
     def setUp(self) -> None:
-        self.host: _Pc = _Pc(FIRST_NUMBER)
-        self.guest: _Pc = _Pc(OTHER_FIRST_NUMBER)
+        self.lan_up: bool = True
+        self.host: _Pc = _Pc(FIRST_NUMBER, self._make_room())
+        self.guest: _Pc = _Pc(OTHER_FIRST_NUMBER, self._make_room())
         self.host.choose_mode(1)  # Criar sala
         self.guest.choose_mode(2)  # Procurar sala
         self.guest.sockets[0].inbox.append((pack_announcement(MinigameId.HOCKEY), (HOST_IP, HOST_PORT)))
@@ -372,15 +408,38 @@ class _Pc:
         _tap(self.guest.flow, pygame.K_RETURN)  # the room heard
         self.host.net.listeners[0].arrived.append(self.guest.net.far_ends[0])
 
-    def _frames(self, count: int) -> None:
+    def _frames(self, count: int, frame_ns: int = TICK_NS) -> None:
         for _ in range(count):
-            update_screen(self.guest.flow, TICK_NS)
-            update_screen(self.host.flow, TICK_NS)
+            update_screen(self.guest.flow, frame_ns)
+            self._carry(self.guest, self.host)
+            update_screen(self.host.flow, frame_ns)
+            self._carry(self.host, self.guest)
+
+    def _carry(self, sender: _Pc, receiver: _Pc) -> None:
+        """The datagrams `sender` sent this frame go to `receiver`'s room port, for its next read."""
+        if not self.lan_up or not sender.net.ports or not receiver.net.ports:
+            return
+        sent = sender.net.ports[-1].sent
+        receiver.net.ports[-1].inbox.extend(sent)
+        sent.clear()
+
+    def _start(self) -> None:
+        """Into the lobby, a yes from each, and the host starts the match."""
+        self._frames(3)
+        _tap(self.guest.flow, pygame.K_RETURN)
+        self._frames(1)
+        _tap(self.host.flow, pygame.K_RETURN)
+        self._frames(1)
 ```
 
+- O `_TwoPcsInARoom` é a base das duas classes de teste: monta os dois PCs e não tem testes seus. O `_` no nome diz que é interno ao ficheiro; o `unittest` não lhe encontra testes, porque não tem métodos `test_`.
+- O `_make_room` é o que cada classe muda: a base dá o hóquei verdadeiro, e o `RoomMatchToTheEndTest` dá a partida que acaba logo. É o mesmo truque do Template Method, com o método da subclasse a decidir uma peça do `setUp` (fora dos slides).
 - O `setUp` leva os dois até ao momento em que o convidado escolheu a sala. O anúncio do anfitrião chega à procura do convidado, como no `AppTest`, e o Enter escolhe-o.
-- **A ligação sem socket:** o `FakeRoomNetwork` do convidado criou as duas pontas da ligação ao chamar o `connect`. A última linha entrega a ponta do anfitrião à espera dele (`arrived`), como se o TCP a tivesse aceitado. Daqui em diante, o que um lado manda chega ao outro ([`doubles.md`](doubles.md)).
-- O `_frames` corre frames nos dois PCs, primeiro o convidado e depois o anfitrião.
+- **A ligação sem socket:** o `FakeRoomNetwork` do convidado criou as duas pontas da ligação ao chamar o `connect`. A última linha do `setUp` entrega a ponta do anfitrião à espera dele (`arrived`), como se o TCP a tivesse aceitado. Daqui em diante, o que um lado manda pelo lobby chega ao outro ([`doubles.md`](doubles.md)).
+- **Os datagramas, levados à mão:** cada PC tem a sua porta UDP de mentira, e o que uma manda fica na lista `sent` dela. O `_carry` passa essa lista para a `inbox` da porta do outro PC, que a lê no frame seguinte, e esvazia-a. Assim, cada datagrama demora um frame a atravessar, e nenhum se perde. A última porta (`ports[-1]`) é a da sala aberta agora: cada sala abre uma.
+- **A rede em baixo:** com o `lan_up` falso, o `_carry` não leva nada, como um cabo arrancado. O lobby TCP não é cortado, e assim o teste mostra que a queda se vê pelo silêncio do UDP, e não por o TCP fechar.
+- O `_frames` corre frames nos dois PCs, primeiro o convidado e depois o anfitrião, e leva os datagramas depois de cada um. O `frame_ns` deixa um teste dar um frame comprido, para o fim passar o tempo em que ignora as teclas.
+- O `_start` faz o que os dois jogadores fazem no lobby: três frames até lá, o sim do convidado, o sim do anfitrião, que começa a partida, e um frame para os dois ecrãs passarem à partida. O `_screens` devolve o ecrã de cada PC, anfitrião primeiro, para um `assertEqual` ver os dois de uma vez.
 
 **Problema:** o caminho inteiro, do anúncio ao lobby e aos dois «sim», tem de funcionar com os ecrãs e a tabela verdadeiros, e não só com cada peça à parte.
 
@@ -435,7 +494,103 @@ class _Pc:
 
 - **O convidado sai do lobby com o Esc:** volta ao modo e já não está em sala nenhuma. O anfitrião fica no lobby, para mostrar porquê: o outro jogador saiu (`OTHER_LEFT`). Só o Esc dele o leva ao modo, e aí a porta UDP fecha.
 - **O convidado desiste a meio da ligação:** volta à lista, e a porta UDP dele fecha. O anfitrião, que já tinha aceitado a ligação, vê-a cair antes de o convidado dizer quem é, e continua na sala à espera de outro. Por isso há duas esperas TCP: a primeira fechou ao aceitar a ligação, porque cada sala tem um convidado só, e a segunda abriu quando essa ligação caiu ([`screens.md`](../party/screens.md)).
-- Estes quatro testes são o único sítio onde dois fluxos falam um com o outro. O protocolo do lobby testa-se sozinho no [`test_lobby.md`](test_lobby.md), e com sockets verdadeiros no [`test_link.md`](test_link.md).
+**Problema:** com os dois sins, a partida tem de correr no anfitrião, as teclas do convidado têm de mexer o taco dele nos dois PCs, e o Esc em rede não pode parar a partida.
+
+```python
+    def test_the_host_runs_the_match_and_the_guests_keys_move_the_right_paddle_on_both_pcs(self) -> None:
+        self._start()
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH, ScreenId.ROOM_MATCH])
+        self.assertIsInstance(self.host.match(), HostMatch)
+        self.assertIsInstance(self.guest.match(), GuestMatch)
+        start = self.host.match().current.paddles
+        handle_event(_key(pygame.KEYDOWN, pygame.K_s), self.guest.flow)  # down, on the guest's keyboard
+        self._frames(WATCHED_TICKS)
+        on_host, on_guest = self.host.match().current.paddles, self.guest.match().current.paddles
+        self.assertGreater(on_host[1].y, start[1].y)
+        self.assertGreater(on_guest[1].y, start[1].y)  # the host's state, drawn a few ticks behind
+        self.assertEqual(on_host[0].y, start[0].y)  # the host's paddle never heard that key
+
+    def test_esc_in_a_room_match_opens_the_menu_and_the_match_goes_on(self) -> None:
+        self._start()
+        _tap(self.host.flow, BACK_KEY)
+        self.assertIs(self.host.flow.current, ScreenId.ROOM_MENU)
+        before = self.host.match().current.tick
+        self._frames(1)
+        self.assertGreater(self.host.match().current.tick, before)  # no pause: the other PC plays on
+        _tap(self.host.flow, BACK_KEY)
+        self.assertIs(self.host.flow.current, ScreenId.ROOM_MATCH)
+```
+
+- **Quem corre o quê.** Depois dos dois sins, os dois PCs estão na partida em rede. O anfitrião tem um `HostMatch`, que corre o minijogo, e o convidado um `GuestMatch`, que só manda comandos e desenha ([`remote_match.md`](../party/net/remote_match.md)). O `match_in_room` escolheu pela sala, e o teste confirma-o com o `assertIsInstance`.
+- **A tecla do convidado chega aos dois PCs.** O S desce no teclado do convidado. Dez frames depois, o taco da direita (lugar 1) desceu no anfitrião, que corre a partida, e também no convidado, que desenha o estado do anfitrião uns ticks atrás. O taco da esquerda não se mexeu: a tecla foi para o lugar do convidado, e não para o do anfitrião. É a autoridade do anfitrião (P8 Expanded p.30) testada de ponta a ponta: comando por UDP, simulação no anfitrião, estado por UDP de volta.
+- **O Esc em rede abre o menu e a partida continua.** O tick do anfitrião sobe com o menu aberto: não há pausa (ADR 0032). Outro Esc volta à partida, como na pausa contra a IA.
+
+**Problema:** sair a meio, ou a rede cair, tem de levar cada PC a um ecrã que diga o que aconteceu.
+
+```python
+    def test_leaving_mid_match_takes_this_pc_to_the_mode_and_the_other_to_the_lobby_told_why(self) -> None:
+        self._start()
+        _tap(self.guest.flow, BACK_KEY)
+        _tap(self.guest.flow, pygame.K_DOWN)  # Sair da sala
+        _tap(self.guest.flow, pygame.K_RETURN)
+        self.assertIs(self.guest.flow.current, ScreenId.CHOOSE_MODE)
+        self.assertTrue(self.guest.net.ports[0].closed)
+        self._frames(1)
+        self.assertIs(self.host.flow.current, ScreenId.LOBBY)
+        self.assertIs(self.host.session.ended, LobbyEvent.OTHER_LEFT)
+
+    def test_a_network_silent_for_three_seconds_ends_the_match_on_both_pcs_as_a_fall(self) -> None:
+        self._start()
+        self.lan_up = False
+        self._frames(PEER_SILENCE_NS // TICK_NS)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH, ScreenId.ROOM_MATCH])  # not yet 3 s
+        self._frames(2)  # the host falls first, as the guest still had a frame's states to read
+        self.assertEqual(self._screens(), [ScreenId.LOBBY, ScreenId.LOBBY])
+        self.assertEqual([self.host.session.ended, self.guest.session.ended], [LobbyEvent.CONNECTION_LOST] * 2)
+```
+
+- **Sair a meio.** O convidado abre o menu com o Esc, desce a «Sair da sala» e confirma. Vai para a escolha do modo, e a porta UDP dele fecha. No frame seguinte, o anfitrião lê o `Leave` pelo lobby e passa ao lobby, que diz «O outro jogador saiu.» (`OTHER_LEFT`).
+- **A rede cala-se.** Com o `lan_up` falso, nenhum datagrama passa. `PEER_SILENCE_NS // TICK_NS` são os frames de 3 s: 180. Ao fim deles, os dois ainda estão na partida, porque 2,99 s não é queda. Mais dois frames, e os dois estão no lobby com «A ligação caiu.» (`CONNECTION_LOST`). O anfitrião cai um frame antes: o convidado ainda tinha para ler os estados que chegaram no último frame com rede.
+- A queda nos dois PCs é o `lose` da sala ([`session.md`](../party/net/session.md)): fecha a ligação sem `Leave`, e por isso o outro lado também a vê como queda, e não como saída.
+
+**Problema:** o fim de uma partida em rede tem de chegar aos dois PCs, e a revanche só pode começar com os dois sins.
+
+```python
+class RoomMatchToTheEndTest(_TwoPcsInARoom):
+    def _make_room(self) -> RoomFactory:
+        return won_in_room
+
+    def _to_the_end(self) -> None:
+        self._start()
+        self._frames(END_TO_GUEST_FRAMES)
+        self._frames(1, END_INPUT_DELAY_NS)  # the moment the end ignores keys goes by
+
+    def test_the_end_reaches_both_pcs(self) -> None:
+        self._start()
+        self._frames(1)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH])  # the state is on its way
+        self._frames(END_TO_GUEST_FRAMES - 1)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH_OVER])
+
+    def test_two_yeses_on_the_end_start_the_rematch_on_both_pcs(self) -> None:
+        self._to_the_end()
+        old = self.host.match()
+        _tap(self.guest.flow, pygame.K_RETURN)  # Revanche
+        self._frames(1)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH_OVER])  # one yes waits
+        _tap(self.host.flow, pygame.K_RETURN)
+        self._frames(1)
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH, ScreenId.ROOM_MATCH])
+        self.assertIsNot(self.host.match(), old)
+        self.assertNotEqual(self.host.match_number(), FIRST_NUMBER)
+        self.assertEqual(self.guest.match_number(), self.host.match_number())
+```
+
+- **O fim chega aos dois.** O anfitrião acaba no primeiro frame, porque corre a partida. O convidado acaba no frame seguinte, quando lê o estado final.
+- O `_to_the_end` leva os dois ao fim e dá um frame do tamanho do `END_INPUT_DELAY_NS`, o meio segundo em que o fim ignora as teclas ([`screens.md`](../party/screens.md)). Sem ele, o Enter seguinte não contava.
+- **A revanche precisa dos dois sins.** O sim do convidado não muda nenhum ecrã: «Revanche» em rede é um laço até o anfitrião começar (ADR 0032). Com o sim do anfitrião, os dois passam à partida. É uma partida nova (`assertIsNot`), com um número novo, igual nos dois PCs, o do anfitrião. O número novo é o que impede um datagrama atrasado da partida velha de entrar na nova (ADR 0031).
+- O terceiro teste, `test_leaving_from_the_end_tells_the_other_pc_which_waits_on_the_lobby`, é o «sair a meio» feito no fim: «Sair da sala» leva o anfitrião ao modo, e o convidado ao lobby com `OTHER_LEFT`.
+- Estes doze testes são o único sítio onde dois fluxos falam um com o outro. O protocolo do lobby testa-se sozinho no [`test_lobby.md`](test_lobby.md), e com sockets verdadeiros no [`test_link.md`](test_link.md); a partida, sem ecrãs, no [`test_remote_match.md`](test_remote_match.md).
 
 ### O F3, fora do fluxo
 
@@ -485,8 +640,10 @@ class SwitchDebugTest(unittest.TestCase):
 | Ciclo de vida: o exit corre em qualquer saída | P5 p.19 | o socket fecha no Esc e ao fechar a janela |
 | Recetor e emissor de multicast | P8 pp.18–19 | criar sala manda um anúncio; procurar sala ouve-o |
 | Cliente e servidor TCP: o servidor espera, o cliente liga-se | P8 pp.14–17 | `RoomOnTwoPcsTest`: o anfitrião espera, o convidado liga para o IP do anúncio |
+| Servidor com autoridade: o cliente propõe, o servidor decide | P8 Expanded p.30 | a tecla do convidado mexe o taco dele pelo anfitrião, nos dois PCs |
+| DFA: a partida em rede, o menu sem pausa, o fim e a revanche | P5 pp.7–8, 20–24 | `RoomOnTwoPcsTest` e `RoomMatchToTheEndTest` |
 
-Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos de teste (`won_at_once`, `FakeSocket` e `FakeRoomNetwork`); dois jogos inteiros ligados sem socket.
+Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket` e `FakeRoomNetwork`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda.
 
 ## Perguntas que o docente pode fazer
 
@@ -499,5 +656,8 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos
 7. **Como sabem que o F3 nunca chega ao fluxo?** O `switch_debug` devolve `True` para o F3, a descer e a subir, e o `run` só chama o `handle_event` quando ele devolve `False`. Os testes do `SwitchDebugTest` provam os dois lados: o F3 fica, e os outros eventos seguem.
 8. **Como testam as salas sem rede?** O `build_flow` recebe as funções que abrem a rede, e os testes dão-lhe umas que usam o `FakeSocket`. O anúncio e a procura são os do jogo; só o socket é de mentira. Num PC, também correram com sockets verdadeiros: a procura encontrou o anfitrião no primeiro frame.
 9. **Porque é que «Contra a IA» tem de ser a primeira opção?** Porque o smoke test entra numa partida com três Enter. Um teste fixa a ordem, e uma opção nova à frente fazia-o falhar antes de estragar o smoke test.
-10. **Como testam dois PCs sem dois PCs?** Montam dois jogos inteiros no mesmo teste, cada um com a sua rede de mentira, e entregam a ponta da ligação de um à espera do outro. Os frames correm nos dois, e os fluxos chegam os dois ao lobby. Com sockets verdadeiros, o lobby testa-se no `test_link`; entre dois PCs a sério, falta o ensaio da #23.
-11. **Quem escolhe o número da partida?** O anfitrião, que arbitra. Um teste dá números diferentes aos dois PCs e confirma que a partida fica com o do anfitrião nos dois.
+10. **Como testam dois PCs sem dois PCs?** Montam dois jogos inteiros no mesmo teste, cada um com a sua rede de mentira, e entregam a ponta da ligação de um à espera do outro. Os frames correm nos dois, e o teste leva os datagramas UDP de uma porta de mentira para a outra, em cada frame. Os fluxos chegam ao lobby, jogam a partida e chegam ao fim e à revanche. Com sockets verdadeiros, o lobby testa-se no `test_link`; entre dois PCs a sério, falta o ensaio da #23.
+11. **Quem escolhe o número da partida?** O anfitrião, que arbitra. Um teste dá números diferentes aos dois PCs e confirma que a partida fica com o do anfitrião nos dois, e o da revanche também.
+12. **Como testam uma queda de rede sem esperar 3 s?** Os frames são de mentira: o teste dá 180 frames de um tick sem levar datagramas, e o relógio do silêncio soma-os como 3 s. Corre em milissegundos. O teste prova as duas pontas: aos 180 frames ainda não caiu, e dois frames depois caiu nos dois PCs.
+13. **Porque é que o convidado cai um frame depois do anfitrião?** Porque, no último frame com rede, o anfitrião mandou estados que o convidado só lê no frame seguinte. Esse frame ainda conta como «chegou alguma coisa» e põe o relógio do convidado a zero.
+14. **Como sabem que o Esc em rede não pausa?** O teste abre o menu no anfitrião, corre um frame e vê o tick da partida subir. Uma pausa deixava o tick igual.

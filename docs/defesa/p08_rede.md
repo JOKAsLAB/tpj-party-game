@@ -215,7 +215,7 @@ E o anfitrião é o árbitro: com os dois sins, escolhe o número da partida e m
 ```
 
 - O `ANY_PORT` é 0: o `bind` à porta 0 pede ao sistema uma porta livre, e o `getsockname` diz qual. Assim, dois jogos no mesmo PC não disputam a mesma porta UDP. O UDP não tem ligação (p.11): para mandar para esta porta, o outro PC só precisa do IP, que já tem, e deste número, que o lobby lhe dá.
-- **Ainda falta:** o ecrã da partida em rede e a revanche (passo 3b da #19). A partida em si já existe, com os comandos e o estado a passar pela porta UDP (secção "Partida em rede", abaixo), mas o lobby ainda para em «A partida vai começar…» (ADR 0030).
+- **Do lobby à partida:** quando o anfitrião tem os dois sins, o lobby passa à partida, que manda os comandos e o estado pela porta UDP (secção "Partida em rede", abaixo). No fim, a revanche volta a pedir os dois sins pelo mesmo lobby TCP, sem sair do ecrã de fim (ADR 0032; [`screens.md`](codigo/party/screens.md)).
 
 ### Porquê assim, e a alternativa
 
@@ -520,7 +520,7 @@ Dez frames de um tick. As portas de mentira ([`doubles.md`](codigo/tests/doubles
 
 - O `or` devolve o primeiro valor verdadeiro: se o `CommandSender` devolver `b""` (nada a dizer), manda o `_alive`, só com o número da partida.
 - **O silêncio**, no `PeerSilence` do mesmo ficheiro: soma a duração de cada frame sem datagramas e põe a zero quando chega algum. Aos 3 s (`PEER_SILENCE_NS`), a ligação caiu, e fica caída.
-- Os dois lados leem como o `GameLoop`: `previous`, `current`, `alpha` e `frame_states`. O ecrã que desenha uma partida não precisa de saber qual das três tem (passo 3b).
+- Os dois lados leem como o `GameLoop`: `previous`, `current`, `alpha` e `frame_states`. O ecrã que desenha uma partida não precisa de saber qual das três tem: o `RoomMatchScreen` só conhece o `RoomMatch`, um `Protocol` com estas perguntas ([`screens.md`](codigo/party/screens.md)).
 
 ### Porquê assim, e a alternativa
 
@@ -556,5 +556,5 @@ A leitura vazia e o `sendto` mediram-se no Windows 11, neste portátil, a 2026-1
 4. **E se outro PC na rede mandar datagramas para a porta?** A porta só aceita os do IP e da porta do outro PC; os outros contam em `strangers` e vão fora. Mas cada um gasta uma das 30 leituras do frame. Quem mandar sem parar deixa os datagramas do outro jogador por ler na fila do sistema, e ao fim de 3 s a partida dá a ligação por caída: pode fingir uma queda. Também não é autenticação: quem forjar o endereço de origem passa. Para um jogo numa rede local, chega (ADR 0031); contra quem ataca de propósito, era preciso autenticar e limitar cada remetente.
 5. **Porque ler no máximo 30 por frame?** Para um frame nunca pagar uma fila inteira. Depois de uma janela presa, podem estar centenas à espera. Lê-se o dobro do que um frame no limite precisa, e o resto fica para o frame seguinte, no buffer do sistema operativo. O buffer é uma fila, e a porta tira primeiro os mais velhos. Por isso, depois de uma janela presa no convidado, cada frame traz 30 estados antigos, e o convidado recomeça várias vezes, uma por frame, até apanhar o mais recente. O ensaio da #23 diz se isto se nota.
 6. **O que é o `ConnectionResetError` no UDP, se não há ligação?** É o Windows a contar que um envio anterior chegou a uma porta fechada: o outro PC respondeu com um ICMP "porta inalcançável". Chega na leitura seguinte, um por envio, e os datagramas que vêm atrás chegam na mesma. Conta em `resets`, e a leitura continua. Medido neste portátil a 2026-11-27.
-7. **Porque é que a partida continua depois do fim?** Para o fim chegar ao convidado mesmo que se percam estados: o anfitrião continua a mandar o estado final em cada tick até o ecrã mudar (ADR 0031).
-8. **Há pausa em rede?** Não. O relógio do outro PC não para, e uma pausa só de um lado deixava o outro à espera. O Esc abre um menu por cima da partida, que continua (ADR 0031; o menu vem no passo 3b).
+7. **Porque é que a partida continua depois do fim?** Para o fim chegar ao convidado mesmo que se percam estados: o anfitrião continua a mandar o estado final em cada tick, por baixo do ecrã de fim, até à revanche ou à saída (ADR 0031 e 0032).
+8. **Há pausa em rede?** Não. O relógio do outro PC não para, e uma pausa só de um lado deixava o outro à espera. O Esc, ou a janela perder o foco, abre «Continuar / Sair da sala» por cima da partida, que continua; o teclado larga as teclas, e o taco de quem abriu o menu fica parado (ADR 0031 e 0032).
