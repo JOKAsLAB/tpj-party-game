@@ -1,4 +1,5 @@
 import unittest
+from collections.abc import Sequence
 
 import pygame
 
@@ -6,13 +7,25 @@ from party.core.flow import FlowEvent
 from party.core.hud import BACKDROP_COLOUR, Hud
 from party.core.keyboard import BACK_KEY, KeyboardController
 from party.core.loop import TICK_NS, FixedStep, GameLoop
+from party.core.state import MinigameId
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
 from party.minigames.hockey.state import HockeyState
+from party.net.rooms import ROOM_TIMEOUT_NS, RoomAnnouncer, RoomFinder, pack_announcement
 from party.screens import (
+    BACK_HINT,
     CHOSEN_COLOUR,
     END_INPUT_DELAY_NS,
+    FIND_TITLE,
+    HOST_TITLE,
+    MAX_ADDRESSES_SHOWN,
+    MAX_ROOMS_SHOWN,
+    MENU_BACKGROUND,
+    MINIGAME_NAMES,
+    WAITING,
+    FindRoomScreen,
+    HostRoomScreen,
     MainMenuScreen,
     MatchOverScreen,
     MenuItem,
@@ -20,10 +33,13 @@ from party.screens import (
     PauseScreen,
     PlayingScreen,
     Screen,
+    render_panels,
 )
-from tests.doubles import won_at_once
+from tests.doubles import FakeSocket, won_at_once
 
 SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))
+LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
+HOST_PORT: int = 61000  # whatever port a host's announcements leave from
 MATCH_COLOUR: tuple[int, int, int] = (40, 160, 90)  # what the stand-in for the match paints
 EXACT: tuple[int, int, int, int] = (1, 1, 1, 255)  # a mask threshold that keeps only the exact colour
 
@@ -284,6 +300,152 @@ class MatchOverScreenTest(unittest.TestCase):
         rects = _pixels(surface, CHOSEN_COLOUR).get_bounding_rects()
         self.assertTrue(rects)
         self.assertGreater(min(rect.top for rect in rects), SIZE[1] / 2)
+
+
+def _no_network() -> RoomAnnouncer:
+    raise OSError("no network")
+
+
+def _fits(surface: pygame.Surface) -> bool:
+    """Whether the panel, which is centred, left the edges of the window alone."""
+    width, height = surface.get_size()
+    edges = ((0, height // 2), (width - 1, height // 2), (width // 2, 0), (width // 2, height - 1))
+    return all(surface.get_at(point)[:3] == MENU_BACKGROUND for point in edges)
+
+
+def _window_with(title: str, lines: Sequence[str]) -> bytes:
+    """The pixels of a window where a room screen shows these lines, above the way out."""
+    surface = pygame.Surface(SIZE)
+    surface.fill(MENU_BACKGROUND)
+    panel = render_panels(title, (*lines, BACK_HINT), choosable=False)[0]
+    surface.blit(panel, ((SIZE[0] - panel.get_width()) / 2, (SIZE[1] - panel.get_height()) / 2))
+    return pygame.image.tobytes(surface, "RGB")
+
+
+class MinigameNamesTest(unittest.TestCase):
+    def test_every_minigame_has_a_name_to_show(self) -> None:
+        """A room of a minigame with no name would crash the list of whoever is looking."""
+        self.assertEqual(set(MINIGAME_NAMES), set(MinigameId))
+
+
+class HostRoomScreenTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sockets: list[FakeSocket] = []
+        self.addresses: tuple[str, ...] = (LOCAL_IP,)
+        self.host: HostRoomScreen = HostRoomScreen(self._announcer)
+
+    def _announcer(self) -> RoomAnnouncer:
+        self.sockets.append(FakeSocket())
+        return RoomAnnouncer(MinigameId.HOCKEY, self.sockets[-1], self.addresses)
+
+    def test_the_network_is_open_only_while_the_screen_is_on(self) -> None:
+        self.assertIsNone(self.host.network)
+        self.host.enter()
+        self.assertIsNotNone(self.host.network)
+        self.host.exit()
+        self.assertIsNone(self.host.network)
+        self.assertTrue(self.sockets[0].closed)
+
+    def test_it_announces_on_the_frames(self) -> None:
+        self.host.enter()
+        self.host.update(TICK_NS)
+        self.assertEqual(len(self.sockets[0].sent), 1)
+
+    def test_esc_goes_back_and_no_other_key_does_anything(self) -> None:
+        self.host.enter()
+        self.assertIs(self.host.key_down(BACK_KEY), FlowEvent.BACK)
+        for key in (pygame.K_RETURN, pygame.K_DOWN, pygame.K_d):
+            self.assertIsNone(self.host.key_down(key))
+
+    def test_with_no_network_it_still_draws_and_goes_back(self) -> None:
+        host = HostRoomScreen(_no_network)
+        host.enter()
+        self.assertIsNone(host.network)
+        host.update(TICK_NS)
+        host.draw(pygame.Surface(SIZE))
+        self.assertIs(host.key_down(BACK_KEY), FlowEvent.BACK)
+
+    def test_a_network_that_fails_later_is_closed(self) -> None:
+        self.host.enter()
+        self.sockets[0].down.add(LOCAL_IP)
+        self.host.update(TICK_NS)
+        self.assertIsNone(self.host.network)
+        self.assertTrue(self.sockets[0].closed)
+
+    def test_no_line_takes_the_chosen_colour(self) -> None:
+        """No option, so nothing looks chosen: the marker would promise that Enter does something."""
+        surface = pygame.Surface(SIZE)
+        self.host.enter()
+        self.host.draw(surface)
+        self.assertEqual(_pixels(surface, CHOSEN_COLOUR).count(), 0)
+
+    def test_it_shows_the_minigame_and_the_first_three_ips_of_this_pc(self) -> None:
+        self.addresses = tuple(f"10.0.0.{n}" for n in range(1, 6))
+        surface = pygame.Surface(SIZE)
+        self.host.enter()
+        self.host.draw(surface)
+        lines = ("Hóquei", WAITING, "Este PC: 10.0.0.1", "Este PC: 10.0.0.2", "Este PC: 10.0.0.3")
+        self.assertEqual(pygame.image.tobytes(surface, "RGB"), _window_with(HOST_TITLE, lines))
+
+    def test_the_most_addresses_shown_fit_the_window(self) -> None:
+        self.addresses = tuple(f"255.255.255.{25 + n}" for n in range(MAX_ADDRESSES_SHOWN + 5))
+        surface = pygame.Surface(SIZE)
+        self.host.enter()
+        self.host.draw(surface)
+        self.assertTrue(_fits(surface))
+
+
+class FindRoomScreenTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sockets: list[FakeSocket] = []
+        self.find: FindRoomScreen = FindRoomScreen(self._finder)
+        self.find.enter()
+
+    def _finder(self) -> RoomFinder:
+        self.sockets.append(FakeSocket())
+        return RoomFinder(self.sockets[-1], (LOCAL_IP,))
+
+    def _announce(self, ip: str) -> None:
+        self.sockets[0].inbox.append((pack_announcement(MinigameId.HOCKEY), (ip, HOST_PORT)))
+
+    def _drawn(self) -> bytes:
+        surface = pygame.Surface(SIZE)
+        self.find.draw(surface)
+        return pygame.image.tobytes(surface, "RGB")
+
+    def test_a_frame_with_nothing_new_draws_the_same(self) -> None:
+        before = self._drawn()
+        self.find.update(TICK_NS)
+        self.assertEqual(self._drawn(), before)
+
+    def test_a_room_heard_shows_on_the_next_draw(self) -> None:
+        before = self._drawn()
+        self._announce("192.168.1.50")
+        self.find.update(TICK_NS)
+        self.assertNotEqual(self._drawn(), before)
+
+    def test_a_room_that_goes_silent_leaves_the_screen(self) -> None:
+        empty = self._drawn()
+        self._announce("192.168.1.50")
+        self.find.update(TICK_NS)
+        self.find.update(ROOM_TIMEOUT_NS)
+        self.assertEqual(self._drawn(), empty)
+
+    def test_each_room_shows_its_minigame_and_ip_and_the_rest_are_counted(self) -> None:
+        for n in range(1, 10):
+            self._announce(f"10.0.0.{n}")
+        self.find.update(TICK_NS)
+        lines = [f"Hóquei · 10.0.0.{n}" for n in range(1, 7)] + ["e mais 3"]
+        self.assertEqual(self._drawn(), _window_with(FIND_TITLE, lines))
+
+    def test_more_rooms_than_shown_still_fit_the_window(self) -> None:
+        for n in range(MAX_ROOMS_SHOWN + 10):
+            self._announce(f"255.255.255.{25 + n}")
+        self.find.update(TICK_NS)
+        surface = pygame.Surface(SIZE)
+        self.find.draw(surface)
+        self.assertTrue(_fits(surface))
+        self.assertEqual(_pixels(surface, CHOSEN_COLOUR).count(), 0)  # joining a room comes with #19
 
 
 if __name__ == "__main__":

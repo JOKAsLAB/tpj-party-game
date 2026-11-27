@@ -1,6 +1,6 @@
 # `tests/test_screens.py`
 
-**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. São 29 testes.
+**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. São 43 testes.
 
 ## O código, bloco a bloco
 
@@ -10,6 +10,7 @@
 
 ```python
 SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))
+LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
 MATCH_COLOUR: tuple[int, int, int] = (40, 160, 90)  # what the stand-in for the match paints
 EXACT: tuple[int, int, int, int] = (1, 1, 1, 255)  # a mask threshold that keeps only the exact colour
 
@@ -33,7 +34,7 @@ class _Painted(Screen):
         surface.fill(MATCH_COLOUR)
 ```
 
-- O `SIZE` é o tamanho da janela do jogo, que é o da arena.
+- O `SIZE` é o tamanho da janela do jogo, que é o da arena. O `LOCAL_IP` é a placa deste PC nos testes das salas.
 - **`_SpyKeyboard`** é o controlador de teclado verdadeiro, com uma lista onde aponta cada tecla que recebe antes de fazer o que faz sempre (o `super().press`). Em testes, chama-se *espião* a um objeto assim: funciona como o verdadeiro e deixa ver o que lhe pediram. Serve para provar que o Esc nunca chega ao teclado.
 - **`_Painted`** faz de jogo por baixo da pausa e do fim: pinta tudo de uma cor. Assim, o teste sabe exatamente que cor devia estar por baixo.
 - O `EXACT` é a tolerância das máscaras de cor: só conta a cor exata. É o mesmo truque dos testes do HUD.
@@ -366,16 +367,119 @@ class MatchOverScreenTest(unittest.TestCase):
 - **As opções só aparecem quando aceitam teclas.** Um nanossegundo antes do meio segundo, não há nenhum píxel da cor da escolha, e o canto mostra o jogo tal como estava, sem escurecer. Um nanossegundo depois, as opções estão lá. Usa o mesmo limite dos dois lados do teste das teclas.
 - **O desenho:** a cor da escolha aparece só abaixo do meio do ecrã, onde não tapa o resultado do HUD.
 
+### Os ecrãs das salas: os auxiliares
+
+**Problema:** os testes das salas precisam de uma rede que não abre e de uma maneira de ver se o painel cabe na janela.
+
+```python
+def _no_network() -> RoomAnnouncer:
+    raise OSError("no network")
+
+
+def _fits(surface: pygame.Surface) -> bool:
+    """Whether the panel, which is centred, left the edges of the window alone."""
+    width, height = surface.get_size()
+    edges = ((0, height // 2), (width - 1, height // 2), (width // 2, 0), (width // 2, height - 1))
+    return all(surface.get_at(point)[:3] == MENU_BACKGROUND for point in edges)
+```
+
+- O `_no_network` faz o que o `open_announcer` faz num PC sem nenhuma placa de rede: dá `OSError` em vez de abrir.
+- O `_fits` olha para quatro píxeis, a meio de cada borda da janela. O painel está centrado, por isso, se for largo ou alto demais, tapa pelo menos um deles. Se os quatro ainda têm a cor do fundo, o painel coube. O `[:3]` deixa de fora o canal alfa da cor que o `get_at` devolve.
+- O `_window_with` desenha a janela que um ecrã de sala devia mostrar com aquelas linhas, com o painel dos menus, e devolve os píxeis. Os testes do conteúdo comparam-na, píxel a píxel, com o que o ecrã desenhou. As linhas esperadas estão escritas à mão («Hóquei», «e mais 3»), para o teste não concordar com uma constante errada.
+- O `MinigameNamesTest` confirma que cada `MinigameId` tem nome. Quando o M3 juntar a Pinta ao `core/state.py`, um anúncio dela sem nome rebentava a lista de quem procura; assim, falha um teste antes.
+
+### Criar sala: `HostRoomScreenTest`
+
+**Problema:** o ecrã do anfitrião tem de abrir a rede só enquanto está aberto, anunciar a cada frame que toca, aguentar a falta de rede e não prometer opções que não tem.
+
+```python
+class HostRoomScreenTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sockets: list[FakeSocket] = []
+        self.addresses: tuple[str, ...] = (LOCAL_IP,)
+        self.host: HostRoomScreen = HostRoomScreen(self._announcer)
+
+    def _announcer(self) -> RoomAnnouncer:
+        self.sockets.append(FakeSocket())
+        return RoomAnnouncer(MinigameId.HOCKEY, self.sockets[-1], self.addresses)
+
+    def test_the_network_is_open_only_while_the_screen_is_on(self) -> None:
+        self.assertIsNone(self.host.network)
+        self.host.enter()
+        self.assertIsNotNone(self.host.network)
+        self.host.exit()
+        self.assertIsNone(self.host.network)
+        self.assertTrue(self.sockets[0].closed)
+```
+
+- O ecrã recebe o `_announcer`, que faz o anúncio verdadeiro sobre um `FakeSocket` ([`doubles.md`](doubles.md)) e guarda o socket em `self.sockets`. As placas são as de `self.addresses`, que um teste muda antes de entrar.
+- Antes do `enter` não há rede; depois há; depois do `exit` já não há, e o socket está fechado. É o ciclo de vida da P5 p.19 aplicado à rede.
+
+```python
+    def test_with_no_network_it_still_draws_and_goes_back(self) -> None:
+        host = HostRoomScreen(_no_network)
+        host.enter()
+        self.assertIsNone(host.network)
+        host.update(TICK_NS)
+        host.draw(pygame.Surface(SIZE))
+        self.assertIs(host.key_down(BACK_KEY), FlowEvent.BACK)
+
+    def test_a_network_that_fails_later_is_closed(self) -> None:
+        self.host.enter()
+        self.sockets[0].down.add(LOCAL_IP)
+        self.host.update(TICK_NS)
+        self.assertIsNone(self.host.network)
+        self.assertTrue(self.sockets[0].closed)
+```
+
+- **Sem rede ao entrar**, o ecrã fica sem rede, corre um frame, desenha e deixa voltar com o Esc. Nada rebenta.
+- **A rede que cai depois:** o teste desliga a única placa a meio, e o anúncio seguinte dá `OSError`. O ecrã fecha o socket e fica sem rede, e o próximo desenho diz «Sem rede».
+- Os outros testes: o primeiro frame manda um anúncio; o Esc devolve `BACK` e o Enter, as setas e o D não fazem nada; nenhum píxel tem a cor da escolha, porque o ecrã não tem opções; com cinco IPs, o ecrã mostra o minijogo, a espera e só os três primeiros; e com oito IPs (cinco a mais do que o `MAX_ADDRESSES_SHOWN`), escritos com os números mais largos, o painel ainda cabe. Sem o limite, oito linhas saíam da janela e o teste falhava: confirmámo-lo pondo o limite a 1000, só na memória.
+
+### Procurar sala: `FindRoomScreenTest`
+
+**Problema:** a lista tem de mostrar as salas que chegam e tirar as que se calam, sem refazer o painel quando nada mudou, e tem de caber na janela com muitas salas.
+
+```python
+    def _drawn(self) -> bytes:
+        surface = pygame.Surface(SIZE)
+        self.find.draw(surface)
+        return pygame.image.tobytes(surface, "RGB")
+
+    def test_a_frame_with_nothing_new_draws_the_same(self) -> None:
+        before = self._drawn()
+        self.find.update(TICK_NS)
+        self.assertEqual(self._drawn(), before)
+
+    def test_a_room_heard_shows_on_the_next_draw(self) -> None:
+        before = self._drawn()
+        self._announce("192.168.1.50")
+        self.find.update(TICK_NS)
+        self.assertNotEqual(self._drawn(), before)
+
+    def test_a_room_that_goes_silent_leaves_the_screen(self) -> None:
+        empty = self._drawn()
+        self._announce("192.168.1.50")
+        self.find.update(TICK_NS)
+        self.find.update(ROOM_TIMEOUT_NS)
+        self.assertEqual(self._drawn(), empty)
+```
+
+- O `_drawn` desenha o ecrã numa imagem e devolve os bytes dos píxeis (`tobytes`). Duas imagens iguais dão os mesmos bytes, e assim o teste compara o que se vê sem saber o texto.
+- Um frame sem nada novo desenha o mesmo; um anúncio muda o desenho no frame seguinte; e uma sala calada durante o prazo sai, e o ecrã volta a ser igual ao vazio, com «À procura de salas…».
+- **O conteúdo:** com nove salas, o ecrã mostra seis linhas «Hóquei · IP», pela ordem em que se ouviram, e a linha «e mais 3».
+- **O último teste** põe dezasseis salas, dez a mais do que o `MAX_ROOMS_SHOWN`, com os IPs mais largos. O painel cabe, e nenhum píxel tem a cor da escolha: entrar numa sala só chega com a #19. Sem o limite, o painel saía da janela e o teste falhava (confirmado como no anfitrião).
+
 ## Matéria usada
 
 | Tópico | Slides | No teste |
 |---|---|---|
 | State: a mesma tecla, coisas diferentes em cada ecrã | P4 pp.20–22 | o Esc no menu, no menu principal, no jogo, na pausa e no fim |
-| Ciclo de vida: enter e exit | P5 p.19 | a escolha volta à primeira opção; o jogo para e retoma; o fim espera de novo |
+| Ciclo de vida: enter e exit | P5 p.19 | a escolha volta à primeira opção; o jogo para e retoma; o fim espera de novo; a sala abre e fecha a rede |
 | O DFA só se lembra do estado | P5 p.7 | a partida continua no ecrã do jogo depois do `exit` |
 | Command: as teclas viram comandos | P4 pp.3–7 | o D chega ao taco pelo teclado; o Esc não |
 
-Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_Painted` e o `won_at_once` de [`doubles.md`](doubles.md)), as máscaras de cor do pygame, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
+Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_Painted`, e o `won_at_once` e o `FakeSocket` de [`doubles.md`](doubles.md)), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
 
 ## Perguntas que o docente pode fazer
 
@@ -386,3 +490,5 @@ Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_Painted` e
 5. **Porque é que o teste do meio segundo usa `END_INPUT_DELAY_NS - 1`?** Para testar o limite dos dois lados: um nanossegundo antes ainda ignora, no valor exato já aceita.
 6. **Como sabem que a escolha não depende só da cor?** O teste tira as cores: compara a forma do texto com a primeira opção escolhida e com a segunda. Só o marcador «>» muda de sítio, e por isso as formas diferem. Sem o marcador, o teste falha.
 7. **Como sabem que um teste apanha o erro que diz apanhar?** Estragando o código de propósito, só na memória, e vendo o teste falhar. Fizemo-lo para os testes do marcador, do Esc, das opções do fim, do passo de cada frame e da tabela.
+8. **Como sabem que a lista de salas cabe na janela?** O teste põe mais salas do que se mostram, com os IPs mais largos que existem, desenha e confirma que as quatro bordas da janela ficaram com a cor do fundo. O painel está centrado, por isso um painel grande demais tapava uma delas.
+9. **O que acontece num PC sem rede?** O ecrã recebe um `OSError` ao abrir, fica sem rede e mostra «Sem rede». O teste corre um frame, desenha e volta com o Esc, sem rebentar.
