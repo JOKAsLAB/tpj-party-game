@@ -278,7 +278,9 @@ assert processed == ["tecla A", "tecla B"]
 
 ### Onde está no nosso código
 
-Por agora, na fila do controlador de teclado (`party/core/keyboard.py`, explicado em [`codigo/party/core/keyboard.md`](codigo/party/core/keyboard.md)). As teclas chegam ao ritmo dos frames, e os comandos aplicam-se ao ritmo dos ticks:
+Em três sítios, todos com a mesma ideia: quem envia põe e volta, e o loop tira mais tarde, por ordem.
+
+**A fila do teclado** (`party/core/keyboard.py`, explicado em [`codigo/party/core/keyboard.md`](codigo/party/core/keyboard.md)). As teclas chegam ao ritmo dos frames, e os comandos aplicam-se ao ritmo dos ticks:
 
 ```python
     def press(self, key: int) -> None:
@@ -295,19 +297,48 @@ Por agora, na fila do controlador de teclado (`party/core/keyboard.py`, explicad
 
 O `press` é quem envia: põe o pedido na fila e volta. O `poll` é quem processa, uma vez por tick, por ordem. Os eixos não passam pela fila, porque são estado (que teclas estão premidas) e não acontecimentos.
 
+**A ligação TCP do lobby** (`party/net/link.py`, explicado em [`codigo/party/net/link.md`](codigo/party/net/link.md)). É a forma da p.35, com duas threads. Uma **thread** é um segundo trabalhador dentro do mesmo programa, que corre ao mesmo tempo que o loop. A thread da ligação fica parada no `recv` até chegarem bytes, e mete cada mensagem inteira numa `queue.SimpleQueue`, uma fila feita para duas threads. O loop tira-as uma vez por frame, sem nunca esperar:
+
+```python
+            if self._inbox.qsize() + len(messages) > MAX_QUEUED:
+                break  # more than the game ever sends between two frames: drop them and end
+            for message in messages:
+                self._inbox.put(message)
+```
+
+```python
+    def poll(self) -> list[Message | LinkEvent]:
+        ...
+        for _ in range(self._inbox.qsize()):  # only this thread takes, so they are all still there
+            items.append(self._inbox.get_nowait())
+        return items
+```
+
+O `put` é quem envia, na thread da ligação, e só mete se a fila não passar de `MAX_QUEUED` (16); acima disso, a ligação acaba. O `poll` é quem processa, na thread do loop: conta o que está na fila e tira só isso, com `get_nowait`, que não espera. O lobby chama-o uma vez por frame e trata as mensagens pela ordem em que chegaram ([`lobby.md`](codigo/party/net/lobby.md)). Os eventos da ligação (ligou, foi recusada, fechou) vão na mesma fila, por isso nunca passam à frente das mensagens.
+
+**A caixa de entrada dos comandos da rede** (`party/net/remote_commands.py`, explicado em [`codigo/party/net/remote_commands.md`](codigo/party/net/remote_commands.md)). O `receive` mete cada datagrama do convidado numa `SimpleQueue`, e o `poll` do `NetworkController` tira-os uma vez por tick. A thread que vai chamar o `receive` entra com a partida em rede (#19, passo 3).
+
 ### Porquê assim, e o que ficou de fora
 
 - **Os frames e os ticks não coincidem.** A 120 FPS, metade dos frames não corre nenhum tick; num frame lento correm dois. Sem a fila, um toque no espaço premido e largado entre dois ticks perdia-se. Com ela, o `Charge` e o `Release` esperam pelo tick seguinte. Um toque no W, A, S ou D tão curto perde-se na mesma, porque os eixos não passam pela fila. Num taco, um tick de movimento são 6,7 unidades e não se nota; num lançamento, perder o toque era perder a jogada.
 - **A fila guarda o tipo do comando, e não o comando.** Quando a tecla chega, ainda não se sabe o tick em que vai ser aplicada. O `poll` cria o comando já com o tick certo.
 - **Numa pausa, a fila esvazia-se.** O `let_go` tira o que lá estava e põe só um `Neutral`, porque o `Neutral` desfazia o resto no mesmo tick.
-- **Ainda não está:** a fila das mensagens da rede, em que a thread de rede põe os comandos e os estados que chegam e o game loop os tira (M2). É a forma da p.35, com duas threads.
-- **Ficou de fora:** um `deque` em vez da lista. A fila do teclado esvazia-se toda de uma vez, e a lista chega. O `deque` serve quando se tira um elemento de cada vez do início.
+- **Na rede, o loop nunca espera.** Na versão ingénua da p.35, quem processa fica parado no `get()` até chegar alguma coisa. O loop não pode parar: um frame tem 16,7 ms (P7 Expanded p.22). Por isso tira só o que lá está, com `get_nowait`, numa fase fixa do frame, como a P7 Expanded p.27 manda fazer com o resultado de um trabalhador. Quem fica parado à espera é a thread da ligação.
+- **Sem lock.** A thread da ligação só mexe no socket e na fila, e a fila é feita para duas threads. O lobby e o resto do jogo vivem só na thread do loop, por isso não há nada a proteger. O socket é partilhado, e o modo dele também: com o `connect` a meio, um envio ficava à espera de poder escrever até ao fim do prazo do socket, 5 s. Por isso o lobby não manda nada antes de a thread avisar que ligou; depois disso, o envio volta logo, com prazo ou sem ele ([`link.md`](codigo/party/net/link.md)).
+- **O trabalho de cada frame tem limite.** O `poll` conta a fila ao começar e tira só isso; o que chegar entretanto fica para o frame seguinte (P7 Expanded p.23). E a fila nunca passa de 16, mais o aviso do fim, porque a thread acaba a ligação antes disso (P8 Expanded p.28: «Bound receive and send queues»). Um PC com este jogo deixa no máximo 5 coisas entre dois frames.
+- **`SimpleQueue` e não `Queue`.** A p.35 usa a classe `Queue`, criada sem tamanho máximo (`Queue()`). A classe aceita um (`maxsize`), mas com a fila cheia o `put` fica à espera de espaço, e a thread parava de ler. Aqui, uma fila cheia quer dizer que do outro lado não está este jogo, e a resposta é acabar a ligação, por isso a thread conta ela própria. O registo das tarefas acabadas da `Queue` (`task_done`, `join`) também não faz falta. A `SimpleQueue` é a mais simples das filas para threads da biblioteca padrão.
+- **Ficou de fora:** um `deque` em vez da lista, no teclado. A fila do teclado esvazia-se toda de uma vez, e a lista chega. O `deque` serve quando se tira um elemento de cada vez do início.
+
+### O que dizer na defesa
+
+- "A Event Queue separa quem envia de quem processa, no código e no tempo (p.34). No teclado, as teclas esperam numa fila pelo tick seguinte, e assim um toque mais curto do que um tick não se perde."
+- "Na rede é a forma da p.35, com duas threads: a thread da ligação fica parada no `recv` e mete cada mensagem numa `SimpleQueue`; o loop tira o que lá está uma vez por frame, sem esperar. É por isso que o lobby não precisa de lock."
 
 ### Perguntas que o júri pode fazer
 
-1. **Onde está a Event Queue no vosso código?** Na fila do teclado: o `press` põe e o `poll` tira, por ordem, uma vez por tick. E a fila de eventos do pygame, que o `run` esvazia em cada frame.
+1. **Onde está a Event Queue no vosso código?** Na fila do teclado: o `press` põe e o `poll` tira, por ordem, uma vez por tick. Na ligação TCP do lobby, entre a thread que lê o socket e o loop. Na caixa de entrada dos comandos da rede. E na fila de eventos do pygame, que o `run` esvazia em cada frame.
 2. **Que problema resolve?** O input chega quando o jogador carrega, e o jogo aplica-o ao seu ritmo. Sem a fila, os toques no espaço mais curtos do que um tick perdiam-se.
-3. **Porque não usam uma fila thread-safe (`queue.Queue`)?** Porque aqui só há uma thread: quem põe e quem tira são o mesmo ciclo do jogo. A `queue.Queue` entra com a rede, que corre noutra thread.
+3. **Porque é que o teclado não usa uma fila para threads, como a rede?** Porque no teclado só há uma thread: quem põe e quem tira são o mesmo ciclo do jogo. Na rede, quem põe é a thread da ligação, e aí a fila é uma `SimpleQueue`.
 4. **E um toque rápido no W também espera na fila?** Não. Os eixos são estado e não passam pela fila, por isso um toque mais curto do que um tick não mexe o taco. É de propósito, e há um teste a fixá-lo (`test_a_movement_tap_between_two_ticks_moves_nothing`).
 
 ## Type Object (pp.30–31)
