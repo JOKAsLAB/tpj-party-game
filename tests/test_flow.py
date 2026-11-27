@@ -57,6 +57,23 @@ class TransitionTableTest(unittest.TestCase):
         for room in (ScreenId.HOST_ROOM, ScreenId.FIND_ROOM):
             self.assertIs(next_screen(room, FlowEvent.BACK), ScreenId.CHOOSE_MODE, room)
 
+    def test_the_host_reaches_the_lobby_when_a_guest_joins(self) -> None:
+        self.assertIs(next_screen(ScreenId.HOST_ROOM, FlowEvent.JOINED), ScreenId.LOBBY)
+
+    def test_the_guest_reaches_the_lobby_through_the_wait_for_the_room_it_picked(self) -> None:
+        self.assertIs(next_screen(ScreenId.FIND_ROOM, FlowEvent.JOIN), ScreenId.JOINING)
+        self.assertIs(next_screen(ScreenId.JOINING, FlowEvent.JOINED), ScreenId.LOBBY)
+
+    def test_giving_up_a_join_goes_back_to_the_list_of_rooms(self) -> None:
+        self.assertIs(next_screen(ScreenId.JOINING, FlowEvent.BACK), ScreenId.FIND_ROOM)
+
+    def test_leaving_the_lobby_goes_back_to_the_mode(self) -> None:
+        self.assertIs(next_screen(ScreenId.LOBBY, FlowEvent.BACK), ScreenId.CHOOSE_MODE)
+
+    def test_losing_focus_in_a_room_changes_nothing(self) -> None:
+        for room in (ScreenId.HOST_ROOM, ScreenId.FIND_ROOM, ScreenId.JOINING, ScreenId.LOBBY):
+            self.assertIs(next_screen(room, FlowEvent.FOCUS_LOST), room, room)
+
     def test_back_pauses_a_match_and_resumes_it(self) -> None:
         self.assertIs(next_screen(ScreenId.PLAYING, FlowEvent.BACK), ScreenId.PAUSED)
         self.assertIs(next_screen(ScreenId.PAUSED, FlowEvent.BACK), ScreenId.PLAYING)
@@ -88,8 +105,8 @@ class TransitionTableTest(unittest.TestCase):
                 if (screen, event) not in TRANSITIONS:
                     self.assertIs(next_screen(screen, event), screen, (screen, event))
 
-    def test_the_table_holds_these_twenty_six_rules_and_no_other(self) -> None:
-        """With the self-loops above, every one of the 108 pairs (state, event) is checked: a rule
+    def test_the_table_holds_these_thirty_three_rules_and_no_other(self) -> None:
+        """With the self-loops above, every one of the 154 pairs (state, event) is checked: a rule
         too many fails here, one too few fails here and in the tests of the paths."""
         leaving = {(screen, FlowEvent.QUIT): ScreenId.EXIT for screen in ScreenId if screen is not ScreenId.EXIT}
         self.assertEqual(TRANSITIONS, leaving | {
@@ -101,7 +118,12 @@ class TransitionTableTest(unittest.TestCase):
             (ScreenId.CHOOSE_MODE, FlowEvent.HOST): ScreenId.HOST_ROOM,
             (ScreenId.CHOOSE_MODE, FlowEvent.FIND): ScreenId.FIND_ROOM,
             (ScreenId.HOST_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+            (ScreenId.HOST_ROOM, FlowEvent.JOINED): ScreenId.LOBBY,
             (ScreenId.FIND_ROOM, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
+            (ScreenId.FIND_ROOM, FlowEvent.JOIN): ScreenId.JOINING,
+            (ScreenId.JOINING, FlowEvent.BACK): ScreenId.FIND_ROOM,
+            (ScreenId.JOINING, FlowEvent.JOINED): ScreenId.LOBBY,
+            (ScreenId.LOBBY, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
             (ScreenId.PLAYING, FlowEvent.BACK): ScreenId.PAUSED,
             (ScreenId.PLAYING, FlowEvent.FOCUS_LOST): ScreenId.PAUSED,
             (ScreenId.PLAYING, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,

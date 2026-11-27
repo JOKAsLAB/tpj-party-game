@@ -86,7 +86,7 @@ apresenta-o como extensão.
 
 | Peça | Matéria | O que faz |
 |---|---|---|
-| Fluxo do jogo | P5 (5-tuplo, DFA), P4 State | Menu → Escolher minijogo → Modo → (em rede: Criar ou Procurar sala → Lobby) → Minijogo → Fim → Revanche (volta ao Minijogo) ou Menu principal; em rede, a revanche espera pelo sim dos dois. Contra a IA, o Esc ou a perda de foco abrem a Pausa (Continuar, Menu principal, Sair). δ é a tabela (estado, evento) → estado, e cada ecrã é um objeto (ADR 0024) |
+| Fluxo do jogo | P5 (5-tuplo, DFA), P4 State | Menu → Escolher minijogo → Modo → (em rede: Criar sala → Lobby, ou Procurar sala → A entrar → Lobby) → Minijogo → Fim → Revanche (volta ao Minijogo) ou Menu principal; em rede, a revanche espera pelo sim dos dois. Contra a IA, o Esc ou a perda de foco abrem a Pausa (Continuar, Menu principal, Sair). δ é a tabela (estado, evento) → estado, e cada ecrã é um objeto (ADR 0024) |
 | Controladores | P4 Command | teclado, IA e rede produzem os mesmos comandos; o minijogo não sabe de onde vêm |
 | Game loop | P4 Game Loop, Update Method, Double Buffer; PyGame 101 | passo fixo de 1/60 s (16 666 666 ns) com acumulador, para a física (e a deteção contínua) não depender dos FPS; o loop chama o `update` do minijogo e o minijogo o de cada entidade; o desenho interpola entre os dois últimos estados; `display.flip` (ADR 0009) |
 | Física | P6, ficha | um só módulo: corpos circulares com atrito e impulsos, voo em arco com sombra; usado pelos três minijogos |

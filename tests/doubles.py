@@ -13,8 +13,10 @@ from party.core.state import Outcome
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
+from party.net.lobby import LinkEvent, Message, pack, unpack_from
 
 ANY_CARD: str = "0.0.0.0"  # what a socket sends through before it is told a card
+FIRST_UDP_PORT: int = 50200  # the first port a fake network gives; each one after is one more
 
 
 class WonAtOnce:
@@ -86,3 +88,101 @@ class FakeSocket:
 
     def close(self) -> None:
         self.closed = True
+
+
+class FakeLink:
+    """A connection with no socket and no thread: what one side sends goes, packed and unpacked
+    as on the wire, into the other side's queue, and closing one side tells the other, as the end
+    of a TCP stream does."""
+
+    def __init__(self) -> None:
+        self.peer: FakeLink | None = None
+        self.inbox: list[Message | LinkEvent] = []
+        self.sent: list[Message] = []
+        self.closed: bool = False
+        self.broken: bool = False  # sending fails, as on a connection that fell
+
+    def send(self, message: Message) -> None:
+        if self.broken or self.closed:
+            raise OSError("the connection fell")
+        self.sent.append(message)
+        if self.peer is not None and not self.peer.closed:
+            self.peer.inbox.append(unpack_from(pack(message), 0))
+
+    def poll(self) -> list[Message | LinkEvent]:
+        items, self.inbox = self.inbox, []
+        return items
+
+    def close(self) -> None:
+        if not self.closed:
+            self.closed = True
+            if self.peer is not None:
+                self.peer.inbox.append(LinkEvent.CLOSED)
+
+
+class FakeListener:
+    """A host's listener with no socket: a test hands it the connections that arrive, and an
+    accept gives the first and closes the listener, as the real one does (ADR 0029)."""
+
+    def __init__(self) -> None:
+        self.arrived: list[FakeLink] = []
+        self.closed: bool = False
+
+    def accept(self) -> FakeLink | None:
+        if self.closed or not self.arrived:
+            return None
+        self.closed = True
+        return self.arrived.pop(0)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakePort:
+    """A room's UDP port with no socket."""
+
+    def __init__(self, port: int) -> None:
+        self.port: int = port
+        self.closed: bool = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeRoomNetwork:
+    """All that one PC's rooms open beyond the announcements, with no socket: its UDP ports, its
+    listeners and the connections it starts, each kept in order so a test can look at them. A
+    connection it starts is one end of a pair; the other end, in `far_ends`, is the host's, for the
+    test to hand to a listener or to speak through itself."""
+
+    def __init__(self) -> None:
+        self.ports: list[FakePort] = []
+        self.listeners: list[FakeListener] = []
+        self.links: list[FakeLink] = []  # this PC's end of each connection it started
+        self.far_ends: list[FakeLink] = []  # the host's end of each
+        self.dialled: list[str] = []  # the IP each connection went to
+        self.no_ports: bool = False  # the system refuses a UDP socket
+        self.port_taken: bool = False  # another game on this PC listens on the lobby's port
+        self.refused: bool = False  # nobody listens where this PC connects
+
+    def open_port(self) -> FakePort:
+        if self.no_ports:
+            raise OSError("no socket")
+        self.ports.append(FakePort(FIRST_UDP_PORT + len(self.ports)))
+        return self.ports[-1]
+
+    def listen(self) -> FakeListener:
+        if self.port_taken:
+            raise OSError("the port is taken")
+        self.listeners.append(FakeListener())
+        return self.listeners[-1]
+
+    def connect(self, ip: str) -> FakeLink:
+        """This PC's end of a new connection to `ip`, with the thread's report already queued."""
+        near, far = FakeLink(), FakeLink()
+        near.peer, far.peer = far, near
+        near.inbox.append(LinkEvent.REFUSED if self.refused else LinkEvent.CONNECTED)
+        self.links.append(near)
+        self.far_ends.append(far)
+        self.dialled.append(ip)
+        return near

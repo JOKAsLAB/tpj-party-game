@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes usam sockets verdadeiros, com os dois lados no mesmo PC, para provar que a ligação TCP liga, entrega as mensagens inteiras, fecha depressa, não deixa a fila crescer sem fim e recusa o que deve. Os dois últimos juntam a ligação e o lobby, como os ecrãs os vão usar. Quase tudo passa pelo loopback, o endereço do próprio PC; os dois testes que esperam num `connect` sem resposta precisam de rede (ver o `UNROUTABLE`).
 
-São 18 testes: 16 da ligação (`LinkTest`) e 2 dos dois lobbies a falar por sockets verdadeiros (`LobbiesOverTcpTest`). Correm com `python -m unittest tests.test_link`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
+São 19 testes: 17 da ligação (`LinkTest`) e 2 dos dois lobbies a falar por sockets verdadeiros (`LobbiesOverTcpTest`). Correm com `python -m unittest tests.test_link`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
 
 ## O código, bloco a bloco
 
@@ -66,6 +66,29 @@ def _accepted(listener: LobbyListener, accepted: list[TcpLink]) -> bool:
 - `perf_counter` é um relógio preciso, para medir intervalos.
 - `_accepted` é uma olhadela ao socket que escuta, como um frame do ecrã da sala faria. Se chegou uma ligação, guarda-a na lista. Devolve se a lista já tem alguma.
 - A lista vem de fora porque o `_wait_until` só aceita uma condição sem argumentos: a condição devolve verdadeiro ou falso, e a ligação aceite fica na lista para o teste a usar.
+
+**Problema:** um convidado que liga e desiste antes do frame do anfitrião deixa no `accept` uma ligação cortada, e esse instante não se provoca de propósito num teste.
+
+```python
+class _ResetBeforeAccept(socket.socket):
+    """A listening socket whose first accept finds the caller already gone: Winsock reports it as
+    WSAECONNRESET, Linux as ECONNABORTED. The next accepts are the real ones."""
+
+    def __init__(self) -> None:
+        super().__init__(socket.AF_INET, socket.SOCK_STREAM)
+        self.resets: int = 1
+
+    def accept(self) -> tuple[socket.socket, tuple[str, int]]:
+        if self.resets > 0:
+            self.resets -= 1
+            raise ConnectionResetError("the caller reset the connection before the accept")
+        return super().accept()
+```
+
+- No ficheiro, esta classe fica entre o `_wait_until` e o `_accepted`.
+- É um socket verdadeiro com um só método trocado: herda do `socket.socket` e redefine o `accept` ([bases: Herança e classes abstratas](../../bases.md#herança-e-classes-abstratas)). O `super().__init__` cria o socket TCP como o `open_listener`.
+- O primeiro `accept` dá o erro que o Windows dá nesse caso (`ConnectionResetError`). Os seguintes chamam o `accept` verdadeiro (`super().accept()`), e um convidado real pode entrar.
+- O `LobbyListener` recebe o socket de fora, por isso o teste dá-lhe este, sem `mock`.
 
 ### Os auxiliares de `LinkTest`
 
@@ -327,6 +350,25 @@ A porta.
 - A segunda linha fixa a regra: ligada fora do Windows, desligada no Windows. Se alguém trocasse a regra, o teste falhava.
 - No Windows, o `test_a_second_host_on_the_same_port_fails` e o `test_the_port_comes_back_after_a_whole_room` provam as duas razões: sem a opção, um segundo anfitrião dá erro, e a porta volta logo.
 
+**Problema:** um convidado que desiste entre o seu `connect` e o frame do anfitrião não pode fechar o jogo do anfitrião, nem a sala.
+
+```python
+    def test_a_caller_gone_before_the_accept_leaves_the_room_listening(self) -> None:
+        listener = LobbyListener(_ResetBeforeAccept(), ANY_FREE_PORT)
+        self.addCleanup(listener.close)
+        self.assertIsNone(listener.accept())
+        self.assertFalse(listener.closed)
+        guest = connect(LOOPBACK, listener.port)
+        self.addCleanup(guest.close)
+        accepted: list[TcpLink] = []
+        self.assertTrue(_wait_until(lambda: _accepted(listener, accepted)))
+        self.addCleanup(accepted[0].close)
+```
+
+- O primeiro `accept` encontra a ligação cortada: devolve `None`, como sem ninguém, e o socket continua a escutar (`closed` falso).
+- Depois, um convidado verdadeiro liga e entra. A sala não ficou estragada pelo corte.
+- Antes da correção, o primeiro `accept` deixava subir o `ConnectionResetError`, e o teste dava erro. Foi a revisão que o apontou.
+
 ### Os dois lobbies por sockets verdadeiros: `LobbiesOverTcpTest`
 
 **Problema:** os testes do lobby usam uma ligação falsa, e os da ligação não usam o lobby. Falta provar que os dois encaixam, como os ecrãs os vão usar: um `update` de cada lado por frame, com o tempo que passou de verdade.
@@ -433,3 +475,4 @@ Fora dos slides: o `addCleanup` e o `lambda`, o `mock.patch` com o `enterContext
 5. **Como testam um erro dentro de uma thread, se o `unittest` não o vê?** Um erro por tratar numa thread só aparece escrito na consola, e o teste passava na mesma. Por isso o teste troca o `threading.excepthook` por uma função que guarda o erro numa lista, e exige a lista vazia.
 6. **Porque é que esse teste dá ao `TcpLink` um socket já fechado?** Para forçar a ordem que só acontecia às vezes: o `close` antes da primeira linha da thread. Numa medição, foram 8 vezes em 300. Com o socket já fechado, acontece sempre, e o teste não depende da sorte.
 7. **Para que serve o `LobbiesOverTcpTest`, se já testam o lobby e a ligação à parte?** Os testes à parte provam cada metade. Este prova que encaixam: o lobby lê a fila do `TcpLink` verdadeiro, com threads e tempo real, como os ecrãs o vão fazer.
+8. **Porque é que o teste do convidado que desiste usa um socket falso, se os outros usam verdadeiros?** Porque o corte tem de cair entre o `connect` do convidado e o `accept` do anfitrião, e no loopback esse intervalo é de microssegundos. Um teste que o tentasse provocar passava ou falhava ao acaso. O socket falso só troca o primeiro `accept`; o convidado que entra a seguir é verdadeiro.
