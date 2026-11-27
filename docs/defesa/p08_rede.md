@@ -97,10 +97,10 @@ assert struct.unpack("!BIff", packet) == (1, 812, -1.0, 0.5)
 ### Onde está no nosso código
 
 - **Comandos**, de quem joga para o anfitrião: `Command.pack` e `unpack_command`, em `party/core/commands.py` ([explicação](codigo/party/core/commands.md)). Cabeçalho `!BI` (tipo, tick) e os campos de cada comando.
-- **Estado**, do anfitrião para o outro PC: `State.pack` e `State.unpack`, em `party/core/state.py` ([explicação](codigo/party/core/state.md)), com o corpo do hóquei em `party/minigames/hockey/state.py` ([explicação](codigo/party/minigames/hockey/state.md)). Cabeçalho `!BIHBBB` (minijogo, tick, eventos, os dois pontos do marcador e o resultado) e o corpo `!4f6fB2f`.
+- **Estado**, do anfitrião para o outro PC: `State.pack` e `State.unpack`, em `party/core/state.py` ([explicação](codigo/party/core/state.md)), com o corpo do hóquei em `party/minigames/hockey/state.py` ([explicação](codigo/party/minigames/hockey/state.md)). Cabeçalho `!BIHBBB` (minijogo, tick, eventos, os dois pontos do marcador e o resultado) e o corpo `!4f4fB2f`.
 
 ```python
-    BODY = struct.Struct("!4f6fB2f")  # puck x y vx vy, two paddles x y angle, power-up kind x y
+    BODY = struct.Struct("!4f4fB2f")  # puck x y vx vy, two paddles x y, power-up kind x y
 ```
 
 ### Porquê assim, e a alternativa
@@ -109,7 +109,9 @@ assert struct.unpack("!BIff", packet) == (1, 812, -1.0, 0.5)
 - **Tudo é validado ao chegar.** Tipo desconhecido, dados cortados, eixos fora de [-1, 1], NaN ou infinito no estado, bits de evento que não existem, um resultado que não existe e o id de outro minijogo dão `ValueError`. Nada se ignora em silêncio. Os mesmos testes correm quando o anfitrião cria um comando ou um estado (tick fora dos 4 bytes, marcador fora de um byte).
 - **Ordem de rede (`!`)**, como no protótipo. Os dois PCs são x86 e lê-se igual nos dois; o `!` é a convenção dos protocolos e não deixa o `struct` meter bytes de enchimento.
 - **Alternativa: JSON.** Mais fácil de ler e de depurar, mas maior e mais lento a interpretar (ver os números). Ficou de fora.
-- **Ainda não está:** mandar só as diferenças, a outra regra da p.20. No hóquei, o estado inteiro tem 59 bytes e não vale a pena; entra na Pinta, onde a grelha do chão é grande.
+- **Só o que o jogo tem.** O taco é redondo e não roda (ADR 0020), por isso o ângulo, sempre 0, saiu do estado na #14: 8 bytes a menos, e um campo a menos para alguém ler como se valesse alguma coisa. Mudar o formato subiu a versão do protocolo para 2, nas salas e no lobby ([`lobby.md`](codigo/party/net/lobby.md)), para um PC com o jogo antigo não entrar numa sala e ficar com o ecrã parado.
+- **Alternativa: números em inteiros de 2 bytes** em vez de `float32`, com uma escala fixa (fora dos slides). Os 10 `float` do corpo poupavam até 20 bytes, mas tinha custos: a posição passava a andar aos passos da escala, era preciso escolher um máximo para a velocidade do disco e cortar o que passasse dele, e cada número precisava de código para escalar e validar nos dois sentidos. O datagrama já tem 80 bytes contra os 1500 do MTU, e nenhuma medição o pede. Ficou de fora.
+- **Ainda não está:** mandar só as diferenças, a outra regra da p.20. No hóquei, o estado inteiro tem 51 bytes e não vale a pena; entra na Pinta, onde a grelha do chão é grande.
 
 ### Números
 
@@ -118,16 +120,16 @@ assert struct.unpack("!BIff", packet) == (1, 812, -1.0, 0.5)
 | `Charge`, `Release`, `Neutral` | 5 | 33 |
 | `Aim` | 9 | 37 |
 | `Move` | 13 | 41 |
-| `HockeyState` | 59 | 87 |
-| O mesmo `HockeyState` em JSON compacto | 224 | 252 |
+| `HockeyState` | 51 | 79 |
+| O mesmo `HockeyState` em JSON compacto | 199 | 227 |
 
-Os 59 e os 224 foram medidos a 2026-11-11 com o estado de exemplo dos testes (`tests/test_state.py`), o JSON feito com `json.dumps` e sem espaços. Antes dos power-ups (ADR 0018) eram 49 e 169; antes de o marcador e o resultado passarem para o cabeçalho (ADR 0021), 58 e 212. O JSON sai 3,8 vezes maior, e com números de mais casas decimais seria pior. Tudo fica muito abaixo do MTU de 1500 da Ethernet (p.7): nenhuma mensagem se fragmenta. A 60 estados por segundo (ADR 0027), com o byte do número da partida, o hóquei gasta cerca de 5,3 kB/s em datagramas IP, contas feitas a partir do tamanho e não medidas na rede. No hotspot (Wi-Fi, ADR 0007) cada pacote leva ainda o enquadramento 802.11, que estas contas não incluem.
+Os 51 e os 199 foram medidos a 2026-11-27 com o estado de exemplo dos testes (`tests/test_state.py`), o JSON feito com `json.dumps` e sem espaços. Antes dos power-ups (ADR 0018) eram 49 e 169; antes de o marcador e o resultado passarem para o cabeçalho (ADR 0021), 58 e 212; antes de o ângulo dos tacos sair (#14), 59 e 224. O JSON sai 3,9 vezes maior, e com números de mais casas decimais seria pior. Tudo fica muito abaixo do MTU de 1500 da Ethernet (p.7): nenhuma mensagem se fragmenta. A 60 estados por segundo (ADR 0027), com o byte do número da partida, o hóquei gasta cerca de 4,8 kB/s em datagramas IP, contas feitas a partir do tamanho e não medidas na rede. No hotspot (Wi-Fi, ADR 0007) cada pacote leva ainda o enquadramento 802.11, que estas contas não incluem.
 
 ### Perguntas que o júri pode fazer
 
-1. **Porque binário e não texto?** A P8 p.20 recomenda-o: o mesmo estado do hóquei tem 59 bytes em binário e 224 em JSON, e o binário lê-se sem interpretar texto.
+1. **Porque binário e não texto?** A P8 p.20 recomenda-o: o mesmo estado do hóquei tem 51 bytes em binário e 199 em JSON, e o binário lê-se sem interpretar texto.
 2. **Como é que quem recebe sabe o que chegou?** O primeiro byte: o tipo do comando, ou o minijogo do estado. O tipo dá o tamanho e o formato do resto.
-3. **Alguma mensagem se fragmenta?** Não. A maior é o estado do hóquei, com um datagrama IP de 87 bytes, e o MTU da Ethernet é 1500 (p.7).
+3. **Alguma mensagem se fragmenta?** Não. A maior é o estado do hóquei, com um datagrama IP de 80 bytes, contando o byte do número da partida, e o MTU da Ethernet é 1500 (p.7).
 4. **Porque `!` no formato?** É a ordem de bytes da rede (big-endian), a convenção dos protocolos, e não tem bytes de enchimento. O protótipo do M0 usa a mesma.
 5. **E mandar só as diferenças (p.20)?** No hóquei o estado é pequeno e manda-se inteiro. As diferenças entram na Pinta, onde a grelha do chão não caberia inteira num pacote.
 
@@ -385,14 +387,14 @@ O `replace` faz cópias do estado inicial com outro tick ([bases: Dataclasses](b
 
 | Lado | O quê | Valor |
 |---|---|---|
-| Os dois | Datagrama do estado do hóquei: número da partida e estado | 60 bytes de dados, 88 no datagrama IP |
-| Os dois | A 60 estados por segundo | 5,3 kB/s |
+| Os dois | Datagrama do estado do hóquei: número da partida e estado | 52 bytes de dados, 80 no datagrama IP |
+| Os dois | A 60 estados por segundo | 4,8 kB/s |
 | Anfitrião | Montar o datagrama de um tick | 0,3 µs |
 | Convidado | Receber, guardar e escolher o que desenhar, por tick | 3,7 a 3,9 µs |
 | Convidado | Só o `frame`, por frame | 0,1 µs |
 | Convidado | O primeiro `advance` depois de 60 s de pausa | 0,2 ms; 11,4 ms se lesse a fila toda |
 
-Os bytes foram medidos com o próprio código a 2026-11-27, com o estado de 59 bytes (a 2026-11-13, antes dos power-ups e do cabeçalho do ADR 0021, o datagrama tinha 50); os bytes por segundo são contas, não medidos na rede. Os tempos mediram-se a 2026-11-13, ainda com o estado antigo, no mesmo portátil (`timeit`, o melhor de 5 corridas de 200 000); o do convidado varia entre as medições feitas, e a de 2026-11-14, depois das correções, deu 3,9 µs. O `advance` depois de 60 s de pausa mediu-se a 2026-11-14, com 3600 datagramas na fila (o melhor de 5). Um tick tem 16,7 ms. Os bytes mudam com a cadeia, que junta o placar e o fim da partida ao cabeçalho, e com a #14, que tira o ângulo dos tacos.
+Os bytes foram medidos com o próprio código a 2026-11-27, com o estado de 51 bytes, já sem o ângulo dos tacos (#14). Com o estado de 59 bytes eram 60, e a 2026-11-13, antes dos power-ups e do cabeçalho do ADR 0021, 50; os bytes por segundo são contas, não medidos na rede. Os tempos mediram-se a 2026-11-13, ainda com o estado antigo, no mesmo portátil (`timeit`, o melhor de 5 corridas de 200 000); o do convidado varia entre as medições feitas, e a de 2026-11-14, depois das correções, deu 3,9 µs. O `advance` depois de 60 s de pausa mediu-se a 2026-11-14, com 3600 datagramas na fila (o melhor de 5). Um tick tem 16,7 ms.
 
 O atraso do taco do convidado são contas com as medianas do RTT do hotspot (8,7 a 41,8 ms, ADR 0007): meio tick de espera, em média, em três sítios (o convidado a ler a tecla, o anfitrião a aplicar o comando e o convidado a receber o estado, 3 × 8 ms), o RTT, a espera do envio do estado (nenhuma a 60 por segundo; 17 ms a 30) e a reserva (50 ms). Dá 84 a 117 ms, sem a folga para o jitter e sem contar o próprio ecrã. O ensaio da #23 vai medi-lo a sério.
 

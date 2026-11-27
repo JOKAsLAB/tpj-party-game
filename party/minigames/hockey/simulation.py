@@ -179,7 +179,7 @@ class Paddle:
 
     def snapshot(self) -> PaddleState:
         body = self.body
-        return PaddleState(body.x, body.y, body.angle)
+        return PaddleState(body.x, body.y)
 
 
 def _stop_at_edge(velocity: float, position: float, low: float, high: float, dt: float) -> float:

@@ -29,7 +29,7 @@ EXACT: tuple[int, int, int, int] = (1, 1, 1, 255)  # a mask threshold that keeps
 LOW_IN_THE_LEFT_GOAL: PuckState = PuckState(-2 * PUCK_RADIUS, GOAL_TOP + 2 * PUCK_RADIUS, 0.0, 0.0)
 SERVED_PUCK: PuckState = PuckState(SERVE_INSET, ARENA_HEIGHT / 2, 0.0, 0.0)  # where the left seat serves from
 PAUSED_PADDLES: tuple[PaddleState, PaddleState] = (  # where the paddles stood when the goal went in
-    PaddleState(300.0, 100.0, 0.0), PaddleState(500.0, 500.0, 0.0),
+    PaddleState(300.0, 100.0), PaddleState(500.0, 500.0),
 )
 ON_THE_WAY: tuple[int, int] = (  # halfway from the goal to the serve: where sliding would show the puck
     round((LOW_IN_THE_LEFT_GOAL.x + SERVED_PUCK.x) / 2), round((LOW_IN_THE_LEFT_GOAL.y + SERVED_PUCK.y) / 2),

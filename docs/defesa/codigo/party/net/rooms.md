@@ -23,13 +23,13 @@ from typing import Any, Protocol
 
 from party.core.loop import NANOSECONDS_PER_SECOND
 from party.core.state import MinigameId
+from party.net.lobby import VERSION  # one version for the whole protocol: rooms of another are ignored
 
 GROUP: str = "239.255.42.99"  # class D (P8 p.4), in the local scope 239.255.0.0/16 (RFC 2365)
 PORT: int = 50000
 TTL: int = 1  # the first router drops the announcement, so it stays on this network (P8 p.10)
 ANY_INTERFACE: str = "0.0.0.0"  # the system picks the network card; only when the PC lists none
 MAGIC: bytes = b"TPJR"  # first in every announcement: datagrams of other programs are ignored
-VERSION: int = 1  # an older game ignores the rooms of a newer one, which it could not join
 ANNOUNCEMENT: struct.Struct = struct.Struct("!4sBB")  # magic, version, minigame: 6 bytes
 MAX_DATAGRAM: int = 65535  # bytes: no UDP datagram is bigger, so none fails to fit the buffer
 MAX_READS_PER_FRAME: int = 32  # a flood on the port cannot hold the loop; the rest waits a frame
@@ -45,7 +45,7 @@ ROOM_TIMEOUT_NS: int = 5 * NANOSECONDS_PER_SECOND  # above the 3 s gap seen on t
 - `TTL` é o «Time to Live» do cabeçalho IP (P8 p.10): cada router tira-lhe pelo menos 1, e quando chega a 0 deita o datagrama fora. Com 1, o primeiro router já o deita fora, e o anúncio fica na rede onde nasceu. O slide usa 2 (p.19).
 - `ANY_INTERFACE` é o endereço 0.0.0.0. Dado como placa de rede, quer dizer «escolhe tu, sistema». Só se usa se o PC não disser que placas tem.
 - `MAGIC` são 4 bytes fixos à cabeça de cada anúncio. Na mesma porta podem chegar datagramas de outros programas; sem estes bytes certos, o datagrama ignora-se. O protótipo usava `TPJ0`; o `R` é de «room».
-- `VERSION` é a versão do formato. Se um dos PCs tiver uma versão mais velha do jogo, não mostra as salas do outro, em que não conseguiria entrar.
+- `VERSION` é a versão do protocolo, e vem do lobby ([`lobby.md`](lobby.md)): há uma só para o jogo todo. Se um dos PCs tiver uma versão mais velha do jogo, não mostra as salas do outro, em que não conseguiria entrar. Até à #14 as salas tinham a sua própria `VERSION`, com o mesmo valor, e nada obrigava as duas a subir juntas. Sobe sempre que uma mensagem ou um estado muda de formato: passou a 2 quando o estado do hóquei perdeu o ângulo dos tacos (#14).
 - `ANNOUNCEMENT` é o formato: `!` é a ordem de bytes da rede, `4s` são 4 bytes (a marca), e cada `B` um inteiro sem sinal de 1 byte (a versão e o minijogo). Dá 6 bytes. É o protocolo binário da P8 p.20.
 - `MAX_DATAGRAM` é o tamanho da zona de memória onde se lê. O tamanho de um datagrama IP vai num campo de 2 bytes, por isso nunca passa de 65 535 bytes (P8 p.7), e um datagrama UDP, que vai dentro dele, também não. No Windows, ler um datagrama maior do que a zona dá erro em vez de o cortar. Com esta zona, nenhum datagrama, mesmo de outro programa, dá esse erro.
 - `MAX_READS_PER_FRAME` limita as leituras em cada frame. Um programa que inundasse a porta não prendia o loop: o que sobra lê-se no frame seguinte.

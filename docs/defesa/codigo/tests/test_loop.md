@@ -14,7 +14,7 @@ DISPLAY_HZ: int = 144  # a common laptop refresh rate, faster than the tick rate
 def _hockey_state(tick: int, events: HockeyEvent, puck_x: float) -> HockeyState:
     return HockeyState(
         tick, events, (0, 0), Outcome.PLAYING, PuckState(puck_x, 0.0, 0.0, 0.0),
-        (PaddleState(0.0, 0.0, 0.0), PaddleState(0.0, 0.0, 0.0)),
+        (PaddleState(0.0, 0.0), PaddleState(0.0, 0.0)),
     )
 
 

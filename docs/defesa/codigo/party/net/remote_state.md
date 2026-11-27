@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from party.core.loop import MAX_FRAME_NS, TICK_NS
-from party.core.state import State
+from party.core.state import NO_TICK, State
 from party.net.match import MATCH_HEADER, match_header
 
 PLAYOUT_DELAY_TICKS: int = 3  # drawn 3 ticks (50 ms) behind the newest state: 2 lost in a row cost nothing (ADR 0027)
@@ -62,7 +62,7 @@ class StateSender:
         return self._header + state.pack()
 ```
 
-- O datagrama é o número da partida (1 byte) seguido do estado em binário (`pack`, o protocolo binário da P8 p.20). No hóquei são 60 bytes.
+- O datagrama é o número da partida (1 byte) seguido do estado em binário (`pack`, o protocolo binário da P8 p.20). No hóquei são 52 bytes.
 - Juntar os bytes com `+` cria um objeto novo em cada tick. As regras do projeto pedem que não se criem objetos a cada tick nos caminhos quentes, mas aqui custa 0,3 µs, de um tick de 16,7 ms, e evitá-lo complicava o código sem ganho que se meça (números no [`p08_rede.md`](../../../p08_rede.md)).
 - O número da partida passa para bytes uma vez, ao criar o objeto. Um número que não cabe num byte dá `ValueError` logo aí.
 - Ao contrário dos comandos, **nada se repete**. Um comando de um só toque, como um `Release`, tem de contar exatamente uma vez, e por isso repete-se durante um segundo. Um estado diz tudo o que o jogo é naquele tick: o estado seguinte substitui-o por inteiro. Se um se perder, o convidado passa do anterior para o seguinte.
@@ -101,7 +101,7 @@ class RemoteStates[S: State[Any]]:
         self._passed: list[S] = []  # reused by every advance
         self._started: bool = False  # the first states set the drawn moment
         self._playout: int = 0  # the tick drawn at alpha 0
-        self._handed: int = -1  # advance passed the states up to this tick, or skipped them; -1: none yet
+        self._handed: int = NO_TICK  # advance passed the states up to this tick, or skipped them
         self._rate: int = 1  # ticks the drawn moment moves in this tick: 1, or 0 while it waits or stands still
         self._waits_left: int = 0  # ticks still to wait, to give the delay back
         self._standing: bool = False  # started over, and no newer state since: the drawn moment stands still
@@ -109,7 +109,7 @@ class RemoteStates[S: State[Any]]:
         self._samples: int = 0  # ticks with a state since the last check
         self._least: int = 0  # the least ticks ahead of the drawn moment that a state came, since the last check
         self._most: int = 0  # and the most
-        self._seen: int = -1  # the newest tick of a state that came, kept or late; -1: none yet
+        self._seen: int = NO_TICK  # the newest tick of a state that came, kept or late
         self._resume: S | None = None  # in this tick, the newest late state, if it is newer than all kept
         self.other_match: int = 0  # datagrams from another match, normal for a moment around a rematch
         self.dropped: int = 0  # datagrams thrown away because something in them was invalid
@@ -126,7 +126,7 @@ class RemoteStates[S: State[Any]]:
 - `_passed` é a lista dos estados que o desenho passou num tick. É sempre a mesma lista, para não criar uma por tick.
 - `_started` diz se os primeiros estados já chegaram. Antes disso não há momento a desenhar.
 - `_playout` é o tick que se desenha com `alpha` 0.
-- `_handed` é o tick até onde o `advance` já devolveu os estados, para os eventos. Garante que nenhum estado é devolvido duas vezes, mesmo quando o desenho recomeça mais atrás (explica-se no `_start_over`).
+- `_handed` é o tick até onde o `advance` já devolveu os estados, para os eventos. Garante que nenhum estado é devolvido duas vezes, mesmo quando o desenho recomeça mais atrás (explica-se no `_start_over`). Começa em `NO_TICK`, o "ainda nenhum" que vem do `state.py` ([explicação](../core/state.md)): como os ticks começam no 0, o primeiro estado já fica depois dele. O `_seen` começa no mesmo valor, pela mesma razão.
 - `_rate` é quanto o momento desenhado anda neste tick: 1, ou 0 enquanto espera ou está parado depois de um recomeço. `_waits_left` são os ticks que ainda falta esperar.
 - `_standing` diz que o convidado recomeçou e ainda não chegou nenhum estado mais novo. Enquanto for verdade, o desenho não anda (explica-se no `_start_over`).
 - `_starving` diz se não há nenhum estado à frente do momento desenhado, ou seja, se a imagem está parada. Serve para contar cada paragem uma vez.
@@ -439,8 +439,6 @@ Com 3 perdidos seguidos, no tick 23 o desenho chegava ao 20, o mais recente, e a
 - **Depois de um recomeço, a imagem salta.** Nada esconde o que o PC parado não mostrou. Quando foi o anfitrião que parou, há mais um pormenor: durante os 3 ticks seguintes, o disco desenha-se na reta entre o último estado antes da paragem e o estado do recomeço, porque os estados do meio chegaram atrasados e foram fora. Se o disco bateu numa parede nesse intervalo, o desenho corta a curva.
 - **Em pausa**, o anfitrião deixa de mandar estados, e a imagem do convidado para no último. Quando o jogo volta, os estados voltam um por tick, sem rajada. Se a pausa durou 22 ticks ou mais, o convidado recomeça a partir do primeiro; mais curta, cai na zona morta acima. Quando é o convidado que está em pausa, a fila dele junta 60 datagramas por segundo, e o primeiro `advance` só lê os 36 mais novos.
 - **Ainda falta a rede a sério:** o socket UDP já abre com a sala ([`datagrams.md`](datagrams.md)); faltam a thread que chama o `receive` e quem chama o `advance` e o `frame` no loop do convidado (passo 3 da #19, #11 e #23).
-- **Os tamanhos finais** medem-se depois da cadeia e da #14. A cadeia junta o placar e o fim da partida ao cabeçalho do `State`, e a #14 tira o ângulo dos tacos.
-
 ## Matéria usada
 
 | Tópico | Slides | No código |
