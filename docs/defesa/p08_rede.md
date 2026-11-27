@@ -1,6 +1,6 @@
 # P8 Rede, no nosso código
 
-A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há o formato binário das mensagens, das interfaces do M1.
+A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há o formato binário das mensagens, das interfaces do M1, e a repetição dos comandos do convidado, do M2.
 
 ## Protocolo binário com `struct` (p.20)
 
@@ -54,3 +54,71 @@ Os 59 e os 224 foram medidos a 2026-11-11 com o estado de exemplo dos testes (`t
 3. **Alguma mensagem se fragmenta?** Não. A maior é o estado do hóquei, com um datagrama IP de 87 bytes, e o MTU da Ethernet é 1500 (p.7).
 4. **Porque `!` no formato?** É a ordem de bytes da rede (big-endian), a convenção dos protocolos, e não tem bytes de enchimento. O protótipo do M0 usa a mesma.
 5. **E mandar só as diferenças (p.20)?** No hóquei o estado é pequeno e manda-se inteiro. As diferenças entram na Pinta, onde a grelha do chão não caberia inteira num pacote.
+
+## Comandos por UDP, repetidos (pp.11 e 20)
+
+### O conceito
+
+A P8 p.11 compara os dois protocolos. O TCP é fiável: não duplica e reenvia o que se perde. O UDP não reenvia nada e é mais rápido. A p.20 dá a regra para jogos: "Use UDP whenever possible (faster)" e "Use TCP when reliability is required". Num jogo em tempo real, um comando que chega tarde já não serve, por isso os comandos do convidado vão por UDP (ADR 0026). O preço é tratar no nosso código o que o UDP não trata: pacotes perdidos, repetidos e fora de ordem. A troca de ordem não está no slide.
+
+A solução é repetir e numerar. Cada datagrama leva os comandos do último segundo, e cada comando leva o seu tick. Quem recebe guarda o tick mais recente que já aceitou e só deixa entrar comandos mais novos:
+
+```python
+from party.core.commands import Charge, Release
+from party.net.remote_commands import CommandSender, NetworkController
+
+guest, host = CommandSender(match_number=1), NetworkController(match_number=1)
+first = guest.datagram(1, [Charge(1)])
+second = guest.datagram(2, [Release(2)])  # leva outra vez o Charge(1)
+host.receive(second)
+host.receive(first)                       # chega depois, fora de ordem
+host.receive(second)                      # e repetido
+assert host.poll(3, None) == [Charge(1), Release(2)]  # cada um uma vez, pela ordem
+```
+
+O anfitrião não lê o estado, por isso o exemplo passa `None` no lugar dele. O `1` é o número da partida, que os dois PCs combinam no lobby. Vai à frente de cada datagrama, e o anfitrião deita fora os de outra partida: na revanche, os ticks voltam ao 0, e um datagrama atrasado da partida anterior traz ticks altos.
+
+### Onde está no nosso código
+
+- **No convidado:** `CommandSender`, em `party/net/remote_commands.py` ([explicação](codigo/party/net/remote_commands.md)). Faz um datagrama por tick: o número da partida, o `Charge`, o `Release` e o `Neutral` do último segundo e o `Move` e o `Aim` atuais.
+- **No anfitrião:** `NetworkController`, no mesmo ficheiro. É o controlador do jogador do outro PC. Deita fora os datagramas de outra partida e filtra os comandos pelo tick, no fim do `_take`:
+
+```python
+        floor = self._newest_tick  # fixed for the whole datagram: one tick can hold several commands
+        for command in unpacked:
+            if command.tick > floor:
+                self._commands.append(command)
+                self._newest_tick = max(self._newest_tick, command.tick)
+```
+
+- A marca de água (`_newest_tick`) é o tick mais recente que já entrou. Fica fixa durante o datagrama, porque um tick pode ter vários comandos, como um `Charge` e um `Release`.
+- **Ainda falta:** o socket UDP e a thread que recebe, que entram com o lobby (#19).
+
+### Porquê assim, e a alternativa
+
+- **Alternativa: TCP**, na ligação do lobby. Garante a entrega, mas esperando: um segmento perdido segura todos os comandos que vêm atrás até ser reenviado. No hotspot, onde o p95 do RTT chegou aos 400 ms (ADR 0007), o taco do convidado parava. Ficou de fora; a decisão e as fontes estão no ADR 0026.
+- **Alternativa: confirmar a receção**, e repetir só até o anfitrião dizer que recebeu. Poupa bytes, mas pedia um campo novo no estado, que é um contrato. A janela fixa de um segundo é mais simples, e os bytes a mais não pesam (ver os números).
+- **Só o último `Move` e o último `Aim`:** o anfitrião aplica um datagrama inteiro no mesmo tick, por isso os valores antigos seriam logo substituídos.
+- **O número da partida à frente de cada datagrama:** a marca de água só sobe, e na revanche os ticks voltam ao 0. Sem o número, um datagrama atrasado da partida anterior, com ticks altos, calava o convidado na partida nova. A alternativa era recusar os ticks muito à frente do anfitrião, mas isso assumia que os ticks dos dois PCs começam quase juntos.
+
+### Números
+
+| Datagrama | Bytes de dados | Datagrama IP (+ UDP 8, p.12, + IP 20, p.6) | A 60 por segundo |
+|---|---|---|---|
+| Só o `Move` (o hóquei) | 14 | 42 | 2,5 kB/s |
+| `Move` e `Aim` | 23 | 51 | 3,1 kB/s |
+| `Move`, `Aim`, `Charge` e `Release`, no segundo depois de um disparo | 33 | 61 | 3,7 kB/s |
+
+Os bytes foram medidos a 2026-11-13 com o próprio código, pelo tamanho de cada datagrama, e incluem o byte do número da partida; os bytes por segundo são contas, não medidos na rede. No mesmo portátil, montar o datagrama de um tick custa 0,20 µs, e receber e filtrar um datagrama com um `Move` custa 1,0 µs (`timeit`, o melhor de 5 corridas de 200 000). Um tick tem 16,7 ms.
+
+### O que dizer na defesa
+
+"Os comandos do convidado vão por UDP, como a P8 p.20 manda para o tempo real. Cada datagrama repete os comandos do último segundo, e cada comando leva o seu tick: o anfitrião só aceita comandos mais novos do que o último que aceitou. Assim, um pacote perdido custa um tick, e um repetido ou atrasado não entra duas vezes."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque UDP nos comandos, se o UDP perde pacotes?** Porque a p.20 manda usar UDP sempre que possível, e aqui é possível: a repetição em cada datagrama cobre as perdas, e um comando nunca espera por um reenvio.
+2. **Como é que o anfitrião não aplica um comando duas vezes?** Pelo tick. Guarda o tick mais recente que já aceitou e recusa os comandos com um tick igual ou mais antigo.
+3. **Quanto custa repetir tudo em cada datagrama?** Entre 42 e 61 bytes por datagrama IP, 2,5 a 3,7 kB/s. É da mesma ordem do estado do hóquei, que vai no outro sentido.
+4. **Porque não TCP?** Porque um segmento perdido segura todos os comandos que vêm atrás até ser reenviado. Num jogo em tempo real, isso é o taco parado.
+5. **E na revanche, quando os ticks voltam ao 0?** Cada datagrama traz à frente o número da partida, combinado no lobby, e o anfitrião deita fora os de outra partida. Assim, um datagrama atrasado da partida anterior não bloqueia a nova.
