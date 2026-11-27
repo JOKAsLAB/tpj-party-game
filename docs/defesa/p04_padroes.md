@@ -316,7 +316,7 @@ O `press` é quem envia: põe o pedido na fila e volta. O `poll` é quem process
 
 O `put` é quem envia, na thread da ligação, e só mete se a fila não passar de `MAX_QUEUED` (16); acima disso, a ligação acaba. O `poll` é quem processa, na thread do loop: conta o que está na fila e tira só isso, com `get_nowait`, que não espera. O lobby chama-o uma vez por frame e trata as mensagens pela ordem em que chegaram ([`lobby.md`](codigo/party/net/lobby.md)). Os eventos da ligação (ligou, foi recusada, fechou) vão na mesma fila, por isso nunca passam à frente das mensagens.
 
-**A caixa de entrada dos comandos da rede** (`party/net/remote_commands.py`, explicado em [`codigo/party/net/remote_commands.md`](codigo/party/net/remote_commands.md)). O `receive` mete cada datagrama do convidado numa `SimpleQueue`, e o `poll` do `NetworkController` tira-os uma vez por tick. A thread que vai chamar o `receive` entra com a partida em rede (#19, passo 3).
+**A caixa de entrada dos comandos da rede** (`party/net/remote_commands.py`, explicado em [`codigo/party/net/remote_commands.md`](codigo/party/net/remote_commands.md)). O `receive` mete cada datagrama do convidado numa `SimpleQueue`, e o `poll` do `NetworkController` tira-os uma vez por tick. Quem chama o `receive` é a partida em rede, que lê a porta UDP uma vez por frame, na thread do loop, sem thread de rede (ADR 0031). A `SimpleQueue` ficou de quando se previa essa thread: continua a ser uma fila certa, e aqui serve só a ordem, não as duas threads.
 
 ### Porquê assim, e o que ficou de fora
 
@@ -338,7 +338,7 @@ O `put` é quem envia, na thread da ligação, e só mete se a fila não passar 
 
 1. **Onde está a Event Queue no vosso código?** Na fila do teclado: o `press` põe e o `poll` tira, por ordem, uma vez por tick. Na ligação TCP do lobby, entre a thread que lê o socket e o loop. Na caixa de entrada dos comandos da rede. E na fila de eventos do pygame, que o `run` esvazia em cada frame.
 2. **Que problema resolve?** O input chega quando o jogador carrega, e o jogo aplica-o ao seu ritmo. Sem a fila, os toques no espaço mais curtos do que um tick perdiam-se.
-3. **Porque é que o teclado não usa uma fila para threads, como a rede?** Porque no teclado só há uma thread: quem põe e quem tira são o mesmo ciclo do jogo. Na rede, quem põe é a thread da ligação, e aí a fila é uma `SimpleQueue`.
+3. **Porque é que o teclado não usa uma fila para threads, como a rede?** Porque no teclado só há uma thread: quem põe e quem tira são o mesmo ciclo do jogo. No lobby, quem põe é a thread da ligação, e aí a fila é uma `SimpleQueue`. Na partida em rede também há uma só thread (ADR 0031).
 4. **E um toque rápido no W também espera na fila?** Não. Os eixos são estado e não passam pela fila, por isso um toque mais curto do que um tick não mexe o taco. É de propósito, e há um teste a fixá-lo (`test_a_movement_tap_between_two_ticks_moves_nothing`).
 
 ## Type Object (pp.30–31)
