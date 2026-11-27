@@ -62,7 +62,7 @@ class StateSender:
         return self._header + state.pack()
 ```
 
-- O datagrama é o número da partida (1 byte) seguido do estado em binário (`pack`, o protocolo binário da P8 p.20). No hóquei são 50 bytes.
+- O datagrama é o número da partida (1 byte) seguido do estado em binário (`pack`, o protocolo binário da P8 p.20). No hóquei são 60 bytes.
 - Juntar os bytes com `+` cria um objeto novo em cada tick. As regras do projeto pedem que não se criem objetos a cada tick nos caminhos quentes, mas aqui custa 0,3 µs, de um tick de 16,7 ms, e evitá-lo complicava o código sem ganho que se meça (números no [`p08_rede.md`](../../../p08_rede.md)).
 - O número da partida passa para bytes uma vez, ao criar o objeto. Um número que não cabe num byte dá `ValueError` logo aí.
 - Ao contrário dos comandos, **nada se repete**. Um comando de um só toque, como um `Release`, tem de contar exatamente uma vez, e por isso repete-se durante um segundo. Um estado diz tudo o que o jogo é naquele tick: o estado seguinte substitui-o por inteiro. Se um se perder, o convidado passa do anterior para o seguinte.

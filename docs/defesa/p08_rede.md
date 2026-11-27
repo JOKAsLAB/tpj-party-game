@@ -45,7 +45,7 @@ assert struct.unpack("!BIff", packet) == (1, 812, -1.0, 0.5)
 | `HockeyState` | 59 | 87 |
 | O mesmo `HockeyState` em JSON compacto | 224 | 252 |
 
-Os 59 e os 224 foram medidos a 2026-11-11 com o estado de exemplo dos testes (`tests/test_state.py`), o JSON feito com `json.dumps` e sem espaços. Antes dos power-ups (ADR 0018) eram 49 e 169; antes de o marcador e o resultado passarem para o cabeçalho (ADR 0021), 58 e 212. O JSON sai 3,8 vezes maior, e com números de mais casas decimais seria pior. Tudo fica muito abaixo do MTU de 1500 da Ethernet (p.7): nenhuma mensagem se fragmenta. A 30 estados por segundo, o hóquei gasta cerca de 2,6 kB/s em datagramas IP, contas feitas a partir do tamanho e não medidas na rede. No hotspot (Wi-Fi, ADR 0007) cada pacote leva ainda o enquadramento 802.11, que estas contas não incluem.
+Os 59 e os 224 foram medidos a 2026-11-11 com o estado de exemplo dos testes (`tests/test_state.py`), o JSON feito com `json.dumps` e sem espaços. Antes dos power-ups (ADR 0018) eram 49 e 169; antes de o marcador e o resultado passarem para o cabeçalho (ADR 0021), 58 e 212. O JSON sai 3,8 vezes maior, e com números de mais casas decimais seria pior. Tudo fica muito abaixo do MTU de 1500 da Ethernet (p.7): nenhuma mensagem se fragmenta. A 60 estados por segundo (ADR 0027), com o byte do número da partida, o hóquei gasta cerca de 5,3 kB/s em datagramas IP, contas feitas a partir do tamanho e não medidas na rede. No hotspot (Wi-Fi, ADR 0007) cada pacote leva ainda o enquadramento 802.11, que estas contas não incluem.
 
 ### Perguntas que o júri pode fazer
 
@@ -185,14 +185,14 @@ O `replace` faz cópias do estado inicial com outro tick ([bases: Dataclasses](b
 
 | Lado | O quê | Valor |
 |---|---|---|
-| Os dois | Datagrama do estado do hóquei: número da partida e estado | 50 bytes de dados, 78 no datagrama IP |
-| Os dois | A 60 estados por segundo | 4,7 kB/s |
+| Os dois | Datagrama do estado do hóquei: número da partida e estado | 60 bytes de dados, 88 no datagrama IP |
+| Os dois | A 60 estados por segundo | 5,3 kB/s |
 | Anfitrião | Montar o datagrama de um tick | 0,3 µs |
 | Convidado | Receber, guardar e escolher o que desenhar, por tick | 3,7 a 3,9 µs |
 | Convidado | Só o `frame`, por frame | 0,1 µs |
 | Convidado | O primeiro `advance` depois de 60 s de pausa | 0,2 ms; 11,4 ms se lesse a fila toda |
 
-Os bytes foram medidos a 2026-11-13 com o próprio código; os bytes por segundo são contas, não medidos na rede. Os tempos são do mesmo portátil, no mesmo dia (`timeit`, o melhor de 5 corridas de 200 000); o do convidado varia entre as medições feitas, e a de 2026-11-14, depois das correções, deu 3,9 µs. O `advance` depois de 60 s de pausa mediu-se a 2026-11-14, com 3600 datagramas na fila (o melhor de 5). Um tick tem 16,7 ms. Os bytes mudam com a cadeia, que junta o placar e o fim da partida ao cabeçalho, e com a #14, que tira o ângulo dos tacos.
+Os bytes foram medidos com o próprio código a 2026-11-27, com o estado de 59 bytes (a 2026-11-13, antes dos power-ups e do cabeçalho do ADR 0021, o datagrama tinha 50); os bytes por segundo são contas, não medidos na rede. Os tempos mediram-se a 2026-11-13, ainda com o estado antigo, no mesmo portátil (`timeit`, o melhor de 5 corridas de 200 000); o do convidado varia entre as medições feitas, e a de 2026-11-14, depois das correções, deu 3,9 µs. O `advance` depois de 60 s de pausa mediu-se a 2026-11-14, com 3600 datagramas na fila (o melhor de 5). Um tick tem 16,7 ms. Os bytes mudam com a cadeia, que junta o placar e o fim da partida ao cabeçalho, e com a #14, que tira o ângulo dos tacos.
 
 O atraso do taco do convidado são contas com as medianas do RTT do hotspot (8,7 a 41,8 ms, ADR 0007): meio tick de espera, em média, em três sítios (o convidado a ler a tecla, o anfitrião a aplicar o comando e o convidado a receber o estado, 3 × 8 ms), o RTT, a espera do envio do estado (nenhuma a 60 por segundo; 17 ms a 30) e a reserva (50 ms). Dá 84 a 117 ms, sem a folga para o jitter e sem contar o próprio ecrã. O ensaio da #23 vai medi-lo a sério.
 

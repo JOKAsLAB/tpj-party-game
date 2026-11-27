@@ -4,6 +4,7 @@ import unittest
 from collections.abc import Iterable
 
 from party.core.interpolation import lerp
+from party.core.state import Outcome
 from party.minigames.hockey.state import HockeyEvent, HockeyState, PaddleState, PuckState
 from party.net.match import MATCH_HEADER, match_header
 from party.net.remote_state import (
@@ -36,7 +37,9 @@ def _state(tick: int, events: HockeyEvent = HockeyEvent(0)) -> HockeyState:
     """The only place that builds a state, so a change to HockeyState's fields (#14) is made once.
     The puck's x is the tick, so the drawn x says which moment of the match is on screen."""
     paddle = PaddleState(0.0, 0.0, 0.0)
-    return HockeyState(tick, events, PuckState(float(tick), 0.0, 0.0, 0.0), (paddle, paddle), (0, 0))
+    return HockeyState(
+        tick, events, (0, 0), Outcome.PLAYING, PuckState(float(tick), 0.0, 0.0, 0.0), (paddle, paddle)
+    )
 
 
 def _guest() -> RemoteStates[HockeyState]:
