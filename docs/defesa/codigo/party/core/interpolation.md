@@ -23,7 +23,7 @@ def lerp_angle(start: float, end: float, alpha: float) -> float:
     return start + math.remainder(end - start, math.tau) * alpha
 ```
 
-- Os ângulos dos tacos vivem em [-π, π] (ver `simulation.md`). Um taco que roda de 170° para -170° deu 20° de volta, mas passou a fronteira de ±180°. Um `lerp` normal ia de 170 a -170 pelo caminho comprido, 340° para o outro lado, e o taco dava uma volta quase inteira no ecrã num só tick.
+- Hoje nenhum estado leva um ângulo: os tacos do hóquei são redondos e não rodam (ADR 0020), e o ângulo saiu do estado na #14. O `lerp_angle` fica para a mira da Pinta e da petanca, que roda com Q e E (M3), e até lá só os testes o chamam. Uma mira que roda de 170° para -170° deu 20° de volta, mas passou a fronteira de ±180°. Um `lerp` normal ia de 170 a -170 pelo caminho comprido, 340° para o outro lado, e a mira dava uma volta quase inteira no ecrã num só tick.
 - `math.remainder(diferença, tau)` traz a diferença para [-π, π], ou seja, o caminho mais curto: -340° passa a +20°. `math.tau` é 2π, uma volta inteira.
 - O resultado pode sair de [-π, π] (190° no exemplo). Para desenhar não importa, porque o seno e o cosseno dão o mesmo.
 

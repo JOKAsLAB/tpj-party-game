@@ -1,6 +1,6 @@
 # `tests/test_state.py`
 
-Os testes do formato do estado, com o hóquei como exemplo (`party/core/state.py` e `party/minigames/hockey/state.py`). Comando: `python -m unittest tests.test_state`, na raiz e com o `.venv` ativo. São 13 testes.
+Os testes do formato do estado, com o hóquei como exemplo (`party/core/state.py` e `party/minigames/hockey/state.py`). Comando: `python -m unittest tests.test_state`, na raiz e com o `.venv` ativo. São 14 testes.
 
 ## O código, bloco a bloco
 
@@ -11,7 +11,7 @@ import math
 import struct
 import unittest
 
-from party.core.state import SCORE_MAX, Outcome
+from party.core.state import NO_TICK, SCORE_MAX, Outcome, check_tick
 from party.minigames.hockey.state import (
     POWERUP_KIND_MAX,
     HockeyEvent,
@@ -22,7 +22,7 @@ from party.minigames.hockey.state import (
 )
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
-HOCKEY_STATE_BYTES: int = 59  # 10 of header and 49 of body; changing the format changes this
+HOCKEY_STATE_BYTES: int = 51  # 10 of header and 41 of body; changing the format changes this
 OUTCOME_OFFSET: int = 9  # the last byte of the header
 PUCK_X_OFFSET: int = 10  # first float after the header
 
@@ -36,14 +36,14 @@ def _state(
         tick=1234,
         events=events,
         puck=PuckState(puck_x, 300.25, -12.5, 6.0),
-        paddles=(PaddleState(100.0, 250.5, 0.5), PaddleState(700.0, 350.75, -1.5)),
+        paddles=(PaddleState(100.0, 250.5), PaddleState(700.0, 350.75)),
         powerup=PowerUpState(powerup_kind, 200.5, 150.25),
         score=score,
         outcome=Outcome.SEAT_0_WON,
     )
 ```
 
-- `SCORE_MAX` e `Outcome` vêm agora do `party/core/state.py`, porque o marcador e o resultado passaram para o cabeçalho comum (ADR 0021).
+- `SCORE_MAX` e `Outcome` vêm agora do `party/core/state.py`, porque o marcador e o resultado passaram para o cabeçalho comum (ADR 0021). O `NO_TICK` e o `check_tick` também vêm de lá, para o último teste.
 - `MAX_UDP_PAYLOAD`: o maior datagrama UDP que não se fragmenta numa rede Ethernet. Os 1500 bytes do MTU (P8 p.7), menos 20 do cabeçalho IP (p.6) e 8 do UDP (p.12). Fica no teste porque só o teste o usa; a rede (M2) terá a sua.
 - O estado de exemplo tem também um power-up (tipo 2, em (200,5; 150,25)), para o teste de ida e volta apanhar um engano na ordem dos seus campos.
 - O resultado de exemplo é `SEAT_0_WON` (o número 1), diferente do tipo do power-up (2) e do marcador (3 e 4). Com `PLAYING` (0), um resultado perdido na ida e volta passava despercebido.
@@ -110,7 +110,7 @@ def _state(
         self.assertLess(len(packed), MAX_UDP_PAYLOAD)
 ```
 
-- O tamanho tem de ser o conhecido (59 bytes), tanto o real como o anunciado, e caber num datagrama sem fragmentar. **Este teste falhou quando os power-ups entraram no estado** (58 em vez de 49), como devia: obrigou a atualizar o número, e com ele os da defesa (ADR 0018). Voltou a falhar quando o marcador e o resultado passaram para o cabeçalho (59 em vez de 58; ADR 0021).
+- O tamanho tem de ser o conhecido (51 bytes), tanto o real como o anunciado, e caber num datagrama sem fragmentar. **Este teste falhou quando os power-ups entraram no estado** (58 em vez de 49), como devia: obrigou a atualizar o número, e com ele os da defesa (ADR 0018). Voltou a falhar quando o marcador e o resultado passaram para o cabeçalho (59 em vez de 58; ADR 0021), e outra vez quando o ângulo dos tacos saiu do estado (51 em vez de 59; #14). Nessa vez mudou-se o número primeiro, e o teste falhou antes de o código mudar.
 
 ### Erros
 
@@ -160,8 +160,24 @@ def _state(
 - **Outro minijogo**: muda o primeiro byte (o id do minijogo) para 99. O `bytearray` é uma cópia dos bytes que se pode alterar.
 - **NaN e infinito**: o `struct.pack_into` escreve um `float32` estragado por cima do `x` do disco, como faria um pacote corrompido. Os três valores têm de dar `ValueError` ao chegar.
 - **Marcador fora de um byte**: -1 e 256, criados no anfitrião. Dão `ValueError` logo, e não só no `pack`. A verificação está agora no `State` comum, que vale para todos os minijogos.
-- **Bit desconhecido**: `EVENT_BITS` é 15 (os bits 1, 2, 4 e 8), e 15 + 1 = 16 é o primeiro bit que nenhum evento usa. `HockeyEvent(16)` não dá erro, porque um `IntFlag` guarda os bits que não conhece (o comportamento `KEEP`, por omissão desde o Python 3.11); é o `State` que o rejeita, e é isso que se testa. **Este teste apanhou um erro**: o `~` de um `IntFlag` só inverte os bits definidos, por isso a verificação nunca disparava (ver `party/core/state.md`).
+- **Bit desconhecido**: `EVENT_BITS` é 31 (os bits 1, 2, 4, 8 e 16), e 31 + 1 = 32 é o primeiro bit que nenhum evento usa. `HockeyEvent(32)` não dá erro, porque um `IntFlag` guarda os bits que não conhece (o comportamento `KEEP`, por omissão desde o Python 3.11); é o `State` que o rejeita, e é isso que se testa. **Este teste apanhou um erro**: o `~` de um `IntFlag` só inverte os bits definidos, por isso a verificação nunca disparava (ver `party/core/state.md`).
 - **Todos os eventos conhecidos**: se alguém acrescentar um `HockeyEvent` e se esquecer do `EVENT_BITS`, este teste falha.
+
+### O tick que ainda não existe
+
+**Problema:** a rede guarda "o último tick que vi" e começa com o `NO_TICK`, por isso o `NO_TICK` tem de ficar antes de todos os ticks verdadeiros, e nunca pode passar por um.
+
+```python
+class NoTickTest(unittest.TestCase):
+    def test_no_tick_is_below_every_real_tick(self) -> None:
+        self.assertLess(NO_TICK, 0)  # real ticks count from 0
+        with self.assertRaises(ValueError):
+            check_tick(NO_TICK)
+```
+
+- A primeira linha garante que qualquer tick verdadeiro, que começa no 0, é maior do que o `NO_TICK`. É disso que a rede depende: a comparação `tick > visto` aceita logo o primeiro estado ou comando ([`remote_state.md`](../party/net/remote_state.md)).
+- A segunda garante que o `check_tick` o recusa: um estado ou um comando com o tick `NO_TICK` nem chega a existir.
+- Fica numa classe à parte porque testa o tick, e não o estado do hóquei. Entrou na #14, quando o `NO_TICK` passou do `remote_commands.py` para o `state.py`, e falhou primeiro com um `ImportError`, antes de o mudar.
 
 ## Perguntas que o docente pode fazer
 

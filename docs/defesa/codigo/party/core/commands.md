@@ -1,6 +1,6 @@
 # `party/core/commands.py`
 
-**Em resumo:** quando um jogador quer fazer alguma coisa (andar, rodar o taco, carregar um lançamento), esse desejo vira um pequeno objeto chamado **comando**. O teclado, a IA e a rede produzem exatamente os mesmos comandos, por isso o jogo nunca precisa de saber quem está a jogar. Este ficheiro define os comandos e a forma de os mandar pela rede em bytes.
+**Em resumo:** quando um jogador quer fazer alguma coisa (andar, rodar a mira, carregar um lançamento), esse desejo vira um pequeno objeto chamado **comando**. O teclado, a IA e a rede produzem exatamente os mesmos comandos, por isso o jogo nunca precisa de saber quem está a jogar. Este ficheiro define os comandos e a forma de os mandar pela rede em bytes.
 
 ## A ideia, sem código
 
@@ -156,7 +156,7 @@ class Command(ABC):
 
 ### `Move` e `Aim`: os eixos
 
-**Problema:** andar precisa de duas direções (horizontal e vertical); rodar o taco precisa de uma.
+**Problema:** andar precisa de duas direções (horizontal e vertical); rodar a mira precisa de uma.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -182,7 +182,7 @@ class Move(Command):
 - **`float32`** guarda cerca de 7 algarismos certos: 0.1 chega ao outro lado como 0.100000001 (teste `test_axes_cross_the_network_as_float32`). No jogo, não se nota ([bases: float32](../../../bases.md#números-especiais-nan-infinito-e-float32)).
 - **`_validate`** verifica os dois eixos: um `Move` fora de [-1, 1] nem chega a existir.
 - **`execute`** escreve na intenção e não faz mais nada. É o **comando parametrizado** da P4 p.6, com a intenção no lugar do ator.
-- **`Aim`** é igual, com um só eixo, `turn` (5 + 4 = **9 bytes**): -1 roda o taco à velocidade máxima para um lado, 1 para o outro. A velocidade de rotação é decidida pelo minijogo.
+- **`Aim`** é igual, com um só eixo, `turn` (5 + 4 = **9 bytes**): -1 roda a mira à velocidade máxima para um lado, 1 para o outro. A velocidade de rotação é decidida pelo minijogo; o hóquei ignora-o, porque o taco é redondo (ADR 0020).
 
 ### `Charge` e `Release`: carregar e lançar
 

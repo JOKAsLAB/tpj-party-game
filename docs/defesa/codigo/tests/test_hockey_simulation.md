@@ -191,7 +191,7 @@ class IdleController:
         self.assertEqual(state.paddles[0], start)
 ```
 
-- Um quarto de segundo a carregar no E (rodar no máximo) não muda nada no taco: nem a posição nem o ângulo.
+- Um quarto de segundo a carregar no E (rodar no máximo) não muda nada no estado do taco. Até à #14 o estado levava o ângulo, e o teste via as duas coisas; agora só leva o centro, por isso vê a posição. Um ângulo que mudasse dentro da simulação não se veria em lado nenhum: o taco é um círculo, desenha-se igual e choca igual.
 - **Este teste falhou primeiro**: antes da correção, o taco rodava 45° (π/4) nesse tempo. Só depois o `Paddle.update` deixou de ler o `turn`.
 - Substitui o teste antigo da rotação, que confirmava a velocidade de rotação e o ângulo em [-π, π]. Com o taco redondo, rodar deixou de fazer parte do hóquei.
 

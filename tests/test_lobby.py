@@ -3,6 +3,7 @@ import unittest
 
 from party.core.loop import TICK_NS
 from party.core.state import MinigameId
+from party.minigames.hockey.state import HockeyState
 from party.net.lobby import (
     JOIN,
     JOIN_TIMEOUT_NS,
@@ -36,6 +37,7 @@ LONG_SILENCE_NS: int = 10 * JOIN_TIMEOUT_NS  # a player who takes long to say ye
 EVERY_MESSAGE: tuple[Message, ...] = (Join(UDP_PORT), Welcome(MinigameId.HOCKEY, UDP_PORT), Ready(), Start(7), Leave())
 EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 2, Leave: 1}
 UNKNOWN_TYPE: int = 0  # no message starts with it
+STATE_BYTES_AND_VERSION: tuple[int, int] = (51, 2)  # a new state format raises VERSION: change both here
 
 
 class MessageTest(unittest.TestCase):
@@ -57,6 +59,10 @@ class MessageTest(unittest.TestCase):
         for magic, version in ((b"HTTP", VERSION), (MAGIC, VERSION + 1)):
             with self.subTest(magic=magic, version=version), self.assertRaises(ValueError):
                 unpack_from(JOIN.pack(MessageType.JOIN, magic, version, UDP_PORT), 0)
+
+    def test_a_new_state_format_comes_with_a_new_version(self) -> None:
+        """With the same version, an old game would join and drop every state of the new size."""
+        self.assertEqual((HockeyState.packed_size(), VERSION), STATE_BYTES_AND_VERSION)
 
     def test_unknown_type_is_refused(self) -> None:
         with self.assertRaises(ValueError):

@@ -7,11 +7,10 @@ from typing import Any
 
 from party.core.commands import Aim, Command, Move, Neutral, unpack_command
 from party.core.loop import TICK_RATE
-from party.core.state import State
+from party.core.state import NO_TICK, State
 from party.net.match import MATCH_HEADER, match_header
 
 RESEND_TICKS: int = TICK_RATE  # each datagram repeats the last second of one-off commands (ADR 0026)
-NO_TICK: int = -1  # before the first tick; every real tick is 0 or more
 
 
 class CommandSender:
