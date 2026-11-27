@@ -39,4 +39,4 @@ Fora dos slides: a interpolação linear e a de ângulos, `math.remainder`.
 
 1. **Para que serve a interpolação?** Para desenhar o jogo entre dois ticks quando o ecrã vai mais depressa do que a simulação (144 Hz contra 60 ticks por segundo). Sem ela, o disco ficava parado em alguns frames e saltava nos outros.
 2. **Porque é que o ângulo precisa de uma função à parte?** Por causa da fronteira de ±180°: de 170° para -170°, o caminho curto é 20°, e o `lerp` normal ia pelo de 340°.
-3. **Porque é que isto não está no ficheiro do desenho?** Porque é matemática sem pygame: testa-se sozinha, e a rede do M2 vai usá-la para interpolar os estados que chegam a 30 por segundo.
+3. **Porque é que isto não está no ficheiro do desenho?** Porque é matemática sem pygame: testa-se sozinha. Em rede, o desenho usa-a da mesma maneira, com os dois estados que o convidado escolhe entre os que chegam ([explicação](../net/remote_state.md)).
