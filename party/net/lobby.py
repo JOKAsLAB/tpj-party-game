@@ -12,7 +12,7 @@ from typing import Protocol
 
 from party.core.loop import NANOSECONDS_PER_SECOND
 from party.core.state import MinigameId
-from party.net.remote_commands import MATCH_NUMBERS
+from party.net.match import MATCH_NUMBERS
 
 MAGIC: bytes = b"TPJL"  # first in the guest's first message: a connection from another program is dropped
 VERSION: int = 1  # a guest of another version is dropped, since the two could not play together

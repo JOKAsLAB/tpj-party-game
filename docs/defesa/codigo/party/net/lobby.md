@@ -41,7 +41,7 @@ from typing import Protocol
 
 from party.core.loop import NANOSECONDS_PER_SECOND
 from party.core.state import MinigameId
-from party.net.remote_commands import MATCH_NUMBERS
+from party.net.match import MATCH_NUMBERS
 ```
 
 - `struct` passa números para bytes com um formato fixo ([bases: Bytes e struct](../../../bases.md#bytes-e-struct)).
@@ -49,7 +49,7 @@ from party.net.remote_commands import MATCH_NUMBERS
 - `Buffer` quer dizer «qualquer coisa que guarde bytes»: `bytes`, `bytearray` ou uma `memoryview`. Existe desde o Python 3.12 (PEP 688). `Sequence` quer dizer «uma lista ou parecida».
 - `Protocol` é um contrato sem herança ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)), como o `Controller` ([explicação](../core/controller.md)).
 - `NANOSECONDS_PER_SECOND` vem do loop ([explicação](../core/loop.md)): o jogo conta o tempo em nanossegundos inteiros, e o prazo do lobby também.
-- `MinigameId` diz que minijogo a sala joga ([explicação](../core/state.md)). `MATCH_NUMBERS` são os 256 números de partida que cabem no cabeçalho dos datagramas ([explicação](remote_commands.md)). Vem de lá para o «um byte» estar escrito num sítio só.
+- `MinigameId` diz que minijogo a sala joga ([explicação](../core/state.md)). `MATCH_NUMBERS` são os 256 números de partida que cabem no cabeçalho dos datagramas ([explicação](match.md)). Vem de lá para o «um byte» estar escrito num sítio só.
 
 ### As constantes do protocolo
 
@@ -187,7 +187,7 @@ type Message = Join | Welcome | Ready | Start | Leave
 - Cada mensagem é uma dataclass imutável (`frozen=True`), como os comandos ([bases: Dataclasses](../../../bases.md#dataclasses)). Duas mensagens com os mesmos campos são iguais, e é isso que os testes comparam.
 - O `__post_init__` corre logo depois de o objeto nascer. Aqui verifica a porta ou o número, por isso uma mensagem inválida nunca chega a existir. Vale para as que o jogo cria e para as que chegam da rede.
 - O `Join` leva a porta UDP do convidado, onde ele recebe o estado. O `Welcome` leva o minijogo da sala e a porta UDP do anfitrião, onde ele recebe os comandos. Assim, cada PC pode usar a porta que o sistema lhe der, e nenhuma porta UDP fica fixa (ADR 0029).
-- O `Start` leva o número da partida, que vai à frente de cada datagrama dessa partida (ADR 0026; [explicação](remote_commands.md)).
+- O `Start` leva o número da partida, que vai à frente de cada datagrama dessa partida (ADR 0026; [explicação](match.md)).
 - O `Ready` e o `Leave` não têm campos: o tipo diz tudo.
 - `type Message = ...` dá um nome à união das cinco: «uma mensagem é um `Join`, ou um `Welcome`, ou…». A barra `|` quer dizer «ou». A palavra `type` para isto existe desde o Python 3.12 (PEP 695). Não vem dos slides.
 
@@ -392,7 +392,7 @@ class MatchNumbers:
 - O primeiro número dá-o o jogo, ao acaso (passo 2 da #19). Assim, um jogo que se fecha e se volta a abrir não começa sempre no mesmo número.
 - O mesmo objeto vive o jogo todo e passa de sala em sala. Se cada sala tivesse o seu contador, a partida de uma sala nova podia repetir o número da última partida da sala anterior, e os datagramas atrasados dessa partida entravam na nova.
 - Porque é que o convidado também avança o seu: imagina que o PC A foi anfitrião e a última partida foi a 41. Na sala seguinte, quem cria é o PC B. Se o contador de B nunca tivesse visto o 41, o número dele era um qualquer, e havia 1 hipótese em 256 de ser o 41. Com o `follow`, B ficou no 42, como A. Depois de uma partida, os dois contadores concordam, seja quem for o anfitrião a seguir.
-- Porque basta somar 1: o número só tem de ser diferente nas partidas cujos datagramas ainda podem chegar. Com +1, as 255 partidas anteriores têm todas outro número ([explicação](remote_commands.md)).
+- Porque basta somar 1: o número só tem de ser diferente nas partidas cujos datagramas ainda podem chegar. Com +1, as 255 partidas anteriores têm todas outro número ([explicação](match.md)).
 - `__slots__` fixa os atributos do objeto, como nas dataclasses com `slots=True` ([bases: Dataclasses](../../../bases.md#dataclasses)).
 
 ### `Lobby`: a máquina de cada lado
