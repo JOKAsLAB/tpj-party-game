@@ -3,7 +3,10 @@ from dataclasses import replace
 
 import pygame
 
-from party.core.hud import TEXT_COLOUR, WINNER_TEXT, YOU_LOST, YOU_WON, Hud, result_text
+from party.core.events import GOAL_SCORED
+from party.core.hud import (
+    PULSE_NS, PULSE_PEAK, PULSE_STEPS, TEXT_COLOUR, WINNER_TEXT, YOU_LOST, YOU_WON, Hud, pulse_scale, result_text
+)
 from party.core.state import Outcome
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, GOALS_TO_WIN, HockeySimulation
 from party.minigames.hockey.state import HockeyState
@@ -31,6 +34,11 @@ def _pixels(surface: pygame.Surface, area: pygame.Rect) -> bytes:
 
 def _text_pixels(surface: pygame.Surface, area: pygame.Rect) -> int:
     return pygame.mask.from_threshold(surface.subsurface(area), TEXT_COLOUR, EXACT).count()
+
+
+def _lit(surface: pygame.Surface, area: pygame.Rect) -> int:
+    """How many pixels of `area` are not black: the see-through numbers blend, so none is TEXT_COLOUR."""
+    return area.width * area.height - pygame.mask.from_threshold(surface.subsurface(area), (0, 0, 0), EXACT).count()
 
 
 class HudTest(unittest.TestCase):
@@ -100,6 +108,86 @@ class HudTest(unittest.TestCase):
         result = hud._result
         hud.draw(surface, replace(won, tick=3))  # the match is over, and the frames go on
         self.assertIs(hud._result, result)
+
+
+class HudPulseTest(unittest.TestCase):
+    """The scorer's number grows and shrinks back when the HUD hears a goal (GOAL_SCORED)."""
+
+    def setUp(self) -> None:
+        self.clock_ns: int = 0
+        self.hud: Hud = Hud(now=lambda: self.clock_ns)
+        self.scored: HockeyState = replace(START, tick=1, score=(1, 0))  # the left seat scored
+        self.still: pygame.Surface = self._draw()  # the frame with no pulse on
+
+    def _draw(self) -> pygame.Surface:
+        surface = pygame.Surface((WIDTH, HEIGHT))  # black, so only the HUD is on it
+        self.hud.draw(surface, self.scored)
+        return surface
+
+    def _goal(self, seat: int = 0) -> None:
+        self.hud.goal(pygame.event.Event(GOAL_SCORED, seat=seat, score=self.scored.score, tick=self.scored.tick))
+
+    def test_at_the_goal_the_scorers_number_is_bigger_and_the_other_one_is_not(self) -> None:
+        self._goal()
+        peak = self._draw()
+        self.assertGreater(_lit(peak, LEFT_TOP), _lit(self.still, LEFT_TOP))
+        self.assertEqual(_pixels(peak, RIGHT_TOP), _pixels(self.still, RIGHT_TOP))
+
+    def test_a_goal_of_the_right_seat_pulses_the_right_number_and_not_the_left_one(self) -> None:
+        self.scored = replace(START, tick=2, score=(1, 1))
+        self.still = self._draw()
+        self._goal(seat=1)
+        peak = self._draw()
+        self.assertGreater(_lit(peak, RIGHT_TOP), _lit(self.still, RIGHT_TOP))
+        self.assertEqual(_pixels(peak, LEFT_TOP), _pixels(self.still, LEFT_TOP))
+
+    def test_the_pulse_shows_the_scorers_new_number_and_not_the_others(self) -> None:
+        """The left seat scores with the right one on 0 or on 1, then from 0 to 1: only the left
+        seat's points change what pulses."""
+        peaks: list[bytes] = []
+        for score in ((2, 0), (2, 1), (1, 0)):
+            self.hud = Hud(now=lambda: self.clock_ns)
+            self.scored = replace(START, tick=3, score=score)
+            self._goal()
+            peaks.append(_pixels(self._draw(), LEFT_TOP))
+        self.assertEqual(peaks[0], peaks[1])
+        self.assertNotEqual(peaks[0], peaks[2])
+
+    def test_the_pulse_starts_when_the_goal_is_heard_and_not_at_the_clocks_zero(self) -> None:
+        self.clock_ns = 10 * PULSE_NS  # the game has been running for a while
+        self._goal()
+        self.assertGreater(_lit(self._draw(), LEFT_TOP), _lit(self.still, LEFT_TOP))
+        self.clock_ns += PULSE_NS
+        self.assertEqual(_pixels(self._draw(), LEFT_TOP), _pixels(self.still, LEFT_TOP))
+
+    def test_the_number_shrinks_back_as_the_pulse_goes_on(self) -> None:
+        self._goal()
+        peak = _lit(self._draw(), LEFT_TOP)
+        self.clock_ns = PULSE_NS // 2
+        halfway = _lit(self._draw(), LEFT_TOP)
+        self.assertLess(halfway, peak)
+        self.assertGreater(halfway, _lit(self.still, LEFT_TOP))
+
+    def test_once_the_pulse_is_over_the_frame_is_as_with_no_goal(self) -> None:
+        self._goal()
+        self.clock_ns = PULSE_NS
+        self.assertEqual(_pixels(self._draw(), LEFT_TOP), _pixels(self.still, LEFT_TOP))
+
+    def test_the_sizes_are_rendered_at_the_goal_and_not_on_each_frame(self) -> None:
+        self._goal()
+        sizes = self.hud._pulse
+        self.assertEqual(len(sizes), PULSE_STEPS)
+        self.clock_ns = PULSE_NS // 3
+        self._draw()
+        self.assertIs(self.hud._pulse, sizes)
+
+    def test_the_pulse_starts_at_its_peak_and_eases_back_to_the_numbers_size(self) -> None:
+        self.assertEqual(pulse_scale(0.0), PULSE_PEAK)
+        self.assertEqual(pulse_scale(1.0), 1.0)
+        steps = [pulse_scale(step / PULSE_STEPS) for step in range(PULSE_STEPS + 1)]
+        self.assertEqual(steps, sorted(steps, reverse=True))
+        first_drop, last_drop = steps[0] - steps[1], steps[-2] - steps[-1]
+        self.assertGreater(first_drop, last_drop)  # slower as it gets there: no jump at the end
 
 
 if __name__ == "__main__":

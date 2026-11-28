@@ -6,7 +6,10 @@ from collections import deque
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
+import pygame
+
 from party.core.commands import PlayerIntent
+from party.core.events import GameEvents
 from party.core.keyboard import KeyboardController
 from party.core.loop import FixedStep, GameLoop
 from party.core.state import Outcome
@@ -39,6 +42,27 @@ def won_at_once(keyboard: KeyboardController) -> GameLoop[HockeyState]:
     """A match against the AI, made as `party.app` makes one, that the left seat wins on its first
     tick."""
     return GameLoop(WonAtOnce(), (keyboard, HockeyAI(seat=1)), FixedStep())
+
+
+class EventQueue:
+    """pygame's queue as a list, which needs no window: what `events` publishes waits in `posted`
+    until a test hands it on. The list is emptied in place, never swapped for a new one, because
+    `events` keeps the `append` of this one."""
+
+    def __init__(self) -> None:
+        self.posted: list[pygame.event.Event] = []
+        self.events: GameEvents = GameEvents(self.posted.append)
+
+    def take(self) -> list[pygame.event.Event]:
+        """Every event waiting, oldest first, and the queue empty, as `pygame.event.get` gives them."""
+        waiting = self.posted.copy()
+        self.posted.clear()
+        return waiting
+
+    def deliver(self) -> None:
+        """The window loop's first step: each game event waiting goes to its handlers (P7 p.13)."""
+        for event in self.take():
+            self.events.dispatch(event)
 
 
 class FakeSocket:
