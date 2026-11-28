@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018) e o Subclass Sandbox (base dos minijogos, ADR 0021).
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
 
 ## Command (pp.3–7)
 
@@ -705,3 +705,161 @@ A mesma tecla, o Esc, em cada ecrã:
 2. **Qual é a diferença para o `if/elif` da p.22?** Com o `if/elif`, cada método tinha um ramo por ecrã. Com objetos, cada ecrã tem o seu código num sítio.
 3. **Os vossos estados devolvem o estado seguinte?** Não: devolvem o que aconteceu, e a tabela do DFA decide. É a forma da P5 pp.20–24.
 4. **O objeto "parece mudar de classe" (p.20). Onde se vê isso?** No `flow.screen`: a janela chama-o sempre da mesma maneira, e o que ele faz muda quando o fluxo muda de ecrã, como se fosse outro objeto.
+
+## Service Locator (pp.36–37)
+
+### O conceito
+
+- **O problema:** há coisas de que meio jogo precisa e que duram o jogo todo, como o som. Quem toca um som está em todo o lado (a IA, os menus, os eventos) e não deve saber que classe faz o som.
+- **A definição** (P4 p.36): "provide a global point of access to a service without coupling users to the concrete class that implements it". Um ponto de acesso global a um serviço, sem prender quem o usa à classe que o faz.
+- **As três peças** (p.36): a **interface** do serviço, uma lista de operações sem código; um ou mais **providers**, classes que cumprem a interface; e o **locator**, que encontra o provider certo e esconde a classe dele e a maneira como foi escolhido. É como uma tomada: o aparelho só conhece a forma da ficha, e quem decide a central que dá a eletricidade é outro.
+- **O código do slide** (p.37). Testado:
+
+```python
+class Monster:
+    def roar(self) -> None:
+        print("AARRRRR")
+
+
+class ServiceLocator:
+    def set_monsters(self, monster_service: Monster) -> None:
+        self.monsters = monster_service
+
+    def get_monsters(self) -> Monster:
+        return self.monsters
+
+
+services = ServiceLocator()
+services.set_monsters(Monster())
+
+monster = services.get_monsters()   # noutra classe, longe de quem o criou
+monster.roar()                       # AARRRRR
+```
+
+- **O serviço nulo** (fora dos slides): no livro que a P4 segue (Nystrom, capítulo «Service Locator», https://gameprogrammingpatterns.com/service-locator.html), o locator começa com um provider que não faz nada, o *null service*. Assim, pedir o serviço nunca dá `None`, e ninguém tem de verificar antes de o usar. No slide, pedir os monstros antes do `set_monsters` rebenta, porque o atributo ainda não existe.
+
+### Onde está no nosso código
+
+- `party/core/services.py`: a interface `Audio`, com um `play`; o serviço nulo, `NullAudio`; o `ServiceLocator`, com `provide_audio` e `get_audio`; e o locator do jogo, `services`. Explicação em [`codigo/party/core/services.md`](codigo/party/core/services.md).
+
+```python
+class ServiceLocator:
+    """Service Locator (P4 pp.36-37): a global point of access to the services, which hides the
+    class of each provider and how it was chosen. It is no Singleton (P4 pp.18-19): the class does
+    not forbid a second locator, and what it hands out is an interface, whose provider can be
+    swapped while the game runs. The game's locator is still global state, with the cost P9 p.5
+    puts on Singletons (a hidden dependency, tests that must put it back), so it holds the audio
+    only. It starts with the null service, so code that provides nothing, as the tests, runs silent."""
+
+    __slots__ = ("_audio",)
+
+    def __init__(self) -> None:
+        self._audio: Audio = NullAudio()
+
+    def provide_audio(self, audio: Audio | None) -> None:
+        """Make `audio` the provider; None puts the null service back."""
+        self._audio = NullAudio() if audio is None else audio
+
+    def get_audio(self) -> Audio:
+        """The provider of the audio, never None."""
+        return self._audio
+
+
+services: ServiceLocator = ServiceLocator()  # the game's: whoever plays a sound asks this one
+```
+
+- `party/app.py`: os primeiros pedidos. O golo e o fim pedem o seu som ao locator, quando são entregues ([`codigo/party/app.md`](codigo/party/app.md), `play_goal` e `subscribe_sounds`):
+
+```python
+def play_goal(_event: pygame.event.Event) -> None:
+    """Handler of GOAL_SCORED (Observer, P4 p.14): asks the Service Locator for the audio as it
+    plays (P4 pp.36-37), so it never knows which provider makes the sound, and a provider swapped
+    mid-game is heard from the next sound on (ADR 0034)."""
+    services.get_audio().play(Sound.GOAL)
+```
+
+- **Hoje toca o nulo.** Os sons só existem no M4 (#41 a #44), e o provider verdadeiro, com o mixer do pygame, dá-se no `run` quando eles entrarem. Os handlers não mudam.
+- **Nos testes:** um provider que anota os sons (`RecordingAudio`) prova que o golo pede o som do golo; à saída, cada teste repõe o nulo, e um teste confirma que a suite corre com ele ([`codigo/tests/test_services.md`](codigo/tests/test_services.md)).
+
+### Porquê assim, e o que ficou de fora
+
+- **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som vai ser pedido da transição da FSM da IA (#42) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala ficou entregue, porque só quatro ecrãs a usam e abre e fecha com eles (ADR 0028).
+- **Ficou de fora a rede no locator**, que a issue #16 também pedia: a rede das salas não vive o jogo todo (ADR 0028). Como o locator é estado global, fica só com o áudio.
+- **O locator começa no nulo.** Por isso, os testes não fazem nada para correrem sem placa de som. Quando o provider verdadeiro entrar, um PC sem som pode recuar para o nulo, se esse provider o fizer. O custo: se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo sem aviso (Nystrom aponta-o no mesmo capítulo).
+- **Ficou de fora o middleware da P9 p.6**, a outra alternativa ao Singleton nos slides: os atores inscrevem-se num middleware e leem dele o que é partilhado, sem nada global. Para o som, era um segundo mecanismo de inscrição ao lado do `GameEvents`, e os atores teriam de guardar o que subscrevem. O locator faz o mesmo com uma linha, pelo preço de um ponto global (P9 ainda não dada; sai explicada no `p09_engines.md`).
+- **O provider pede-se a cada som**, e não uma vez. Uma troca a meio do jogo, como uma opção para desligar o som, ouve-se logo no som seguinte.
+- **A forma é a do slide**: uma classe `ServiceLocator` e um objeto `services` ao nível do módulo, com `provide_audio` e `get_audio` no lugar do `set_monsters` e do `get_monsters`.
+
+### O que dizer na defesa
+
+- "O áudio é um Service Locator, como na P4 p.36: quem toca um som pede-o ao `services` e só conhece a interface `Audio`. O arranque escolhe o provider; os testes dão um que anota."
+- "O locator começa com o `NullAudio`, um serviço que não faz nada. Nunca devolve `None`, e os testes correm em silêncio sem fazer nada para isso."
+- "Só o áudio está no locator, porque é estado global. A sala de rede chega pelo construtor."
+
+### Perguntas que o júri pode fazer
+
+1. **Onde está o Service Locator?** No `party/core/services.py`. O golo e o fim, na `app.py`, pedem lá o som com `services.get_audio().play(...)`.
+2. **Que diferença há para uma variável global com o objeto do som?** A variável global prende quem toca à classe concreta. O locator entrega uma interface, e o provider troca-se (nulo, verdadeiro, um que anota) sem mexer em quem toca.
+3. **Porque não está a rede no locator, como dizia o plano?** Porque a rede das salas abre e fecha com o seu ecrã, e só quatro ecrãs a usam. A `app.py` entrega-a pelo construtor (ADR 0028). O locator é global, e por isso fica só com o que é mesmo de todos.
+4. **O que acontece se ninguém der o provider?** O locator devolve o `NullAudio`, e os sons não tocam. É o que acontece hoje no jogo, até os sons do M4 existirem, e sempre nos testes. É também o custo do nulo: um esquecimento no arranque não dá erro, só silêncio. Por isso, o provider verdadeiro entra com um teste de que o arranque o dá.
+
+## Singleton (pp.18–19)
+
+### O conceito
+
+- **A definição** (P4 p.18): garantir que uma classe tem uma só instância e dar um ponto de acesso global a ela. São duas coisas juntas: «só pode haver um» e «qualquer código chega lá».
+- **O código do slide** (p.19): a classe guarda a instância num atributo da classe, o `getInstance` cria-a na primeira chamada e devolve sempre a mesma, e o construtor rebenta se já houver uma. Testado:
+
+```python
+class Singleton:
+    __instance = None
+
+    @staticmethod
+    def getInstance() -> "Singleton":
+        if Singleton.__instance is None:
+            Singleton()
+        return Singleton.__instance
+
+    def __init__(self) -> None:
+        if Singleton.__instance is not None:
+            raise Exception("This class is a singleton!")
+        Singleton.__instance = self
+
+
+print(Singleton.getInstance() is Singleton.getInstance())   # True
+try:
+    Singleton()
+except Exception as error:
+    print(error)                                             # This class is a singleton!
+```
+
+- **O custo** (P9 p.5, um deck que ainda não foi dado): qualquer sistema chega aos dados de um Singleton, mas fica difícil saber onde estão as dependências, e isso dificulta os testes unitários e os grafos de dependências. A dependência não aparece na assinatura de quem a usa.
+
+### No nosso código: não se usa
+
+O `CLAUDE.md` do projeto proíbe Singletons. Há objetos de que o jogo só tem um, mas nenhum é Singleton:
+
+| Objeto | Só há um porque | Como chega a quem precisa |
+|---|---|---|
+| `RoomSession`, a sala | a `app.py` só cria uma | pelo construtor dos quatro ecrãs da sala ([`codigo/party/net/session.md`](codigo/party/net/session.md)) |
+| `GameEvents`, os eventos de jogo | a `app.py` só cria um | pelo construtor dos ecrãs da partida e do `build_flow` ([`codigo/party/app.md`](codigo/party/app.md)) |
+| `services`, o locator | o módulo só cria um | por importação; entrega uma interface, e o provider troca-se (secção anterior) |
+
+- Nas três classes, criar um segundo objeto é permitido, e os testes fazem-no: duas salas fazem de dois PCs no mesmo teste, cada teste tem a sua fila de eventos, e os testes do locator criam o seu.
+
+### Porquê assim
+
+- **Os testes.** Com um Singleton, todos os testes partilhavam o mesmo objeto, e o que um deixasse lá estragava o seguinte. É o problema da P9 p.5. Os testes de dois PCs nem se podiam escrever: precisam de duas salas no mesmo processo.
+- **As dependências à vista.** Um ecrã que recebe a sala no construtor diz na assinatura que precisa dela. Com um Singleton, a dependência estava escondida dentro do código.
+- **O locator é a exceção, e sabe-se o que custa.** Também é global, e por isso tem o custo da P9 p.5: a dependência do áudio não aparece na assinatura de quem toca, e os testes que lhe dão um provider têm de o repor à saída. O que ele tira ao Singleton é a ligação à classe concreta (entrega uma interface, e o provider troca-se com o `provide_audio`, sem truques nos testes) e a regra de «só pode haver um». Nystrom chama-lhe um primo mais flexível do Singleton e manda usá-lo pouco. Por isso só tem o áudio, que é pedido de todo o lado e vive o jogo todo.
+
+### O que dizer na defesa
+
+- "Não usamos Singletons. Há objetos de que só existe um, como a sala, mas porque a `app.py` só cria um, e não porque a classe o proíba. Chegam a quem precisa pelo construtor, e os testes criam os seus."
+- "A P9 p.5 diz o porquê: o Singleton esconde as dependências e estraga os testes unitários. Os nossos testes de dois PCs usam duas salas no mesmo processo, o que um Singleton não deixava."
+
+### Perguntas que o júri pode fazer
+
+1. **Usam algum Singleton?** Não. A sala, os eventos de jogo e o locator do áudio são únicos no jogo, mas a classe deixa criar outros, e os testes criam.
+2. **O `services` não é um Singleton com outro nome?** Partilha o acesso global, e é por isso que só tem o áudio. Mas o Singleton junta o acesso global a «só pode haver um da mesma classe». O locator deixa criar outros, e o que entrega é uma interface: o provider troca-se com o jogo a correr.
+3. **Quando é que um Singleton faria sentido?** Quando é mesmo impossível haver dois e o acesso global não esconde nada importante. É raro: até o exemplo clássico, o log, costuma acabar a precisar de vários ficheiros. No nosso jogo, nem a janela precisa: o `run` cria-a e passa a superfície ao desenho.

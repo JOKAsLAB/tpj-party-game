@@ -12,6 +12,7 @@ from party.core.commands import PlayerIntent
 from party.core.events import GameEvents
 from party.core.keyboard import KeyboardController
 from party.core.loop import FixedStep, GameLoop
+from party.core.services import Audio, Sound
 from party.core.state import Outcome
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.simulation import HockeySimulation
@@ -63,6 +64,19 @@ class EventQueue:
         """The window loop's first step: each game event waiting goes to its handlers (P7 p.13)."""
         for event in self.take():
             self.events.dispatch(event)
+
+
+class RecordingAudio(Audio):
+    """An audio provider that plays nothing and writes down each sound asked of it, in order, for a
+    test to read."""
+
+    __slots__ = ("played",)
+
+    def __init__(self) -> None:
+        self.played: list[Sound] = []
+
+    def play(self, sound: Sound) -> None:
+        self.played.append(sound)
 
 
 class FakeSocket:

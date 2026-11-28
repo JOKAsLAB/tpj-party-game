@@ -7,11 +7,12 @@ from typing import Any
 
 import pygame
 
-from party.core.events import MATCH_OVER, GameEvents
+from party.core.events import GOAL_SCORED, MATCH_OVER, GameEvents
 from party.core.flow import Flow, FlowEvent, ScreenId
 from party.core.hud import Hud
 from party.core.keyboard import DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulation
+from party.core.services import Sound, services
 from party.core.state import MinigameId, State
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
@@ -122,6 +123,26 @@ def build_flow(
     return flow
 
 
+def play_goal(_event: pygame.event.Event) -> None:
+    """Handler of GOAL_SCORED (Observer, P4 p.14): asks the Service Locator for the audio as it
+    plays (P4 pp.36-37), so it never knows which provider makes the sound, and a provider swapped
+    mid-game is heard from the next sound on (ADR 0034)."""
+    services.get_audio().play(Sound.GOAL)
+
+
+def play_match_over(_event: pygame.event.Event) -> None:
+    """Handler of MATCH_OVER, as `play_goal`."""
+    services.get_audio().play(Sound.MATCH_OVER)
+
+
+def subscribe_sounds(events: GameEvents) -> None:
+    """The sounds of the game events: the goal and the end of a match, on this PC, whatever screen
+    is on, against the AI or in a room, where both PCs publish them (ADR 0033). The handlers are
+    the module's, the same objects on every call, so subscribing twice raises (P7 p.25)."""
+    events.subscribe(GOAL_SCORED, play_goal)  # for the game's whole life, as the flow's handler
+    events.subscribe(MATCH_OVER, play_match_over)
+
+
 def switch_debug(event: pygame.event.Event, renderer: HockeyRenderer) -> bool:
     """F3 is the game's, not a screen's: going down, it switches the debug drawing on this PC only,
     on any screen, the pause too. Neither its press nor its release reaches the flow, so it is
@@ -190,6 +211,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         flow = build_flow(
             playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events
         )
+        subscribe_sounds(events)
         for key in keys:
             pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
             pygame.event.post(pygame.event.Event(pygame.KEYUP, key=key))

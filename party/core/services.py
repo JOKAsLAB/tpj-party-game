@@ -1,0 +1,59 @@
+"""The game's services, which code anywhere asks for without knowing who provides them: the audio."""
+
+from abc import ABC, abstractmethod
+from enum import Enum, auto
+
+
+class Sound(Enum):
+    """The sounds the game asks for, one per fact that has one. The menus and each minigame add
+    theirs as they get them (M4)."""
+
+    GOAL = auto()
+    MATCH_OVER = auto()
+
+
+class Audio(ABC):
+    """The audio service's interface (P4 p.36): the operations the game can ask for. Whoever plays
+    a sound knows only this, never the class that makes it."""
+
+    __slots__ = ()
+
+    @abstractmethod
+    def play(self, sound: Sound) -> None:
+        """Start `sound` and return at once: the frame never waits for a sound."""
+
+
+class NullAudio(Audio):
+    """The null service: a provider that does nothing, for when there is no real one (the tests, and
+    the game until the M4 sounds). Asking for the audio thus never gives None, and no caller checks
+    for it. From the Service Locator chapter of the book P4 follows (Nystrom), not from the slides."""
+
+    __slots__ = ()
+
+    def play(self, sound: Sound) -> None:
+        """Nothing to play."""
+
+
+class ServiceLocator:
+    """Service Locator (P4 pp.36-37): a global point of access to the services, which hides the
+    class of each provider and how it was chosen. It is no Singleton (P4 pp.18-19): the class does
+    not forbid a second locator, and what it hands out is an interface, whose provider can be
+    swapped while the game runs. The game's locator is still global state, with the cost P9 p.5
+    puts on Singletons (a hidden dependency, tests that must put it back), so it holds the audio
+    only. It starts with the null service, so code that provides nothing, as the tests, runs silent."""
+
+    __slots__ = ("_audio",)
+
+    def __init__(self) -> None:
+        self._audio: Audio = NullAudio()
+
+    def provide_audio(self, audio: Audio | None) -> None:
+        """Make `audio` the provider; None puts the null service back."""
+        self._audio = NullAudio() if audio is None else audio
+
+    def get_audio(self) -> Audio:
+        """The provider of the audio, never None."""
+        return self._audio
+
+
+services: ServiceLocator = ServiceLocator()  # the game's: whoever plays a sound asks this one
