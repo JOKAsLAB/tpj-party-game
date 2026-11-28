@@ -124,6 +124,8 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
     (ScreenId.PAUSED, FlowEvent.RESUME): ScreenId.PLAYING,
     (ScreenId.PAUSED, FlowEvent.BACK): ScreenId.PLAYING,
     (ScreenId.PAUSED, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
+    # The pause makes no end, so one heard on it was played before it: it shows (ADR 0033).
+    (ScreenId.PAUSED, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,
     (ScreenId.MATCH_OVER, FlowEvent.REMATCH): ScreenId.PLAYING,
     (ScreenId.MATCH_OVER, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
     (ScreenId.MATCH_OVER, FlowEvent.BACK): ScreenId.MAIN_MENU,
@@ -174,6 +176,7 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
 | Pausa | continuar | Jogo |
 | Pausa | voltar | Jogo |
 | Pausa | menu principal | Menu principal |
+| Pausa | a partida acabou | Fim |
 | Fim | revanche | Jogo |
 | Fim | menu principal | Menu principal |
 | Fim | voltar | Menu principal |
@@ -198,6 +201,7 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
 - **Dois caminhos para o lobby, com o mesmo símbolo.** O anfitrião chega lá de «Criar sala», quando um convidado entra. O convidado chega de «A entrar», quando a sala o aceita. Nos dois, o símbolo é o `JOINED`: a mesma notícia, vinda de dois estados.
 - **Desistir de entrar volta à lista,** para escolher outra sala. **Sair do lobby volta ao modo,** seja anfitrião ou convidado: a sala acabou para este PC, e daí escolhe-se criar outra ou procurar outra.
 - **No jogo, voltar é pausar:** `(PLAYING, BACK)` leva à pausa. O mesmo Esc que recua um ecrã num menu abre a pausa no jogo.
+- **Um fim ouvido na pausa leva ao fim** (ADR 0033). A pausa para a partida, por isso não produz fins; mas o fim é um evento entregue no início do frame seguinte, e, se o foco sair antes dessa entrega, a pausa abre primeiro. O fim só se publica uma vez: sem `(PAUSED, MATCH_ENDED)`, perdia-se no laço da pausa, e o «Continuar» voltava a uma partida acabada ([`events.md`](events.md)).
 - **Em rede, voltar abre o menu, sem pausa** (ADR 0032). `(ROOM_MATCH, BACK)` e `(ROOM_MATCH, FOCUS_LOST)` levam ao `ROOM_MENU`, e a partida continua por baixo. Nenhum estado da rede tem regra para o `PAUSED`.
 - **O fim da partida também chega com o menu aberto.** A partida corre por baixo do menu, e pode acabar lá: `(ROOM_MENU, MATCH_ENDED)` leva ao fim. Sem esta regra, o jogador ficava num menu de uma partida que já acabou.
 - **A revanche em rede é um laço até o anfitrião a começar.** «Revanche» devolve `REMATCH`, e o fim em rede não tem regra para ele: o ecrã fica, à espera do «sim» do outro. Quem muda o ecrã é o `STARTED`, quando o anfitrião junta os dois «sim». Contra a IA, `(MATCH_OVER, REMATCH)` vai logo para o jogo, porque não há ninguém por quem esperar.
@@ -207,7 +211,7 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
 
 ### δ completa: o que falta na tabela
 
-**Problema:** a tabela tem 50 regras, mas há 14 × 17 = 238 pares (estado, evento). Num DFA, cada par tem de ter um resultado.
+**Problema:** a tabela tem 51 regras, mas há 14 × 17 = 238 pares (estado, evento). Num DFA, cada par tem de ter um resultado.
 
 ```python
 def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
@@ -336,7 +340,7 @@ Fora dos slides: o `Protocol`, as classes genéricas, o `|` entre dicionários e
 ## Perguntas que o docente pode fazer
 
 1. **Qual é o 5-tuplo do vosso fluxo?** Q são os catorze `ScreenId`; Σ são os dezassete `FlowEvent`; δ é a tabela `TRANSITIONS`, com a regra «sem regra, fica»; q₀ é o menu principal. O F não se aplica: o fluxo não reconhece palavras, e o EXIT é terminal, não de aceitação (P5 p.7).
-2. **É mesmo determinístico? E completo?** Sim. Cada par (estado, evento) tem um só resultado: o da tabela ou, se não estiver lá, o próprio estado. São 238 pares, 50 na tabela e 188 laços (P5 p.8). Um teste verifica os 188 laços e outro as 50 regras, e assim os 238 estão todos verificados.
+2. **É mesmo determinístico? E completo?** Sim. Cada par (estado, evento) tem um só resultado: o da tabela ou, se não estiver lá, o próprio estado. São 238 pares, 51 na tabela e 187 laços (P5 p.8). Um teste verifica os 187 laços e outro as 51 regras, e assim os 238 estão todos verificados.
 3. **Porque é que perder o foco não é «voltar»?** Porque «voltar» num menu recua um ecrã, e um alt-tab não deve fazer isso. Com um símbolo próprio, só as partidas têm regra para ele: contra a IA pausa, em rede abre o menu.
 4. **Se usam objetos de estado, para que querem a tabela?** A P5 p.16 apresenta as duas formas e as pp.20–24 juntam-nas. A tabela diz para onde se vai e os objetos dizem o que se faz em cada estado. Com a tabela, todas as transições leem-se num sítio e testam-se sem janela.
 5. **Porque é que os estados são um `Enum` e não os próprios objetos, como na p.24?** Para a tabela ser só dados, sem pygame, e se testar sem janela. Cada `ScreenId` tem o seu objeto no `Flow`.

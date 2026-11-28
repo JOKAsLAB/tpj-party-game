@@ -200,7 +200,7 @@ O único sítio que muda o estado, como o `change` da p.22:
 ```
 
 - Q = {Menu principal, Escolher minijogo, Escolher modo, Criar sala, Procurar sala, A entrar, Lobby, Jogo, Pausa, Fim, Partida em rede, Menu por cima, Fim em rede, Saída}; Σ = {jogar, escolheu, contra a IA, criar sala, procurar sala, escolheu uma sala, os dois conhecem-se, a partida começou, a sala acabou, sair da sala, voltar, perdeu o foco, a partida acabou, continuar, revanche, menu principal, sair}; q₀ = Menu principal; o F não se aplica.
-- São 14 × 17 = 238 pares (estado, evento): 50 na tabela e 188 laços. Todos têm resultado. Um teste verifica os 188 laços e outro as 50 regras, e assim os 238 estão todos verificados ([`codigo/tests/test_flow.md`](codigo/tests/test_flow.md)).
+- São 14 × 17 = 238 pares (estado, evento): 51 na tabela e 187 laços. Todos têm resultado. Um teste verifica os 187 laços e outro as 51 regras, e assim os 238 estão todos verificados ([`codigo/tests/test_flow.md`](codigo/tests/test_flow.md)).
 - **Dois caminhos para o lobby, com o mesmo símbolo.** O anfitrião chega lá de «Criar sala», quando um convidado entra; o convidado chega de «A entrar», quando a sala o aceita. Nos dois, o símbolo é «os dois conhecem-se» (`JOINED`), que vem da rede e não de uma tecla, como «a partida acabou» vem da partida ([`codigo/party/core/flow.md`](codigo/party/core/flow.md)).
 
 ### Porquê assim, e o que ficou de fora
@@ -224,7 +224,7 @@ O único sítio que muda o estado, como o `change` da p.22:
 
 ### Perguntas que o júri pode fazer
 
-1. **O vosso fluxo é um DFA completo?** Sim. Os 188 pares que não estão na tabela dão o próprio estado, e há um teste que os verifica todos. Outro confirma as 50 regras da tabela, nem mais nem menos.
+1. **O vosso fluxo é um DFA completo?** Sim. Os 187 pares que não estão na tabela dão o próprio estado, e há um teste que os verifica todos. Outro confirma as 51 regras da tabela, nem mais nem menos.
 2. **Qual é o F?** Não se aplica: o fluxo não lê palavras para as aceitar. A saída é terminal, e a P5 p.7 distingue as duas coisas.
 3. **Para que querem objetos, se já têm a tabela?** A tabela só diz o próximo estado. O que cada ecrã faz com as teclas, com o tempo e com o desenho está no objeto dele.
 4. **Onde fica a partida quando se vai à pausa?** No objeto do ecrã do jogo, fora de Q. O `exit` do jogo para o relógio, e o `enter` retoma-o.

@@ -126,6 +126,10 @@ class TransitionTableTest(unittest.TestCase):
         self.assertIs(next_screen(ScreenId.MATCH_OVER, FlowEvent.TO_MENU), ScreenId.MAIN_MENU)
         self.assertIs(next_screen(ScreenId.MATCH_OVER, FlowEvent.BACK), ScreenId.MAIN_MENU)
 
+    def test_an_end_heard_with_the_pause_open_still_shows(self) -> None:
+        """The pause stops the match, so an end heard on it was played before it (ADR 0033)."""
+        self.assertIs(next_screen(ScreenId.PAUSED, FlowEvent.MATCH_ENDED), ScreenId.MATCH_OVER)
+
     def test_quitting_leads_to_exit_from_every_screen(self) -> None:
         for screen in ScreenId:
             self.assertIs(next_screen(screen, FlowEvent.QUIT), ScreenId.EXIT, screen)
@@ -137,7 +141,7 @@ class TransitionTableTest(unittest.TestCase):
                 if (screen, event) not in TRANSITIONS:
                     self.assertIs(next_screen(screen, event), screen, (screen, event))
 
-    def test_the_table_holds_these_fifty_rules_and_no_other(self) -> None:
+    def test_the_table_holds_these_fifty_one_rules_and_no_other(self) -> None:
         """With the self-loops above, every one of the 238 pairs (state, event) is checked: a rule
         too many fails here, one too few fails here and in the tests of the paths."""
         leaving = {(screen, FlowEvent.QUIT): ScreenId.EXIT for screen in ScreenId if screen is not ScreenId.EXIT}
@@ -162,6 +166,7 @@ class TransitionTableTest(unittest.TestCase):
             (ScreenId.PAUSED, FlowEvent.RESUME): ScreenId.PLAYING,
             (ScreenId.PAUSED, FlowEvent.BACK): ScreenId.PLAYING,
             (ScreenId.PAUSED, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
+            (ScreenId.PAUSED, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,
             (ScreenId.MATCH_OVER, FlowEvent.REMATCH): ScreenId.PLAYING,
             (ScreenId.MATCH_OVER, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
             (ScreenId.MATCH_OVER, FlowEvent.BACK): ScreenId.MAIN_MENU,
@@ -180,7 +185,7 @@ class TransitionTableTest(unittest.TestCase):
             (ScreenId.ROOM_MATCH_OVER, FlowEvent.BACK): ScreenId.CHOOSE_MODE,
             (ScreenId.ROOM_MATCH_OVER, FlowEvent.ROOM_ENDED): ScreenId.LOBBY,
         })
-        self.assertEqual(len(TRANSITIONS), 50)
+        self.assertEqual(len(TRANSITIONS), 51)
 
     def test_no_rule_leaves_exit(self) -> None:
         self.assertEqual([pair for pair in TRANSITIONS if pair[0] is ScreenId.EXIT], [])

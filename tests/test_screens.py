@@ -4,8 +4,9 @@ from dataclasses import replace
 
 import pygame
 
+from party.core.events import GOAL_SCORED, MATCH_OVER, GameEvents
 from party.core.flow import FlowEvent
-from party.core.hud import BACKDROP_COLOUR, Hud
+from party.core.hud import BACKDROP_COLOUR, PULSE_NS, Hud
 from party.core.keyboard import BACK_KEY, KeyboardController
 from party.core.loop import TICK_NS, FixedStep, GameLoop
 from party.core.state import MinigameId, Outcome
@@ -61,7 +62,7 @@ from party.screens import (
     Screen,
     render_panels,
 )
-from tests.doubles import FakeRoomNetwork, FakeSocket, won_at_once
+from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, won_at_once
 
 SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))
 LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
@@ -151,6 +152,42 @@ class _Matches:
     def __call__(self, session: RoomSession, number: int, keyboard: KeyboardController) -> _StubMatch:
         self.made.append(_StubMatch(number, session.hosting))
         return self.made[-1]
+
+
+class _SpyHud(Hud):
+    """The HUD, noting every goal it hears."""
+
+    def __init__(self, local_seat: int | None = None) -> None:
+        super().__init__(local_seat)
+        self.seat: int | None = local_seat
+        self.goals: list[pygame.event.Event] = []
+
+    def goal(self, event: pygame.event.Event) -> None:
+        self.goals.append(event)
+        super().goal(event)
+
+
+class _SpyHuds:
+    """Makes a room screen's HUDs, one per side, and keeps each one."""
+
+    def __init__(self) -> None:
+        self.made: list[_SpyHud] = []
+
+    def __call__(self, seat: int) -> _SpyHud:
+        self.made.append(_SpyHud(seat))
+        return self.made[-1]
+
+    def heard(self) -> dict[int | None, int]:
+        """How many goals the HUD of each side heard."""
+        return {hud.seat: len(hud.goals) for hud in self.made}
+
+
+def _goal(seat: int) -> pygame.event.Event:
+    return pygame.event.Event(GOAL_SCORED, seat=seat, score=(1, 0) if seat == 0 else (0, 1), tick=1)
+
+
+def _types(queue: EventQueue) -> list[int]:
+    return [event.type for event in queue.posted]
 
 
 def _never_down(key: int) -> bool:
@@ -253,8 +290,9 @@ class PlayingScreenTest(unittest.TestCase):
     def setUp(self) -> None:
         self.down: set[int] = set()  # the keys SDL would say are down
         self.keyboard: _SpyKeyboard = _SpyKeyboard()
+        self.queue: EventQueue = EventQueue()
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
-            self.keyboard, _hockey, HockeyRenderer(), Hud(), self.down.__contains__
+            self.keyboard, _hockey, HockeyRenderer(), Hud(), self.queue.events, self.down.__contains__
         )
         self.playing.new_match()
         self.playing.enter()
@@ -294,11 +332,42 @@ class PlayingScreenTest(unittest.TestCase):
     def test_a_match_being_played_goes_on(self) -> None:
         self.assertIsNone(self.playing.update(TICK_NS))
 
+    def _won_at_once(self) -> PlayingScreen[HockeyState]:
+        return PlayingScreen(
+            KeyboardController(), won_at_once, HockeyRenderer(), Hud(), self.queue.events, self.down.__contains__
+        )
+
     def test_a_match_that_is_won_ends(self) -> None:
-        playing = PlayingScreen(KeyboardController(), won_at_once, HockeyRenderer(), Hud(), self.down.__contains__)
+        playing = self._won_at_once()
         playing.new_match()
         playing.enter()
-        self.assertIs(playing.update(TICK_NS), FlowEvent.MATCH_ENDED)
+        self.assertIsNone(playing.update(TICK_NS))  # the screen says nothing: the end goes out as an event
+        playing.update(TICK_NS)  # the minigame goes on ticking after its end
+        self.assertEqual(_types(self.queue), [MATCH_OVER])  # once
+
+    def test_a_rematch_is_watched_from_its_own_first_state(self) -> None:
+        playing = self._won_at_once()
+        for _ in range(2):  # the match, then the rematch: each one ends
+            playing.new_match()
+            playing.enter()
+            playing.update(TICK_NS)
+            playing.exit()
+        self.assertEqual(_types(self.queue), [MATCH_OVER, MATCH_OVER])
+
+    def test_the_hud_hears_the_goals_only_while_the_match_is_on_screen(self) -> None:
+        hud = _SpyHud()
+        playing = PlayingScreen(KeyboardController(), _hockey, HockeyRenderer(), hud, self.queue.events, _never_down)
+        playing.new_match()
+        playing.enter()
+        self.queue.events.publish(_goal(0))
+        self.queue.deliver()
+        playing.exit()  # to the pause
+        self.queue.events.publish(_goal(1))
+        self.queue.deliver()
+        playing.enter()  # back: one subscription again, not two (P7 p.25)
+        self.queue.events.publish(_goal(1))
+        self.queue.deliver()
+        self.assertEqual([event.seat for event in hud.goals], [0, 1])
 
     def test_a_new_match_starts_from_the_first_tick(self) -> None:
         self.playing.update(TICK_NS)
@@ -309,7 +378,9 @@ class PlayingScreenTest(unittest.TestCase):
         self.assertFalse(_loop(self.playing).paused)
 
     def test_there_is_no_playing_without_a_match(self) -> None:
-        playing = PlayingScreen(KeyboardController(), _hockey, HockeyRenderer(), Hud(), self.down.__contains__)
+        playing = PlayingScreen(
+            KeyboardController(), _hockey, HockeyRenderer(), Hud(), self.queue.events, self.down.__contains__
+        )
         with self.assertRaises(RuntimeError):
             playing.enter()
 
@@ -342,6 +413,11 @@ class MatchOverScreenTest(unittest.TestCase):
         self.rematches: list[bool] = []
         self.end: MatchOverScreen = MatchOverScreen(_Painted(), lambda: self.rematches.append(True))
         self.end.enter()
+
+    def test_the_winning_goals_pulse_is_over_before_a_rematch_can_start(self) -> None:
+        """The HUD stays from one match to the next, so a pulse still on would grow the last
+        match's number over the new 0-0. The end ignores keys for longer than the pulse lasts."""
+        self.assertGreater(END_INPUT_DELAY_NS, PULSE_NS)
 
     def test_the_keys_are_ignored_for_a_moment(self) -> None:
         self.end.update(END_INPUT_DELAY_NS - 1)
@@ -425,9 +501,17 @@ def _lobby(session: RoomSession) -> Lobby:
 
 
 def _room_screen(
-    session: RoomSession, matches: _Matches, keyboard: KeyboardController | None = None
+    session: RoomSession,
+    matches: _Matches,
+    keyboard: KeyboardController | None = None,
+    events: GameEvents | None = None,
+    make_hud: Callable[[int], Hud] = Hud,
 ) -> RoomMatchScreen[HockeyState]:
-    return RoomMatchScreen(session, keyboard or KeyboardController(), matches, HockeyRenderer(), _never_down)
+    """With no `events`, the screen's game events go to a queue that no test reads."""
+    return RoomMatchScreen(
+        session, keyboard or KeyboardController(), matches, HockeyRenderer(), events or EventQueue().events,
+        _never_down, make_hud,
+    )
 
 
 def _over_match(under: Screen, lines: Sequence[str], choices: int = 0, chosen: int = 0) -> bytes:
@@ -937,8 +1021,15 @@ class _TwoPCsInARoom(unittest.TestCase):
         self.guest_keyboard: _LifeKeyboard = _LifeKeyboard()
         self.host_matches: _Matches = _Matches()
         self.guest_matches: _Matches = _Matches()
-        self.host_room: RoomMatchScreen[HockeyState] = _room_screen(self.host, self.host_matches)
-        self.guest_room: RoomMatchScreen[HockeyState] = _room_screen(self.guest, self.guest_matches, self.guest_keyboard)
+        self.host_queue: EventQueue = EventQueue()
+        self.guest_queue: EventQueue = EventQueue()
+        self.guest_huds: _SpyHuds = _SpyHuds()
+        self.host_room: RoomMatchScreen[HockeyState] = _room_screen(
+            self.host, self.host_matches, events=self.host_queue.events
+        )
+        self.guest_room: RoomMatchScreen[HockeyState] = _room_screen(
+            self.guest, self.guest_matches, self.guest_keyboard, self.guest_queue.events, self.guest_huds
+        )
 
     def _both_say_yes(self) -> None:
         """The guest first, then the host, whose yes starts the match in both lobbies."""
@@ -996,7 +1087,46 @@ class RoomMatchScreenTest(_TwoPCsInARoom):
     def test_the_end_of_the_match_ends_the_screen(self) -> None:
         _, guest_match = self._start()
         guest_match.current = replace(INITIAL, outcome=Outcome.SEAT_0_WON)
-        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.MATCH_ENDED)
+        self.assertIsNone(self.guest_room.update(TICK_NS))  # the screen says nothing: the end goes out as an event
+        self.guest_room.update(TICK_NS)  # the host keeps sending the last state
+        self.assertEqual(_types(self.guest_queue), [MATCH_OVER])  # once
+
+    def test_a_rematch_is_watched_from_its_own_first_state(self) -> None:
+        _, guest_match = self._start()
+        guest_match.current = replace(INITIAL, outcome=Outcome.SEAT_0_WON)
+        self.guest_room.update(TICK_NS)
+        self._both_say_yes()
+        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.STARTED)
+        self.guest_matches.made[-1].current = replace(INITIAL, outcome=Outcome.SEAT_1_WON)
+        self.guest_room.update(TICK_NS)
+        self.assertEqual(_types(self.guest_queue), [MATCH_OVER, MATCH_OVER])
+
+    def test_a_goal_reaches_the_hud_of_this_pcs_side_while_the_match_is_on_screen(self) -> None:
+        self._start()
+        self.guest_queue.events.publish(_goal(GUEST_SEAT))
+        self.guest_queue.deliver()
+        self.guest_room.exit()  # to the menu over it: the match goes on, and its HUD stops hearing
+        self.guest_queue.events.publish(_goal(HOST_SEAT))
+        self.guest_queue.deliver()
+        self.assertEqual(self.guest_huds.heard(), {HOST_SEAT: 0, GUEST_SEAT: 1})
+
+    def test_on_the_host_a_goal_reaches_the_hud_of_the_hosts_side(self) -> None:
+        huds = _SpyHuds()
+        room = _room_screen(self.host, _Matches(), events=self.host_queue.events, make_hud=huds)
+        self._both_say_yes()
+        room.follow_lobby()
+        room.enter()
+        self.host_queue.events.publish(_goal(GUEST_SEAT))
+        self.host_queue.deliver()
+        self.assertEqual(huds.heard(), {HOST_SEAT: 1, GUEST_SEAT: 0})
+
+    def test_a_room_that_falls_publishes_nothing_of_its_last_frame(self) -> None:
+        """Silence is looked at before what changed: no goal nor end of a match that will not show."""
+        host_match, _ = self._start()
+        host_match.current = replace(INITIAL, score=(1, 0), outcome=Outcome.SEAT_0_WON)
+        host_match.peer_silent = True
+        self.assertIs(self.host_room.update(TICK_NS), FlowEvent.ROOM_ENDED)
+        self.assertEqual(_types(self.host_queue), [])
 
     def test_silence_ends_the_room_as_a_fall_on_both_pcs(self) -> None:
         host_match, _ = self._start()
@@ -1075,7 +1205,8 @@ class RoomMenuScreenTest(_TwoPCsInARoom):
         self.assertIsNone(self.menu.update(TICK_NS))
         self.assertEqual(self.host_match.frames, [TICK_NS])
         self.host_match.current = replace(INITIAL, outcome=Outcome.SEAT_1_WON)
-        self.assertIs(self.menu.update(TICK_NS), FlowEvent.MATCH_ENDED)
+        self.assertIsNone(self.menu.update(TICK_NS))  # the end goes out as an event: the flow hears it
+        self.assertEqual(_types(self.host_queue), [MATCH_OVER])
 
     def test_the_title_says_the_match_goes_on_and_the_match_is_not_darkened(self) -> None:
         surface = pygame.Surface(SIZE)
