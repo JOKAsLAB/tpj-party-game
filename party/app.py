@@ -2,11 +2,12 @@
 
 import random
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 import pygame
 
+from party.core.events import MATCH_OVER, GameEvents
 from party.core.flow import Flow, FlowEvent, ScreenId
 from party.core.hud import Hud
 from party.core.keyboard import DEBUG_KEY, KeyboardController
@@ -80,13 +81,15 @@ def build_flow(
     find: Callable[[], RoomFinder],
     listen: Callable[[], Listener],
     session: RoomSession,
+    events: GameEvents,
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). The minigame is the hockey, the only one so
     far. `playing` is the match against the AI and `room` the match between two PCs, each with the
     screens over it. `announce`, `find` and `listen` open the network of the room screens, so the
     tests give them a network of their own. `session` is the room this PC is in, which the screens
-    of a room share. "Contra a IA" stays first: it plays with no network."""
-    return Flow({
+    of a room share. "Contra a IA" stays first: it plays with no network. `events` carries the game
+    events: the end of a match, which either match screen publishes, moves the flow (ADR 0033)."""
+    flow: Flow[Screen] = Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
         ScreenId.CHOOSE_MINIGAME: MenuScreen(
             "ESCOLHE O MINIJOGO", (MenuItem(MINIGAME_NAMES[MinigameId.HOCKEY], FlowEvent.PICKED),)
@@ -108,6 +111,15 @@ def build_flow(
         ScreenId.ROOM_MATCH_OVER: RoomMatchOverScreen(room, session),
         ScreenId.EXIT: Screen(),  # terminal: nothing to do, and the window closes
     })
+
+    def end_match(_event: pygame.event.Event) -> None:
+        """Handler of MATCH_OVER (Observer, P4 p.14): the end becomes the flow's input symbol
+        MATCH_ENDED (P5 p.23), whatever screen is on. The table says where it leads; a screen
+        without that pair stays, as the DFA is complete (P5 p.8)."""
+        flow.fire(FlowEvent.MATCH_ENDED)
+
+    events.subscribe(MATCH_OVER, end_match)  # for the flow's whole life, which is the game's
+    return flow
 
 
 def switch_debug(event: pygame.event.Event, renderer: HockeyRenderer) -> bool:
@@ -137,10 +149,22 @@ def handle_event(event: pygame.event.Event, flow: Flow[Screen]) -> None:
         flow.screen.key_up(event.key)
 
 
+def deliver_events(
+    pending: Iterable[pygame.event.Event], events: GameEvents, flow: Flow[Screen], renderer: HockeyRenderer
+) -> None:
+    """The start of a frame (P7 p.13): the events taken from pygame's queue, in its order. A game
+    event goes to its handlers, F3 to the debug drawing, and the rest to the flow. pygame reads the
+    keys and the focus from the system when the loop takes the queue, so the game events the last
+    frame published come out before them; one that came out after them still lands (ADR 0033)."""
+    for event in pending:
+        if not events.dispatch(event) and not switch_debug(event, renderer):
+            handle_event(event, flow)
+
+
 def update_screen(flow: Flow[Screen], frame_ns: int) -> None:
     """One frame of real time for the screen that is on, after the frame's events, as in the tick
     of P5 p.23: the transitions first, then the screen they left on works. What that screen says
-    happened (the match ended, for one) moves the flow too."""
+    happened (the room ended, for one) moves the flow too."""
     meaning = flow.screen.update(frame_ns)
     if meaning is not None:
         flow.fire(meaning)
@@ -160,10 +184,11 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         clock = pygame.time.Clock()
         renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
         keyboard = KeyboardController()  # this PC's, for whichever match is on
-        playing = PlayingScreen(keyboard, hockey_against_ai, renderer, Hud())
-        room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer)
+        events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
+        playing = PlayingScreen(keyboard, hockey_against_ai, renderer, Hud(), events)
+        room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events)
         flow = build_flow(
-            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session
+            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events
         )
         for key in keys:
             pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
@@ -171,9 +196,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         max_ns = None if max_seconds is None else int(max_seconds * NANOSECONDS_PER_SECOND)
         started = last = time.perf_counter_ns()
         while not flow.finished:
-            for event in pygame.event.get():  # never waits: the game keeps moving without input
-                if not switch_debug(event, renderer):
-                    handle_event(event, flow)
+            deliver_events(pygame.event.get(), events, flow, renderer)  # never waits: the game moves without input
             now = time.perf_counter_ns()
             update_screen(flow, now - last)  # the match advances only on its own screen
             last = now

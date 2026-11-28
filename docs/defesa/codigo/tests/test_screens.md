@@ -1,6 +1,6 @@
 # `tests/test_screens.py`
 
-**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. São 105 testes.
+**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. Nos dois ecrãs da partida, testa que o fim sai uma vez como aviso, também na revanche, que o marcador só ouve os golos com a partida no ecrã, do lado de cada PC, e que uma sala que cai não avisa nada do último frame. São 112 testes.
 
 ## O código, bloco a bloco
 
@@ -67,6 +67,50 @@ def _pixels(surface: pygame.Surface, colour: tuple[int, int, int]) -> pygame.mas
 - `_hockey` e `won_at_once` são as duas funções que criam uma partida: a do jogo e a que acaba logo ([`doubles.md`](doubles.md)). O ecrã do jogo recebe uma delas.
 - `_loop` devolve a partida do ecrã do jogo, ou falha o teste se não houver.
 - `_pixels` faz uma máscara com os píxeis de uma cor. O `count` diz quantos são, e o `get_bounding_rects` dá os retângulos onde estão.
+
+**Problema:** os ecrãs da partida publicam o golo e o fim como eventos de jogo, e o HUD ouve os golos (#15, ADR 0033). Os testes precisam de ver o que foi publicado e que HUD ouviu cada golo.
+
+```python
+class _SpyHud(Hud):
+    """The HUD, noting every goal it hears."""
+
+    def __init__(self, local_seat: int | None = None) -> None:
+        super().__init__(local_seat)
+        self.seat: int | None = local_seat
+        self.goals: list[pygame.event.Event] = []
+
+    def goal(self, event: pygame.event.Event) -> None:
+        self.goals.append(event)
+        super().goal(event)
+
+
+class _SpyHuds:
+    """Makes a room screen's HUDs, one per side, and keeps each one."""
+
+    def __init__(self) -> None:
+        self.made: list[_SpyHud] = []
+
+    def __call__(self, seat: int) -> _SpyHud:
+        self.made.append(_SpyHud(seat))
+        return self.made[-1]
+
+    def heard(self) -> dict[int | None, int]:
+        """How many goals the HUD of each side heard."""
+        return {hud.seat: len(hud.goals) for hud in self.made}
+
+
+def _goal(seat: int) -> pygame.event.Event:
+    return pygame.event.Event(GOAL_SCORED, seat=seat, score=(1, 0) if seat == 0 else (0, 1), tick=1)
+
+
+def _types(queue: EventQueue) -> list[int]:
+    return [event.type for event in queue.posted]
+```
+
+- **`_SpyHud`** é o HUD verdadeiro com uma lista dos golos que ouviu, outro espião, como o `_SpyKeyboard`. Faz o pulso como o verdadeiro (`super().goal`).
+- **`_SpyHuds`** faz os dois HUD do ecrã da partida em rede. O ecrã recebe-o no lugar do `make_hud` ([`screens.md`](../party/screens.md)): como tem `__call__`, um objeto destes chama-se como uma função, `huds(0)`, e devolve um `_SpyHud` desse lado. Guarda os que fez, e o `heard` diz quantos golos ouviu o HUD de cada lado, num dicionário `{lado: golos}`.
+- `_goal` faz um evento de golo do lado pedido, com os campos que o produtor põe.
+- `_types` diz os tipos dos eventos publicados na fila de teste, pela ordem. A fila (`EventQueue`) vem de [`doubles.md`](doubles.md#eventqueue-a-fila-do-pygame-numa-lista): guarda o que se publica numa lista, e o teste entrega quando quer.
 
 ### O menu
 
@@ -195,15 +239,16 @@ class MainMenuScreenTest(unittest.TestCase):
 
 ### O jogo
 
-**Problema:** o ecrã do jogo tem de passar as teclas ao teclado, guardar a partida durante a pausa, deixar contar as teclas já premidas ao voltar e avisar quando a partida acaba.
+**Problema:** o ecrã do jogo tem de passar as teclas ao teclado, guardar a partida durante a pausa, deixar contar as teclas já premidas ao voltar, publicar o fim da partida uma vez e deixar o HUD ouvir os golos só com a partida no ecrã.
 
 ```python
 class PlayingScreenTest(unittest.TestCase):
     def setUp(self) -> None:
         self.down: set[int] = set()  # the keys SDL would say are down
         self.keyboard: _SpyKeyboard = _SpyKeyboard()
+        self.queue: EventQueue = EventQueue()
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
-            self.keyboard, _hockey, HockeyRenderer(), Hud(), self.down.__contains__
+            self.keyboard, _hockey, HockeyRenderer(), Hud(), self.queue.events, self.down.__contains__
         )
         self.playing.new_match()
         self.playing.enter()
@@ -214,6 +259,7 @@ class PlayingScreenTest(unittest.TestCase):
 
 - O `self.down` faz de SDL: é o conjunto das teclas que estão em baixo. O ecrã recebe o `__contains__` dele, a função que diz se uma tecla está no conjunto. Assim, o teste decide que teclas estão premidas, sem teclado de verdade.
 - O teclado é o espião dos auxiliares, para os testes verem que teclas lhe chegaram.
+- A fila de teste (`self.queue`) dá ao ecrã o `GameEvents` onde ele publica; o teste vê o que foi publicado.
 - Cada teste começa com uma partida nova, já dentro do jogo, como depois de «Contra a IA».
 - O `_left_x` é a posição x do taco da esquerda, o do teclado.
 
@@ -260,12 +306,56 @@ class PlayingScreenTest(unittest.TestCase):
     def test_a_match_being_played_goes_on(self) -> None:
         self.assertIsNone(self.playing.update(TICK_NS))
 
+    def _won_at_once(self) -> PlayingScreen[HockeyState]:
+        return PlayingScreen(
+            KeyboardController(), won_at_once, HockeyRenderer(), Hud(), self.queue.events, self.down.__contains__
+        )
+
     def test_a_match_that_is_won_ends(self) -> None:
-        playing = PlayingScreen(KeyboardController(), won_at_once, HockeyRenderer(), Hud(), self.down.__contains__)
+        playing = self._won_at_once()
         playing.new_match()
         playing.enter()
-        self.assertIs(playing.update(TICK_NS), FlowEvent.MATCH_ENDED)
+        self.assertIsNone(playing.update(TICK_NS))  # the screen says nothing: the end goes out as an event
+        playing.update(TICK_NS)  # the minigame goes on ticking after its end
+        self.assertEqual(_types(self.queue), [MATCH_OVER])  # once
 
+    def test_a_rematch_is_watched_from_its_own_first_state(self) -> None:
+        playing = self._won_at_once()
+        for _ in range(2):  # the match, then the rematch: each one ends
+            playing.new_match()
+            playing.enter()
+            playing.update(TICK_NS)
+            playing.exit()
+        self.assertEqual(_types(self.queue), [MATCH_OVER, MATCH_OVER])
+```
+
+- Uma partida a decorrer não diz nada ao fluxo.
+- **Uma partida ganha não diz nada ao fluxo, e publica o fim.** O `update` devolve `None`; o fim vai para a fila como `MATCH_OVER`, e no jogo é o handler da `app.py` que o leva ao fluxo ([`app.md`](../party/app.md)). O segundo `update` mostra que sai uma vez só, embora o minijogo continue a correr ticks depois do fim.
+- **A revanche também acaba.** A mesma partida ganha logo, jogada duas vezes, publica dois fins. Sem o `start` no `new_match`, o produtor comparava a revanche com o fim da primeira, que já estava «acabou», e o segundo fim nunca saía.
+- `_won_at_once` monta o ecrã com a partida que acaba no primeiro tick, para os dois testes.
+
+```python
+    def test_the_hud_hears_the_goals_only_while_the_match_is_on_screen(self) -> None:
+        hud = _SpyHud()
+        playing = PlayingScreen(KeyboardController(), _hockey, HockeyRenderer(), hud, self.queue.events, _never_down)
+        playing.new_match()
+        playing.enter()
+        self.queue.events.publish(_goal(0))
+        self.queue.deliver()
+        playing.exit()  # to the pause
+        self.queue.events.publish(_goal(1))
+        self.queue.deliver()
+        playing.enter()  # back: one subscription again, not two (P7 p.25)
+        self.queue.events.publish(_goal(1))
+        self.queue.deliver()
+        self.assertEqual([event.seat for event in hud.goals], [0, 1])
+```
+
+- **A vida do handler (P7 p.25).** Com a partida no ecrã, o HUD ouve o golo do lado 0. Na pausa (`exit`), o golo do lado 1 não chega. De volta (`enter`), o HUD ouve outra vez, e uma vez só: a lista fica `[0, 1]`, e não `[0, 1, 1]`.
+- O teste publica os golos à mão, em vez de jogar até um golo: o que se testa é quem ouve, não o produtor, que tem os seus testes ([`test_events.md`](test_events.md)).
+- Se o `enter` inscrevesse sem o `exit` ter tirado, o `GameEvents` dava erro no segundo `enter`; se o `exit` não tirasse, o golo da pausa chegava ao HUD.
+
+```python
     def test_a_new_match_starts_from_the_first_tick(self) -> None:
         self.playing.update(TICK_NS)
         self.playing.exit()
@@ -275,12 +365,13 @@ class PlayingScreenTest(unittest.TestCase):
         self.assertFalse(_loop(self.playing).paused)
 
     def test_there_is_no_playing_without_a_match(self) -> None:
-        playing = PlayingScreen(KeyboardController(), _hockey, HockeyRenderer(), Hud(), self.down.__contains__)
+        playing = PlayingScreen(
+            KeyboardController(), _hockey, HockeyRenderer(), Hud(), self.queue.events, self.down.__contains__
+        )
         with self.assertRaises(RuntimeError):
             playing.enter()
 ```
 
-- Uma partida a decorrer não diz nada ao fluxo. Uma partida ganha diz `MATCH_ENDED` no primeiro tick em que o estado o mostra.
 - Depois de uma partida, o `new_match` cria outra, que começa no tick 0 e não está parada. É o que a revanche faz.
 - Entrar no jogo sem partida é um erro de montagem, e rebenta com `RuntimeError`.
 
@@ -318,7 +409,7 @@ class PauseScreenTest(unittest.TestCase):
 
 ### O fim da partida
 
-**Problema:** o fim tem de ignorar as teclas durante meio segundo, oferecer a revanche e o menu, e mostrar as opções só quando as aceita, por baixo do resultado.
+**Problema:** o fim tem de ignorar as teclas durante meio segundo, mais do que dura o pulso do golo, oferecer a revanche e o menu, e mostrar as opções só quando as aceita, por baixo do resultado.
 
 ```python
 class MatchOverScreenTest(unittest.TestCase):
@@ -326,6 +417,11 @@ class MatchOverScreenTest(unittest.TestCase):
         self.rematches: list[bool] = []
         self.end: MatchOverScreen = MatchOverScreen(_Painted(), lambda: self.rematches.append(True))
         self.end.enter()
+
+    def test_the_winning_goals_pulse_is_over_before_a_rematch_can_start(self) -> None:
+        """The HUD stays from one match to the next, so a pulse still on would grow the last
+        match's number over the new 0-0. The end ignores keys for longer than the pulse lasts."""
+        self.assertGreater(END_INPUT_DELAY_NS, PULSE_NS)
 
     def test_the_keys_are_ignored_for_a_moment(self) -> None:
         self.end.update(END_INPUT_DELAY_NS - 1)
@@ -370,6 +466,7 @@ class MatchOverScreenTest(unittest.TestCase):
 ```
 
 - A revanche de mentira escreve numa lista, para o teste saber se correu.
+- **O pulso do golo da vitória acaba antes da revanche.** O HUD do jogo é o mesmo de uma partida para a outra, e o pulso conta tempo real. Se a revanche pudesse começar com o pulso ainda a correr, o número do golo da vitória crescia por cima do 0–0 novo. O fim ignora as teclas durante 500 ms (`END_INPUT_DELAY_NS`) e o pulso dura 400 ms (`PULSE_NS`), por isso não acontece. O teste compara as duas constantes: quem afinar uma delas e as trocar de ordem fica a saber logo ([`hud.md`](../party/core/hud.md)).
 - **Um nanossegundo antes do meio segundo**, nem o Enter nem o Esc fazem nada, e a revanche não corre. **No meio segundo exato**, o Enter pede a revanche e a ação corre uma vez. É o limite dos dois lados.
 - A outra opção é o menu principal, e o Esc devolve `BACK`.
 - Cada fim volta a esperar: o `enter` põe o contador a zero.
@@ -976,7 +1073,7 @@ class _Matches:
 - O `INITIAL` é o estado do tick 0 do hóquei, calculado uma vez para o ficheiro todo.
 - O `_Matches` faz o papel do `hockey_in_room` do jogo: recebe a sala, o número e o teclado, e faz uma partida. O `__call__` deixa chamar o objeto como uma função. Guarda cada partida em `made`, para o teste ver quantas houve, com que número e de que lado.
 - O `_LifeKeyboard` é o teclado espião com mais uma lista: escreve quando larga as teclas (`let_go`) e quando lê as premidas (`hold_pressed`), para o teste ver a ordem.
-- O `_room_screen` monta o `RoomMatchScreen` com o desenho verdadeiro, um teclado e as partidas do `_Matches`. O `_over_match` desenha, à mão, o fim que o ecrã devia mostrar: o último frame da partida e o painel abaixo do centro, preso dentro da janela, como no fim contra a IA.
+- O `_room_screen` monta o `RoomMatchScreen` com o desenho verdadeiro, um teclado e as partidas do `_Matches`. Recebe também, se o teste quiser, os eventos de jogo (`events`) e a função que faz os HUD (`make_hud`). Sem `events`, o ecrã publica numa fila de teste que ninguém lê, para os testes que não olham para eventos não terem de a criar. O `_never_down` diz que nenhuma tecla está em baixo. O `_over_match` desenha, à mão, o fim que o ecrã devia mostrar: o último frame da partida e o painel abaixo do centro, preso dentro da janela, como no fim contra a IA.
 
 ```python
 class _TwoPCsInARoom(unittest.TestCase):
@@ -985,8 +1082,15 @@ class _TwoPCsInARoom(unittest.TestCase):
         self.guest_keyboard: _LifeKeyboard = _LifeKeyboard()
         self.host_matches: _Matches = _Matches()
         self.guest_matches: _Matches = _Matches()
-        self.host_room: RoomMatchScreen[HockeyState] = _room_screen(self.host, self.host_matches)
-        self.guest_room: RoomMatchScreen[HockeyState] = _room_screen(self.guest, self.guest_matches, self.guest_keyboard)
+        self.host_queue: EventQueue = EventQueue()
+        self.guest_queue: EventQueue = EventQueue()
+        self.guest_huds: _SpyHuds = _SpyHuds()
+        self.host_room: RoomMatchScreen[HockeyState] = _room_screen(
+            self.host, self.host_matches, events=self.host_queue.events
+        )
+        self.guest_room: RoomMatchScreen[HockeyState] = _room_screen(
+            self.guest, self.guest_matches, self.guest_keyboard, self.guest_queue.events, self.guest_huds
+        )
 
     def _both_say_yes(self) -> None:
         """The guest first, then the host, whose yes starts the match in both lobbies."""
@@ -1003,7 +1107,7 @@ class _TwoPCsInARoom(unittest.TestCase):
         return self.host_matches.made[-1], self.guest_matches.made[-1]
 ```
 
-- O `setUp` junta as duas salas como o teste do lobby, e dá a cada PC o seu ecrã da partida. O `_both_say_yes` faz os dois sins direto nas salas, sem o ecrã do lobby. O `_start` faz o que o fluxo faz quando o lobby diz `STARTED`: o ecrã segue o lobby (`follow_lobby`, que faz a partida) e entra. Devolve as duas partidas.
+- O `setUp` junta as duas salas como o teste do lobby, e dá a cada PC o seu ecrã da partida. Cada PC tem a sua fila de eventos, como cada jogo tem o seu `GameEvents`. Os HUD do convidado são espiões (`_SpyHuds`), para o teste ver qual dos dois ouviu um golo. O `_both_say_yes` faz os dois sins direto nas salas, sem o ecrã do lobby. O `_start` faz o que o fluxo faz quando o lobby diz `STARTED`: o ecrã segue o lobby (`follow_lobby`, que faz a partida) e entra. Devolve as duas partidas.
 
 ### A partida em rede: `RoomMatchScreenTest`
 
@@ -1040,8 +1144,62 @@ class _TwoPCsInARoom(unittest.TestCase):
 - **Uma partida por início.** Antes dos sins, não há início pendente. Depois, há um, e o `follow_lobby` faz a partida e diz que fez. Uma segunda chamada não faz outra: o ecrã guarda o número da partida que fez e compara-o com o do lobby. O resto do teste confirma o número do anfitrião nos dois PCs e o lado de cada um.
 - **Sem pausa.** O `exit` do ecrã (o fluxo vai para o menu por cima) não para nada: o frame seguinte ainda chega à partida. Contra a IA, o `exit` para o relógio; aqui não, e é por isso que o ecrã não é uma subclasse do da partida contra a IA (ADR 0032).
 - **O silêncio é queda nos dois PCs.** Quando a partida diz que o outro se calou, o ecrã chama o `lose` da sala e devolve `ROOM_ENDED`. O `lose` fecha a ligação sem `Leave`, e por isso o outro PC também vê «A ligação caiu.», e não «O outro jogador saiu.».
-- Os outros testes da classe: sem partida, o `update` rebenta com `RuntimeError` (um erro do programa, não do jogador); o Esc devolve `BACK` e as outras teclas vão para o teclado; o `exit` larga as teclas e o `enter` lê as premidas; o fim da partida devolve `MATCH_ENDED`; o outro sair devolve `ROOM_ENDED` com `OTHER_LEFT`; a revanche faz uma partida nova com o número seguinte nos dois PCs; e um início numa sala que acabou antes de o ecrã fazer a partida não se segue (`lobby.closed`).
+- Os outros testes da classe: sem partida, o `update` rebenta com `RuntimeError` (um erro do programa, não do jogador); o Esc devolve `BACK` e as outras teclas vão para o teclado; o `exit` larga as teclas e o `enter` lê as premidas; o outro sair devolve `ROOM_ENDED` com `OTHER_LEFT`; a revanche faz uma partida nova com o número seguinte nos dois PCs; e um início numa sala que acabou antes de o ecrã fazer a partida não se segue (`lobby.closed`).
 - **O «TU» do lado de cada PC.** O teste do HUD desenha os dois ecrãs com o mesmo estado e compara cada um com o desenho do hóquei mais um `Hud(HOST_SEAT)` no anfitrião e um `Hud(GUEST_SEAT)` no convidado. Assim prova que o anfitrião fica com o lugar 0 e o convidado com o 1. Antes, o teste só via que os dois desenhos eram diferentes, e passava com os lados trocados.
+
+**Problema:** em rede, o fim e o golo também são eventos de jogo (#15). O fim tem de sair uma vez por partida, também na revanche, e o golo tem de chegar ao HUD do lado deste PC só com a partida no ecrã.
+
+```python
+    def test_the_end_of_the_match_ends_the_screen(self) -> None:
+        _, guest_match = self._start()
+        guest_match.current = replace(INITIAL, outcome=Outcome.SEAT_0_WON)
+        self.assertIsNone(self.guest_room.update(TICK_NS))  # the screen says nothing: the end goes out as an event
+        self.guest_room.update(TICK_NS)  # the host keeps sending the last state
+        self.assertEqual(_types(self.guest_queue), [MATCH_OVER])  # once
+
+    def test_a_rematch_is_watched_from_its_own_first_state(self) -> None:
+        _, guest_match = self._start()
+        guest_match.current = replace(INITIAL, outcome=Outcome.SEAT_0_WON)
+        self.guest_room.update(TICK_NS)
+        self._both_say_yes()
+        self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.STARTED)
+        self.guest_matches.made[-1].current = replace(INITIAL, outcome=Outcome.SEAT_1_WON)
+        self.guest_room.update(TICK_NS)
+        self.assertEqual(_types(self.guest_queue), [MATCH_OVER, MATCH_OVER])
+
+    def test_a_goal_reaches_the_hud_of_this_pcs_side_while_the_match_is_on_screen(self) -> None:
+        self._start()
+        self.guest_queue.events.publish(_goal(GUEST_SEAT))
+        self.guest_queue.deliver()
+        self.guest_room.exit()  # to the menu over it: the match goes on, and its HUD stops hearing
+        self.guest_queue.events.publish(_goal(HOST_SEAT))
+        self.guest_queue.deliver()
+        self.assertEqual(self.guest_huds.heard(), {HOST_SEAT: 0, GUEST_SEAT: 1})
+
+    def test_on_the_host_a_goal_reaches_the_hud_of_the_hosts_side(self) -> None:
+        huds = _SpyHuds()
+        room = _room_screen(self.host, _Matches(), events=self.host_queue.events, make_hud=huds)
+        self._both_say_yes()
+        room.follow_lobby()
+        room.enter()
+        self.host_queue.events.publish(_goal(GUEST_SEAT))
+        self.host_queue.deliver()
+        self.assertEqual(huds.heard(), {HOST_SEAT: 1, GUEST_SEAT: 0})
+
+    def test_a_room_that_falls_publishes_nothing_of_its_last_frame(self) -> None:
+        """Silence is looked at before what changed: no goal nor end of a match that will not show."""
+        host_match, _ = self._start()
+        host_match.current = replace(INITIAL, score=(1, 0), outcome=Outcome.SEAT_0_WON)
+        host_match.peer_silent = True
+        self.assertIs(self.host_room.update(TICK_NS), FlowEvent.ROOM_ENDED)
+        self.assertEqual(_types(self.host_queue), [])
+```
+
+- **O fim, no convidado.** O teste põe na partida de mentira um estado «a esquerda ganhou», como se tivesse chegado do anfitrião. O ecrã não diz nada ao fluxo e publica um `MATCH_OVER`. O segundo frame repete o estado, como o anfitrião, que continua a mandar o último, e não sai outro fim. Testa-se o convidado porque é o caso novo: o produtor olha para os estados que chegam pela rede, e não para uma simulação.
+- **A revanche.** A primeira partida acaba, os dois dizem que sim, o ecrã segue o lobby e faz a partida nova (`STARTED`). Quando esta acaba, sai o segundo fim. Sem o `start` no `follow_lobby`, o produtor comparava com o fim da primeira e o segundo fim nunca saía.
+- **O golo e o HUD.** Os dois HUD do convidado são espiões. Com a partida no ecrã, o golo chega ao HUD do lado do convidado (`GUEST_SEAT`), e não ao outro. Depois do `exit` (o menu por cima), o golo seguinte não chega a nenhum. O resultado `{HOST_SEAT: 0, GUEST_SEAT: 1}` prova as duas coisas: o HUD certo e a vida do handler (P7 p.25).
+- **O golo no anfitrião.** O mesmo, do outro lado: um ecrã do anfitrião com HUD espiões ouve um golo, e é o HUD do lado do anfitrião (`HOST_SEAT`) que o recebe. O teste monta o seu próprio ecrã, porque o do `setUp` não tem espiões no anfitrião. Sem ele, um ecrã que desse sempre o golo ao HUD do convidado passava, porque o teste anterior só olha para o convidado.
+- **Uma sala que cai não avisa nada.** No mesmo frame, o estado do anfitrião traz um golo e um fim, e o outro PC cala-se. O ecrã devolve `ROOM_ENDED` e a fila fica vazia: nem golo, nem fim. O ecrã vê o silêncio antes de comparar estados: o fluxo volta ao lobby, que diz «A ligação caiu.», e um golo ou um fim dessa partida já não se mostram em lado nenhum ([`screens.md`](../party/screens.md)). Com a ordem trocada, a fila tinha os dois avisos e o teste falhava.
 
 **Problema:** cada PC sorteia o primeiro número de partida quando o jogo arranca, por isso duas salas seguidas podem começar uma partida com o mesmo número. O ecrã tem de ver a partida da sala nova como nova.
 
@@ -1075,11 +1233,12 @@ class _TwoPCsInARoom(unittest.TestCase):
         self.assertIsNone(self.menu.update(TICK_NS))
         self.assertEqual(self.host_match.frames, [TICK_NS])
         self.host_match.current = replace(INITIAL, outcome=Outcome.SEAT_1_WON)
-        self.assertIs(self.menu.update(TICK_NS), FlowEvent.MATCH_ENDED)
+        self.assertIsNone(self.menu.update(TICK_NS))  # the end goes out as an event: the flow hears it
+        self.assertEqual(_types(self.host_queue), [MATCH_OVER])
 ```
 
 - «Continuar» vem primeiro, e um Enter sem pensar volta ao jogo, como na pausa. O Esc também volta.
-- O `update` do menu corre a partida de baixo: o frame chega a ela. Quando a partida acaba com o menu aberto, o menu devolve `MATCH_ENDED`, e o fluxo vai para o fim.
+- O `update` do menu corre a partida de baixo: o frame chega a ela. Quando a partida acaba com o menu aberto, o menu não diz nada, e o ecrã da partida, por baixo, publica o fim. No jogo, o handler da `app.py` ouve-o e o fluxo vai do menu para o fim, pela regra `(ROOM_MENU, MATCH_ENDED)` ([`flow.md`](../party/core/flow.md)).
 - «Sair da sala» devolve `LEAVE`, sai da sala, e o ecrã do outro PC devolve `ROOM_ENDED` com `OTHER_LEFT`.
 - O desenho: a partida tal como está, sem escurecer, e o painel com o título «A PARTIDA CONTINUA». Contra a IA, a pausa escurece o jogo parado; aqui, escurecer escondia uma partida que continua, e o título diz porquê o jogo se mexe.
 
@@ -1130,6 +1289,9 @@ class _TwoPCsInARoom(unittest.TestCase):
 | Um timeout é uma decisão de política | P8 Expanded p.43 | o silêncio do outro PC acaba a sala como uma queda nos dois (`peer_silent`, `lose`) |
 | O DFA só se lembra do estado | P5 p.7 | a partida em rede vive no `RoomMatchScreen`; o `RoomMenuScreenTest` e o `RoomMatchOverScreenTest` veem-na correr por baixo |
 | Ciclo de vida: enter e exit | P5 p.19 | em rede, o `exit` larga as teclas e o `enter` lê as premidas, mas nenhum para a partida |
+| Produtor de eventos; o evento sai uma vez | P7 pp.3 e 11 | o fim sai uma vez como `MATCH_OVER`, contra a IA, em rede e com o menu aberto, e outra vez na revanche |
+| Vida de um listener | P7 p.25 | o HUD ouve os golos do `enter` ao `exit`, e voltar da pausa não o inscreve duas vezes |
+| Testar eventos: fila injetada, handler focado | P7 p.28 | a `EventQueue` e os HUD espiões |
 
 Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboard`, o `_Painted`, o `_StubMatch`, o `_Matches`, e o `won_at_once`, o `FakeSocket` e o `FakeRoomNetwork` de [`doubles.md`](doubles.md)), a classe base de testes `_TwoPCsInARoom`, o `__call__`, os prazos do lobby (ADR 0029), a regra de a sala só contar como entrada se ainda estiver aberta no fim do frame (ADR 0030), o princípio de substituição de Liskov (o ecrã em rede não é uma subclasse do da partida contra a IA, ADR 0032), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
 
@@ -1148,8 +1310,10 @@ Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboa
 11. **E se o convidado se ligar e nunca disser quem é?** Tem um prazo de 5 s (`JOIN_TIMEOUT_NS`). Ao fim dele, o anfitrião fecha a ligação e volta a esperar por outro convidado. O frame em que a ligação chegou não conta, porque quase todo ele passou antes de a ligação existir.
 12. **O que impede um segundo Enter no lobby de contar como «sim» à revanche?** O ecrã deixa de ler as teclas do lobby assim que a partida começa. O lobby, sozinho, aceitava-o, porque o «sim» seguinte é o da partida seguinte. Um teste carrega no Enter depois do início e confirma que cada lado só mandou um `Ready`.
 13. **Como testam o lobby dos dois lados?** Com duas salas, uma de cada PC, ligadas por uma ligação de mentira: o que um lado manda chega ao outro. O teste carrega nas teclas de um ecrã e vê o que o outro desenha no frame seguinte.
-14. **Como sabem que o Esc em rede não pausa?** O `RoomMatchScreenTest` corre um frame, faz o `exit` que o fluxo faz ao abrir o menu, e corre outro: a partida de mentira recebeu os dois frames. No `RoomMenuScreenTest`, o `update` do menu também chega à partida, e uma partida que acaba com o menu aberto leva ao fim (`MATCH_ENDED`).
+14. **Como sabem que o Esc em rede não pausa?** O `RoomMatchScreenTest` corre um frame, faz o `exit` que o fluxo faz ao abrir o menu, e corre outro: a partida de mentira recebeu os dois frames. No `RoomMenuScreenTest`, o `update` do menu também chega à partida, e uma partida que acaba com o menu aberto publica o fim (`MATCH_OVER`), que no jogo leva ao fim.
 15. **Como testam a queda por silêncio sem esperar 3 s?** A partida de mentira tem um `peer_silent` que o teste põe a verdadeiro. O ecrã chama o `lose` da sala, e os dois PCs ficam com `CONNECTION_LOST`, e não com `OTHER_LEFT`. Os 3 s contados ao frame testam-se na partida verdadeira ([`test_remote_match.md`](test_remote_match.md)) e nos dois jogos inteiros ([`test_app.md`](test_app.md)).
 16. **Como testam a revanche em rede?** Com os dois ecrãs de fim, um por PC, sobre as duas salas ligadas. O convidado diz que sim, o anfitrião diz que sim, e os dois ecrãs devolvem `STARTED` no `update` seguinte. Cada PC fez uma partida nova com o número seguinte. Um segundo Enter do anfitrião no mesmo frame não conta, pela mesma razão do lobby (pergunta 12).
 17. **Porque é que, depois da revanche, o fim em rede só aceita o Esc?** Porque o sim não se retira. Se as opções ficassem, um segundo Enter com a escolha em «Sair da sala» acabava a sala para os dois. O teste carrega nas setas e no Enter, confirma que a sala continua, compara o desenho com as linhas do lobby («Tu: a postos», o estado do outro e a dica do Esc) e só depois sai com o Esc.
 18. **Porque é que o menu em rede não escurece o jogo, como a pausa?** Porque a partida continua por baixo. Escurecer escondia uma partida que ainda se mexe, e o título «A PARTIDA CONTINUA» diz porquê. O teste do desenho compara o ecrã com a partida tal como está e o painel por cima.
+19. **Se o ecrã já não devolve `MATCH_ENDED`, como testam que a partida acaba?** Olhando para a fila de eventos: uma partida ganha publica um `MATCH_OVER`, e só um, mesmo com mais frames depois do fim. Que esse evento muda de ecrã testa-se nos jogos inteiros, em [`test_app.md`](test_app.md), onde os eventos são entregues no início de cada frame, como no `run`.
+20. **Como sabem que voltar da pausa não inscreve o HUD duas vezes?** O teste publica um golo antes da pausa, um durante e um depois, e o HUD espião tem de ter ouvido dois. Se o `exit` não tirasse o handler, o `enter` seguinte dava erro, porque o `GameEvents` recusa a mesma inscrição duas vezes.

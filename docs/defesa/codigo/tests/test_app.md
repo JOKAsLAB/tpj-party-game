@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. São 34 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. São 37 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -36,13 +36,15 @@ def _tap(flow: Flow[Screen], key: int) -> None:
 - O `LOCAL_IP` é a placa deste PC nos testes das salas; o `HOST_IP` e o `HOST_PORT` são de onde vem o anúncio do outro PC. A porta não conta para nada, mas o socket entrega sempre um endereço com porta.
 - O `WATCHED_TICKS` é quanto tempo o teste da IA observa. A IA vê cada estado com um tick de atraso, e dez ticks chegam e sobram para ela reagir, se fosse reagir.
 
-**Problema:** os testes de dois PCs precisam de uma partida em rede que acabe logo, e de saber quantos frames leva esse fim a chegar ao convidado.
+**Problema:** o fim de uma partida chega ao fluxo como evento de jogo, um frame depois de ser publicado (#15). Os testes de dois PCs precisam também de uma partida em rede que acabe logo, e de saber quantos frames leva esse fim a chegar ao convidado.
 
 ```python
+# A game event reaches its handlers at the start of the frame after the one that published it (P7 p.13).
+EVENT_DELAY_FRAMES: int = 1
 # Frames for a match won on its first tick to end on the guest too: in one the host plays that tick
 # and sends the state; in the next the guest reads it and draws it at once, still, as it draws any
-# first state until its drawn moment gets there.
-END_TO_GUEST_FRAMES: int = 2
+# first state until its drawn moment gets there, and publishes the end, which its flow hears next.
+END_TO_GUEST_FRAMES: int = 2 + EVENT_DELAY_FRAMES
 
 RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[HockeyState]]
 
@@ -52,9 +54,25 @@ def won_in_room(session: RoomSession, number: int, keyboard: KeyboardController)
     return match_in_room(WonAtOnce, session, number, keyboard)
 ```
 
-- O `END_TO_GUEST_FRAMES` conta o caminho do estado final. No primeiro frame, o anfitrião joga o tick que a partida ganha e manda o estado; no segundo, o convidado lê-o. O convidado não espera os 3 ticks de atraso (`PLAYOUT_DELAY_TICKS`): até o momento desenhado chegar ao primeiro estado, desenha-o parado ([`remote_state.md`](../party/net/remote_state.md), o `frame`). Aqui, esse primeiro estado já é o fim. Num hóquei a sério, o fim nunca é o primeiro estado, e chega com o atraso de sempre.
+- **O `EVENT_DELAY_FRAMES` é o frame que um evento de jogo espera.** O ecrã publica o fim no `update` de um frame; o `run` entrega-o no início do frame seguinte (P7 p.13), e só aí o fluxo muda de ecrã. Com nome, os testes dizem porque esperam esse frame, em vez de um `+ 1` sem explicação.
+- O `END_TO_GUEST_FRAMES` conta o caminho do estado final. No primeiro frame, o anfitrião joga o tick que a partida ganha e manda o estado; no segundo, o convidado lê-o e publica o fim; no terceiro, o fluxo do convidado ouve-o. O convidado não espera os 3 ticks de atraso (`PLAYOUT_DELAY_TICKS`): até o momento desenhado chegar ao primeiro estado, desenha-o parado ([`remote_state.md`](../party/net/remote_state.md), o `frame`). Aqui, esse primeiro estado já é o fim. Num hóquei a sério, o fim nunca é o primeiro estado, e chega com o atraso de sempre.
 - O `RoomFactory` é um nome para o tipo da função que faz a partida de uma sala: recebe a sala, o número da partida e o teclado. É a mesma forma do `hockey_in_room` de [`app.md`](../party/app.md). Um nome para um tipo comprido chama-se *alias* de tipo ([`bases.md`](../../bases.md#genéricos)).
 - O `won_in_room` faz uma partida de sala como o jogo a faz, pelo mesmo `match_in_room`, mas com o `WonAtOnce` ([`doubles.md`](doubles.md)): o lugar do anfitrião ganha no primeiro tick. Assim, o fim e a revanche em rede testam-se sem jogar um hóquei inteiro. O `HostMatch` e o `GuestMatch` são os verdadeiros; só o minijogo é de mentira.
+
+**Problema:** um frame dos testes tem de ser igual a um frame do `run`: primeiro os eventos de jogo à espera, depois o passo do ecrã.
+
+```python
+def _frame(flow: Flow[Screen], queue: EventQueue, renderer: HockeyRenderer, frame_ns: int) -> None:
+    """One frame as `run` makes it, with no keys: first the game events the last frame published,
+    through the same `deliver_events` (P7 p.13), then the screen's own step."""
+    deliver_events(queue.take(), queue.events, flow, renderer)
+    update_screen(flow, frame_ns)
+```
+
+- O `queue.take()` faz à lista de teste o que o `pygame.event.get()` faz à fila do pygame: devolve o que estava à espera e esvazia-a ([`doubles.md`](doubles.md#eventqueue-a-fila-do-pygame-numa-lista)).
+- Essa lista vai para o `deliver_events`, a mesma função que o `run` chama ([`app.md`](../party/app.md#deliver_events)). Entrega cada evento de jogo aos seus handlers; entre eles está o handler do fim, que o `build_flow` inscreveu e que muda o ecrã. Por isso o `_frame` recebe o desenho: o `deliver_events` precisa dele para o F3. Com a mesma função, um erro na entrega do jogo também faz falhar estes testes; com uma cópia nos testes, passavam.
+- Depois, o `update_screen` corre o passo do ecrã aberto, como no `run`.
+- As teclas não passam por aqui: os testes dão-nas com o `_tap`, entre frames, como chegariam pelo `event.get()`.
 
 **Problema:** cada teste precisa do jogo montado como na `app.py`, e muitos precisam de começar já numa partida.
 
@@ -65,19 +83,27 @@ class AppTest(unittest.TestCase):
         self.sockets: list[FakeSocket] = []  # every socket the room screens opened, in order
         self._assemble(hockey_against_ai)
 
-    def _assemble(self, make_match: Callable[[KeyboardController], GameLoop[HockeyState]]) -> None:
-        """The game put together as `run` does it, with the matches `make_match` makes."""
-        keyboard, renderer = KeyboardController(), HockeyRenderer()
+    def _assemble(
+        self, make_match: Callable[[KeyboardController], GameLoop[HockeyState]], events: GameEvents | None = None
+    ) -> None:
+        """The game put together as `run` does it, with the matches `make_match` makes. Its game
+        events wait in `self.queue`, a list, unless a test gives `events` of its own."""
+        keyboard = KeyboardController()
+        self.renderer: HockeyRenderer = HockeyRenderer()
+        self.queue: EventQueue = EventQueue()
+        self.events: GameEvents = self.queue.events if events is None else events
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
-            keyboard, make_match, renderer, Hud(), self.down.__contains__
+            keyboard, make_match, self.renderer, Hud(), self.events, self.down.__contains__
         )
         self.net: FakeRoomNetwork = FakeRoomNetwork()
         self.session: RoomSession = RoomSession(
             MinigameId.HOCKEY, MatchNumbers(FIRST_NUMBER), self.net.open_port, self.net.connect
         )
-        room = RoomMatchScreen(self.session, keyboard, hockey_in_room, renderer, self.down.__contains__)
+        room = RoomMatchScreen(
+            self.session, keyboard, hockey_in_room, self.renderer, self.events, self.down.__contains__
+        )
         self.flow: Flow[Screen] = build_flow(
-            self.playing, room, self._announcer, self._finder, self.net.listen, self.session
+            self.playing, room, self._announcer, self._finder, self.net.listen, self.session, self.events
         )
 
     def _announcer(self) -> RoomAnnouncer:
@@ -109,18 +135,20 @@ class AppTest(unittest.TestCase):
         return self._match()
 
     def _tick(self, ticks: int = 1) -> None:
-        """Frames of one tick each, through the window loop's own step."""
+        """Frames of one tick each, as the window loop makes them."""
         for _ in range(ticks):
-            update_screen(self.flow, TICK_NS)
+            _frame(self.flow, self.queue, self.renderer, TICK_NS)
 ```
 
-- O `_assemble` monta o jogo com as mesmas peças do `run`: o ecrã do jogo, o da partida em rede e o `build_flow` à volta deles. Os dois ecrãs partilham o teclado e o desenho, como no `run` ([`app.md`](../party/app.md)), porque há um só teclado e uma só janela. Há duas diferenças: a pergunta das teclas premidas, que aqui é um conjunto que o teste controla (`self.down`, vazio), e a rede das salas.
+- O `_assemble` monta o jogo com as mesmas peças do `run`: o ecrã do jogo, o da partida em rede e o `build_flow` à volta deles. Os dois ecrãs partilham o teclado, o desenho e os eventos de jogo, como no `run` ([`app.md`](../party/app.md)), porque há um só teclado, uma só janela e uma só fila. Há três diferenças: a pergunta das teclas premidas, que aqui é um conjunto que o teste controla (`self.down`, vazio), a rede das salas e a fila de eventos, que é uma lista de teste (`self.queue`) em vez da do pygame.
+- **O `events` é opcional.** Sem ele, os eventos de jogo vão para a lista do `self.queue`. Um teste pode dar um `GameEvents` seu: o da fila verdadeira do pygame usa-o (bloco da revanche). O desenho fica em `self.renderer`, porque cada frame o passa ao `deliver_events`.
+- O `a if condição else b` escolhe entre dois valores numa linha: dá `a` se a condição for verdadeira e `b` se não. Chama-se expressão condicional. Aqui dá a fila de teste quando o teste não trouxe a sua.
 - **A rede das salas:** o `_announcer` e o `_finder` são as funções que os ecrãs das salas chamam ao entrar. Fazem o anúncio e a procura verdadeiros, mas sobre um `FakeSocket` ([`doubles.md`](doubles.md)), e guardam cada socket em `self.sockets`, pela ordem em que abriu. Assim, o teste vê o que saiu, põe anúncios para ler e confirma que o socket fechou.
 - **A sala:** o `RoomSession` é o mesmo do jogo, montado como no `run`, mas sobre um `FakeRoomNetwork` ([`doubles.md`](doubles.md)): as portas UDP, as esperas pelo convidado e as ligações são de mentira, e o duplo guarda cada uma, para o teste ver se fechou.
 - O `_choose_mode` leva do menu principal ao modo e escolhe a opção que está tantas linhas abaixo: 1 é «Criar sala», 2 é «Procurar sala».
 - O `setUp` monta-o com a partida a sério, o hóquei contra a IA (`hockey_against_ai`). O teste do fim monta-o outra vez com uma partida que acaba logo (bloco da revanche).
 - O `_start_match` faz o que o jogador faz: três Enter, Jogar, Hóquei e Contra a IA. Devolve a partida criada.
-- O `_tick` corre frames de um tick pelo `update_screen`, o passo de cada frame do `run` ([`app.md`](../party/app.md)). Assim, a partida só anda se o jogo estiver mesmo no ecrã do jogo, e o que o ecrã disser (a partida acabou) chega ao fluxo como no jogo.
+- O `_tick` corre frames de um tick pelo `_frame`, igual ao frame do `run` ([`app.md`](../party/app.md)). Assim, a partida só anda se o jogo estiver mesmo no ecrã do jogo, e o fim da partida chega ao fluxo como no jogo: publicado num frame, ouvido no início do seguinte.
 
 ### Abrir, começar e fechar
 
@@ -255,19 +283,52 @@ class AppTest(unittest.TestCase):
     def test_a_match_played_to_the_end_offers_a_rematch_that_starts_another(self) -> None:
         self._assemble(won_at_once)  # the left seat wins on the first tick
         old = self._start_match()
-        self._tick()
+        self._tick(1 + EVENT_DELAY_FRAMES)  # the tick that ends it, then the frame that hears the end
         self.assertIs(self.flow.current, ScreenId.MATCH_OVER)
         update_screen(self.flow, END_INPUT_DELAY_NS)  # the moment the end ignores keys goes by
         _tap(self.flow, pygame.K_RETURN)  # Revanche
         self.assertIs(self.flow.current, ScreenId.PLAYING)
         self.assertIsNot(self._match(), old)
         self.assertEqual(self._match().current.tick, 0)
+
+    def test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause(self) -> None:
+        """Should the focus come out of the queue before the end, the pause opens, and the end, which
+        is published once, must still land: "Continuar" would go back to a match already over."""
+        self._assemble(won_at_once)
+        self._start_match()
+        self._tick()  # the tick that ends it publishes the end
+        handle_event(FOCUS_LOST, self.flow)  # the focus goes first
+        self.assertIs(self.flow.current, ScreenId.PAUSED)
+        self._tick()  # the frame that hears the end
+        self.assertIs(self.flow.current, ScreenId.MATCH_OVER)
+
+    def test_on_pygames_queue_the_end_comes_out_before_the_next_frames_keys(self) -> None:
+        """`deliver_events`, as `run` calls it, on pygame's own queue with no window (SDL's dummy
+        driver): the frame of P7 p.28, publication, delivery and reaction, with the real queue."""
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}))
+        pygame.display.init()
+        self.addCleanup(pygame.display.quit)
+        pygame.event.clear()
+        events = GameEvents()  # pygame's own post, as in `run`
+        heard_on: list[ScreenId] = []  # the screen on when the end came out of the queue
+        events.subscribe(MATCH_OVER, lambda _event: heard_on.append(self.flow.current))  # before the flow's
+        self._assemble(won_at_once, events)
+        self._start_match()
+        update_screen(self.flow, TICK_NS)  # the tick that ends the match publishes the end
+        pygame.event.post(_key(pygame.KEYDOWN, BACK_KEY))  # then the player presses Esc
+        deliver_events(pygame.event.get(), events, self.flow, self.renderer)
+        self.assertEqual(heard_on, [ScreenId.PLAYING])  # the end came out first, with the match still on
+        self.assertIs(self.flow.current, ScreenId.MATCH_OVER)  # and the Esc found the end, which ignores it
 ```
 
 - Na pausa, a segunda opção é o menu principal.
-- **O fim e a revanche:** jogar cinco golos num teste levava minutos de jogo. Em vez disso, o teste monta o jogo com o `won_at_once`, uma partida que a esquerda ganha no primeiro tick ([`doubles.md`](doubles.md)). O resto é o caminho do jogo: três Enter até à partida, um frame pelo `update_screen`, e o ecrã do jogo diz que a partida acabou. O fluxo vai para o fim.
+- **O fim e a revanche:** jogar cinco golos num teste levava minutos de jogo. Em vez disso, o teste monta o jogo com o `won_at_once`, uma partida que a esquerda ganha no primeiro tick ([`doubles.md`](doubles.md)). O resto é o caminho do jogo: três Enter até à partida e dois frames. No primeiro, a esquerda ganha e o ecrã do jogo publica o fim. No segundo, a entrega dos eventos leva o fim ao handler do `build_flow`, e o fluxo vai para o fim (`EVENT_DELAY_FRAMES`, P7 p.13).
 - Passado o meio segundo em que o fim ignora as teclas, o Enter escolhe a Revanche. O jogo volta ao ecrã do jogo com outra partida, no tick 0. Prova que a opção «Revanche» está ligada ao `new_match` do mesmo ecrã do jogo.
-- É o caminho inteiro que o M1 pede (menu, partida até ao fim, revanche), sem janela. Sem o `fire` do `update_screen`, o jogo ficava no ecrã do jogo depois de alguém ganhar, e este teste falha.
+- É o caminho inteiro que o M1 pede (menu, partida até ao fim, revanche), sem janela. Sem o handler do fim inscrito no `build_flow`, ou sem a entrega no início do frame, o jogo ficava no ecrã do jogo depois de alguém ganhar, e este teste falha.
+- **O fim ouvido depois do foco.** O fim publica-se num frame e ouve-se no início do seguinte. Se o foco sair entre os dois, e o SDL o puser na fila antes do fim, o fluxo abre a pausa primeiro. O fim só se publica uma vez, por isso a pausa tem de o ouvir: sem a regra (pausa, fim) do fluxo ([`flow.md`](../party/core/flow.md)), o fim perdia-se e o «Continuar» voltava a uma partida já acabada. O teste põe o foco entre o tick que acaba a partida e o frame que ouve o fim, e confirma que o jogo vai para o fim e não fica na pausa (ADR 0033).
+- **A fila verdadeira do pygame.** Os outros testes usam a lista do `EventQueue`; este usa a fila do pygame, sem janela, com o driver de vídeo `dummy` do SDL (o mesmo do smoke test). O `mock.patch.dict` muda a variável de ambiente só durante o teste, e o `enterContext` desfá-la no fim; o `addCleanup` fecha o vídeo do pygame, para não ficar ligado nos testes seguintes. O `event.clear()` esvazia a fila antes de começar.
+- O `GameEvents()` sem argumentos publica com o `pygame.event.post`, como no `run`. Um ouvinte inscrito antes do do `build_flow` guarda o ecrã que estava aberto quando o fim saiu da fila.
+- Depois, faz um frame como o `run`: o tick que acaba a partida publica o fim, o jogador carrega no Esc, e o `deliver_events` recebe a lista do `pygame.event.get()`. O fim sai da fila primeiro, ainda com a partida no ecrã (`heard_on == [PLAYING]`), e o Esc chega ao ecrã do fim, que o ignora no primeiro meio segundo. Prova a ordem do frame da P7 p.28 (publicar, entregar, reagir) com a fila a sério, e não com a nossa imitação dela. Sem a entrega dos eventos de jogo, ou com as teclas entregues antes deles, falha.
 
 ### As salas: criar, procurar e fechar
 
@@ -374,19 +435,21 @@ class _Pc:
         self.session: RoomSession = RoomSession(
             MinigameId.HOCKEY, MatchNumbers(first_number), self.net.open_port, self.net.connect
         )
-        keyboard, renderer = KeyboardController(), HockeyRenderer()
+        keyboard = KeyboardController()
+        self.renderer: HockeyRenderer = HockeyRenderer()
+        self.queue: EventQueue = EventQueue()  # this PC's game events
         playing: PlayingScreen[HockeyState] = PlayingScreen(
-            keyboard, hockey_against_ai, renderer, Hud(), self.down.__contains__
+            keyboard, hockey_against_ai, self.renderer, Hud(), self.queue.events, self.down.__contains__
         )
         self.room: RoomMatchScreen[HockeyState] = RoomMatchScreen(
-            self.session, keyboard, make_room, renderer, self.down.__contains__
+            self.session, keyboard, make_room, self.renderer, self.queue.events, self.down.__contains__
         )
         self.flow: Flow[Screen] = build_flow(
-            playing, self.room, self._announcer, self._finder, self.net.listen, self.session
+            playing, self.room, self._announcer, self._finder, self.net.listen, self.session, self.queue.events
         )
 ```
 
-- O `_Pc` é um jogo inteiro, montado como no `run`, com a sua rede de mentira. O teste cria dois: o anfitrião e o convidado. O `_announcer`, o `_finder` e o `choose_mode` são os do `AppTest`, repetidos para cada PC.
+- O `_Pc` é um jogo inteiro, montado como no `run`, com a sua rede de mentira e a sua fila de eventos de jogo: os eventos de um PC nunca chegam ao outro, como no jogo, em que cada um tem a sua fila do pygame. O desenho fica em `self.renderer`, porque o `_frame` de cada PC o passa ao `deliver_events`. O teste cria dois: o anfitrião e o convidado. O `_announcer`, o `_finder` e o `choose_mode` são os do `AppTest`, repetidos para cada PC.
 - O `make_room` é a função que faz a partida da sala: o `hockey_in_room` do jogo, ou o `won_in_room`, que acaba no primeiro tick. Cada PC tem o seu `down`, o conjunto das teclas premidas, vazio, para o alt-tab não depender do teclado de quem corre os testes.
 - O `match_number` diz o número da partida que o lobby deste PC começou, ou `None`. O `match` devolve a partida em rede que o ecrã deste PC está a correr, e falha o teste se não houver nenhuma, em vez de devolver `None` e deixar o erro aparecer mais à frente.
 
@@ -410,9 +473,9 @@ class _TwoPcsInARoom(unittest.TestCase):
 
     def _frames(self, count: int, frame_ns: int = TICK_NS) -> None:
         for _ in range(count):
-            update_screen(self.guest.flow, frame_ns)
+            _frame(self.guest.flow, self.guest.queue, self.guest.renderer, frame_ns)
             self._carry(self.guest, self.host)
-            update_screen(self.host.flow, frame_ns)
+            _frame(self.host.flow, self.host.queue, self.host.renderer, frame_ns)
             self._carry(self.host, self.guest)
 
     def _carry(self, sender: _Pc, receiver: _Pc) -> None:
@@ -438,7 +501,7 @@ class _TwoPcsInARoom(unittest.TestCase):
 - **A ligação sem socket:** o `FakeRoomNetwork` do convidado criou as duas pontas da ligação ao chamar o `connect`. A última linha do `setUp` entrega a ponta do anfitrião à espera dele (`arrived`), como se o TCP a tivesse aceitado. Daqui em diante, o que um lado manda pelo lobby chega ao outro ([`doubles.md`](doubles.md)).
 - **Os datagramas, levados à mão:** cada PC tem a sua porta UDP de mentira, e o que uma manda fica na lista `sent` dela. O `_carry` passa essa lista para a `inbox` da porta do outro PC, que a lê no frame seguinte, e esvazia-a. Assim, cada datagrama demora um frame a atravessar, e nenhum se perde. A última porta (`ports[-1]`) é a da sala aberta agora: cada sala abre uma.
 - **A rede em baixo:** com o `lan_up` falso, o `_carry` não leva nada, como um cabo arrancado. O lobby TCP não é cortado, e assim o teste mostra que a queda se vê pelo silêncio do UDP, e não por o TCP fechar.
-- O `_frames` corre frames nos dois PCs, primeiro o convidado e depois o anfitrião, e leva os datagramas depois de cada um. O `frame_ns` deixa um teste dar um frame comprido, para o fim passar o tempo em que ignora as teclas.
+- O `_frames` corre frames nos dois PCs, primeiro o convidado e depois o anfitrião, cada um pelo `_frame` (os eventos de jogo à espera, depois o passo do ecrã), e leva os datagramas depois de cada um. O `frame_ns` deixa um teste dar um frame comprido, para o fim passar o tempo em que ignora as teclas.
 - O `_start` faz o que os dois jogadores fazem no lobby: três frames até lá, o sim do convidado, o sim do anfitrião, que começa a partida, e um frame para os dois ecrãs passarem à partida. O `_screens` devolve o ecrã de cada PC, anfitrião primeiro, para um `assertEqual` ver os dois de uma vez.
 
 **Problema:** o caminho inteiro, do anúncio ao lobby e aos dois «sim», tem de funcionar com os ecrãs e a tabela verdadeiros, e não só com cada peça à parte.
@@ -567,9 +630,9 @@ class RoomMatchToTheEndTest(_TwoPcsInARoom):
 
     def test_the_end_reaches_both_pcs(self) -> None:
         self._start()
-        self._frames(1)
+        self._frames(1 + EVENT_DELAY_FRAMES)  # the host's tick, then the frame its flow hears the end
         self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH])  # the state is on its way
-        self._frames(END_TO_GUEST_FRAMES - 1)
+        self._frames(END_TO_GUEST_FRAMES - 1 - EVENT_DELAY_FRAMES)
         self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH_OVER])
 
     def test_two_yeses_on_the_end_start_the_rematch_on_both_pcs(self) -> None:
@@ -586,7 +649,8 @@ class RoomMatchToTheEndTest(_TwoPcsInARoom):
         self.assertEqual(self.guest.match_number(), self.host.match_number())
 ```
 
-- **O fim chega aos dois.** O anfitrião acaba no primeiro frame, porque corre a partida. O convidado acaba no frame seguinte, quando lê o estado final.
+- **O fim chega aos dois.** O anfitrião joga o tick do fim no primeiro frame, porque corre a partida, e publica-o; o fluxo dele ouve-o no segundo. O convidado lê o estado final no segundo frame e publica o fim; o fluxo dele ouve-o no terceiro. Cada PC acaba um frame depois de ver o fim, pelo `EVENT_DELAY_FRAMES`, e o convidado um frame depois do anfitrião, pela rede.
+- As contas usam as constantes, e não números: se a entrega dos eventos ou o caminho do estado mudarem, muda a constante e o teste diz porquê.
 - O `_to_the_end` leva os dois ao fim e dá um frame do tamanho do `END_INPUT_DELAY_NS`, o meio segundo em que o fim ignora as teclas ([`screens.md`](../party/screens.md)). Sem ele, o Enter seguinte não contava.
 - **A revanche precisa dos dois sins.** O sim do convidado não muda nenhum ecrã: «Revanche» em rede é um laço até o anfitrião começar (ADR 0032). Com o sim do anfitrião, os dois passam à partida. É uma partida nova (`assertIsNot`), com um número novo, igual nos dois PCs, o do anfitrião. O número novo é o que impede um datagrama atrasado da partida velha de entrar na nova (ADR 0031).
 - O terceiro teste, `test_leaving_from_the_end_tells_the_other_pc_which_waits_on_the_lobby`, é o «sair a meio» feito no fim: «Sair da sala» leva o anfitrião ao modo, e o convidado ao lobby com `OTHER_LEFT`.
@@ -628,6 +692,21 @@ class SwitchDebugTest(unittest.TestCase):
 - **Os outros eventos** devolvem `False` e não mexem no debug: uma tecla a descer, o Esc a subir, fechar a janela e perder o foco. Fechar a janela e perder o foco não têm o campo `key`, e o teste prova que a primeira linha do `switch_debug` não o lê nesses eventos. O `subTest` dá um nome a cada caso.
 - Que o F3 funciona em qualquer ecrã não precisa de teste à parte: o `switch_debug` não recebe o fluxo, por isso não sabe que ecrã está aberto.
 
+**Problema:** estes dois testes chamam o `switch_debug` diretamente. Falta provar que a entrega do frame, o `deliver_events`, o chama mesmo.
+
+```python
+    def test_the_frames_delivery_gives_f3_to_the_debug_drawing_and_the_other_keys_to_the_flow(self) -> None:
+        self._start_match()
+        keys = [_key(pygame.KEYDOWN, DEBUG_KEY), _key(pygame.KEYUP, DEBUG_KEY), _key(pygame.KEYDOWN, BACK_KEY)]
+        deliver_events(keys, self.events, self.flow, self.renderer)
+        self.assertTrue(self.renderer.debug)
+        self.assertIs(self.flow.current, ScreenId.PAUSED)
+```
+
+- Está no `AppTest`, porque precisa do jogo montado: o F3 tem de chegar ao desenho, e o Esc ao fluxo.
+- A lista faz de fila de um frame: o F3 a descer e a subir, e depois o Esc. O `deliver_events` dá o F3 ao desenho (o debug liga-se) e o Esc ao fluxo (a partida pausa).
+- Sem o `switch_debug` no `deliver_events`, o debug ficava desligado e o teste falha. Confirmou-se numa cópia: antes deste teste, tirar essa chamada deixava os outros testes todos a passar.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -636,14 +715,17 @@ class SwitchDebugTest(unittest.TestCase):
 | Command: a tecla chega ao taco como comando | P4 pp.3–4 | `test_keys_reach_the_left_paddle_through_the_keyboard` |
 | DFA: os caminhos do jogador e os laços | P5 pp.7–8 | os testes do menu, da pausa e do foco |
 | State: o Esc pausa no jogo e retoma na pausa | P4 pp.20–22 | `test_esc_pauses_a_match_and_esc_again_resumes_it` |
-| Um tick: as transições e depois o trabalho do estado | P5 p.23 | o `_tick`, pelo `update_screen`; o fim da partida |
+| Um tick: as transições e depois o trabalho do estado | P5 p.23 | o `_tick`, pelo `_frame`; o fim da partida |
 | Ciclo de vida: o exit corre em qualquer saída | P5 p.19 | o socket fecha no Esc e ao fechar a janela |
 | Recetor e emissor de multicast | P8 pp.18–19 | criar sala manda um anúncio; procurar sala ouve-o |
 | Cliente e servidor TCP: o servidor espera, o cliente liga-se | P8 pp.14–17 | `RoomOnTwoPcsTest`: o anfitrião espera, o convidado liga para o IP do anúncio |
 | Servidor com autoridade: o cliente propõe, o servidor decide | P8 Expanded p.30 | a tecla do convidado mexe o taco dele pelo anfitrião, nos dois PCs |
 | DFA: a partida em rede, o menu sem pausa, o fim e a revanche | P5 pp.7–8, 20–24 | `RoomOnTwoPcsTest` e `RoomMatchToTheEndTest` |
+| Esvaziar a fila de eventos uma vez, no início do frame | P7 p.13 | o `_frame`: `deliver_events` e depois `update_screen`; o `EVENT_DELAY_FRAMES` |
+| Testar eventos com a fila injetada | P7 p.28 | cada jogo montado com a sua `EventQueue`; um teste com a fila verdadeira do pygame |
+| DFA completo: o fim tem regra na pausa | P5 p.8 | `test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause` |
 
-Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket` e `FakeRoomNetwork`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda.
+Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver de vídeo `dummy` do SDL e o `mock.patch.dict` para a fila verdadeira; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket` e `FakeRoomNetwork`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda.
 
 ## Perguntas que o docente pode fazer
 
@@ -651,9 +733,9 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos
 2. **Porque é que o `handle_event` está fora do `run`?** Para se testar. Dentro do ciclo do `run`, só se testava com uma janela real e alt-tabs à mão.
 3. **Como sabem que uma tecla presa no alt-tab não deixa o taco a andar?** Pelo `test_a_key_held_through_an_alt_tab_stops_on_the_first_tick_back`: o D é premido, o foco perde-se e volta sem `KEYUP`, o jogador escolhe Continuar e o taco não anda no tick seguinte.
 4. **Como sabem que a IA está no taco certo?** Pelo `test_the_ai_plays_the_right_paddle_whatever_the_left_one_does`: com o lugar trocado, o taco da direita mexia-se quando o da esquerda anda, e o teste falha.
-5. **Como testam a revanche sem jogar uma partida até ao fim?** Com uma partida que a esquerda ganha no primeiro tick. O resto é o caminho do jogo, pelo mesmo `handle_event` e o mesmo `update_screen` do `run`: o fim aparece, e o Enter, meio segundo depois, começa outra partida.
+5. **Como testam a revanche sem jogar uma partida até ao fim?** Com uma partida que a esquerda ganha no primeiro tick. O resto é o caminho do jogo, pelo mesmo `handle_event`, a mesma entrega dos eventos e o mesmo `update_screen` do `run`: o fim aparece, e o Enter, meio segundo depois, começa outra partida.
 6. **Como sabem que nenhuma opção dos menus fica sem efeito?** Um teste percorre todas as opções de todos os menus e pergunta à tabela para onde leva cada uma. Nenhuma pode dar o próprio ecrã.
-7. **Como sabem que o F3 nunca chega ao fluxo?** O `switch_debug` devolve `True` para o F3, a descer e a subir, e o `run` só chama o `handle_event` quando ele devolve `False`. Os testes do `SwitchDebugTest` provam os dois lados: o F3 fica, e os outros eventos seguem.
+7. **Como sabem que o F3 nunca chega ao fluxo?** O `switch_debug` devolve `True` para o F3, a descer e a subir, e o `deliver_events` só chama o `handle_event` quando ele devolve `False`. Os testes do `SwitchDebugTest` provam os dois lados: o F3 fica, e os outros eventos seguem. Um teste do `AppTest` passa o F3 e o Esc pelo `deliver_events`: o debug liga-se e a partida pausa.
 8. **Como testam as salas sem rede?** O `build_flow` recebe as funções que abrem a rede, e os testes dão-lhe umas que usam o `FakeSocket`. O anúncio e a procura são os do jogo; só o socket é de mentira. Num PC, também correram com sockets verdadeiros: a procura encontrou o anfitrião no primeiro frame.
 9. **Porque é que «Contra a IA» tem de ser a primeira opção?** Porque o smoke test entra numa partida com três Enter. Um teste fixa a ordem, e uma opção nova à frente fazia-o falhar antes de estragar o smoke test.
 10. **Como testam dois PCs sem dois PCs?** Montam dois jogos inteiros no mesmo teste, cada um com a sua rede de mentira, e entregam a ponta da ligação de um à espera do outro. Os frames correm nos dois, e o teste leva os datagramas UDP de uma porta de mentira para a outra, em cada frame. Os fluxos chegam ao lobby, jogam a partida e chegam ao fim e à revanche. Com sockets verdadeiros, o lobby testa-se no `test_link`; entre dois PCs a sério, falta o ensaio da #23.
@@ -661,3 +743,7 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; os duplos
 12. **Como testam uma queda de rede sem esperar 3 s?** Os frames são de mentira: o teste dá 180 frames de um tick sem levar datagramas, e o relógio do silêncio soma-os como 3 s. Corre em milissegundos. O teste prova as duas pontas: aos 180 frames ainda não caiu, e dois frames depois caiu nos dois PCs.
 13. **Porque é que o convidado cai um frame depois do anfitrião?** Porque, no último frame com rede, o anfitrião mandou estados que o convidado só lê no frame seguinte. Esse frame ainda conta como «chegou alguma coisa» e põe o relógio do convidado a zero.
 14. **Como sabem que o Esc em rede não pausa?** O teste abre o menu no anfitrião, corre um frame e vê o tick da partida subir. Uma pausa deixava o tick igual.
+15. **Porque é que o fim passou a demorar mais um frame nos testes?** Porque o fim é um evento de jogo desde a #15: publica-se no `update` de um frame e é entregue no início do seguinte (P7 p.13). Os testes dizem isso com a constante `EVENT_DELAY_FRAMES`, e o `END_TO_GUEST_FRAMES` subiu de 2 para 3. Nenhum teste ficou mais fraco: as mesmas asserções, um frame mais tarde.
+16. **Como é que os testes entregam os eventos, se não há fila do pygame?** Cada jogo montado recebe uma `EventQueue`, uma lista que faz de fila. O `_frame` tira-a com o `take` e dá-a ao `deliver_events`, a mesma função do `run`, antes do `update_screen`.
+17. **E como sabem que a fila verdadeira do pygame se porta como a vossa lista?** Um teste usa-a: sem janela, com o driver `dummy` do SDL, publica o fim com o `pygame.event.post`, põe um Esc na fila a seguir e entrega a lista do `pygame.event.get()` ao `deliver_events`. O fim sai primeiro, ainda com a partida no ecrã, e o Esc chega já ao ecrã do fim.
+18. **O que acontece se o foco sair entre o fim e o frame que o ouve?** A pausa abre primeiro, e depois chega o fim. A tabela tem a regra (pausa, fim) → fim, por isso o jogo vai para o fim. Sem ela, o fim, que só se publica uma vez, perdia-se, e «Continuar» voltava a uma partida acabada. Um teste joga exatamente esse caso.

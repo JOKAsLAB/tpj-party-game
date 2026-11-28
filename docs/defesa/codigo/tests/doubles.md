@@ -1,12 +1,12 @@
 # `tests/doubles.py`
 
-**Em resumo:** guarda as peças de mentira que mais de um ficheiro de testes usa. Uma partida de hóquei que a esquerda ganha logo no primeiro tick: com ela, um teste chega num instante ao fim da partida, que no jogo leva minutos. Um socket que não toca na rede: com ele, testam-se as salas, as placas desligadas e a rede a cair sem rede nenhuma. E a rede de uma sala sem sockets: a ligação, quem espera pelo convidado e a porta UDP, com que dois PCs se encontram dentro de um teste.
+**Em resumo:** guarda as peças de mentira que mais de um ficheiro de testes usa. Uma partida de hóquei que a esquerda ganha logo no primeiro tick: com ela, um teste chega num instante ao fim da partida, que no jogo leva minutos. Um socket que não toca na rede: com ele, testam-se as salas, as placas desligadas e a rede a cair sem rede nenhuma. E a rede de uma sala sem sockets: a ligação, quem espera pelo convidado e a porta UDP, com que dois PCs se encontram dentro de um teste. Por fim, uma fila de avisos numa lista, que o teste esvazia quando quer, no lugar da fila do pygame.
 
 ## A ideia, sem código
 
 Num ensaio de teatro, não é preciso esperar pelo último ato para ensaiar os agradecimentos: alguém diz «agora é o fim», e o elenco ensaia o que vem depois. A partida de mentira faz isso. Diz «a esquerda ganhou» logo no primeiro tick, e o teste ensaia o que vem a seguir: o ecrã do fim e a revanche. O socket de mentira é como um telefone de palco: o ator fala para ele, e alguém nos bastidores anota o que foi dito e faz tocar a campainha quando a cena o pede.
 
-Em testes, chama-se *duplo de teste* (*test double*) a um objeto que toma o lugar de um verdadeiro. Este ficheiro não tem testes, e o nome não começa por `test`, por isso o `unittest` não o corre: só o importam os testes que precisam dele. Está à parte porque cada peça é usada por mais de um ficheiro: a partida pelo [`test_screens.md`](test_screens.md) e pelo [`test_app.md`](test_app.md), e o socket por esses dois e pelo [`test_rooms.md`](test_rooms.md). A ligação de mentira serve o [`test_lobby.md`](test_lobby.md) e o [`test_session.md`](test_session.md), e a rede da sala serve o `test_session.md`, o `test_screens.md` e o `test_app.md`.
+Em testes, chama-se *duplo de teste* (*test double*) a um objeto que toma o lugar de um verdadeiro. Este ficheiro não tem testes, e o nome não começa por `test`, por isso o `unittest` não o corre: só o importam os testes que precisam dele. Está à parte porque cada peça é usada por mais de um ficheiro: a partida pelo [`test_screens.md`](test_screens.md) e pelo [`test_app.md`](test_app.md), e o socket por esses dois e pelo [`test_rooms.md`](test_rooms.md). A ligação de mentira serve o [`test_lobby.md`](test_lobby.md) e o [`test_session.md`](test_session.md), e a rede da sala serve o `test_session.md`, o `test_screens.md` e o `test_app.md`. A fila de eventos serve o [`test_events.md`](test_events.md), o `test_screens.md` e o `test_app.md`.
 
 ## O código, bloco a bloco
 
@@ -46,7 +46,40 @@ def won_at_once(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 ```
 
 - Tem a mesma forma do `hockey_against_ai` da `app.py` ([`app.md`](../party/app.md)): o teclado no lugar da esquerda, a IA no da direita e o passo fixo. Só muda a simulação.
-- Os testes dão-na ao ecrã do jogo no lugar da partida verdadeira. O ecrã não nota a diferença e, no primeiro tick, diz que a partida acabou.
+- Os testes dão-na ao ecrã do jogo no lugar da partida verdadeira. O ecrã não nota a diferença e, no primeiro tick, publica o fim da partida.
+
+### `EventQueue`: a fila do pygame numa lista
+
+**Problema:** o `GameEvents` do jogo mete os eventos na fila do pygame, que só existe com o pygame iniciado e é a mesma para todos os testes. Os testes precisam de uma fila só sua, que possam ver e esvaziar no momento que quiserem.
+
+```python
+class EventQueue:
+    """pygame's queue as a list, which needs no window: what `events` publishes waits in `posted`
+    until a test hands it on. The list is emptied in place, never swapped for a new one, because
+    `events` keeps the `append` of this one."""
+
+    def __init__(self) -> None:
+        self.posted: list[pygame.event.Event] = []
+        self.events: GameEvents = GameEvents(self.posted.append)
+
+    def take(self) -> list[pygame.event.Event]:
+        """Every event waiting, oldest first, and the queue empty, as `pygame.event.get` gives them."""
+        waiting = self.posted.copy()
+        self.posted.clear()
+        return waiting
+
+    def deliver(self) -> None:
+        """The window loop's first step: each game event waiting goes to its handlers (P7 p.13)."""
+        for event in self.take():
+            self.events.dispatch(event)
+```
+
+- **`posted` faz de fila.** O `GameEvents` recebe a função que mete um evento na fila; aqui recebe o `append` desta lista, em vez do `pygame.event.post` ([`events.md`](../party/core/events.md)). O que se publica fica na lista, e o teste vê-o.
+- **`take` faz o que o `pygame.event.get` faz à fila real:** devolve tudo o que está à espera, do mais velho para o mais novo, e deixa a fila vazia. Os testes da `app.py` dão esta lista ao `deliver_events`, a mesma função que o `run` chama com a lista do pygame ([`app.md`](../party/app.md)). Assim testa-se a entrega que o jogo faz, e não uma cópia dela.
+- **`deliver` é o primeiro passo do loop da janela** (P7 p.13): entrega ao `dispatch` cada evento que estava à espera. Os testes dos ecrãs chamam-no no início de cada frame, porque lá só há eventos de jogo.
+- **Copia e esvazia antes de entregar.** Um handler pode publicar outro evento durante a entrega. Esse fica na lista para a entrega seguinte, como no jogo, em que o loop tira a lista da fila uma vez por frame.
+- **Esvazia a lista, não a troca por outra.** O `GameEvents` guardou o `append` desta lista. Com `self.posted = []`, os eventos seguintes iam para a lista antiga, que já ninguém lê, e um teste passava sem ter visto nada.
+- É usado pelo [`test_events.md`](test_events.md), pelo [`test_screens.md`](test_screens.md) e pelo [`test_app.md`](test_app.md).
 
 ### O socket de mentira: `FakeSocket`
 
@@ -288,7 +321,8 @@ class FakeRoomNetwork:
 | Game Loop: o loop só pede o contrato da simulação | P4 p.24 | `GameLoop(WonAtOnce(), ...)` |
 | Recetor e emissor de multicast | P8 pp.18–19 | o `FakeSocket` responde às mesmas chamadas: `bind`, `IP_ADD_MEMBERSHIP`, `sendto` |
 | Servidor e cliente TCP: `accept` e `connect`; o fim do fluxo | P8 pp.16–17 | o `FakeListener`, o `connect` da rede de mentira e o `CLOSED` do `FakeLink` |
-| Event Queue: o que chega espera numa fila pelo loop | P4 pp.34–35 | a `inbox` do `FakeLink`, que o `poll` esvazia |
+| Event Queue: o que chega espera numa fila pelo loop | P4 pp.34–35 | a `inbox` do `FakeLink`, que o `poll` esvazia; a lista do `EventQueue` |
+| Esvaziar a fila uma vez no início do frame; testar eventos | P7 pp.13 e 28 | o `take` e o `deliver` do `EventQueue`, com a fila injetada no `GameEvents` |
 
 Fora dos slides: os duplos de teste, a composição em vez da herança, o `replace` das dataclasses e os sockets que não bloqueiam.
 
