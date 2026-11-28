@@ -1,8 +1,8 @@
 # `tests/test_hud.py`
 
-**Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda. Numa partida em rede, a palavra «TU» aparece só por baixo do número deste PC, e o fim diz «GANHASTE» ou «PERDESTE».
+**Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda. Numa partida em rede, a palavra «TU» aparece só por baixo do número deste PC, e o fim diz «GANHASTE» ou «PERDESTE». Quando o HUD ouve um golo, o número de quem marcou cresce e volta ao tamanho normal; os testes veem-no com um relógio que eles próprios avançam.
 
-Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 9 testes. Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
+Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 17: 9 do marcador e do resultado (`HudTest`) e 8 do pulso do golo (`HudPulseTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
 
 ## O código, bloco a bloco
 
@@ -165,11 +165,120 @@ class HudTest(unittest.TestCase):
 - **O painel do fim também não se refaz.** Com a partida acabada, os frames continuam (o mundo parado desenha-se até alguém sair). Num frame seguinte, `_result` continua a ser o mesmo painel.
 - O teste lê um campo privado (o `_` à frente do nome) porque o que se testa não se vê de fora: o ecrã fica igual com ou sem reaproveitamento. A alternativa era contar as chamadas ao `font.render` com um objeto falso (um mock), o que prendia o teste ainda mais ao código.
 
+### O pulso do golo
+
+**Problema:** quando o HUD ouve um golo (o evento `GOAL_SCORED`, [`events.md`](../party/core/events.md)), o número de quem marcou tem de crescer e voltar ao tamanho normal em 400 ms, e o do outro lado não pode mexer. O pulso conta tempo real, e um teste não pode esperar 400 ms nem depender da velocidade do PC.
+
+```python
+def _lit(surface: pygame.Surface, area: pygame.Rect) -> int:
+    """How many pixels of `area` are not black: the see-through numbers blend, so none is TEXT_COLOUR."""
+    return area.width * area.height - pygame.mask.from_threshold(surface.subsurface(area), (0, 0, 0), EXACT).count()
+
+
+class HudPulseTest(unittest.TestCase):
+    """The scorer's number grows and shrinks back when the HUD hears a goal (GOAL_SCORED)."""
+
+    def setUp(self) -> None:
+        self.clock_ns: int = 0
+        self.hud: Hud = Hud(now=lambda: self.clock_ns)
+        self.scored: HockeyState = replace(START, tick=1, score=(1, 0))  # the left seat scored
+        self.still: pygame.Surface = self._draw()  # the frame with no pulse on
+
+    def _draw(self) -> pygame.Surface:
+        surface = pygame.Surface((WIDTH, HEIGHT))  # black, so only the HUD is on it
+        self.hud.draw(surface, self.scored)
+        return surface
+
+    def _goal(self, seat: int = 0) -> None:
+        self.hud.goal(pygame.event.Event(GOAL_SCORED, seat=seat, score=self.scored.score, tick=self.scored.tick))
+```
+
+- **`_lit` mede o tamanho do número** contando os píxeis que não são pretos numa zona. Os números são transparentes, por isso nenhum píxel tem a cor exata do texto; contar os que não são pretos é a forma de saber quanto espaço o número ocupa. Um número maior acende mais píxeis.
+- **O relógio é do teste.** O HUD recebe `now=lambda: self.clock_ns`: uma função que devolve o valor de `self.clock_ns` no momento em que é chamada. O teste muda esse valor à mão e vê o pulso no momento exato que quer, sem esperar. Uma `lambda` é uma função sem nome, escrita numa linha ([bases: Funções](../../bases.md#funções)).
+- `still` é o frame com o golo no marcador mas sem pulso: a referência para comparar. `_goal` entrega ao HUD o evento do golo de um lugar, por defeito o 0, como faria o `dispatch` ([`screens.md`](../party/screens.md)).
+
+```python
+    def test_at_the_goal_the_scorers_number_is_bigger_and_the_other_one_is_not(self) -> None:
+        self._goal()
+        peak = self._draw()
+        self.assertGreater(_lit(peak, LEFT_TOP), _lit(self.still, LEFT_TOP))
+        self.assertEqual(_pixels(peak, RIGHT_TOP), _pixels(self.still, RIGHT_TOP))
+
+    def test_a_goal_of_the_right_seat_pulses_the_right_number_and_not_the_left_one(self) -> None:
+        self.scored = replace(START, tick=2, score=(1, 1))
+        self.still = self._draw()
+        self._goal(seat=1)
+        peak = self._draw()
+        self.assertGreater(_lit(peak, RIGHT_TOP), _lit(self.still, RIGHT_TOP))
+        self.assertEqual(_pixels(peak, LEFT_TOP), _pixels(self.still, LEFT_TOP))
+
+    def test_the_pulse_shows_the_scorers_new_number_and_not_the_others(self) -> None:
+        """The left seat scores with the right one on 0 or on 1, then from 0 to 1: only the left
+        seat's points change what pulses."""
+        peaks: list[bytes] = []
+        for score in ((2, 0), (2, 1), (1, 0)):
+            self.hud = Hud(now=lambda: self.clock_ns)
+            self.scored = replace(START, tick=3, score=score)
+            self._goal()
+            peaks.append(_pixels(self._draw(), LEFT_TOP))
+        self.assertEqual(peaks[0], peaks[1])
+        self.assertNotEqual(peaks[0], peaks[2])
+
+    def test_the_pulse_starts_when_the_goal_is_heard_and_not_at_the_clocks_zero(self) -> None:
+        self.clock_ns = 10 * PULSE_NS  # the game has been running for a while
+        self._goal()
+        self.assertGreater(_lit(self._draw(), LEFT_TOP), _lit(self.still, LEFT_TOP))
+        self.clock_ns += PULSE_NS
+        self.assertEqual(_pixels(self._draw(), LEFT_TOP), _pixels(self.still, LEFT_TOP))
+
+    def test_the_number_shrinks_back_as_the_pulse_goes_on(self) -> None:
+        self._goal()
+        peak = _lit(self._draw(), LEFT_TOP)
+        self.clock_ns = PULSE_NS // 2
+        halfway = _lit(self._draw(), LEFT_TOP)
+        self.assertLess(halfway, peak)
+        self.assertGreater(halfway, _lit(self.still, LEFT_TOP))
+
+    def test_once_the_pulse_is_over_the_frame_is_as_with_no_goal(self) -> None:
+        self._goal()
+        self.clock_ns = PULSE_NS
+        self.assertEqual(_pixels(self._draw(), LEFT_TOP), _pixels(self.still, LEFT_TOP))
+```
+
+- **No momento do golo**, o número da esquerda acende mais píxeis do que sem pulso, e a zona da direita fica igual, píxel a píxel. O pulso é só de quem marcou.
+- **O golo da direita** faz o mesmo do outro lado: cresce o número da direita e a zona da esquerda não muda. Sem este teste, um HUD que pulsasse sempre o número da esquerda passava, porque o teste anterior só marca à esquerda.
+- **O pulso mostra o número novo de quem marcou.** A esquerda marca três vezes, num HUD novo de cada vez: com 2 contra 0, com 2 contra 1 e com 1 contra 0. Os dois primeiros picos são iguais, píxel a píxel, porque o número da esquerda é o mesmo (2); o terceiro é diferente, porque é outro número (1). Assim, o pulso não depende dos pontos do outro lado, e um HUD que pulsasse o número errado (o do outro, ou o de antes do golo) falhava.
+- **O pulso começa quando o golo se ouve.** O relógio já vai em 10 pulsos (o jogo corre há uns segundos) quando chega o golo. O número cresce na mesma, e um pulso depois volta ao normal. Um HUD que contasse o pulso desde o zero do relógio achava-o acabado e não mostrava nada; os testes de cima, que começam no zero, não davam por isso.
+- **A meio do pulso** (200 ms), o número já é menor do que no pico e ainda maior do que o normal: está a voltar.
+- **No fim** (400 ms), a zona é igual, píxel a píxel, à do frame sem pulso. Não fica nenhum resto do pulso no ecrã.
+
+```python
+    def test_the_sizes_are_rendered_at_the_goal_and_not_on_each_frame(self) -> None:
+        self._goal()
+        sizes = self.hud._pulse
+        self.assertEqual(len(sizes), PULSE_STEPS)
+        self.clock_ns = PULSE_NS // 3
+        self._draw()
+        self.assertIs(self.hud._pulse, sizes)
+
+    def test_the_pulse_starts_at_its_peak_and_eases_back_to_the_numbers_size(self) -> None:
+        self.assertEqual(pulse_scale(0.0), PULSE_PEAK)
+        self.assertEqual(pulse_scale(1.0), 1.0)
+        steps = [pulse_scale(step / PULSE_STEPS) for step in range(PULSE_STEPS + 1)]
+        self.assertEqual(steps, sorted(steps, reverse=True))
+        first_drop, last_drop = steps[0] - steps[1], steps[-2] - steps[-1]
+        self.assertGreater(first_drop, last_drop)  # slower as it gets there: no jump at the end
+```
+
+- **Os tamanhos fazem-se no golo, e não em cada frame:** logo depois do golo há 12 imagens, e um frame a meio do pulso não as troca (`assertIs`: o mesmo tuplo). Lê o campo privado `_pulse` pela mesma razão do teste anterior: o reaproveitamento não se vê nos píxeis.
+- **A curva:** começa no pico (1,5), acaba no tamanho normal (1), nunca sobe pelo caminho (a lista de tamanhos é igual a si própria ordenada do maior para o menor), e a primeira descida é maior do que a última. Isto é o *ease-out*: rápido no início, devagar no fim, para o número não dar um salto quando o pulso acaba.
+
 ## O que dizer na defesa
 
 - "O HUD testa-se desenhando numa imagem preta e comparando zonas: quando um jogador marca, só muda a metade do ecrã dele, e o resultado só aparece quando alguém ganha."
 - "O texto só se volta a desenhar quando o marcador muda. O pygame cria uma imagem nova a cada texto, e as regras do projeto não deixam criar objetos a cada frame no caminho quente."
 - "Em rede, o «TU» marca o número de quem joga neste PC, e o fim diz «GANHASTE» ou «PERDESTE». A frase é uma função pura, por isso testa-se sem desenhar; o «TU» testa-se como os números, pela zona que muda."
+- "O pulso testa-se com um relógio que o teste avança à mão: no golo o número cresce, a meio está a voltar, e aos 400 ms o ecrã é igual ao de sem golo."
 
 ## Perguntas que o docente pode fazer
 
@@ -182,3 +291,7 @@ class HudTest(unittest.TestCase):
 7. **Porque é que o resultado em rede diz «GANHASTE» e não «GANHA A DIREITA»?** Porque cada PC tem um só jogador, e o convidado teria de se lembrar de que joga à direita. Contra a IA, os dois estão no mesmo teclado, e aí «ganhaste» não diria a qual; por isso a frase do lado fica. O teste cobre as quatro combinações e o caso contra a IA.
 8. **Porque é que o `result_text` está fora da classe `Hud`?** Porque não precisa de nada do HUD: recebe o resultado e o lugar e devolve a frase. Fora da classe, testa-se sem pygame e sem desenhar.
 9. **E um empate em rede?** Hoje nenhum minijogo empata. Quando a Pinta trouxer o empate (ADR 0021), o `result_text` precisa de um caso para ele, porque hoje tudo o que não é a vitória deste lugar dá «PERDESTE». O teste das frases do fim avisa para o `WINNER_TEXT`, mas não para esta função, por isso o caso entra com o empate, e o teste dele também.
+10. **Como testam uma animação que dura 400 ms sem esperar?** O HUD recebe o relógio por parâmetro. O teste passa um que devolve um número que ele próprio muda, e desenha nos momentos que quer: 0, 200 e 400 ms. O teste corre em milissegundos e dá sempre o mesmo resultado, seja qual for a velocidade do PC.
+11. **Como sabem que o número cresceu, se não leem o texto?** Contam os píxeis acesos na zona do número. Um número maior acende mais. Os números são transparentes, por isso conta-se tudo o que não é preto, e não a cor do texto.
+12. **Como sabem que o número que pulsa é o certo, se não leem o texto?** Comparam picos entre si. O mesmo número de quem marcou dá o mesmo pico, seja qual for o número do outro lado; um número diferente dá outro pico. Não é preciso saber que imagem tem o «2»: basta que o pico só mude quando muda o número de quem marcou.
+13. **Porque é que um teste começa com o relógio a meio?** Porque no jogo o relógio nunca está no zero quando há um golo. Se o HUD contasse o pulso desde o zero do relógio, e não desde o golo, os testes que começam no zero passavam e o jogo não mostrava pulso nenhum.

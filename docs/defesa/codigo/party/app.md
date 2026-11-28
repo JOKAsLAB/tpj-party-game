@@ -1,6 +1,6 @@
 # `party/app.py`
 
-**Em resumo:** é aqui que o jogo se monta e corre. Este ficheiro abre a janela e cria um objeto para cada ecrã. Depois, entrega cada tecla ao ecrã que está aberto, menos o F3 do modo de debug, que trata ele mesmo, e, a cada frame, manda esse ecrã avançar e desenhar-se. Não sabe o que cada ecrã faz (isso está em [`screens.md`](screens.md)) nem para onde se vai a seguir (isso está na tabela de [`flow.md`](core/flow.md)).
+**Em resumo:** é aqui que o jogo se monta e corre. Este ficheiro abre a janela e cria um objeto para cada ecrã. Depois, entrega cada tecla ao ecrã que está aberto, menos o F3 do modo de debug, que trata ele mesmo, e, a cada frame, manda esse ecrã avançar e desenhar-se. Os avisos da partida (um golo, o fim) chegam pela mesma fila das teclas e são entregues primeiro, a quem se inscreveu para os ouvir; o do fim muda de ecrã. Não sabe o que cada ecrã faz (isso está em [`screens.md`](screens.md)) nem para onde se vai a seguir (isso está na tabela de [`flow.md`](core/flow.md)).
 
 ## A ideia, sem código
 
@@ -75,7 +75,7 @@ def hockey_in_room(session: RoomSession, number: int, keyboard: KeyboardControll
 
 ### `build_flow`: um objeto por ecrã
 
-**Problema:** cada estado do DFA precisa do seu objeto, os ecrãs que mexem numa partida têm de partilhar a mesma, os de uma sala têm de partilhar a mesma sala, e os das salas precisam de uma maneira de abrir a rede que os testes possam trocar.
+**Problema:** cada estado do DFA precisa do seu objeto, os ecrãs que mexem numa partida têm de partilhar a mesma, os de uma sala têm de partilhar a mesma sala, os das salas precisam de uma maneira de abrir a rede que os testes possam trocar, e o fim de uma partida, que chega como evento de jogo, tem de mudar o ecrã.
 
 ```python
 def build_flow(
@@ -85,13 +85,15 @@ def build_flow(
     find: Callable[[], RoomFinder],
     listen: Callable[[], Listener],
     session: RoomSession,
+    events: GameEvents,
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). The minigame is the hockey, the only one so
     far. `playing` is the match against the AI and `room` the match between two PCs, each with the
     screens over it. `announce`, `find` and `listen` open the network of the room screens, so the
     tests give them a network of their own. `session` is the room this PC is in, which the screens
-    of a room share. "Contra a IA" stays first: it plays with no network."""
-    return Flow({
+    of a room share. "Contra a IA" stays first: it plays with no network. `events` carries the game
+    events: the end of a match, which either match screen publishes, moves the flow (ADR 0033)."""
+    flow: Flow[Screen] = Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
         ScreenId.CHOOSE_MINIGAME: MenuScreen(
             "ESCOLHE O MINIJOGO", (MenuItem(MINIGAME_NAMES[MinigameId.HOCKEY], FlowEvent.PICKED),)
@@ -113,6 +115,15 @@ def build_flow(
         ScreenId.ROOM_MATCH_OVER: RoomMatchOverScreen(room, session),
         ScreenId.EXIT: Screen(),  # terminal: nothing to do, and the window closes
     })
+
+    def end_match(_event: pygame.event.Event) -> None:
+        """Handler of MATCH_OVER (Observer, P4 p.14): the end becomes the flow's input symbol
+        MATCH_ENDED (P5 p.23), whatever screen is on. The table says where it leads; a screen
+        without that pair stays, as the DFA is complete (P5 p.8)."""
+        flow.fire(FlowEvent.MATCH_ENDED)
+
+    events.subscribe(MATCH_OVER, end_match)  # for the flow's whole life, which is the game's
+    return flow
 ```
 
 - É a lista dos objetos de estado da P5 pp.20–24: um por cada `ScreenId`. O `Flow` confirma que não falta nenhum ([`flow.md`](core/flow.md)).
@@ -125,6 +136,11 @@ def build_flow(
 - **O ecrã do jogo é um só objeto** (`playing`), partilhado: a pausa e o fim desenham-no por baixo, e a opção «Contra a IA» e a «Revanche» recebem o `new_match` dele como ação. É assim que a partida criada por uma opção é a mesma que o jogo corre e a pausa mostra. O `room` faz o mesmo papel em rede.
 - O `playing` e o `room` vêm de fora para o `run` e os testes os criarem como precisam. Os testes trocam-lhes a pergunta das teclas premidas por um conjunto deles, e ao `room` a função que cria a partida.
 - O EXIT é um `Screen` tal como está, que não faz nada.
+- **O handler do fim (#15, ADR 0033).** Os dois ecrãs da partida publicam o `MATCH_OVER` quando alguém ganha ([`screens.md`](screens.md)). O `end_match` ouve-o e transforma-o no símbolo `MATCH_ENDED` do DFA. Um evento de jogo vira assim uma entrada da máquina de estados, como uma tecla vira um `BACK`.
+- **A tabela decide para onde vai.** O handler não pergunta que ecrã está aberto. Da partida contra a IA, a tabela leva ao fim; da partida em rede e do menu por cima dela, ao fim em rede. Num ecrã sem par para o `MATCH_ENDED`, o fluxo fica onde está, porque o DFA é completo: «sem regra, fica» (P5 p.8; [`flow.md`](core/flow.md)).
+- **Uma função dentro de outra.** O `end_match` é definido dentro do `build_flow` e usa a variável `flow` de lá. O Python guarda essa ligação, e a função continua a ver o `flow` depois de o `build_flow` acabar (chama-se *closure*). Assim, o handler é a forma funcional do Observer da P4 p.14: uma função inscrita, sem classe nenhuma.
+- **Inscreve-se uma vez e nunca sai.** O fluxo dura o jogo todo, por isso o handler também. A regra da P7 p.25 (inscrever ao ativar, tirar ao desativar) cumpre-se: o fluxo está ativo do arranque ao fecho. Os ecrãs, que entram e saem, tiram os seus handlers no `exit`.
+- **Porque não fica num ecrã.** O handler muda de ecrã, e nenhum ecrã deve escolher o seguinte: isso é da tabela (ADR 0024). Quem tem o fluxo é a `app.py`, por isso o handler vive aqui.
 
 ### `switch_debug`: o F3
 
@@ -179,6 +195,31 @@ def handle_event(event: pygame.event.Event, flow: Flow[Screen]) -> None:
 - O F3 nunca chega aqui: o `switch_debug` fica com ele antes (bloco anterior).
 - A `app.py` continua a ser o único sítio que conhece os tipos de evento do pygame. Está numa função à parte para se testar sem janela: os testes criam os eventos com `pygame.event.Event(...)`.
 
+### `deliver_events`: o início de cada frame
+
+**Problema:** no início de cada frame, cada evento tirado da fila do pygame tem de ir para o sítio certo, pela ordem da fila: os de jogo para quem os ouve, o F3 para o debug, o resto para o fluxo. E os testes têm de passar pelo mesmo código do `run`, para um erro aqui não passar despercebido.
+
+```python
+def deliver_events(
+    pending: Iterable[pygame.event.Event], events: GameEvents, flow: Flow[Screen], renderer: HockeyRenderer
+) -> None:
+    """The start of a frame (P7 p.13): the events taken from pygame's queue, in its order. A game
+    event goes to its handlers, F3 to the debug drawing, and the rest to the flow. pygame reads the
+    keys and the focus from the system when the loop takes the queue, so the game events the last
+    frame published come out before them; one that came out after them still lands (ADR 0033)."""
+    for event in pending:
+        if not events.dispatch(event) and not switch_debug(event, renderer):
+            handle_event(event, flow)
+```
+
+- `pending` são os eventos que o `run` tirou da fila com o `pygame.event.get()`. `Iterable` quer dizer «qualquer coisa que se percorre com um `for`»: no jogo, a lista do pygame; nos testes, a de uma fila de mentira ([bases: Funções](../../bases.md#funções)).
+- **Cada evento passa primeiro pelo `events.dispatch`.** Se for um evento de jogo (um golo ou o fim), vai para os handlers inscritos, e o `dispatch` devolve `True`: o evento fica por ali ([`events.md`](core/events.md)). Se não for, devolve `False` e o evento segue.
+- **Depois, pelo `switch_debug`.** Se for o F3, fica lá. Os outros seguem para o `handle_event`, que os dá ao fluxo. O `and` para no primeiro lado falso, por isso um evento de jogo nunca chega ao `switch_debug` nem ao `handle_event`.
+- **A fila esvazia-se uma vez, no início do frame (P7 p.13).** É a política que o slide recomenda: todos os eventos que se juntaram desde o frame anterior tratam-se aqui, antes do `update`. Os golos e o fim publicados no `update` do frame anterior ouvem-se agora, e o ecrã de fim abre antes de o frame trabalhar.
+- **O fim sai antes das teclas do frame seguinte.** O pygame lê as teclas e o foco do sistema quando o ciclo chama o `event.get()`. O fim foi publicado no frame anterior, por isso já lá estava e sai primeiro. É a resposta à pergunta da P7 p.15 sobre a ordem dentro de um frame: um Esc carregado nesse instante chega ao ecrã de fim.
+- **E se um evento do sistema passar à frente?** O SDL mete alguns eventos na fila noutras alturas. Se o foco saísse antes do fim, abria a pausa, e o fim chegava com ela aberta. A tabela do fluxo tem o par (`PAUSED`, `MATCH_ENDED`) → `MATCH_OVER` para esse caso ([`flow.md`](core/flow.md), ADR 0033).
+- **Está numa função à parte para se testar.** Antes, este `for` estava escrito dentro do `run`, e os testes tinham uma cópia dele. Se alguém tirasse o `dispatch` do `run`, os testes passavam e o jogo perdia o ecrã de fim. Agora o `run` e os testes chamam a mesma função, e um teste corre-a com a fila verdadeira do pygame, sem janela ([`test_app.md`](../tests/test_app.md)).
+
 ### `update_screen`: o passo de cada frame
 
 **Problema:** em cada frame, o ecrã aberto trabalha com o tempo que passou e, se disser que aconteceu alguma coisa, o fluxo muda de ecrã. Este passo tem de ser o mesmo no jogo e nos testes.
@@ -187,15 +228,15 @@ def handle_event(event: pygame.event.Event, flow: Flow[Screen]) -> None:
 def update_screen(flow: Flow[Screen], frame_ns: int) -> None:
     """One frame of real time for the screen that is on, after the frame's events, as in the tick
     of P5 p.23: the transitions first, then the screen they left on works. What that screen says
-    happened (the match ended, for one) moves the flow too."""
+    happened (the room ended, for one) moves the flow too."""
     meaning = flow.screen.update(frame_ns)
     if meaning is not None:
         flow.fire(meaning)
 ```
 
 - **O update é do ecrã aberto.** No jogo, avança a partida com o tempo do frame e corre os ticks que esse tempo vale (0, 1 ou mais). Na pausa e nos menus, a partida não anda. O fim só conta o tempo, para ignorar as teclas durante meio segundo.
-- Se o ecrã disser que aconteceu alguma coisa (no jogo, que a partida acabou), o símbolo vai para o fluxo, como o de uma tecla no `handle_event`.
-- Segue a ordem do tick da P5 p.23: primeiro os eventos escolhem as transições, e depois o ecrã que ficou aberto trabalha. A diferença é o `MATCH_ENDED`, que só pode nascer do trabalho do jogo e por isso se dispara depois do `update`.
+- Se o ecrã disser que aconteceu alguma coisa (em rede, que a sala acabou ou que começou a revanche), o símbolo vai para o fluxo, como o de uma tecla no `handle_event`.
+- Segue a ordem do tick da P5 p.23: primeiro os eventos escolhem as transições, e depois o ecrã que ficou aberto trabalha. Até à #15, o `MATCH_ENDED` saía daqui, depois do `update`. Agora o fim é um evento de jogo: é publicado no `update` e entregue no início do frame seguinte, com os outros eventos (P7 p.13). Assim, a ordem da P5 p.23 vale também para ele.
 - Está numa função à parte pela mesma razão do `handle_event`. Os testes correm frames com ela, sem janela, e passam pelo mesmo código do `run`: um deles joga uma partida até ao fim e pede a revanche ([`test_app.md`](../tests/test_app.md)).
 
 ### `run`: abrir e preparar
@@ -217,10 +258,11 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         clock = pygame.time.Clock()
         renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
         keyboard = KeyboardController()  # this PC's, for whichever match is on
-        playing = PlayingScreen(keyboard, hockey_against_ai, renderer, Hud())
-        room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer)
+        events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
+        playing = PlayingScreen(keyboard, hockey_against_ai, renderer, Hud(), events)
+        room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events)
         flow = build_flow(
-            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session
+            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events
         )
         for key in keys:
             pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
@@ -234,6 +276,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 - O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre ([bases: Erros](../../bases.md#erros-raise-try-e-with)). Também garante a saída da sala (bloco seguinte).
 - **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida, o desenho do hóquei e o HUD. O ecrã da partida em rede recebe a sala, o mesmo teclado, a função que cria a partida em rede e o mesmo desenho; os seus dois HUD cria-os ele, um por lado ([`screens.md`](screens.md)). O `build_flow` faz os outros ecrãs à volta destes dois. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
 - **Um só teclado para as duas partidas.** Este PC tem um jogador e um teclado, e só uma partida está aberta de cada vez. Partilhar o objeto também quer dizer que as teclas (`KeyBindings`) são as mesmas contra a IA e em rede.
+- **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.
 - **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
 - O desenho do hóquei fica numa variável, `renderer`, porque o `switch_debug` liga o debug nele, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC.
 - **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. O smoke test passa três Enter (Jogar, Hóquei, Contra a IA), e o primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
@@ -246,9 +289,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 
 ```python
         while not flow.finished:
-            for event in pygame.event.get():  # never waits: the game keeps moving without input
-                if not switch_debug(event, renderer):
-                    handle_event(event, flow)
+            deliver_events(pygame.event.get(), events, flow, renderer)  # never waits: the game moves without input
             now = time.perf_counter_ns()
             update_screen(flow, now - last)  # the match advances only on its own screen
             last = now
@@ -265,7 +306,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 
 - O ciclo corre até o fluxo chegar ao EXIT (`flow.finished`).
 - A primeira exigência do game loop é não bloquear à espera de input. Não está escrita no slide (a P4 p.24 só tem o diagrama do ciclo): vem do livro que a P4 diz seguir (p.2), em que o loop "processes user input, but doesn't wait for it" (Nystrom, *Game Programming Patterns*, capítulo "Game Loop", https://gameprogrammingpatterns.com/game-loop.html). O `pygame.event.get()` devolve os eventos que houver, mesmo nenhum, e o jogo continua. O `event.wait()` ficaria parado até chegar um.
-- **Cada evento passa primeiro pelo `switch_debug`.** Se for o F3, fica lá. Os outros seguem para o `handle_event`, que os dá ao fluxo.
+- **Os eventos vão todos para o `deliver_events`** do bloco acima, uma vez por frame, antes do `update`.
 - **O update é do ecrã aberto**, pelo `update_screen` do bloco anterior, com o tempo real do frame (`now - last`).
 - **O desenho é do ecrã aberto:** o jogo desenha o hóquei e o HUD; a pausa e o fim desenham o jogo parado e o menu por cima; em rede, o menu e o fim desenham a partida, que continua a mexer, e o painel por cima ([`screens.md`](screens.md)).
 - `pygame.display.flip()` é o Double Buffer do ecrã (P4 p.23): o desenho foi feito numa superfície que não se vê (o buffer de trás), e o `flip` mostra-a de uma vez. Sem isto, o monitor podia mostrar um frame a meio de ser desenhado.
@@ -286,11 +327,14 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 | Os eventos da janela como símbolos do DFA; «sem regra, fica» | P5 pp.7–8 | `QUIT` e `FOCUS_LOST` no `handle_event` |
 | Um tick: as transições e depois o trabalho do estado | P5 p.23 | os eventos, depois o `update_screen` |
 | Command e Event Queue: as teclas esperam pelo tick | P4 pp.3–7 e 34–35 | no jogo, as teclas vão para o `KeyboardController` |
-| Event loop | P7 | o `for event in pygame.event.get()` (a matéria da P7 explica-se com os eventos, numa tarefa seguinte) |
+| Game loop com eventos: esvaziar a fila uma vez, no início do frame | P7 pp.6–7 e 13 | o `deliver_events`, com o `events.dispatch` primeiro, chamado pelo `run` e pelos testes |
+| Ordem no mesmo frame: estado, evento e guarda | P7 p.15 | o fim publicado no frame anterior sai antes das teclas deste; se não sair, o par da pausa leva-o ao ecrã de fim |
+| Observer, na forma funcional | P4 p.14 | o `end_match`, inscrito no `MATCH_OVER` |
+| Um evento de jogo vira um símbolo do DFA | P5 p.23, P7 p.3 | o `end_match` dispara o `MATCH_ENDED` |
 | TCP para o lobby, UDP para a partida | P8 pp.11 e 14–17 | o `connect` e o `open_listener` (TCP), o `open_port` (UDP), entregues à sala |
 | Cliente e servidor: o anfitrião é a autoridade | P8 Expanded p.30 | `match_in_room`: o anfitrião monta o `HostMatch`, o convidado o `GuestMatch` |
 
-Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio, o F3 do modo de debug fora do fluxo (ADR 0016 e 0024), o primeiro número de partida ao calhas (ADR 0029), a sala como um objeto partilhado pelos ecrãs (ADR 0030), a função genérica `match_in_room` e os três ecrãs da partida em rede (ADR 0032).
+Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio, o F3 do modo de debug fora do fluxo (ADR 0016 e 0024), o primeiro número de partida ao calhas (ADR 0029), a sala como um objeto partilhado pelos ecrãs (ADR 0030), a função genérica `match_in_room` e os três ecrãs da partida em rede (ADR 0032), o handler do fim como *closure* dentro do `build_flow` (ADR 0033).
 
 ## Perguntas que o docente pode fazer
 
@@ -303,10 +347,13 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 7. **Porque é que a `app.py` não decide o que faz cada tecla?** Porque depende do ecrã: o Esc recua num menu e abre a pausa no jogo. Com um `if` por ecrã aqui, cada ecrã novo obrigava a mexer na `app.py`. Assim, cada ecrã decide (padrão State) e a `app.py` só encaminha.
 8. **Como jogariam IA contra IA, ou dois jogadores?** Mudando os controladores na `hockey_against_ai`: `(HockeyAI(0), HockeyAI(1))` para IA contra IA. Em rede, o lugar do outro jogador é um controlador da rede, que o `HostMatch` monta ([`remote_match.md`](net/remote_match.md)). O minijogo não muda.
 9. **Como é que o smoke test passa pelo menu sem ninguém carregar em teclas?** O `run` põe três Enter na fila de eventos do pygame antes do primeiro frame, com o `pygame.event.post`. Os ecrãs recebem-nos como se o jogador tivesse carregado.
-10. **Como sabem que uma partida chega ao fim e à revanche, se o smoke test não joga até ao fim?** Um teste usa uma partida que a esquerda ganha no primeiro tick. O `update_screen` leva o fluxo ao fim, e um Enter, meio segundo depois, começa outra partida ([`test_app.md`](../tests/test_app.md)).
+10. **Como sabem que uma partida chega ao fim e à revanche, se o smoke test não joga até ao fim?** Um teste usa uma partida que a esquerda ganha no primeiro tick. No frame seguinte, a entrega dos eventos leva o fluxo ao fim, e um Enter, meio segundo depois, começa outra partida ([`test_app.md`](../tests/test_app.md)).
 11. **Porque é que o F3 não passa pelo fluxo, como o Esc?** Porque não muda de ecrã nem quer dizer coisas diferentes em cada um: liga o debug em todos, também na pausa. Como símbolo do DFA, precisava de uma regra em cada estado, sempre para o mesmo estado. Fica no `switch_debug`, que o apanha antes do `handle_event`. Como nunca chega ao teclado, também nunca vira comando nem vai pela rede.
 12. **Porque é que o `build_flow` recebe funções que abrem a rede, e não os sockets?** Para os ecrãs abrirem a rede só quando o jogador lá entra, e para os testes trocarem a rede verdadeira por uma de mentira. Os testes da `app.py` percorrem os ecrãs das salas sem tocar na rede.
 13. **O que acontece ao outro PC se eu fechar a janela no lobby?** O fluxo vai para o EXIT, o ciclo acaba, e o `finally` do `run` chama o `session.leave()`. O lobby manda o aviso de saída pela ligação TCP e fecha-a, e a porta UDP fecha. O outro PC mostra que o outro jogador saiu. Se o jogo rebentar, o `finally` corre na mesma.
 14. **Porque é que o primeiro número de partida é ao calhas?** Porque um jogo fechado e aberto outra vez começava no mesmo número, e um datagrama atrasado da sessão anterior podia entrar na partida nova. Ao calhas, a hipótese de repetir é de 1 em 256, e daí em diante cada partida soma 1 (ADR 0029).
 15. **Porque é que o convidado cria uma simulação, se não a corre?** Só para ter o estado do tick 0, que é igual nos dois PCs. O convidado desenha-o até chegar o primeiro estado do anfitrião, e assim o ecrã nunca fica vazio no início da partida.
 16. **Como testam uma partida em rede sem dois PCs?** Os testes montam dois jogos inteiros com o `build_flow`, cada um com a sua rede de mentira, e passam os datagramas de um para o outro em cada frame. Jogam assim do lobby ao fim e à revanche, saem a meio e cortam a rede durante 3 s, sem nenhum socket ([`test_app.md`](../tests/test_app.md)).
+17. **Onde se tratam os eventos de jogo no ciclo?** No `deliver_events`, no mesmo `for` dos eventos da janela: o `events.dispatch` fica com os nossos e deixa passar os outros. A fila esvazia-se uma vez, no início do frame, como a P7 p.13 recomenda. Os testes chamam a mesma função, por isso tirar o `dispatch` faz falhar a suite.
+18. **Porque é que o handler do fim está na `app.py` e não no ecrã da partida?** Porque muda de ecrã, e só a tabela do fluxo escolhe o ecrã seguinte. O handler só traduz o evento para o símbolo `MATCH_ENDED`; a tabela diz para onde se vai, conforme o ecrã aberto.
+19. **E se o fim chegar com um ecrã que não tem regra para ele?** O fluxo fica onde está: o DFA é completo, e um par que falta é um laço no mesmo estado (P5 p.8). Por isso, todos os ecrãs onde o fim pode chegar têm regra: a partida contra a IA, a pausa por cima dela (se o foco sair antes de o fim ser entregue), a partida em rede e o menu por cima dela. Sem a regra da pausa, o fim, que só se publica uma vez, perdia-se.

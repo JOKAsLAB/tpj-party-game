@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018) e o Subclass Sandbox (base dos minijogos, ADR 0021).
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018) e o Subclass Sandbox (base dos minijogos, ADR 0021).
 
 ## Command (pp.3–7)
 
@@ -122,9 +122,7 @@ O ciclo da janela passa cada frame ao ecrã que estiver aberto (o padrão State,
 
 ```python
         while not flow.finished:
-            for event in pygame.event.get():  # never waits: the game keeps moving without input
-                if not switch_debug(event, renderer):
-                    handle_event(event, flow)
+            deliver_events(pygame.event.get(), events, flow, renderer)  # never waits: the game moves without input
             now = time.perf_counter_ns()
             update_screen(flow, now - last)  # the match advances only on its own screen
             last = now
@@ -133,13 +131,16 @@ O ciclo da janela passa cada frame ao ecrã que estiver aberto (o padrão State,
             clock.tick(MAX_FPS)
 ```
 
-O `switch_debug` fica com o F3 do modo de debug, e os outros eventos vão para o fluxo pelo `handle_event` ([`app.md`](codigo/party/app.md)). O `update_screen` chama o `update` do ecrã aberto. No ecrã do jogo, o `update` avança a partida e o `draw` desenha-a:
+O `events.dispatch` fica com os eventos de jogo (o golo e o fim, [`p07_eventos.md`](p07_eventos.md)), o `switch_debug` com o F3 do modo de debug, e os outros eventos vão para o fluxo pelo `handle_event` ([`app.md`](codigo/party/app.md)). O `update_screen` chama o `update` do ecrã aberto. No ecrã do jogo, o `update` avança a partida e publica o que mudou nela, e o `draw` desenha-a:
 
 ```python
     def update(self, frame_ns: int) -> FlowEvent | None:
+        """The match's frame, then what changed in it goes out as game events (P7 p.3). The screen
+        says nothing to the flow: the end reaches it as an event, at the start of the next frame."""
         loop = self._loop()
         loop.advance(frame_ns)
-        return None if loop.current.outcome is Outcome.PLAYING else FlowEvent.MATCH_ENDED
+        self._match_events.watch(loop.current)
+        return None
 
     def draw(self, surface: pygame.Surface) -> None:
         loop = self._loop()
@@ -256,6 +257,74 @@ O desenho usa os dois para interpolar: desenha `previous + (current − previous
 3. **Para que servem dois estados, se o desenho podia ler só o último?** Para interpolar entre eles e o movimento ser suave a qualquer frequência de ecrã.
 4. **Como é que um golo não se perde quando correm dois ticks num frame?** O loop guarda os estados de todos os ticks do frame em `frame_states`.
 
+## Observer (pp.12–14)
+
+### O conceito
+
+Quando uma coisa muda, vários interessados querem saber, e quem muda não os deve conhecer (definição, p.12: uma dependência de um para muitos, em que todos os dependentes são avisados quando um objeto muda). O exemplo do slide: a física vê uma personagem começar a cair; as conquistas, o áudio e as estatísticas querem saber. Se a física chamasse cada um, ficava presa a sistemas que nada têm a ver com física.
+
+A P4 mostra duas formas. Na de classes (p.13), quem avisa (o *subject*) guarda uma lista de objetos `Observer` e chama o `on_notify` de cada um. Na funcional (p.14), um dicionário guarda, para cada tipo de evento, uma lista de funções, e avisar é chamar as funções desse tipo. Em Python uma função já é um objeto, por isso a segunda forma dispensa a classe `Observer`.
+
+Um exemplo pequeno, fora do nosso código:
+
+```python
+from collections.abc import Callable
+
+Handler = Callable[[int], None]
+
+
+class Subject:
+    def __init__(self) -> None:
+        self.handlers: dict[str, list[Handler]] = {"fall": []}
+
+    def subscribe(self, event: str, handler: Handler) -> None:
+        self.handlers[event].append(handler)
+
+    def notify(self, event: str, entity: int) -> None:
+        for handler in tuple(self.handlers[event]):
+            handler(entity)
+
+
+heard: list[str] = []
+physics = Subject()
+physics.subscribe("fall", lambda entity: heard.append(f"achievement {entity}"))
+physics.subscribe("fall", lambda entity: heard.append(f"scream {entity}"))
+physics.notify("fall", 7)
+assert heard == ["achievement 7", "scream 7"]
+```
+
+### No nosso código
+
+O `GameEvents`, em `party/core/events.py` ([explicação](codigo/party/core/events.md)), é a forma funcional da p.14: um dicionário com uma lista de handlers por tipo (`GOAL_SCORED`, `MATCH_OVER`), com `subscribe`, `unsubscribe` e `dispatch`. Quem publica é o `MatchEvents`, que vê o golo e o fim nos estados da partida.
+
+```python
+    def subscribe(self, event_type: int, handler: Handler) -> None:
+        handlers = self._handlers_of(event_type)
+        if handler in handlers:
+            raise ValueError(f"{handler!r} already hears event type {event_type}")
+        handlers.append(handler)
+```
+
+Os ouvintes: o `goal` do HUD, inscrito pelo ecrã da partida enquanto ela está no ecrã ([`screens.md`](codigo/party/screens.md)), e o handler do fim, que a `build_flow` inscreve e que passa o fluxo ao ecrã de fim ([`app.md`](codigo/party/app.md)).
+
+### Porquê assim
+
+- **A forma funcional:** o HUD só precisa de um método, sem herdar de uma classe `Observer`. O handler do fim é uma função de três linhas dentro da `build_flow`.
+- **Com uma diferença para o slide: a entrega é em fila.** No slide, o `notify` chama os observadores na hora. Aqui, o `publish` mete o evento na fila do pygame, e o `dispatch` só corre no início do frame seguinte (P7 pp.12–13). É o Observer junto com a Event Queue da secção seguinte: o registo por tipo vem do Observer, e o «mais tarde» vem da fila. Com a entrega na hora, o handler do fim mudava de ecrã a meio do `update` do ecrã que publicou.
+- **Mais rigoroso do que o slide:** inscrever o mesmo handler duas vezes dá erro, e tirar um que não está inscrito também (o bug comum da P7 p.25).
+- **Ficou de fora** a chamada direta: o ecrã da partida podia chamar o HUD quando visse um golo. Para um ouvinte chegava, mas o golo vai ter o som (M4), e o fim já tem o fluxo.
+
+### O que dizer na defesa
+
+- "O `GameEvents` é o Observer na forma funcional da p.14: uma lista de handlers por tipo de evento. Quem publica o golo não sabe que o HUD existe; o ecrã da partida inscreve o HUD quando entra e tira-o quando sai."
+- "A diferença para o slide é que a entrega é em fila, a do pygame: o handler corre no início do frame seguinte, e não dentro de quem publicou. É o Observer com a Event Queue."
+
+### Perguntas que o júri pode fazer
+
+1. **Onde está o Observer?** No `GameEvents` (`core/events.py`). Os observadores são o `goal` do HUD e o handler do fim na `build_flow`.
+2. **Qual é a diferença entre Observer e Event Queue, e qual usaram?** No Observer do slide, os observadores correm na hora, dentro do `notify`. Na Event Queue, o pedido espera numa fila. Usámos os dois: o registo por tipo é do Observer, a entrega é pela fila do pygame.
+3. **Porque não a forma de classes da p.13?** Porque obrigava o HUD a herdar de uma classe `Observer` só para ter um método. Em Python um método já serve de função.
+
 ## Event Queue (pp.34–35)
 
 ### O conceito
@@ -336,7 +405,7 @@ O `put` é quem envia, na thread da ligação, e só mete se a fila não passar 
 
 ### Perguntas que o júri pode fazer
 
-1. **Onde está a Event Queue no vosso código?** Na fila do teclado: o `press` põe e o `poll` tira, por ordem, uma vez por tick. Na ligação TCP do lobby, entre a thread que lê o socket e o loop. Na caixa de entrada dos comandos da rede. E na fila de eventos do pygame, que o `run` esvazia em cada frame.
+1. **Onde está a Event Queue no vosso código?** Na fila do teclado: o `press` põe e o `poll` tira, por ordem, uma vez por tick. Na ligação TCP do lobby, entre a thread que lê o socket e o loop. Na caixa de entrada dos comandos da rede. E na fila de eventos do pygame, que o `run` esvazia em cada frame, e onde esperam também os nossos eventos de jogo, o golo e o fim, até ao frame seguinte ([Observer](#observer-pp1214)).
 2. **Que problema resolve?** O input chega quando o jogador carrega, e o jogo aplica-o ao seu ritmo. Sem a fila, os toques no espaço mais curtos do que um tick perdiam-se.
 3. **Porque é que o teclado não usa uma fila para threads, como a rede?** Porque no teclado só há uma thread: quem põe e quem tira são o mesmo ciclo do jogo. No lobby, quem põe é a thread da ligação, e aí a fila é uma `SimpleQueue`. Na partida em rede também há uma só thread (ADR 0031).
 4. **E um toque rápido no W também espera na fila?** Não. Os eixos são estado e não passam pela fila, por isso um toque mais curto do que um tick não mexe o taco. É de propósito, e há um teste a fixá-lo (`test_a_movement_tap_between_two_ticks_moves_nothing`).

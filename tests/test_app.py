@@ -1,11 +1,21 @@
+import os
 import unittest
 from collections.abc import Callable
+from unittest import mock
 
 import pygame
 
 from party.app import (
-    build_flow, handle_event, hockey_against_ai, hockey_in_room, match_in_room, switch_debug, update_screen
+    build_flow,
+    deliver_events,
+    handle_event,
+    hockey_against_ai,
+    hockey_in_room,
+    match_in_room,
+    switch_debug,
+    update_screen,
 )
+from party.core.events import MATCH_OVER, GameEvents
 from party.core.flow import Flow, ScreenId, next_screen
 from party.core.hud import Hud
 from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyboardController
@@ -20,7 +30,7 @@ from party.net.session import RoomSession
 from party.screens import (
     END_INPUT_DELAY_NS, FindRoomScreen, MenuScreen, PlayingScreen, RoomMatch, RoomMatchScreen, Screen
 )
-from tests.doubles import FakeRoomNetwork, FakeSocket, WonAtOnce, won_at_once
+from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, WonAtOnce, won_at_once
 
 FIRST_NUMBER: int = 41  # a PC's first match number; the game draws it at random
 OTHER_FIRST_NUMBER: int = 200  # the other PC's own
@@ -32,10 +42,12 @@ FOCUS_LOST: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSLOST)
 FOCUS_GAINED: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSGAINED)
 WINDOW_CLOSED: pygame.event.Event = pygame.event.Event(pygame.QUIT)
 WATCHED_TICKS: int = 10  # the AI sees each state a tick late; ten ticks leave it time to answer
+# A game event reaches its handlers at the start of the frame after the one that published it (P7 p.13).
+EVENT_DELAY_FRAMES: int = 1
 # Frames for a match won on its first tick to end on the guest too: in one the host plays that tick
 # and sends the state; in the next the guest reads it and draws it at once, still, as it draws any
-# first state until its drawn moment gets there.
-END_TO_GUEST_FRAMES: int = 2
+# first state until its drawn moment gets there, and publishes the end, which its flow hears next.
+END_TO_GUEST_FRAMES: int = 2 + EVENT_DELAY_FRAMES
 
 RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[HockeyState]]
 
@@ -54,25 +66,40 @@ def _tap(flow: Flow[Screen], key: int) -> None:
     handle_event(_key(pygame.KEYUP, key), flow)
 
 
+def _frame(flow: Flow[Screen], queue: EventQueue, renderer: HockeyRenderer, frame_ns: int) -> None:
+    """One frame as `run` makes it, with no keys: first the game events the last frame published,
+    through the same `deliver_events` (P7 p.13), then the screen's own step."""
+    deliver_events(queue.take(), queue.events, flow, renderer)
+    update_screen(flow, frame_ns)
+
+
 class AppTest(unittest.TestCase):
     def setUp(self) -> None:
         self.down: set[int] = set()  # the keys SDL would say are down
         self.sockets: list[FakeSocket] = []  # every socket the room screens opened, in order
         self._assemble(hockey_against_ai)
 
-    def _assemble(self, make_match: Callable[[KeyboardController], GameLoop[HockeyState]]) -> None:
-        """The game put together as `run` does it, with the matches `make_match` makes."""
-        keyboard, renderer = KeyboardController(), HockeyRenderer()
+    def _assemble(
+        self, make_match: Callable[[KeyboardController], GameLoop[HockeyState]], events: GameEvents | None = None
+    ) -> None:
+        """The game put together as `run` does it, with the matches `make_match` makes. Its game
+        events wait in `self.queue`, a list, unless a test gives `events` of its own."""
+        keyboard = KeyboardController()
+        self.renderer: HockeyRenderer = HockeyRenderer()
+        self.queue: EventQueue = EventQueue()
+        self.events: GameEvents = self.queue.events if events is None else events
         self.playing: PlayingScreen[HockeyState] = PlayingScreen(
-            keyboard, make_match, renderer, Hud(), self.down.__contains__
+            keyboard, make_match, self.renderer, Hud(), self.events, self.down.__contains__
         )
         self.net: FakeRoomNetwork = FakeRoomNetwork()
         self.session: RoomSession = RoomSession(
             MinigameId.HOCKEY, MatchNumbers(FIRST_NUMBER), self.net.open_port, self.net.connect
         )
-        room = RoomMatchScreen(self.session, keyboard, hockey_in_room, renderer, self.down.__contains__)
+        room = RoomMatchScreen(
+            self.session, keyboard, hockey_in_room, self.renderer, self.events, self.down.__contains__
+        )
         self.flow: Flow[Screen] = build_flow(
-            self.playing, room, self._announcer, self._finder, self.net.listen, self.session
+            self.playing, room, self._announcer, self._finder, self.net.listen, self.session, self.events
         )
 
     def _announcer(self) -> RoomAnnouncer:
@@ -104,9 +131,9 @@ class AppTest(unittest.TestCase):
         return self._match()
 
     def _tick(self, ticks: int = 1) -> None:
-        """Frames of one tick each, through the window loop's own step."""
+        """Frames of one tick each, as the window loop makes them."""
         for _ in range(ticks):
-            update_screen(self.flow, TICK_NS)
+            _frame(self.flow, self.queue, self.renderer, TICK_NS)
 
     def test_the_game_opens_on_the_main_menu_with_no_match(self) -> None:
         self.assertIs(self.flow.current, ScreenId.MAIN_MENU)
@@ -193,13 +220,49 @@ class AppTest(unittest.TestCase):
     def test_a_match_played_to_the_end_offers_a_rematch_that_starts_another(self) -> None:
         self._assemble(won_at_once)  # the left seat wins on the first tick
         old = self._start_match()
-        self._tick()
+        self._tick(1 + EVENT_DELAY_FRAMES)  # the tick that ends it, then the frame that hears the end
         self.assertIs(self.flow.current, ScreenId.MATCH_OVER)
         update_screen(self.flow, END_INPUT_DELAY_NS)  # the moment the end ignores keys goes by
         _tap(self.flow, pygame.K_RETURN)  # Revanche
         self.assertIs(self.flow.current, ScreenId.PLAYING)
         self.assertIsNot(self._match(), old)
         self.assertEqual(self._match().current.tick, 0)
+
+    def test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause(self) -> None:
+        """Should the focus come out of the queue before the end, the pause opens, and the end, which
+        is published once, must still land: "Continuar" would go back to a match already over."""
+        self._assemble(won_at_once)
+        self._start_match()
+        self._tick()  # the tick that ends it publishes the end
+        handle_event(FOCUS_LOST, self.flow)  # the focus goes first
+        self.assertIs(self.flow.current, ScreenId.PAUSED)
+        self._tick()  # the frame that hears the end
+        self.assertIs(self.flow.current, ScreenId.MATCH_OVER)
+
+    def test_on_pygames_queue_the_end_comes_out_before_the_next_frames_keys(self) -> None:
+        """`deliver_events`, as `run` calls it, on pygame's own queue with no window (SDL's dummy
+        driver): the frame of P7 p.28, publication, delivery and reaction, with the real queue."""
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}))
+        pygame.display.init()
+        self.addCleanup(pygame.display.quit)
+        pygame.event.clear()
+        events = GameEvents()  # pygame's own post, as in `run`
+        heard_on: list[ScreenId] = []  # the screen on when the end came out of the queue
+        events.subscribe(MATCH_OVER, lambda _event: heard_on.append(self.flow.current))  # before the flow's
+        self._assemble(won_at_once, events)
+        self._start_match()
+        update_screen(self.flow, TICK_NS)  # the tick that ends the match publishes the end
+        pygame.event.post(_key(pygame.KEYDOWN, BACK_KEY))  # then the player presses Esc
+        deliver_events(pygame.event.get(), events, self.flow, self.renderer)
+        self.assertEqual(heard_on, [ScreenId.PLAYING])  # the end came out first, with the match still on
+        self.assertIs(self.flow.current, ScreenId.MATCH_OVER)  # and the Esc found the end, which ignores it
+
+    def test_the_frames_delivery_gives_f3_to_the_debug_drawing_and_the_other_keys_to_the_flow(self) -> None:
+        self._start_match()
+        keys = [_key(pygame.KEYDOWN, DEBUG_KEY), _key(pygame.KEYUP, DEBUG_KEY), _key(pygame.KEYDOWN, BACK_KEY)]
+        deliver_events(keys, self.events, self.flow, self.renderer)
+        self.assertTrue(self.renderer.debug)
+        self.assertIs(self.flow.current, ScreenId.PAUSED)
 
     def test_against_the_ai_stays_the_first_mode_so_three_enters_still_play(self) -> None:
         """The smoke test goes into a match with three Enters (README, how to run)."""
@@ -276,15 +339,17 @@ class _Pc:
         self.session: RoomSession = RoomSession(
             MinigameId.HOCKEY, MatchNumbers(first_number), self.net.open_port, self.net.connect
         )
-        keyboard, renderer = KeyboardController(), HockeyRenderer()
+        keyboard = KeyboardController()
+        self.renderer: HockeyRenderer = HockeyRenderer()
+        self.queue: EventQueue = EventQueue()  # this PC's game events
         playing: PlayingScreen[HockeyState] = PlayingScreen(
-            keyboard, hockey_against_ai, renderer, Hud(), self.down.__contains__
+            keyboard, hockey_against_ai, self.renderer, Hud(), self.queue.events, self.down.__contains__
         )
         self.room: RoomMatchScreen[HockeyState] = RoomMatchScreen(
-            self.session, keyboard, make_room, renderer, self.down.__contains__
+            self.session, keyboard, make_room, self.renderer, self.queue.events, self.down.__contains__
         )
         self.flow: Flow[Screen] = build_flow(
-            playing, self.room, self._announcer, self._finder, self.net.listen, self.session
+            playing, self.room, self._announcer, self._finder, self.net.listen, self.session, self.queue.events
         )
 
     def _announcer(self) -> RoomAnnouncer:
@@ -333,9 +398,9 @@ class _TwoPcsInARoom(unittest.TestCase):
 
     def _frames(self, count: int, frame_ns: int = TICK_NS) -> None:
         for _ in range(count):
-            update_screen(self.guest.flow, frame_ns)
+            _frame(self.guest.flow, self.guest.queue, self.guest.renderer, frame_ns)
             self._carry(self.guest, self.host)
-            update_screen(self.host.flow, frame_ns)
+            _frame(self.host.flow, self.host.queue, self.host.renderer, frame_ns)
             self._carry(self.host, self.guest)
 
     def _carry(self, sender: _Pc, receiver: _Pc) -> None:
@@ -456,9 +521,9 @@ class RoomMatchToTheEndTest(_TwoPcsInARoom):
 
     def test_the_end_reaches_both_pcs(self) -> None:
         self._start()
-        self._frames(1)
+        self._frames(1 + EVENT_DELAY_FRAMES)  # the host's tick, then the frame its flow hears the end
         self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH])  # the state is on its way
-        self._frames(END_TO_GUEST_FRAMES - 1)
+        self._frames(END_TO_GUEST_FRAMES - 1 - EVENT_DELAY_FRAMES)
         self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH_OVER, ScreenId.ROOM_MATCH_OVER])
 
     def test_two_yeses_on_the_end_start_the_rematch_on_both_pcs(self) -> None:

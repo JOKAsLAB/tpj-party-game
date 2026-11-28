@@ -74,6 +74,8 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
     (ScreenId.PAUSED, FlowEvent.RESUME): ScreenId.PLAYING,
     (ScreenId.PAUSED, FlowEvent.BACK): ScreenId.PLAYING,
     (ScreenId.PAUSED, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
+    # The pause makes no end, so one heard on it was played before it: it shows (ADR 0033).
+    (ScreenId.PAUSED, FlowEvent.MATCH_ENDED): ScreenId.MATCH_OVER,
     (ScreenId.MATCH_OVER, FlowEvent.REMATCH): ScreenId.PLAYING,
     (ScreenId.MATCH_OVER, FlowEvent.TO_MENU): ScreenId.MAIN_MENU,
     (ScreenId.MATCH_OVER, FlowEvent.BACK): ScreenId.MAIN_MENU,

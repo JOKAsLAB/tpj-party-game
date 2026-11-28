@@ -35,9 +35,12 @@ Tudo no jogo acontece num ciclo que se repete 60 vezes por segundo (`TICK_RATE`)
      │   HockeyState novo
      ▼
  HockeyState (imutável)      party/minigames/hockey/state.py   (Double Buffer; P4)
-     │   a fotografia do tick, que três partes leem sem a mudar:
+     │   a fotografia do tick, que quatro partes leem sem a mudar:
      ├──► HockeyRenderer     desenha entre os dois últimos estados (interpolação);
      │    e Hud              por cima, o marcador e, no fim, quem ganhou
+     ├──► MatchEvents        compara com o estado anterior: um golo ou o fim vão para
+     │                       a fila, e o frame seguinte entrega-os ao Hud e ao fluxo
+     │                       (Observer, Event Queue; P4. Eventos; P7)
      ├──► HockeyAI           decide o próximo comando da IA, como se fosse um jogador
      └──► rede (M2)          state.pack() → bytes → o outro PC
 ```
@@ -49,8 +52,8 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick` e `tools/measure_own_goals`.
-5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p08_rede.md`](p08_rede.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `events` → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick` e `tools/measure_own_goals`.
+5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
 
@@ -78,11 +81,12 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | Módulo | O que faz | Tópicos |
 |---|---|---|
 | `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
-| `party/app.py` | monta a partida e um objeto por ecrã; janela, eventos (as teclas vão para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State (P4); DFA (P5) |
+| `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer (P4); DFA (P5); event loop (P7) |
 | `party/core/commands.py` | comandos dos jogadores e o seu formato binário | Command (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
+| `party/core/events.py` | eventos de jogo: o golo e o fim da partida, tirados da comparação de cada estado com o anterior, metidos na fila do pygame e entregues no início do frame seguinte a quem se inscreveu | Observer, Event Queue (P4); produtor e handler, `custom_type`, fila e ordem no frame (P7) |
 | `party/core/flow.py` | fluxo do jogo: os ecrãs, os acontecimentos, a tabela de transições e quem a percorre | 5-tuplo, DFA, objetos de estado (P5); State (P4) |
-| `party/core/hud.py` | o que todos os minijogos mostram por cima: o marcador e, no fim, quem ganhou | Double Buffer (P4): só lê o estado |
+| `party/core/hud.py` | o que todos os minijogos mostram por cima: o marcador, cujo número pulsa a cada golo, e, no fim, quem ganhou | Double Buffer (P4): só lê o estado; Observer (P4) e handler (P7): ouve o golo |
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
 | `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas; as teclas já premidas ao voltar ao jogo | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
@@ -111,7 +115,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
-| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida), a pausa e o fim | State (P4); objetos de estado, ciclo de vida (P5) |
+| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, e inscreve o HUD enquanto está no ecrã), a pausa e o fim | State, Observer (P4); objetos de estado, ciclo de vida (P5); produtor, vida de um listener (P7) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 | `tools/measure_own_goals.py` | autogolos, golos e custo da IA do hóquei contra um jogador ao acaso, antes e depois de uma mudança | NPC (P10): medir o comportamento |
 
@@ -133,7 +137,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] State: fluxo do jogo, um objeto por ecrã
 - [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse
 - [ ] Component: entidades feitas de componentes, no jogador da Pinta (ADR 0021)
-- [ ] Observer: golo e fim de ronda
+- [X] Observer: o golo e o fim da partida, com os handlers inscritos no `GameEvents`; o HUD ouve o golo e o fluxo ouve o fim
 - [X] Event Queue: a fila do teclado; a thread da ligação TCP do lobby mete as mensagens numa `SimpleQueue`, e o loop tira-as uma vez por frame; a caixa de entrada dos comandos da rede
 - [ ] Service Locator: áudio e rede, com `NullAudio` nos testes
 - [ ] Singleton: não se usa, e o ficheiro explica porquê
@@ -162,9 +166,9 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P7 Eventos: `p07_eventos.md`
 
-- [ ] Event loop: o game loop consome os eventos PyGame
-- [ ] Eventos próprios com `pygame.event.custom_type()`: golo e fim de ronda
-- [ ] Eventos da rede: a thread do lobby alimenta o loop por uma fila, e a porta UDP da partida lê-se no loop, uma vez por frame (em parte: a thread do lobby está explicada no `p04_padroes.md`, na Event Queue, e em `codigo/party/net/link.md`; a porta UDP no `p08_rede.md`, na "Partida em rede"; falta o `p07_eventos.md`)
+- [X] Event loop: o game loop consome os eventos PyGame, e os eventos de jogo entregam-se no início do frame seguinte, pela ordem da fila
+- [X] Eventos próprios com `pygame.event.custom_type()`: o golo e o fim da partida (`GOAL_SCORED`, `MATCH_OVER`), que o `MatchEvents` tira da comparação dos estados
+- [X] Eventos da rede: a thread do lobby alimenta o loop por uma fila, e a porta UDP da partida lê-se no loop, uma vez por frame (a thread do lobby no `p04_padroes.md`, na Event Queue, e em `codigo/party/net/link.md`; a porta UDP no `p08_rede.md`, na "Partida em rede"; o resumo no `p07_eventos.md`, p.27)
 
 ## P8 Rede: `p08_rede.md`
 
