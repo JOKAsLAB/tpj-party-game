@@ -12,15 +12,17 @@ from party.app import (
     hockey_against_ai,
     hockey_in_room,
     match_in_room,
+    subscribe_sounds,
     switch_debug,
     update_screen,
 )
-from party.core.events import MATCH_OVER, GameEvents
+from party.core.events import GOAL_SCORED, MATCH_OVER, GameEvents
 from party.core.flow import Flow, ScreenId, next_screen
 from party.core.hud import Hud
 from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, TICK_NS, GameLoop
-from party.core.state import MinigameId
+from party.core.services import Sound, services
+from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
 from party.net.lobby import LobbyEvent, MatchNumbers
@@ -30,7 +32,7 @@ from party.net.session import RoomSession
 from party.screens import (
     END_INPUT_DELAY_NS, FindRoomScreen, MenuScreen, PlayingScreen, RoomMatch, RoomMatchScreen, Screen
 )
-from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, WonAtOnce, won_at_once
+from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, WonAtOnce, won_at_once
 
 FIRST_NUMBER: int = 41  # a PC's first match number; the game draws it at random
 OTHER_FIRST_NUMBER: int = 200  # the other PC's own
@@ -42,6 +44,7 @@ FOCUS_LOST: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSLOST)
 FOCUS_GAINED: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSGAINED)
 WINDOW_CLOSED: pygame.event.Event = pygame.event.Event(pygame.QUIT)
 WATCHED_TICKS: int = 10  # the AI sees each state a tick late; ten ticks leave it time to answer
+SOUND_TICK: int = 300  # any tick of a match: the sounds do not read it
 # A game event reaches its handlers at the start of the frame after the one that published it (P7 p.13).
 EVENT_DELAY_FRAMES: int = 1
 # Frames for a match won on its first tick to end on the guest too: in one the host plays that tick
@@ -328,6 +331,18 @@ class AppTest(unittest.TestCase):
                 for item in screen.items:
                     self.assertIsNot(next_screen(screen_id, item.event), screen_id, (screen_id, item.label))
 
+    def test_the_end_of_a_match_asks_for_its_sound_on_the_frame_that_hears_it(self) -> None:
+        self._assemble(won_at_once)
+        audio = RecordingAudio()
+        services.provide_audio(audio)
+        self.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
+        subscribe_sounds(self.events)  # as `run` does, on the game events the screens publish to
+        self._start_match()
+        self._tick(1)  # the tick that ends it publishes the end
+        self.assertEqual(audio.played, [])
+        self._tick(EVENT_DELAY_FRAMES)  # the frame that hears it
+        self.assertEqual(audio.played, [Sound.MATCH_OVER])
+
 
 class _Pc:
     """One PC's game, put together as `run` does it, with a network of its own."""
@@ -572,6 +587,41 @@ class SwitchDebugTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(switch_debug(event, renderer))
         self.assertFalse(renderer.debug)
+
+
+class SubscribeSoundsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.queue: EventQueue = EventQueue()
+        self.audio: RecordingAudio = RecordingAudio()
+        services.provide_audio(self.audio)  # the game's locator, as the handlers ask that one
+        self.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
+        subscribe_sounds(self.queue.events)
+
+    def test_a_goal_plays_the_goal_sound(self) -> None:
+        self.queue.events.publish(pygame.event.Event(GOAL_SCORED, seat=1, score=(0, 1), tick=SOUND_TICK))
+        self.assertEqual(self.audio.played, [])  # published, still waiting in the queue
+        self.queue.deliver()
+        self.assertEqual(self.audio.played, [Sound.GOAL])
+
+    def test_the_winning_goal_plays_before_the_end(self) -> None:
+        self.queue.events.publish(pygame.event.Event(GOAL_SCORED, seat=0, score=(5, 3), tick=SOUND_TICK))
+        self.queue.events.publish(
+            pygame.event.Event(MATCH_OVER, outcome=Outcome.SEAT_0_WON, score=(5, 3), tick=SOUND_TICK)
+        )
+        self.queue.deliver()
+        self.assertEqual(self.audio.played, [Sound.GOAL, Sound.MATCH_OVER])
+
+    def test_the_provider_is_asked_for_as_each_sound_plays(self) -> None:
+        later = RecordingAudio()
+        services.provide_audio(later)  # after the handlers subscribed, as a sound option would
+        self.queue.events.publish(pygame.event.Event(GOAL_SCORED, seat=0, score=(1, 0), tick=SOUND_TICK))
+        self.queue.deliver()
+        self.assertEqual(self.audio.played, [])
+        self.assertEqual(later.played, [Sound.GOAL])
+
+    def test_subscribing_the_sounds_twice_raises(self) -> None:
+        with self.assertRaises(ValueError):  # each sound would play twice (P7 p.25)
+            subscribe_sounds(self.queue.events)
 
 
 if __name__ == "__main__":

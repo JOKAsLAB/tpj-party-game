@@ -1,0 +1,13 @@
+# ADR 0034: o áudio chega pelo Service Locator, com o serviço nulo por defeito
+
+Data: 2026-11-28. Quem decidiu: Joaquim Martins, por confirmar pelo grupo no PR.
+
+Contexto: issue #16. O `CLAUDE.md` proíbe Singletons e manda os serviços pelo Service Locator. O som entra no M4 (#41 a #44) e vai ser pedido de longe: dos menus, da transição da FSM da IA (#42) e dos eventos de jogo. Os testes não podem depender de uma placa de som. O ADR 0028 já tirou a rede das salas do locator, porque abre e fecha com o seu ecrã, e a `app.py` entrega-a.
+
+Opções: (a) um Singleton, ou um objeto de áudio global no seu módulo; (b) entregar o áudio pelo construtor a todos os que tocam, como a sala (ADR 0028); (c) um Service Locator com a interface `Audio`, um serviço nulo por defeito e o provider escolhido no arranque; (d) um middleware a que os atores se inscrevem (P9 p.6).
+
+Decisão: (c). A (a) prende quem toca à classe concreta, e trocar o objeto num teste pede truques. A (b) obrigava a passar o áudio por objetos que não o usam, só para chegar à IA ou a um menu, e o áudio vive o jogo todo, ao contrário da sala. A (d) seria um segundo mecanismo de inscrição ao lado do `GameEvents`. Com a (c), quem toca só conhece a interface, o provider troca-se com o `provide_audio`, e o `NullAudio` responde quando ninguém deu provider: os testes correm em silêncio sem fazer nada para isso. A classe não impede outros locators, e os testes do locator fazem o seu.
+
+Consequências: o locator do jogo é estado global e mantém o custo que a P9 p.5 aponta ao Singleton: a dependência fica escondida, e os testes que lhe dão um provider têm de o repor. Por isso fica só com o áudio. A rede continua entregue pela `app.py` (ADR 0028); o texto da #16, que pedia também a rede, é anterior a esse ADR. Quem toca pede o provider a cada som, e uma troca a meio do jogo (uma opção de som, mais tarde) ouve-se no som seguinte. Os primeiros pedidos são o golo e o fim (`subscribe_sounds`, na `app.py`). O provider verdadeiro, com o mixer do pygame e os ficheiros de som, entra com a primeira de #41 a #44; até lá, o jogo também toca o nulo, e essa issue traz um teste de que o arranque dá o provider, porque o nulo cala um esquecimento sem aviso. Os handlers ficam ao nível do módulo, para a guarda do `subscribe` (P7 p.25) recusar uma segunda inscrição. Um teste que dê um provider ao locator do jogo repõe o nulo à saída, e outro confirma que a suite corre com o nulo.
+
+Fontes: P4 pp.18–19 e 36–37; P9 pp.5–6; Nystrom, *Game Programming Patterns*, capítulo «Service Locator» (https://gameprogrammingpatterns.com/service-locator.html), para o serviço nulo.

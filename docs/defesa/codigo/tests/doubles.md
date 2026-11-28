@@ -1,12 +1,12 @@
 # `tests/doubles.py`
 
-**Em resumo:** guarda as peças de mentira que mais de um ficheiro de testes usa. Uma partida de hóquei que a esquerda ganha logo no primeiro tick: com ela, um teste chega num instante ao fim da partida, que no jogo leva minutos. Um socket que não toca na rede: com ele, testam-se as salas, as placas desligadas e a rede a cair sem rede nenhuma. E a rede de uma sala sem sockets: a ligação, quem espera pelo convidado e a porta UDP, com que dois PCs se encontram dentro de um teste. Por fim, uma fila de avisos numa lista, que o teste esvazia quando quer, no lugar da fila do pygame.
+**Em resumo:** guarda as peças de mentira que mais de um ficheiro de testes usa. Uma partida de hóquei que a esquerda ganha logo no primeiro tick: com ela, um teste chega num instante ao fim da partida, que no jogo leva minutos. Um socket que não toca na rede: com ele, testam-se as salas, as placas desligadas e a rede a cair sem rede nenhuma. E a rede de uma sala sem sockets: a ligação, quem espera pelo convidado e a porta UDP, com que dois PCs se encontram dentro de um teste. Uma fila de avisos numa lista, que o teste esvazia quando quer, no lugar da fila do pygame. Por fim, um serviço de som que não toca nada e anota os sons que lhe pedem.
 
 ## A ideia, sem código
 
 Num ensaio de teatro, não é preciso esperar pelo último ato para ensaiar os agradecimentos: alguém diz «agora é o fim», e o elenco ensaia o que vem depois. A partida de mentira faz isso. Diz «a esquerda ganhou» logo no primeiro tick, e o teste ensaia o que vem a seguir: o ecrã do fim e a revanche. O socket de mentira é como um telefone de palco: o ator fala para ele, e alguém nos bastidores anota o que foi dito e faz tocar a campainha quando a cena o pede.
 
-Em testes, chama-se *duplo de teste* (*test double*) a um objeto que toma o lugar de um verdadeiro. Este ficheiro não tem testes, e o nome não começa por `test`, por isso o `unittest` não o corre: só o importam os testes que precisam dele. Está à parte porque cada peça é usada por mais de um ficheiro: a partida pelo [`test_screens.md`](test_screens.md) e pelo [`test_app.md`](test_app.md), e o socket por esses dois e pelo [`test_rooms.md`](test_rooms.md). A ligação de mentira serve o [`test_lobby.md`](test_lobby.md) e o [`test_session.md`](test_session.md), e a rede da sala serve o `test_session.md`, o `test_screens.md` e o `test_app.md`. A fila de eventos serve o [`test_events.md`](test_events.md), o `test_screens.md` e o `test_app.md`.
+Em testes, chama-se *duplo de teste* (*test double*) a um objeto que toma o lugar de um verdadeiro. Este ficheiro não tem testes, e o nome não começa por `test`, por isso o `unittest` não o corre: só o importam os testes que precisam dele. Está à parte porque cada peça é usada por mais de um ficheiro: a partida pelo [`test_screens.md`](test_screens.md) e pelo [`test_app.md`](test_app.md), e o socket por esses dois e pelo [`test_rooms.md`](test_rooms.md). A ligação de mentira serve o [`test_lobby.md`](test_lobby.md) e o [`test_session.md`](test_session.md), e a rede da sala serve o `test_session.md`, o `test_screens.md` e o `test_app.md`. A fila de eventos serve o [`test_events.md`](test_events.md), o `test_screens.md` e o `test_app.md`, e o áudio que regista serve o [`test_services.md`](test_services.md) e o `test_app.md`.
 
 ## O código, bloco a bloco
 
@@ -80,6 +80,29 @@ class EventQueue:
 - **Copia e esvazia antes de entregar.** Um handler pode publicar outro evento durante a entrega. Esse fica na lista para a entrega seguinte, como no jogo, em que o loop tira a lista da fila uma vez por frame.
 - **Esvazia a lista, não a troca por outra.** O `GameEvents` guardou o `append` desta lista. Com `self.posted = []`, os eventos seguintes iam para a lista antiga, que já ninguém lê, e um teste passava sem ter visto nada.
 - É usado pelo [`test_events.md`](test_events.md), pelo [`test_screens.md`](test_screens.md) e pelo [`test_app.md`](test_app.md).
+
+### O áudio que regista: `RecordingAudio`
+
+**Problema:** o som não se ouve num teste. Para saber se um golo pediu o som do golo, é preciso um provider de áudio que anote o que lhe pedem.
+
+```python
+class RecordingAudio(Audio):
+    """An audio provider that plays nothing and writes down each sound asked of it, in order, for a
+    test to read."""
+
+    __slots__ = ("played",)
+
+    def __init__(self) -> None:
+        self.played: list[Sound] = []
+
+    def play(self, sound: Sound) -> None:
+        self.played.append(sound)
+```
+
+- **É um provider como os outros:** herda da interface `Audio` e cumpre o `play` ([`services.md`](../party/core/services.md)). O locator entrega-o a quem pede o áudio, e quem toca não nota a diferença.
+- **O `play` anota em vez de tocar.** O `played` fica com os sons pela ordem em que foram pedidos, e o teste compara-o com a lista que espera.
+- É o mesmo papel do `LoggedAudio` do livro de Nystrom, que regista cada som, mas sem tocar nada por baixo.
+- É usado pelo [`test_services.md`](test_services.md), para provar que o locator entrega o provider que lhe deram, e pelo [`test_app.md`](test_app.md), para provar que o golo e o fim pedem os seus sons.
 
 ### O socket de mentira: `FakeSocket`
 
@@ -323,8 +346,9 @@ class FakeRoomNetwork:
 | Servidor e cliente TCP: `accept` e `connect`; o fim do fluxo | P8 pp.16–17 | o `FakeListener`, o `connect` da rede de mentira e o `CLOSED` do `FakeLink` |
 | Event Queue: o que chega espera numa fila pelo loop | P4 pp.34–35 | a `inbox` do `FakeLink`, que o `poll` esvazia; a lista do `EventQueue` |
 | Esvaziar a fila uma vez no início do frame; testar eventos | P7 pp.13 e 28 | o `take` e o `deliver` do `EventQueue`, com a fila injetada no `GameEvents` |
+| Service Locator: um provider concreto da interface do serviço | P4 p.36 | o `RecordingAudio`, um provider de `Audio` |
 
-Fora dos slides: os duplos de teste, a composição em vez da herança, o `replace` das dataclasses e os sockets que não bloqueiam.
+Fora dos slides: os duplos de teste, a composição em vez da herança, o `replace` das dataclasses, os sockets que não bloqueiam e o provider que regista, à maneira do `LoggedAudio` de Nystrom.
 
 ## Perguntas que o docente pode fazer
 
@@ -336,3 +360,4 @@ Fora dos slides: os duplos de teste, a composição em vez da herança, o `repla
 6. **A ligação de mentira não esconde os problemas das threads?** Esconde, e é de propósito: aqui testam-se as regras, com a ordem dos frames decidida pelo teste. A thread, a fila e os sockets testam-se com ligações verdadeiras no [`test_link.md`](test_link.md).
 7. **Porque é que o `FakeListener` se fecha depois do primeiro `accept`?** Para se portar como o verdadeiro: uma sala tem um convidado, e depois do primeiro o anfitrião deixa de escutar (ADR 0029). Um duplo mais permissivo deixava passar um ecrã que contasse com um segundo `accept`.
 8. **Porque é que o `FakePort` não perde datagramas, se o UDP perde?** Porque cada peça de mentira faz uma coisa. A porta só regista e entrega; quem decide o que se perde, se repete ou troca de ordem é o teste da partida, que leva os datagramas de uma porta para a outra. Assim, cada teste diz no próprio corpo que rede está a simular.
+9. **Porque não usam o `NullAudio` nos testes dos sons?** Porque o nulo não diz nada: um golo que não pedisse som passava na mesma. O `RecordingAudio` anota cada pedido, e o teste vê se o golo pediu o som do golo. O `NullAudio` fica para todos os outros testes, que não querem saber do som.

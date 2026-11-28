@@ -74,7 +74,9 @@ Um tick passa por quatro partes:
 
 À volta do tick está o fluxo do jogo, do menu à partida, à pausa e ao fim. É um DFA: uma tabela (estado, evento) → estado decide o ecrã seguinte, e um objeto por ecrã decide o que esse ecrã faz (padrão State, [ADR 0024](docs/decisoes/adr_0024_fluxo_do_jogo.md)).
 
-O golo e o fim da partida são eventos de jogo. Em cada frame, o ecrã da partida compara o estado novo com o anterior e mete os factos na fila de eventos do pygame; no início do frame seguinte, o loop entrega-os a quem se inscreveu: o HUD faz pulsar o marcador, e o fluxo passa ao ecrã de fim. Quem publica não conhece quem ouve (padrão Observer, [ADR 0033](docs/decisoes/adr_0033_eventos_de_jogo.md)).
+O golo e o fim da partida são eventos de jogo. Em cada frame, o ecrã da partida compara o estado novo com o anterior e mete os factos na fila de eventos do pygame; no início do frame seguinte, o loop entrega-os a quem se inscreveu: o HUD faz pulsar o marcador, o fluxo passa ao ecrã de fim, e o som de cada um é pedido ao serviço de áudio. Quem publica não conhece quem ouve (padrão Observer, [ADR 0033](docs/decisoes/adr_0033_eventos_de_jogo.md)).
+
+O áudio pede-se a um Service Locator (`party/core/services.py`), que começa com um serviço nulo, mudo: os testes correm sem placa de som, e os sons verdadeiros entram no M4 sem mexer em quem os pede. Não há Singletons. O locator é o único ponto global, só para o áudio; a sala de rede chega pelo construtor ([ADR 0034](docs/decisoes/adr_0034_audio_por_service_locator.md), [ADR 0028](docs/decisoes/adr_0028_salas_por_multicast.md)).
 
 O pygame só entra na janela, no input e no desenho (`party/app.py`, `party/screens.py`, `party/core/keyboard.py` e os `renderer.py` de cada minijogo). As regras, a física, o game loop e a tabela do fluxo testam-se sem ele. A explicação de cada parte, ficheiro a ficheiro, está em [docs/defesa/](docs/defesa/README.md).
 
