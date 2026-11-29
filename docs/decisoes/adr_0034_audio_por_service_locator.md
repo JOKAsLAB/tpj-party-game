@@ -1,6 +1,6 @@
 # ADR 0034: o áudio chega pelo Service Locator, com o serviço nulo por defeito
 
-Data: 2026-11-28. Quem decidiu: Joaquim Martins, por confirmar pelo grupo no PR.
+Data: 2026-11-28. Quem decidiu: o grupo (proposta de Joaquim Martins, confirmada a 2026-11-29).
 
 Contexto: issue #16. O `CLAUDE.md` proíbe Singletons e manda os serviços pelo Service Locator. O som entra no M4 (#41 a #44) e vai ser pedido de longe: dos menus, da transição da FSM da IA (#42) e dos eventos de jogo. Os testes não podem depender de uma placa de som. O ADR 0028 já tirou a rede das salas do locator, porque abre e fecha com o seu ecrã, e a `app.py` entrega-a.
 
