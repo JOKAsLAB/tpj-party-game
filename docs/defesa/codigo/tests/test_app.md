@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. São 37 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim. São 42 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -19,6 +19,7 @@ FOCUS_LOST: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSLOST)
 FOCUS_GAINED: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSGAINED)
 WINDOW_CLOSED: pygame.event.Event = pygame.event.Event(pygame.QUIT)
 WATCHED_TICKS: int = 10  # the AI sees each state a tick late; ten ticks leave it time to answer
+SOUND_TICK: int = 300  # any tick of a match: the sounds do not read it
 
 
 def _key(event_type: int, key: int) -> pygame.event.Event:
@@ -35,6 +36,7 @@ def _tap(flow: Flow[Screen], key: int) -> None:
 - O `FIRST_NUMBER` e o `OTHER_FIRST_NUMBER` são os primeiros números de partida de cada PC. No jogo, saem ao calhas ([`app.md`](../party/app.md)); aqui são fixos, para o teste saber que número a partida deve ter. São diferentes, para se ver de que PC veio o número.
 - O `LOCAL_IP` é a placa deste PC nos testes das salas; o `HOST_IP` e o `HOST_PORT` são de onde vem o anúncio do outro PC. A porta não conta para nada, mas o socket entrega sempre um endereço com porta.
 - O `WATCHED_TICKS` é quanto tempo o teste da IA observa. A IA vê cada estado com um tick de atraso, e dez ticks chegam e sobram para ela reagir, se fosse reagir.
+- O `SOUND_TICK` é o tick dos eventos de golo e de fim que os testes dos sons publicam à mão. Os handlers dos sons não o leem; está lá porque os eventos do jogo trazem sempre o tick.
 
 **Problema:** o fim de uma partida chega ao fluxo como evento de jogo, um frame depois de ser publicado (#15). Os testes de dois PCs precisam também de uma partida em rede que acabe logo, e de saber quantos frames leva esse fim a chegar ao convidado.
 
@@ -707,6 +709,75 @@ class SwitchDebugTest(unittest.TestCase):
 - A lista faz de fila de um frame: o F3 a descer e a subir, e depois o Esc. O `deliver_events` dá o F3 ao desenho (o debug liga-se) e o Esc ao fluxo (a partida pausa).
 - Sem o `switch_debug` no `deliver_events`, o debug ficava desligado e o teste falha. Confirmou-se numa cópia: antes deste teste, tirar essa chamada deixava os outros testes todos a passar.
 
+### Os sons do golo e do fim: `SubscribeSoundsTest`
+
+**Problema:** provar que o golo e o fim pedem o seu som ao locator, quando são entregues, e que o pedem ao provider que lá estiver nessa altura. O som não se ouve num teste, por isso o provider anota os pedidos.
+
+```python
+class SubscribeSoundsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.queue: EventQueue = EventQueue()
+        self.audio: RecordingAudio = RecordingAudio()
+        services.provide_audio(self.audio)  # the game's locator, as the handlers ask that one
+        self.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
+        subscribe_sounds(self.queue.events)
+
+    def test_a_goal_plays_the_goal_sound(self) -> None:
+        self.queue.events.publish(pygame.event.Event(GOAL_SCORED, seat=1, score=(0, 1), tick=SOUND_TICK))
+        self.assertEqual(self.audio.played, [])  # published, still waiting in the queue
+        self.queue.deliver()
+        self.assertEqual(self.audio.played, [Sound.GOAL])
+
+    def test_the_winning_goal_plays_before_the_end(self) -> None:
+        self.queue.events.publish(pygame.event.Event(GOAL_SCORED, seat=0, score=(5, 3), tick=SOUND_TICK))
+        self.queue.events.publish(
+            pygame.event.Event(MATCH_OVER, outcome=Outcome.SEAT_0_WON, score=(5, 3), tick=SOUND_TICK)
+        )
+        self.queue.deliver()
+        self.assertEqual(self.audio.played, [Sound.GOAL, Sound.MATCH_OVER])
+
+    def test_the_provider_is_asked_for_as_each_sound_plays(self) -> None:
+        later = RecordingAudio()
+        services.provide_audio(later)  # after the handlers subscribed, as a sound option would
+        self.queue.events.publish(pygame.event.Event(GOAL_SCORED, seat=0, score=(1, 0), tick=SOUND_TICK))
+        self.queue.deliver()
+        self.assertEqual(self.audio.played, [])
+        self.assertEqual(later.played, [Sound.GOAL])
+
+    def test_subscribing_the_sounds_twice_raises(self) -> None:
+        with self.assertRaises(ValueError):  # each sound would play twice (P7 p.25)
+            subscribe_sounds(self.queue.events)
+```
+
+- **O `setUp` dá ao locator do jogo um provider que anota** (o `RecordingAudio`, [`doubles.md`](doubles.md#o-áudio-que-regista-recordingaudio)). Tem de ser o locator do jogo, o `services`, porque é a ele que os handlers pedem o áudio ([`services.md`](../party/core/services.md)).
+- **O `addCleanup` repõe o nulo** à saída de cada teste, mesmo que o teste falhe. Sem ele, os testes seguintes corriam com este provider, e o `test_the_tests_run_with_the_null_service` falhava ([`test_services.md`](test_services.md)).
+- Os eventos publicam-se numa `EventQueue`, a fila de mentira, e só chegam aos handlers no `deliver`, como no jogo, onde chegam no início do frame seguinte (P7 p.13).
+- **O golo:** publicado, ainda não pediu nada, porque está na fila. Entregue, pediu o som do golo.
+- **O golo da vitória e o fim:** os dois sons saem pela ordem em que aconteceram. A ordem vem da fila, que entrega os eventos pela ordem em que foram publicados; o teste também apanha um fim sem som.
+- **O provider pede-se a cada som:** um provider dado depois de os handlers se inscreverem é o que ouve o golo, e o primeiro não ouve nada. Com o provider guardado ao inscrever, este teste falha. Confirmou-se trocando o `subscribe_sounds` por essa versão, em memória.
+- **Inscrever os sons duas vezes dá erro.** O `setUp` já inscreveu; a segunda inscrição esbarra na guarda do `GameEvents` (P7 p.25), porque os handlers são as mesmas funções. Com os handlers definidos dentro do `subscribe_sounds`, a segunda passava e cada som tocava duas vezes.
+
+Um teste do `AppTest` faz o mesmo caminho no jogo montado: o fim sai do ecrã da partida, passa pela fila e pelo `deliver_events`, e pede o som.
+
+```python
+    def test_the_end_of_a_match_asks_for_its_sound_on_the_frame_that_hears_it(self) -> None:
+        self._assemble(won_at_once)
+        audio = RecordingAudio()
+        services.provide_audio(audio)
+        self.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
+        subscribe_sounds(self.events)  # as `run` does, on the game events the screens publish to
+        self._start_match()
+        self._tick(1)  # the tick that ends it publishes the end
+        self.assertEqual(audio.played, [])
+        self._tick(EVENT_DELAY_FRAMES)  # the frame that hears it
+        self.assertEqual(audio.played, [Sound.MATCH_OVER])
+```
+
+- A partida é a que a esquerda ganha no primeiro tick ([`doubles.md`](doubles.md)). No tick que a acaba, o ecrã publica o fim, e ainda nenhum som foi pedido; no frame seguinte, a entrega dá o fim ao handler, que pede o som do fim.
+- O `_assemble` monta o jogo como o `run`, mas sem os sons, e por isso o teste inscreve-os à mão no mesmo `GameEvents`.
+- Os testes chamam o `subscribe_sounds` diretamente, e não o `run`. Tirar a chamada do `run` deixa estes testes a passar ([`app.md`](../party/app.md)).
+- Os testes de dois PCs correm os dois jogos no mesmo processo, com um só `services`. Um teste aí não conseguia dizer que PC pediu cada som: é o custo do estado global.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -724,8 +795,9 @@ class SwitchDebugTest(unittest.TestCase):
 | Esvaziar a fila de eventos uma vez, no início do frame | P7 p.13 | o `_frame`: `deliver_events` e depois `update_screen`; o `EVENT_DELAY_FRAMES` |
 | Testar eventos com a fila injetada | P7 p.28 | cada jogo montado com a sua `EventQueue`; um teste com a fila verdadeira do pygame |
 | DFA completo: o fim tem regra na pausa | P5 p.8 | `test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause` |
+| Service Locator: o provider troca-se sem mexer em quem pede | P4 pp.36–37 | `SubscribeSoundsTest`: o provider que anota, dado ao `services` |
 
-Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver de vídeo `dummy` do SDL e o `mock.patch.dict` para a fila verdadeira; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket` e `FakeRoomNetwork`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda.
+Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver de vídeo `dummy` do SDL e o `mock.patch.dict` para a fila verdadeira; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket`, `FakeRoomNetwork` e `RecordingAudio`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda.
 
 ## Perguntas que o docente pode fazer
 
@@ -747,3 +819,4 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver 
 16. **Como é que os testes entregam os eventos, se não há fila do pygame?** Cada jogo montado recebe uma `EventQueue`, uma lista que faz de fila. O `_frame` tira-a com o `take` e dá-a ao `deliver_events`, a mesma função do `run`, antes do `update_screen`.
 17. **E como sabem que a fila verdadeira do pygame se porta como a vossa lista?** Um teste usa-a: sem janela, com o driver `dummy` do SDL, publica o fim com o `pygame.event.post`, põe um Esc na fila a seguir e entrega a lista do `pygame.event.get()` ao `deliver_events`. O fim sai primeiro, ainda com a partida no ecrã, e o Esc chega já ao ecrã do fim.
 18. **O que acontece se o foco sair entre o fim e o frame que o ouve?** A pausa abre primeiro, e depois chega o fim. A tabela tem a regra (pausa, fim) → fim, por isso o jogo vai para o fim. Sem ela, o fim, que só se publica uma vez, perdia-se, e «Continuar» voltava a uma partida acabada. Um teste joga exatamente esse caso.
+19. **Como testam um som que não se ouve?** Dão ao locator do jogo um provider que anota os sons que lhe pedem, em vez de os tocar. O handler não sabe a diferença, porque só conhece a interface `Audio`. No fim de cada teste, o `addCleanup` repõe o `NullAudio`, e os outros testes correm em silêncio.
