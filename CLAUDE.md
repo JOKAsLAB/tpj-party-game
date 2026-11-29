@@ -51,7 +51,7 @@
 - Sem números mágicos: constantes com nome, ou dados em JSON quando são tipos de objeto (Type Object).
 - Regras de jogo, física e IA em Python puro, sem pygame, e com testes. O pygame fica no desenho, no input e no som.
 - A física corre em passo fixo; o desenho lê o estado e nunca o altera.
-- Sem Singletons: os serviços (áudio, rede) chegam pelo Service Locator.
+- Sem Singletons: o áudio chega pelo Service Locator; a rede, pelo construtor (ADR 0028).
 - Nos caminhos quentes não se criam objetos a cada frame (as gotas da Pinta vivem em arrays).
 - Otimizar só com medição antes e depois; os números vão para `docs/defesa/` e para o README.
 - A docstring da classe ou função que implementa um padrão ou algoritmo da matéria diz qual é e de que aula vem (ex.: `Command (P4).`), para se chegar do tópico ao código com uma pesquisa.

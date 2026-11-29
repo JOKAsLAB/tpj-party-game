@@ -1,6 +1,6 @@
 # `party/app.py`
 
-**Em resumo:** é aqui que o jogo se monta e corre. Este ficheiro abre a janela e cria um objeto para cada ecrã. Depois, entrega cada tecla ao ecrã que está aberto, menos o F3 do modo de debug, que trata ele mesmo, e, a cada frame, manda esse ecrã avançar e desenhar-se. Os avisos da partida (um golo, o fim) chegam pela mesma fila das teclas e são entregues primeiro, a quem se inscreveu para os ouvir; o do fim muda de ecrã. Não sabe o que cada ecrã faz (isso está em [`screens.md`](screens.md)) nem para onde se vai a seguir (isso está na tabela de [`flow.md`](core/flow.md)).
+**Em resumo:** é aqui que o jogo se monta e corre. Este ficheiro abre a janela e cria um objeto para cada ecrã. Depois, entrega cada tecla ao ecrã que está aberto, menos o F3 do modo de debug, que trata ele mesmo, e, a cada frame, manda esse ecrã avançar e desenhar-se. Os avisos da partida (um golo, o fim) chegam pela mesma fila das teclas e são entregues primeiro, a quem se inscreveu para os ouvir; o do fim muda de ecrã, e os dois pedem o seu som. Não sabe o que cada ecrã faz (isso está em [`screens.md`](screens.md)) nem para onde se vai a seguir (isso está na tabela de [`flow.md`](core/flow.md)).
 
 ## A ideia, sem código
 
@@ -142,6 +142,40 @@ def build_flow(
 - **Inscreve-se uma vez e nunca sai.** O fluxo dura o jogo todo, por isso o handler também. A regra da P7 p.25 (inscrever ao ativar, tirar ao desativar) cumpre-se: o fluxo está ativo do arranque ao fecho. Os ecrãs, que entram e saem, tiram os seus handlers no `exit`.
 - **Porque não fica num ecrã.** O handler muda de ecrã, e nenhum ecrã deve escolher o seguinte: isso é da tabela (ADR 0024). Quem tem o fluxo é a `app.py`, por isso o handler vive aqui.
 
+### `play_goal`, `play_match_over` e `subscribe_sounds`: os sons do golo e do fim
+
+**Problema:** o golo e o fim da partida vão ter som. Quem os ouve tem de pedir o som sem saber quem o faz: no jogo, o som verdadeiro (M4); nos testes, o silêncio ou um provider que anota.
+
+```python
+def play_goal(_event: pygame.event.Event) -> None:
+    """Handler of GOAL_SCORED (Observer, P4 p.14): asks the Service Locator for the audio as it
+    plays (P4 pp.36-37), so it never knows which provider makes the sound, and a provider swapped
+    mid-game is heard from the next sound on (ADR 0034)."""
+    services.get_audio().play(Sound.GOAL)
+
+
+def play_match_over(_event: pygame.event.Event) -> None:
+    """Handler of MATCH_OVER, as `play_goal`."""
+    services.get_audio().play(Sound.MATCH_OVER)
+
+
+def subscribe_sounds(events: GameEvents) -> None:
+    """The sounds of the game events: the goal and the end of a match, on this PC, whatever screen
+    is on, against the AI or in a room, where both PCs publish them (ADR 0033). The handlers are
+    the module's, the same objects on every call, so subscribing twice raises (P7 p.25)."""
+    events.subscribe(GOAL_SCORED, play_goal)  # for the game's whole life, as the flow's handler
+    events.subscribe(MATCH_OVER, play_match_over)
+```
+
+- **Dois handlers, como o `end_match`:** funções inscritas no `GameEvents`, uma para o golo e outra para o fim (Observer, na forma funcional da P4 p.14).
+- **Ficam ao nível do módulo, e não dentro do `subscribe_sounds`.** Uma função definida lá dentro seria um objeto novo a cada chamada, e um segundo `subscribe_sounds` inscrevia outra cópia sem erro: cada som tocava duas vezes. Ao nível do módulo, são sempre os mesmos objetos, e a guarda do `GameEvents.subscribe` (P7 p.25) recusa a segunda inscrição. O `end_match` fica dentro do `build_flow` porque precisa do `flow` de lá; estes não precisam de nada. O evento traz quem marcou e o marcador, mas o som não precisa disso, e por isso o parâmetro chama-se `_event`: o `_` diz que não se usa.
+- **Pedem o áudio ao Service Locator** (P4 pp.36–37): `services.get_audio()` devolve o provider que estiver no locator, e o `play` toca o som pelo nome ([`services.md`](core/services.md)). O handler só conhece a interface `Audio` e o nome do som.
+- **Pedem o provider a cada som, e não uma vez, ao inscrever.** Se o guardassem ao inscrever, um provider dado depois (o som verdadeiro, ou uma opção para o desligar) nunca chegava a eles. O teste `test_the_provider_is_asked_for_as_each_sound_plays` confirma-o: com o provider guardado ao inscrever, falha.
+- **Hoje ouve-se o nulo.** Ninguém dá provider ao locator no jogo, por isso o `get_audio` devolve o `NullAudio`, que não faz nada. O provider verdadeiro entra com os sons do M4 (#41 a #44), e estes handlers não mudam (ADR 0034).
+- **Em qualquer ecrã e nos dois modos.** O golo e o fim publicam-se contra a IA e em rede, nos dois PCs (ADR 0033), e estes handlers não dependem do ecrã aberto. Ao contrário do HUD, que só ouve com a partida no ecrã, o som de um golo com o menu da sala aberto ouve-se.
+- **Inscrevem-se uma vez e nunca saem**, como o `end_match`: o jogo toca sons do arranque ao fecho.
+- **Porque não ficam no `build_flow`.** O `build_flow` monta o DFA, e o som não muda de ecrã. Com uma função à parte, cada uma faz uma coisa, e os testes do som não precisam de montar os ecrãs.
+
 ### `switch_debug`: o F3
 
 **Problema:** o F3 liga e desliga o modo de debug em qualquer ecrã, também na pausa, e não pode chegar aos ecrãs nem virar comando.
@@ -264,6 +298,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         flow = build_flow(
             playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events
         )
+        subscribe_sounds(events)
         for key in keys:
             pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
             pygame.event.post(pygame.event.Event(pygame.KEYUP, key=key))
@@ -277,6 +312,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 - **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida, o desenho do hóquei e o HUD. O ecrã da partida em rede recebe a sala, o mesmo teclado, a função que cria a partida em rede e o mesmo desenho; os seus dois HUD cria-os ele, um por lado ([`screens.md`](screens.md)). O `build_flow` faz os outros ecrãs à volta destes dois. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
 - **Um só teclado para as duas partidas.** Este PC tem um jogador e um teclado, e só uma partida está aberta de cada vez. Partilhar o objeto também quer dizer que as teclas (`KeyBindings`) são as mesmas contra a IA e em rede.
 - **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.
+- **Os sons:** o `subscribe_sounds` inscreve no mesmo `GameEvents` os handlers do golo e do fim, que pedem o áudio ao Service Locator. O `run` ainda não dá provider ao locator, por isso tocam o `NullAudio`. O provider verdadeiro dá-se aqui, antes do primeiro frame, quando os sons do M4 existirem (ADR 0034). Os sons não chegam por parâmetro como a sala: vão ser pedidos de muito longe, da IA e dos menus ([`services.md`](core/services.md)).
 - **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
 - O desenho do hóquei fica numa variável, `renderer`, porque o `switch_debug` liga o debug nele, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC.
 - **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. O smoke test passa três Enter (Jogar, Hóquei, Contra a IA), e o primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
@@ -313,7 +349,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 - `clock.tick(MAX_FPS)` espera o que falta para o frame durar pelo menos 1/120 s. É a segunda exigência do game loop: controlar o ritmo. O tempo da espera conta no frame seguinte, porque o `now` se mede antes do `update`. Assim, nada do tempo real se perde.
 - O `run` devolve o último tick da partida, ou 0 se nenhuma começou. Se o menu não levar o smoke test até à partida, o smoke falha com 0 ticks.
 - **Fechar a janela no lobby, ou numa partida em rede, também é sair da sala.** Em «Criar sala» e «A entrar», o `exit` do ecrã já sai, e o fluxo corre o `exit` em qualquer saída, até ao fechar da janela. O lobby e os três ecrãs da partida em rede saem pelas suas opções e pelo Esc, e nenhum sai da sala no `exit`, porque o fluxo passa de um para o outro com a sala aberta: fechar a janela leva o fluxo ao EXIT sem passar por essas opções. Por isso o `finally` chama o `session.leave()`: o outro PC recebe o aviso de saída, se a ligação ainda servir, e a ligação e a porta UDP fecham. Fora de uma sala, ou numa sala que um `exit` já fechou, o `leave` não faz nada.
-- Este caminho não tem teste. O `run` cria a sala com o `open_port` e o `connect` verdadeiros, escritos lá dentro, e um teste não os consegue trocar pelos de mentira, como faz com o `build_flow`. O smoke test corre o `run` sem janela real, mas não entra numa sala. O `leave` testa-se sozinho ([`test_session.md`](../tests/test_session.md)), e o fecho da janela nos outros ecrãs da sala testa-se pelo `build_flow` ([`test_app.md`](../tests/test_app.md)).
+- Este caminho não tem teste, e a chamada do `subscribe_sounds` no `run` também não: tirá-la deixa a suite a passar, e o smoke test não ouve sons. Os testes chamam o `subscribe_sounds` diretamente, um deles num jogo montado, com uma partida até ao fim ([`test_app.md`](../tests/test_app.md)). O `run` cria a sala com o `open_port` e o `connect` verdadeiros, escritos lá dentro, e um teste não os consegue trocar pelos de mentira, como faz com o `build_flow`. O smoke test corre o `run` sem janela real, mas não entra numa sala. O `leave` testa-se sozinho ([`test_session.md`](../tests/test_session.md)), e o fecho da janela nos outros ecrãs da sala testa-se pelo `build_flow` ([`test_app.md`](../tests/test_app.md)).
 - Sobre o alt-tab, há um pormenor do SDL2: pelo código dele, a perda de foco parece gerar `KEYUP` para as teclas premidas, mas não o confirmámos a correr. O `Neutral` do teclado não depende disso: se esses `KEYUP` chegarem antes da perda de foco, no mesmo frame, o `let_go` tira-os da fila; se chegarem depois, já é a pausa que os recebe, e o teclado nunca os vê.
 
 ## Matéria usada
@@ -331,10 +367,12 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 | Ordem no mesmo frame: estado, evento e guarda | P7 p.15 | o fim publicado no frame anterior sai antes das teclas deste; se não sair, o par da pausa leva-o ao ecrã de fim |
 | Observer, na forma funcional | P4 p.14 | o `end_match`, inscrito no `MATCH_OVER` |
 | Um evento de jogo vira um símbolo do DFA | P5 p.23, P7 p.3 | o `end_match` dispara o `MATCH_ENDED` |
+| Service Locator: pedir o serviço sem conhecer o provider | P4 pp.36–37 | o `play_goal` e o `play_match_over`: `services.get_audio().play(...)` a cada som |
+| Vida de um listener: inscrever duas vezes é um bug | P7 p.25 | os handlers dos sons ao nível do módulo, e o segundo `subscribe_sounds` dá erro |
 | TCP para o lobby, UDP para a partida | P8 pp.11 e 14–17 | o `connect` e o `open_listener` (TCP), o `open_port` (UDP), entregues à sala |
 | Cliente e servidor: o anfitrião é a autoridade | P8 Expanded p.30 | `match_in_room`: o anfitrião monta o `HostMatch`, o convidado o `GuestMatch` |
 
-Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio, o F3 do modo de debug fora do fluxo (ADR 0016 e 0024), o primeiro número de partida ao calhas (ADR 0029), a sala como um objeto partilhado pelos ecrãs (ADR 0030), a função genérica `match_in_room` e os três ecrãs da partida em rede (ADR 0032), o handler do fim como *closure* dentro do `build_flow` (ADR 0033).
+Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio, o F3 do modo de debug fora do fluxo (ADR 0016 e 0024), o primeiro número de partida ao calhas (ADR 0029), a sala como um objeto partilhado pelos ecrãs (ADR 0030), a função genérica `match_in_room` e os três ecrãs da partida em rede (ADR 0032), o handler do fim como *closure* dentro do `build_flow` (ADR 0033), os handlers dos sons a pedir o provider a cada som (ADR 0034).
 
 ## Perguntas que o docente pode fazer
 
@@ -357,3 +395,5 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 17. **Onde se tratam os eventos de jogo no ciclo?** No `deliver_events`, no mesmo `for` dos eventos da janela: o `events.dispatch` fica com os nossos e deixa passar os outros. A fila esvazia-se uma vez, no início do frame, como a P7 p.13 recomenda. Os testes chamam a mesma função, por isso tirar o `dispatch` faz falhar a suite.
 18. **Porque é que o handler do fim está na `app.py` e não no ecrã da partida?** Porque muda de ecrã, e só a tabela do fluxo escolhe o ecrã seguinte. O handler só traduz o evento para o símbolo `MATCH_ENDED`; a tabela diz para onde se vai, conforme o ecrã aberto.
 19. **E se o fim chegar com um ecrã que não tem regra para ele?** O fluxo fica onde está: o DFA é completo, e um par que falta é um laço no mesmo estado (P5 p.8). Por isso, todos os ecrãs onde o fim pode chegar têm regra: a partida contra a IA, a pausa por cima dela (se o foco sair antes de o fim ser entregue), a partida em rede e o menu por cima dela. Sem a regra da pausa, o fim, que só se publica uma vez, perdia-se.
+20. **Porque é que os sons pedem o áudio a um locator, se a `app.py` monta tudo e podia entregá-lo?** Para estes dois handlers, podia. Mas os sons do M4 vão ser pedidos da transição da FSM da IA e dos menus, que estão longe da `app.py`. Entregar o áudio pelo construtor obrigava a passá-lo por objetos que não o usam. O locator dá-o a quem o pede, e a `app.py` só escolhe o provider (ADR 0034).
+21. **O golo ouve-se hoje?** Não. Os handlers já pedem o som do golo e do fim, mas o locator ainda tem o `NullAudio`, porque os sons só existem no M4. Os testes provam que os pedidos chegam ao provider; quando o provider verdadeiro entrar, estes handlers não mudam.

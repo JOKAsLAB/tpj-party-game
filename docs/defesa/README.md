@@ -81,7 +81,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | Módulo | O que faz | Tópicos |
 |---|---|---|
 | `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
-| `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer (P4); DFA (P5); event loop (P7) |
+| `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; o golo e o fim pedem o seu som; janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer, Service Locator (P4); DFA (P5); event loop (P7) |
 | `party/core/commands.py` | comandos dos jogadores e o seu formato binário | Command (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
 | `party/core/events.py` | eventos de jogo: o golo e o fim da partida, tirados da comparação de cada estado com o anterior, metidos na fila do pygame e entregues no início do frame seguinte a quem se inscreveu | Observer, Event Queue (P4); produtor e handler, `custom_type`, fila e ordem no frame (P7) |
@@ -90,6 +90,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
 | `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas; as teclas já premidas ao voltar ao jogo | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
+| `party/core/services.py` | o serviço de áudio: a interface, o serviço nulo, que não faz nada e é o de partida, e o locator a que se pede | Service Locator; Singleton, que não se usa (P4); P9 p.5 |
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário; o marcador e o resultado | Double Buffer (P4), protocolo binário (P8) |
 | `party/net/rooms.py` | salas: o anfitrião anuncia por multicast em cada placa, quem procura entra no grupo e lista as salas ouvidas; uma sala calada sai | multicast, classe D, TTL, sockets UDP, protocolo binário (P8) |
@@ -139,8 +140,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [ ] Component: entidades feitas de componentes, no jogador da Pinta (ADR 0021)
 - [X] Observer: o golo e o fim da partida, com os handlers inscritos no `GameEvents`; o HUD ouve o golo e o fluxo ouve o fim
 - [X] Event Queue: a fila do teclado; a thread da ligação TCP do lobby mete as mensagens numa `SimpleQueue`, e o loop tira-as uma vez por frame; a caixa de entrada dos comandos da rede
-- [ ] Service Locator: áudio e rede, com `NullAudio` nos testes
-- [ ] Singleton: não se usa, e o ficheiro explica porquê
+- [X] Service Locator: o áudio, com o `NullAudio` por defeito e nos testes; o golo e o fim pedem o seu som. A rede chega pelo construtor (ADR 0028 e 0034)
+- [X] Singleton: não se usa, e o ficheiro explica porquê
 - [X] Type Object: obstáculos e power-ups do hóquei em JSON
 - [X] Bytecode: power-ups do hóquei numa VM de pilha
 - [ ] Flyweight: grelha do chão da Pinta
