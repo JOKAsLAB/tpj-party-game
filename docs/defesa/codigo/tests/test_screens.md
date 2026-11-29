@@ -1,6 +1,6 @@
 # `tests/test_screens.py`
 
-**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. Nos dois ecrãs da partida, testa que o fim sai uma vez como aviso, também na revanche, que o marcador só ouve os golos com a partida no ecrã, do lado de cada PC, e que uma sala que cai não avisa nada do último frame. São 112 testes.
+**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. Nos dois ecrãs da partida, testa que o fim sai uma vez como aviso, também na revanche, que o marcador só ouve os golos com a partida no ecrã, do lado de cada PC, e que uma sala que cai não avisa nada do último frame. São 115 testes.
 
 ## O código, bloco a bloco
 
@@ -193,7 +193,7 @@ class MenuScreenTest(unittest.TestCase):
         self.assertGreater(second[0].top, first[0].top)  # the colour went down with the choice
 ```
 
-- Desenha o menu, procura a cor da escolha e guarda onde está. Desce uma opção, desenha de novo e confirma que a cor desceu. Prova que a cor marca a opção escolhida e que os painéis feitos uma vez trocam bem.
+- Desenha o menu, procura a cor da escolha e guarda onde está. Desce uma opção, desenha de novo e confirma que a cor desceu. Prova que a cor marca a opção escolhida e que o painel feito uma vez muda bem de escolha.
 
 **Problema:** quem não distingue bem as cores tem de ver na mesma qual é a opção escolhida.
 
@@ -494,9 +494,16 @@ def _window_with(title: str, lines: Sequence[str], hint: str = BACK_HINT, choice
     `choices`, the first that many lines can be chosen, and the one at `chosen` is."""
     surface = pygame.Surface(SIZE)
     surface.fill(MENU_BACKGROUND)
-    panel = render_panels(title, (*lines, hint), choices > 0, choices)[chosen]
-    surface.blit(panel, ((SIZE[0] - panel.get_width()) / 2, (SIZE[1] - panel.get_height()) / 2))
+    panel = MenuPanel(title, (*lines, hint), choices)
+    panel.choose(chosen)
+    _draw_at(surface, panel, (SIZE[1] - panel.node.size[1]) // 2)
     return pygame.image.tobytes(surface, "RGB")
+
+
+def _draw_at(surface: pygame.Surface, panel: MenuPanel, top: int) -> None:
+    """Draws `panel` centred across `surface`, `top` pixels down, placed by the test's own sums."""
+    panel.node.offset = ((surface.get_width() - panel.node.size[0]) // 2, top)
+    panel.node.draw(surface)
 
 
 def _drawn(screen: Screen) -> bytes:
@@ -520,39 +527,73 @@ def _lobby(session: RoomSession) -> Lobby:
 - O `_no_network` faz o que o `open_announcer` faz num PC sem nenhuma placa de rede: dá `OSError` em vez de abrir.
 - O `_fits` olha para quatro píxeis, a meio de cada borda da janela. O painel está centrado, por isso, se for largo ou alto demais, tapa pelo menos um deles. Se os quatro ainda têm a cor do fundo, o painel coube. O `[:3]` deixa de fora o canal alfa da cor que o `get_at` devolve.
 - O `_window_with` desenha a janela que um ecrã de painel devia mostrar com aquelas linhas, com o painel dos menus, e devolve os píxeis. Os testes do conteúdo comparam-na, píxel a píxel, com o que o ecrã desenhou. As linhas esperadas estão escritas à mão («Hóquei», «e mais 3»), para o teste não concordar com uma constante errada.
-- O `hint` é a última linha, a da saída: por omissão a das salas («Esc: voltar»), e no lobby a dele («Esc: sair da sala»). O `choices` diz quantas das primeiras linhas se podem escolher, e o `chosen` qual está escolhida. Com `choices` a 0, há um painel só, sem nenhuma escolhida. É assim que a lista de salas se compara com a escolha num sítio certo.
+- O `hint` é a última linha, a da saída: por omissão a das salas («Esc: voltar»), e no lobby a dele («Esc: sair da sala»). O `choices` diz quantas das primeiras linhas se podem escolher, e o `chosen` qual está escolhida. Com `choices` a 0, nenhuma fica escolhida, e o `choose` não faz nada. É assim que a lista de salas se compara com a escolha num sítio certo.
+- **O `_draw_at` põe o painel no sítio com contas do próprio teste**, e não com o `draw_panel` nem com o `centred` do jogo: a esperada não pode usar o código que se testa para a posição, senão um erro de centragem dava razão a si próprio. O painel, esse, vem do `MenuPanel` do jogo, porque o que estes testes comparam é o conteúdo; o painel sozinho testa-se no `MenuPanelTest`. Os auxiliares do fim em rede e do menu por cima usam-no também.
 - O `_drawn` desenha um ecrã numa imagem e devolve os bytes dos píxeis. É o do `FindRoomScreenTest`, agora para qualquer ecrã.
 - O `_session` faz a sala de um PC com a rede de mentira de `net` ([`doubles.md`](doubles.md)). Cada teste com dois PCs faz duas, cada uma com a sua rede.
 - O `_lobby` devolve o lobby de uma sala, ou falha o teste se não houver nenhum. Serve para o Pyright saber que o resultado não é `None`, sem um `assert`.
 - O `MinigameNamesTest` confirma que cada `MinigameId` tem nome. Quando o M3 juntar a Pinta ao `core/state.py`, um anúncio dela sem nome rebentava a lista de quem procura; assim, falha um teste antes.
 
-### O painel com só algumas linhas escolhíveis: `RenderPanelsTest`
+### O painel dos menus: `MenuPanelTest`
 
-**Problema:** na lista de salas, só as salas se escolhem; a linha «e mais 3» e a da saída não. O painel dos menus tem de saber escolher só as primeiras linhas.
+**Problema:** o painel é um ramo da árvore da interface (P9 p.16). Na lista de salas, só as salas se escolhem; a linha «e mais 3» e a da saída não. A linha escolhida tem de ser a única na cor da escolha, o marcador tem de ficar à esquerda dela e segui-la, e mudar a escolha não pode mexer em mais nada.
 
 ```python
-class RenderPanelsTest(unittest.TestCase):
+class MenuPanelTest(unittest.TestCase):
     def test_only_the_first_lines_can_be_chosen_when_a_count_is_given(self) -> None:
-        panels = render_panels("T", ("a", "b", "c"), choices=2)
-        self.assertEqual(len(panels), 2)
-        self.assertNotEqual(pygame.image.tobytes(panels[0], "RGB"), pygame.image.tobytes(panels[1], "RGB"))
-        for panel in panels:
-            self.assertGreater(_pixels(panel, CHOSEN_COLOUR).count(), 0)
+        panel = MenuPanel("T", ("a", "b", "c"), choices=2)
+        panel.choose(1)
+        self.assertIs(panel.marker.parent, panel.lines[1])
+        with self.assertRaises(ValueError):
+            panel.choose(2)
 
-    def test_with_no_line_to_choose_there_is_one_panel_with_none_chosen(self) -> None:
-        panels = render_panels("T", ("a", "b"), choices=0)
-        self.assertEqual(len(panels), 1)
-        self.assertEqual(_pixels(panels[0], CHOSEN_COLOUR).count(), 0)
+    def test_with_no_line_to_choose_none_is_chosen(self) -> None:
+        panel = MenuPanel("T", ("a", "b"), choices=0)
+        panel.choose(0)  # nothing to choose: does nothing
+        self.assertIsNone(panel.marker.parent)
+        surface = pygame.Surface(SIZE)
+        panel.node.draw(surface)
+        self.assertEqual(_pixels(surface, CHOSEN_COLOUR).count(), 0)
 
-    def test_every_panel_of_a_list_has_the_same_size(self) -> None:
-        """The chosen line's marker fits in the margin, so moving the choice moves nothing else."""
-        sizes = {panel.get_size() for panel in render_panels("T", ("a", "bbbbbbbb", "c"), choices=2)}
-        self.assertEqual(len(sizes), 1)
+    def test_the_chosen_line_alone_is_in_the_chosen_colour(self) -> None:
+        panel = MenuPanel(None, ("a", "b"))
+        panel.choose(1)
+        surface = pygame.Surface(SIZE)
+        panel.node.draw(surface)
+        top = panel.lines[1].global_position[1]
+        bottom = top + panel.lines[1].size[1]
+        rects = _pixels(surface, CHOSEN_COLOUR).get_bounding_rects()
+        self.assertTrue(rects)
+        self.assertTrue(all(top <= rect.top and rect.bottom <= bottom for rect in rects))
+        line = pygame.Rect(panel.lines[1].global_position, panel.lines[1].size)
+        self.assertGreater(_pixels(surface.subsurface(line), CHOSEN_COLOUR).count(), 0)  # the line, not only its marker
+
+    def test_the_marker_sits_left_of_the_chosen_line_and_follows_the_choice(self) -> None:
+        panel = MenuPanel("T", ("a", "bbbbbbbb", "c"))
+        panel.node.offset = (100, 50)  # wherever a screen puts the panel
+        for index, line in enumerate(panel.lines):
+            panel.choose(index)
+            x, y = line.global_position
+            self.assertEqual(panel.marker.global_position, (x - MARKER_GAP - panel.marker.size[0], y))
+
+    def test_the_backdrop_leaves_room_for_the_marker_on_both_sides_of_the_widest_line(self) -> None:
+        panel = MenuPanel("T", ("a", "bbbbbbbb", "c"))
+        margin = panel.marker.size[0] + MARKER_GAP
+        self.assertEqual(panel.node.size[0], panel.lines[1].size[0] + 2 * margin + 2 * PANEL_PADDING)
+
+    def test_moving_the_choice_moves_nothing_else(self) -> None:
+        panel = MenuPanel("T", ("a", "bbbbbbbb", "c"), choices=2)
+        before = (panel.node.size, [line.offset for line in panel.lines])
+        panel.choose(1)
+        self.assertEqual((panel.node.size, [line.offset for line in panel.lines]), before)
 ```
 
-- O `render_panels` faz um painel por cada linha que se pode escolher, já desenhado com essa linha escolhida ([`screens.md`](../party/screens.md)). Com `choices=2`, de três linhas só as duas primeiras se escolhem: há dois painéis, diferentes, e cada um tem a cor da escolha.
-- **Sem linhas para escolher**, há um painel só, sem a cor da escolha. É o caso da lista sem salas.
-- **Todos os painéis da mesma lista têm o mesmo tamanho.** O marcador «>» cabe na margem, por isso mudar a escolha não mexe no resto. Se o painel mudasse de tamanho, o texto saltava ao carregar nas setas. As linhas têm comprimentos diferentes de propósito, para o teste apanhar um painel que se ajustasse à linha escolhida.
+- **Só as primeiras linhas se escolhem.** Com `choices=2`, a segunda linha escolhe-se, e o marcador passa a ser filho dela. A terceira não se escolhe: pedi-la dá `ValueError`, em vez de deixar o marcador numa linha que não devia ter ([`screens.md`](../party/screens.md)).
+- **Sem linhas para escolher**, o `choose` não faz nada: o marcador fica sem pai, fora da árvore, e o painel desenhado não tem nenhum píxel da cor da escolha. É o caso da lista sem salas e do fim em rede depois do «sim».
+- **Só a linha escolhida tem a cor da escolha.** O teste desenha o painel e pede os retângulos que juntam os píxeis dessa cor (`get_bounding_rects`). Todos têm de caber na faixa da linha escolhida, e tem de haver pelo menos um. O marcador também é dessa cor e fica na mesma faixa, por isso a última linha olha só para o retângulo da própria linha (`subsurface`), onde o marcador não entra: sem ela, uma linha que não mudasse de cor passava, com a cor só no marcador.
+- **O marcador segue a escolha.** Com o painel posto num sítio qualquer, o marcador fica sempre à esquerda da linha escolhida, à mesma altura, para as três linhas. Não se lê só o pai: confirma-se a posição no ecrã, que a árvore calcula (P9 p.16).
+- **O fundo deixa espaço ao marcador dos dois lados** da linha mais larga, mais a margem do painel. As linhas têm comprimentos diferentes de propósito, com a mais larga no meio.
+- **Mudar a escolha não mexe no resto:** o tamanho do painel e o sítio de cada linha ficam iguais. Se mudassem, o texto saltava ao carregar nas setas. Antes da árvore, o mesmo teste comparava os tamanhos dos vários painéis prontos.
 
 ### Criar sala: `HostRoomScreenTest`
 
@@ -990,7 +1031,7 @@ class LobbyScreenTest(unittest.TestCase):
         self.there.update(TICK_NS)
         self.there.key_down(pygame.K_RETURN)  # starts the match
         self.assertIsNone(self.there.key_down(pygame.K_RETURN))  # a second press in the same frame
-        self.assertIsNone(self.here.key_down(pygame.K_RETURN))  # the guest's, before its update reads the start
+        self.assertIsNone(self.here.key_down(pygame.K_RETURN))  # the guest's: its yes is given, so the lobby sends nothing
         self.assertFalse(_lobby(self.host).local_ready)
         self.assertEqual(self.here_net.far_ends[0].sent.count(Ready()), 1)
         self.assertEqual(self.here_net.links[0].sent.count(Ready()), 1)
@@ -1273,7 +1314,7 @@ class _TwoPCsInARoom(unittest.TestCase):
 
 - **O sim espera, só com o Esc.** Depois de «Revanche», o convidado está «a postos» no lobby. As setas e outro Enter já não fazem nada: sem isto, o Enter seguinte podia cair em «Sair da sala». O painel passa a dizer «Tu: a postos», «Outro jogador: a decidir» e a dica do Esc, como o lobby. O Esc sai da sala.
 - **Com os dois sins, a revanche começa nos dois.** O sim do anfitrião começa a partida dentro do `ready`, e um segundo Enter no mesmo frame não conta, pela mesma razão do lobby. No `update` seguinte, os dois ecrãs devolvem `STARTED`, e cada PC fez uma partida nova com o número seguinte.
-- Os outros testes da classe: no primeiro meio segundo, as teclas não contam (nem o Esc) e só se vê o resultado; depois, «Revanche» vem primeiro, e a linha de baixo diz se o outro já disse que sim, antes de este o dizer; «Sair da sala» avisa o outro PC; a partida continua por baixo (o anfitrião continua a mandar o estado final); cada visita ao fim volta a ignorar as teclas e põe a escolha na revanche; as linhas cabem na janela sem tapar o resultado; e o mesmo ecrã, já desenhado, volta a fazer os painéis quando chega um sim (o anfitrião passa a ver «Outro jogador: a postos», e o convidado «Tu: a postos»). Este último prova a cache dos painéis: os outros testes desenhavam só depois da mudança, num ecrã que ainda não tinha painéis.
+- Os outros testes da classe: no primeiro meio segundo, as teclas não contam (nem o Esc) e só se vê o resultado; depois, «Revanche» vem primeiro, e a linha de baixo diz se o outro já disse que sim, antes de este o dizer; «Sair da sala» avisa o outro PC; a partida continua por baixo (o anfitrião continua a mandar o estado final); cada visita ao fim volta a ignorar as teclas e põe a escolha na revanche; as linhas cabem na janela sem tapar o resultado; e o mesmo ecrã, já desenhado, volta a fazer o painel quando chega um sim (o anfitrião passa a ver «Outro jogador: a postos», e o convidado «Tu: a postos»). Este último prova a cache do painel: os outros testes desenhavam só depois da mudança, num ecrã que ainda não tinha painel.
 
 ## Matéria usada
 
@@ -1292,6 +1333,7 @@ class _TwoPCsInARoom(unittest.TestCase):
 | Produtor de eventos; o evento sai uma vez | P7 pp.3 e 11 | o fim sai uma vez como `MATCH_OVER`, contra a IA, em rede e com o menu aberto, e outra vez na revanche |
 | Vida de um listener | P7 p.25 | o HUD ouve os golos do `enter` ao `exit`, e voltar da pausa não o inscreve duas vezes |
 | Testar eventos: fila injetada, handler focado | P7 p.28 | a `EventQueue` e os HUD espiões |
+| Scene graph | P9 p.16 | `MenuPanelTest`: o marcador é filho da linha escolhida e fica à esquerda dela, onde quer que o painel esteja |
 
 Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboard`, o `_Painted`, o `_StubMatch`, o `_Matches`, e o `won_at_once`, o `FakeSocket` e o `FakeRoomNetwork` de [`doubles.md`](doubles.md)), a classe base de testes `_TwoPCsInARoom`, o `__call__`, os prazos do lobby (ADR 0029), a regra de a sala só contar como entrada se ainda estiver aberta no fim do frame (ADR 0030), o princípio de substituição de Liskov (o ecrã em rede não é uma subclasse do da partida contra a IA, ADR 0032), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
 

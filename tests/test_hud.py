@@ -5,7 +5,8 @@ import pygame
 
 from party.core.events import GOAL_SCORED
 from party.core.hud import (
-    PULSE_NS, PULSE_PEAK, PULSE_STEPS, TEXT_COLOUR, WINNER_TEXT, YOU_LOST, YOU_WON, Hud, pulse_scale, result_text
+    PULSE_NS, PULSE_PEAK, PULSE_STEPS, SCORE_GAP, SCORE_TOP, TEXT_COLOUR, WINNER_TEXT, YOU_LOST, YOU_WON, Hud,
+    pulse_scale, result_text,
 )
 from party.core.state import Outcome
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, GOALS_TO_WIN, HockeySimulation
@@ -99,15 +100,76 @@ class HudTest(unittest.TestCase):
         hud = Hud()
         surface = pygame.Surface((WIDTH, HEIGHT))
         hud.draw(surface, START)
-        numbers = hud._numbers
+        images = [number.image for number in hud.numbers]
         hud.draw(surface, replace(START, tick=1))  # a later tick with the same score
-        self.assertIs(hud._numbers, numbers)
+        self.assertTrue(all(number.image is image for number, image in zip(hud.numbers, images, strict=True)))
         won = replace(START, tick=2, score=(GOALS_TO_WIN, 0), outcome=Outcome.SEAT_0_WON)
         hud.draw(surface, won)
-        self.assertIsNot(hud._numbers, numbers)
-        result = hud._result
+        self.assertIsNot(hud.numbers[0].image, images[0])
+        result = hud.result
         hud.draw(surface, replace(won, tick=3))  # the match is over, and the frames go on
-        self.assertIs(hud._result, result)
+        self.assertIs(hud.result, result)
+
+
+class HudPlacesTest(unittest.TestCase):
+    """Where each part of the HUD ends up on the screen: each node is placed relative to its
+    parent, and the tree adds the parents' offsets (scene graph, P9 p.16)."""
+
+    def setUp(self) -> None:
+        self.surface = pygame.Surface((WIDTH, HEIGHT))
+
+    def test_the_numbers_sit_a_gap_away_from_each_side_of_the_centre_line_at_the_top(self) -> None:
+        hud = Hud()
+        hud.draw(self.surface, replace(START, score=(10, 3)))
+        left, right = hud.numbers
+        self.assertEqual(left.global_position, (WIDTH // 2 - SCORE_GAP - left.size[0], SCORE_TOP))
+        self.assertEqual(right.global_position, (WIDTH // 2 + SCORE_GAP, SCORE_TOP))
+
+    def test_tu_is_centred_under_this_pcs_number_on_either_side(self) -> None:
+        for seat in (0, 1):  # seat 0 plays on the left, seat 1 on the right
+            hud = Hud(local_seat=seat)
+            hud.draw(self.surface, START)
+            you, number = hud.you, hud.numbers[seat]
+            if you is None:
+                self.fail("a room's HUD shows TU")
+            x, y = number.global_position
+            self.assertEqual(you.global_position, (x + (number.size[0] - you.size[0]) // 2, y + number.size[1]))
+
+    def test_a_wider_number_takes_tu_along_because_tu_hangs_from_its_side(self) -> None:
+        hud = Hud(local_seat=0)
+        hud.draw(self.surface, START)
+        you = hud.you
+        if you is None:
+            self.fail("a room's HUD shows TU")
+        before = you.global_position[0]
+        hud.draw(self.surface, replace(START, score=(10, 0)))
+        number = hud.numbers[0]
+        self.assertLess(you.global_position[0], before)  # the left number grew to the left, and TU with it
+        self.assertEqual(you.global_position[0], number.global_position[0] + (number.size[0] - you.size[0]) // 2)
+
+    def test_the_result_is_centred_on_the_screen(self) -> None:
+        hud = Hud()
+        hud.draw(self.surface, replace(START, score=(GOALS_TO_WIN, 0), outcome=Outcome.SEAT_0_WON))
+        result = hud.result
+        if result is None:
+            self.fail("a won match shows its result")
+        self.assertEqual(result.global_position, ((WIDTH - result.size[0]) // 2, (HEIGHT - result.size[1]) // 2))
+
+    def test_there_is_no_result_while_the_match_is_on_nor_against_the_ai_any_tu(self) -> None:
+        hud = Hud()
+        hud.draw(self.surface, START)
+        self.assertIsNone(hud.result)
+        self.assertIsNone(hud.you)
+
+    def test_a_rematch_takes_the_result_of_the_match_before_away(self) -> None:
+        """The same HUD lives on into the rematch, so the result must leave its tree."""
+        hud = Hud()
+        hud.draw(self.surface, replace(START, score=(GOALS_TO_WIN, 0), outcome=Outcome.SEAT_0_WON))
+        rematch = pygame.Surface((WIDTH, HEIGHT))
+        hud.draw(rematch, START)
+        self.assertIsNone(hud.result)
+        whole = rematch.get_rect()
+        self.assertEqual(_pixels(rematch, whole), _pixels(_frame(START), whole))  # as a new HUD draws it
 
 
 class HudPulseTest(unittest.TestCase):
@@ -132,6 +194,24 @@ class HudPulseTest(unittest.TestCase):
         peak = self._draw()
         self.assertGreater(_lit(peak, LEFT_TOP), _lit(self.still, LEFT_TOP))
         self.assertEqual(_pixels(peak, RIGHT_TOP), _pixels(self.still, RIGHT_TOP))
+
+    def test_mid_pulse_the_pulse_is_centred_on_the_hidden_number_and_tu_stays_on_top(self) -> None:
+        self.hud = Hud(local_seat=0, now=lambda: self.clock_ns)
+        self._goal()
+        self.clock_ns = PULSE_NS // 2
+        self._draw()
+        number, glow, you = self.hud.numbers[0], self.hud.glows[0], self.hud.you
+        side = number.parent
+        if you is None or side is None:
+            self.fail("a room's HUD shows TU, and a number hangs from its side")
+        self.assertFalse(number.visible)  # the pulse shows in its place, not over it
+        self.assertTrue(glow.visible)
+        self.assertFalse(self.hud.glows[1].visible)
+        x, y = number.global_position
+        width, height = number.size
+        self.assertEqual(glow.global_position, (x + (width - glow.size[0]) // 2, y + (height - glow.size[1]) // 2))
+        self.assertIs(you.parent, side)
+        self.assertIs(side.children[-1], you)  # drawn last, so over the pulse
 
     def test_a_goal_of_the_right_seat_pulses_the_right_number_and_not_the_left_one(self) -> None:
         self.scored = replace(START, tick=2, score=(1, 1))

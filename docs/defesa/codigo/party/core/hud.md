@@ -2,7 +2,7 @@
 
 **Em resumo:** o HUD é o que aparece por cima do jogo: o marcador no topo e, quando alguém ganha, uma frase a dizer quem foi. Lê só o marcador e o resultado, que todos os minijogos têm. Cada número fica do lado do seu jogador, por isso percebe-se de quem é sem olhar para a cor, e os números são meio transparentes, para o disco se ver quando passa por baixo. Em rede, a palavra «TU» fica por baixo do número de quem joga neste PC, e o fim diz «GANHASTE» ou «PERDESTE». Quando alguém marca, o número dele cresce e volta ao tamanho normal, para o olho ir ao lado que marcou.
 
-HUD quer dizer *heads-up display*: a informação desenhada por cima da cena. Este lê só o cabeçalho do estado (o marcador e o resultado, ADR 0021, [`state.md`](state.md)) e nunca o muda. O golo chega-lhe de outra maneira: como um evento, um aviso de que algo aconteceu, que o ecrã da partida lhe entrega ([`events.md`](events.md), [P7](../../../p07_eventos.md)). Por isso mora em `core/`, junto da base dos minijogos, e não dentro do hóquei. O desenho do minijogo vem primeiro (`renderer.md`), o HUD por cima, e a `app.py` mostra os dois de uma vez com o `flip` ([`app.md`](../app.md)).
+HUD quer dizer *heads-up display*: a informação desenhada por cima da cena. Este lê só o cabeçalho do estado (o marcador e o resultado, ADR 0021, [`state.md`](state.md)) e nunca o muda. O golo chega-lhe de outra maneira: como um evento, um aviso de que algo aconteceu, que o ecrã da partida lhe entrega ([`events.md`](events.md), [P7](../../../p07_eventos.md)). Por isso mora em `core/`, junto da base dos minijogos, e não dentro do hóquei. O desenho do minijogo vem primeiro (`renderer.md`), o HUD por cima, e a `app.py` mostra os dois de uma vez com o `flip` ([`app.md`](../app.md)). Desde a #17, o que o HUD mostra é um ramo da árvore da interface, o scene graph da P9 p.16: cada peça diz onde está em relação a outra, e a árvore põe-nas no ecrã ([`node.md`](../ui/node.md), ADR 0035).
 
 ## O código, bloco a bloco
 
@@ -18,6 +18,8 @@ from typing import Any
 import pygame
 
 from party.core.state import WON_BY, Outcome, State
+from party.ui.node import BoxNode, ImageNode, Node
+from party.ui.panel import centred, column
 
 Colour = tuple[int, int, int]
 
@@ -29,8 +31,10 @@ YOU_SIZE: int = 40  # pixels: the default font's height for the word under this 
 LEFT_SEAT: int = 0  # the seat whose number sits left of the centre line
 LEFT_SIDE: int = 0  # where a number sits: left of the centre line
 RIGHT_SIDE: int = 1  # or right of it
+SIDES: tuple[int, int] = (LEFT_SIDE, RIGHT_SIDE)
 RESULT_SIZE: int = 80  # pixels: the default font's height for the result
 RESULT_PADDING: int = 24  # pixels of backdrop around the result's lines
+RESULT_LINE_GAP: int = 0  # pixels between the result's two lines: the font's own spacing is enough
 TEXT_COLOUR: Colour = (245, 245, 245)
 BACKDROP_COLOUR: Colour = (10, 12, 16)  # behind the result, so it reads over anything on the ice
 WINNER_TEXT: dict[Outcome, str] = {Outcome.SEAT_0_WON: "GANHA A ESQUERDA", Outcome.SEAT_1_WON: "GANHA A DIREITA"}
@@ -46,6 +50,8 @@ PULSE_EASE_POWER: int = 2  # the shrink's curve: 2 slows it down as a square nea
 - `time` dá o relógio do pulso, e `Callable` é o tipo de "uma coisa que se chama", aqui o relógio que o HUD recebe ([bases: Funções](../../../bases.md#funções)).
 - Importa o pygame porque é desenho. As regras do jogo não o conhecem (regra do `CLAUDE.md`).
 - Do `state.py` vem o `Outcome`, que diz se a partida continua ou quem a ganhou, o `State`, o tipo de qualquer estado de qualquer minijogo, e o `WON_BY`, que diz que `Outcome` quer dizer «ganhou o lugar 0» e qual quer dizer «ganhou o lugar 1» ([`state.md`](state.md)).
+- **Desde a #17, o HUD é um ramo da árvore da interface**, o scene graph da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md), ADR 0035). Do `party/ui/` vêm os nós (`Node` agrupa, `ImageNode` mostra uma imagem, `BoxNode` pinta um fundo, [`node.md`](../ui/node.md)), o `centred`, que centra em píxeis inteiros, e a `column`, que empilha linhas num fundo, a mesma dos menus ([`panel.md`](../ui/panel.md)).
+- `SIDES` são os dois lados por ordem, para o `_show_pulse` os percorrer. `RESULT_LINE_GAP` é a folga entre as duas linhas do resultado: 0, porque a letra já traz o seu espaço, e era assim antes da árvore.
 - `Colour` é o tipo "três inteiros RGB". O hóquei tem um igual no `data.py`, mas o `core` não importa nada dos minijogos: são eles que dependem do `core`, e não o contrário.
 - Os tamanhos estão em píxeis, porque o HUD é do ecrã e não do mundo. `SCORE_SIZE` e `RESULT_SIZE` são a altura das letras da fonte por omissão do pygame, que vem com a biblioteca. Assim não há ficheiro de fonte para juntar ao jogo nem créditos a dar.
 - `WINNER_TEXT` dá a frase de cada vitória contra a IA. Diz o lado («esquerda», «direita»). O texto está em português porque é o que os jogadores leem; o código continua em inglês.
@@ -96,31 +102,12 @@ def side_of(seat: int) -> int:
     return LEFT_SIDE if seat == LEFT_SEAT else RIGHT_SIDE
 ```
 
-- Devolve `LEFT_SIDE` (0) ou `RIGHT_SIDE` (1), a mesma ordem dos dois números no `draw`. O lugar 0 joga à esquerda (`LEFT_SEAT`).
-- Lugar e lado são coisas diferentes, com constantes diferentes, mesmo valendo hoje o mesmo: o lugar é de quem joga, o lado é onde o número fica no ecrã. Com nomes, o `draw` lê-se `pulsing == RIGHT_SIDE` em vez de `pulsing == 1`.
+- Devolve `LEFT_SIDE` (0) ou `RIGHT_SIDE` (1), a mesma ordem dos dois números e dos dois lados da árvore. O lugar 0 joga à esquerda (`LEFT_SEAT`).
+- Lugar e lado são coisas diferentes, com constantes diferentes, mesmo valendo hoje o mesmo: o lugar é de quem joga, o lado é onde o número fica no ecrã. Com nomes, o código lê-se `self._numbers[LEFT_SIDE]` em vez de `self._numbers[0]`.
 
-### `_blit_number`: um número, ou o seu pulso
+### `Hud`: montar a árvore uma vez
 
-**Problema:** cada número desenha-se no seu lugar, mas, enquanto pulsa, é a imagem do pulso que aparece, centrada nesse lugar. A mesma conta serve os dois lados, e não se quer escrevê-la duas vezes.
-
-```python
-def _blit_number(surface: pygame.Surface, number: pygame.Surface, x: float, pulse: pygame.Surface | None) -> None:
-    """A seat's number at `x`, or, while it pulses, the pulse's size of it centred on that place."""
-    if pulse is None:
-        surface.blit(number, (x, SCORE_TOP))
-    else:
-        middle_y = SCORE_TOP + (number.get_height() - pulse.get_height()) / 2
-        surface.blit(pulse, (x + (number.get_width() - pulse.get_width()) / 2, middle_y))
-```
-
-- `blit` copia uma imagem para a superfície, na posição dada (o canto de cima, à esquerda).
-- Sem pulso, o número fica em `x`, à altura `SCORE_TOP`.
-- Com pulso, a imagem do pulso é maior do que o número. Para crescer à volta do centro do número, e não a partir do canto, recua metade da diferença das larguras na horizontal e metade da diferença das alturas na vertical.
-- O `_` no início do nome diz que a função é só para uso deste ficheiro ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
-
-### `Hud`: preparar uma vez
-
-**Problema:** carregar uma fonte e desenhar texto custa, e não se pode fazer em cada frame.
+**Problema:** carregar uma fonte e desenhar texto custa, e não se pode fazer em cada frame. E cada peça do HUD tem de saber onde fica em relação às outras: o número ao lado da linha do meio, o «TU» por baixo do número, o pulso no lugar do número.
 
 ```python
 class Hud:
@@ -134,11 +121,19 @@ class Hud:
     name the hockey's sides: a minigame whose seats have none, or the draw that ADR 0021 plans for
     the Pinta, will need words of its own. The score is state, so the HUD reads it from the state;
     a goal is something that happens, so the HUD hears it as an event (`goal`, P7 p.4). `now`
-    gives the time in nanoseconds; a test gives a clock it moves by hand."""
+    gives the time in nanoseconds; a test gives a clock it moves by hand.
+
+    What it shows is a branch of the scene graph (P9 p.16). Under the root, a group sits on the
+    centre line at the top, with one group per side; each side holds its number, the number's
+    pulse and, in a room, "TU" under this PC's number. The result hangs from the root, centred.
+    Each node is placed relative to its parent: a side relative to the centre line, "TU" relative
+    to its side. Only the places that hang on a size are worked out again, when the score, the
+    outcome or the screen's size changes; the tree adds the parents' offsets as it draws."""
 
     __slots__ = (
-        "_score_font", "_result_font", "_pulse_font", "_local_seat", "_now", "_you", "_score", "_outcome",
-        "_numbers", "_result", "_pulse", "_pulse_seat", "_pulse_started",
+        "_score_font", "_result_font", "_pulse_font", "_local_seat", "_now", "_score", "_outcome",
+        "_root", "_centre", "_sides", "_numbers", "_glows", "_you", "_result", "_placed_for",
+        "_pulse", "_pulse_seat", "_pulse_started",
     )
 
     def __init__(self, local_seat: int | None = None, now: Callable[[], int] = time.perf_counter_ns) -> None:
@@ -150,17 +145,43 @@ class Hud:
         self._pulse_font: pygame.font.Font = pygame.font.Font(None, round(SCORE_SIZE * PULSE_PEAK))
         self._now: Callable[[], int] = now
         self._local_seat: int | None = local_seat  # None against the AI
-        self._you: pygame.Surface | None = None  # the word never changes, so it is rendered once
-        if local_seat is not None:
-            self._you = pygame.font.Font(None, YOU_SIZE).render(YOU_TEXT, True, TEXT_COLOUR)
-            self._you.set_alpha(SCORE_ALPHA)
-        self._score: tuple[int, int] = (0, 0)  # what the surfaces below show
+        self._score: tuple[int, int] = (0, 0)  # what the nodes below show
         self._outcome: Outcome = Outcome.PLAYING
-        self._numbers: tuple[pygame.Surface, pygame.Surface] = self._render_numbers(self._score)
-        self._result: pygame.Surface | None = None
+        self._root: Node = Node()
+        self._centre: Node = self._root.add(Node())  # on the centre line, at the top of the screen
+        left_side, right_side = self._centre.add(Node()), self._centre.add(Node((SCORE_GAP, 0)))
+        self._sides: tuple[Node, Node] = (left_side, right_side)  # in the order of SIDES
+        left, right = self._render_numbers(self._score)
+        self._numbers: tuple[ImageNode, ImageNode] = (left_side.add(ImageNode(left)), right_side.add(ImageNode(right)))
+        self._glows: tuple[ImageNode, ImageNode] = (left_side.add(ImageNode(left)), right_side.add(ImageNode(right)))
+        for glow in self._glows:
+            glow.visible = False  # the pulse, which shows in place of its side's number after a goal
+        self._you: ImageNode | None = None  # the word never changes, so it is rendered once
+        if local_seat is not None:
+            you = pygame.font.Font(None, YOU_SIZE).render(YOU_TEXT, True, TEXT_COLOUR)
+            you.set_alpha(SCORE_ALPHA)
+            self._you = self._sides[side_of(local_seat)].add(ImageNode(you))  # last, so over the pulse
+        self._result: BoxNode | None = None  # hangs from the root once a seat has won
+        self._placed_for: tuple[int, int] | None = None  # the screen size the nodes are placed for
         self._pulse: tuple[pygame.Surface, ...] = ()  # the scorer's number at each size of the pulse
         self._pulse_seat: int | None = None  # whose number pulses; None before the first goal
         self._pulse_started: int = 0  # when, in `now`'s nanoseconds
+```
+
+**A árvore do HUD**, montada aqui uma vez (cada seta vai do pai para o filho; o deslocamento de cada nó está entre parênteses):
+
+```text
+_root (0, 0)
+├── _centre (meio do ecrã, SCORE_TOP)        posto pelo _place
+│   ├── lado esquerdo (−24 − largura do número, 0)
+│   │   ├── número da esquerda (0, 0)
+│   │   ├── pulso da esquerda (escondido)
+│   │   └── «TU» (centrado por baixo do número), se este PC joga à esquerda
+│   └── lado direito (24, 0)
+│       ├── número da direita (0, 0)
+│       ├── pulso da direita (escondido)
+│       └── «TU», se este PC joga à direita
+└── resultado (centrado no ecrã), só depois de alguém ganhar
 ```
 
 - **Estado e evento (P7 p.4):** o marcador é estado, um valor que continua verdadeiro até mudar outra vez, por isso o HUD lê-o do estado em cada frame. O golo é um evento, um facto que acontece num momento, por isso o HUD ouve-o pelo `goal`, mais abaixo. Ler o golo do estado obrigava o HUD a comparar o marcador com o do frame anterior, que é o trabalho do produtor de eventos ([`events.md`](events.md)).
@@ -168,12 +189,17 @@ class Hud:
 - **A fonte do pulso** tem 1,5 vezes o tamanho da do marcador (`round` arredonda para inteiro, porque a fonte quer píxeis inteiros). O texto desenha-se no tamanho máximo e encolhe-se, em vez de se ampliar um texto pequeno, que ficaria desfocado.
 - **Os três atributos do pulso:** as imagens de cada tamanho (`_pulse`, um tuplo vazio antes do primeiro golo), o lugar de quem marcou (`_pulse_seat`, `None` antes do primeiro golo) e a hora a que o pulso começou (`_pulse_started`).
 - **O lugar deste PC** (`local_seat`) é opcional: contra a IA não se passa, e o HUD fica como era. Um lugar que não existe (2, por exemplo) dá `ValueError` logo ao criar o HUD, em vez de um erro estranho no fim da partida. O número de lugares vem do `WON_BY`, para não haver um 2 solto no código.
-- **O «TU» desenha-se uma vez**, porque nunca muda. Tem a mesma transparência dos números (`SCORE_ALPHA`), para o disco se ver também através dele e o contraste com o gelo ser o mesmo, 7 para 1.
+- **A raiz e a linha do meio:** a `_root` é um nó vazio no canto do ecrã, de onde tudo pende. A `_centre` é outro nó vazio, um grupo, que o `_place` põe no meio do ecrã, à altura `SCORE_TOP`. Os dois lados do marcador são filhos dele, por isso basta mudar o `_centre` para os dois números irem com ele.
+- **Os lados:** o direito começa 24 px depois da linha do meio (`SCORE_GAP`), e isso nunca muda. O esquerdo tem de acabar 24 px antes da linha, e por isso o seu deslocamento depende da largura do número: fica a cargo do `_place`. Cada número fica em (0, 0) do seu lado.
+- **Os pulsos (`_glows`):** cada lado tem um segundo nó de imagem, escondido, para o pulso. Quando há pulso, o número normal esconde-se e o pulso aparece no lugar dele ([`_show_pulse`](#_show_pulse-o-pulso-no-lugar-do-número)). É um nó à parte, e não a imagem do número trocada, porque o pulso é maior e centra-se no número: o tamanho do número continua a ser preciso para essa conta e para o «TU».
+- **A ordem dos filhos é a ordem do desenho** (o algoritmo do pintor, [`node.md`](../ui/node.md)). Em cada lado, o «TU» entra por último, por isso fica por cima do pulso, que é mais alto do que o número e pode chegar até ele.
+- **O «TU» desenha-se uma vez**, porque nunca muda, e fica no lado de quem joga neste PC (o `side_of`). Tem a mesma transparência dos números (`SCORE_ALPHA`), para o disco se ver também através dele e o contraste com o gelo ser o mesmo, 7 para 1. Contra a IA, não há «TU»: o nó nem existe.
+- **O resultado** só existe depois de alguém ganhar; até lá é `None`. O `_placed_for` guarda o tamanho do ecrã para que as posições estão calculadas, ou `None` quando é preciso calculá-las de novo ([`draw`](#draw-por-cima-do-frame)).
 - `__slots__` fixa a lista de atributos do objeto, como nas outras classes do projeto: gasta menos memória, e um nome trocado dá erro em vez de criar um atributo novo ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
 - `pygame.font.init()` liga o módulo das fontes. Pode chamar-se várias vezes sem problema. Está aqui para o HUD funcionar mesmo quando é criado antes do `pygame.init()`, como acontece nos testes.
 - As duas fontes carregam-se uma vez: `Font(None, tamanho)` lê a fonte por omissão do pygame.
-- `_score` e `_outcome` guardam o que as superfícies mostram neste momento. Começam em 0-0, com a partida a decorrer, e os números «0» e «0» já ficam desenhados.
-- `_numbers` são as duas imagens dos números, e `_result` é o painel do fim. Enquanto ninguém ganha, o painel é `None`.
+- `_score` e `_outcome` guardam o que os nós mostram neste momento. Começam em 0-0, com a partida a decorrer, e os números «0» e «0» já ficam desenhados nos seus nós.
+- `_numbers` são os nós dos dois números, e `_result` é o nó do painel do fim. Os testes leem-nos pelas propriedades `numbers`, `you` e `result`, mais abaixo.
 - Guardar as imagens e só as refazer quando o marcador muda é uma cache, que não vem dos slides. As palavras do fim dizem os lados do hóquei. Um minijogo cujos lugares não tenham lado, ou o empate que o ADR 0021 prevê para a Pinta, vai precisar de palavras suas, e o teste `test_every_end_of_a_match_has_words_that_name_the_winning_side` falha quando entrar um resultado sem frase.
 
 ### `goal`: ouvir o golo
@@ -206,44 +232,116 @@ class Hud:
 - A última linha guarda tudo de uma vez: as imagens, num tuplo (uma lista que não muda), o lugar e a hora do golo, lida do relógio.
 - **Custo:** cerca de 40 µs por golo (ver Números), uma vez. Nos frames do pulso, o `draw` só escolhe uma imagem já feita.
 
+### `numbers`, `you` e `result`: os nós vistos de fora
+
+**Problema:** os testes precisam de ver onde ficou cada peça e se as imagens se reaproveitaram, sem lerem campos privados.
+
+```python
+    @property
+    def numbers(self) -> tuple[ImageNode, ImageNode]:
+        """The nodes of the two numbers, left side first."""
+        return self._numbers
+
+    @property
+    def glows(self) -> tuple[ImageNode, ImageNode]:
+        """The nodes of the two pulses, left side first: each hidden unless its number pulses."""
+        return self._glows
+
+    @property
+    def you(self) -> ImageNode | None:
+        """The node of "TU", in a room; None against the AI."""
+        return self._you
+
+    @property
+    def result(self) -> BoxNode | None:
+        """The node of the result, once a seat has won; None while the match is on."""
+        return self._result
+```
+
+- Quatro propriedades só de leitura ([bases: property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Dão os nós, e de cada nó lê-se a posição no ecrã (`global_position`), o tamanho e a imagem ([`node.md`](../ui/node.md)).
+- Entraram com a #17, para os testes das posições e do pulso ([`test_hud.md`](../../tests/test_hud.md)). O `glows` serve para o teste ver que, a meio do pulso, o pulso está visível e centrado no número, e o número escondido. O teste da cache, que antes lia o `_numbers` e o `_result` privados, passou a usá-las.
+
 ### `draw`: por cima do frame
 
-**Problema:** em cada frame, o marcador e o resultado têm de aparecer por cima do jogo, com o número de quem marcou a pulsar, sem criar superfícies novas quando nada mudou.
+**Problema:** em cada frame, o marcador e o resultado têm de aparecer por cima do jogo, com o número de quem marcou a pulsar, sem escrever texto nem refazer contas quando nada mudou.
 
 ```python
     def draw(self, surface: pygame.Surface, state: State[Any]) -> None:
         """Draw over `surface`, which already holds the minigame's frame."""
         if state.score != self._score or state.outcome is not self._outcome:
             self._score, self._outcome = state.score, state.outcome
-            self._numbers = self._render_numbers(state.score)
-            self._result = None if state.outcome is Outcome.PLAYING else self._render_result(state)
-        centre_x = surface.get_width() / 2
-        left, right = self._numbers
-        left_x, right_x = centre_x - SCORE_GAP - left.get_width(), centre_x + SCORE_GAP
-        pulse = self._pulse_frame()
-        pulsing = None if pulse is None or self._pulse_seat is None else side_of(self._pulse_seat)
-        _blit_number(surface, left, left_x, pulse if pulsing == LEFT_SIDE else None)
-        _blit_number(surface, right, right_x, pulse if pulsing == RIGHT_SIDE else None)
-        you = self._you
-        if you is not None and self._local_seat is not None:  # centred under this PC's number
-            number, number_x = left, left_x
-            if side_of(self._local_seat) == RIGHT_SIDE:
-                number, number_x = right, right_x
-            surface.blit(you, (number_x + (number.get_width() - you.get_width()) / 2, SCORE_TOP + number.get_height()))
-        result = self._result
-        if result is not None:
-            top = (surface.get_height() - result.get_height()) / 2
-            surface.blit(result, (centre_x - result.get_width() / 2, top))
+            for number, image in zip(self._numbers, self._render_numbers(state.score), strict=True):
+                number.image = image
+            self._show_result(state)
+            self._placed_for = None  # the sizes changed, so the places hanging on them too
+        size = surface.get_size()
+        if size != self._placed_for:
+            self._place(size)
+            self._placed_for = size
+        self._show_pulse()
+        self._root.draw(surface)
 ```
 
 - Recebe o estado de qualquer minijogo (`State[Any]`) e só lê o cabeçalho: o marcador e o resultado.
-- **Só desenha texto quando algo muda.** O `font.render` do pygame cria uma superfície nova em cada chamada. Em cada frame, isso seriam objetos novos e lixo para o Python recolher, e a regra do `CLAUDE.md` não os deixa nos caminhos quentes. Por isso o HUD compara o marcador e o resultado com os que já tem desenhados, e só volta a desenhar quando são diferentes: no máximo uma vez por golo.
-- **A posição diz de quem é cada número.** O número da esquerda acaba 24 píxeis antes da linha do meio: o seu `x` é o centro menos a folga menos a largura do número. O da direita começa 24 píxeis depois. Assim, quem não distingue o vermelho do azul sabe na mesma qual é o seu.
-- **O pulso:** `_pulse_frame` dá a imagem deste momento do pulso, ou `None` se não há pulso. `pulsing` é o lado do número que pulsa (pelo `side_of`), ou `None`. Cada lado chama o `_blit_number`: o que pulsa recebe a imagem do pulso, o outro recebe `None` e desenha o número normal.
-- **Nenhum objeto novo por frame, além das posições que o `blit` pede.** As duas atribuições a dois nomes de uma vez (`left_x, right_x = …`) não criam um tuplo: o Python troca os valores diretamente. Uma versão anterior juntava os dois lados num tuplo e percorria-o com `enumerate`, o que criava objetos pequenos em cada frame.
-- **O «TU», em rede, fica centrado por baixo do número deste PC:** o `x` é o do número mais metade da diferença das larguras, e o `y` é logo abaixo do número. O `side_of` escolhe o número da esquerda no lugar 0 e o da direita no lugar 1. Também aqui é a posição que diz de quem é, e não uma cor. O «TU» fica por baixo do número normal e não do pulso, por isso não salta quando o número deste PC pulsa.
+- **Só escreve texto quando algo muda.** O `font.render` do pygame cria uma superfície nova em cada chamada. Em cada frame, isso seriam objetos novos e lixo para o Python recolher, e a regra do `CLAUDE.md` não os deixa nos caminhos quentes. Por isso o HUD compara o marcador e o resultado com os que já tem, e só escreve quando são diferentes: no máximo uma vez por golo. Nessa altura, cada nó de número recebe a sua imagem nova (o `zip` junta os dois nós com as duas imagens, par a par; o `strict=True` dá erro se as contagens não baterem), e o resultado aparece ou sai da árvore (`_show_result`).
+- **As posições também só se calculam quando é preciso.** Um número novo pode ser mais largo («10» contra «9»), e o lado esquerdo, o «TU» e o resultado dependem das larguras. Por isso, quando o texto muda, o `_placed_for` passa a `None`. O `_place` corre quando o `_placed_for` não é o tamanho atual do ecrã: na primeira vez, depois de um texto novo, ou se a janela mudar de tamanho. Nos outros frames, nenhuma conta de posição se repete. É a mesma ideia da cache do texto, que não vem dos slides.
+- **O pulso** decide-se em cada frame (`_show_pulse`), porque muda com o tempo.
+- **Depois, a árvore desenha-se toda** a partir da raiz (`self._root.draw(surface)`), e soma os deslocamentos dos pais enquanto desce ([`node.md`](../ui/node.md)). O HUD não calcula nenhuma posição no ecrã: só os deslocamentos de cada nó em relação ao pai.
+- **Objetos por frame:** nenhuma imagem e nenhum nó. Ficam os pequenos: o tuplo do tamanho do ecrã, as posições que o `blit` e o `fill` recebem e os iteradores dos ciclos `for`, que o Python liberta logo. O custo de cada frame está em Números.
 - No fim, o painel aparece ao centro do ecrã, por cima do mundo parado (a base deixou de correr o `_play`, `minigame.md`).
 - O HUD desenha na superfície da janela, que ainda é o buffer de trás. O ecrã só a mostra no `flip` da `app.py`, com o jogo e o HUD de uma vez: o Double Buffer da P4 p.23.
+
+### `_place`: os deslocamentos que dependem de um tamanho
+
+**Problema:** a linha do meio depende da largura do ecrã, o lado esquerdo da largura do seu número, o «TU» do tamanho do número que marca, e o resultado do tamanho do ecrã. Estes deslocamentos têm de se refazer quando um destes tamanhos muda.
+
+```python
+    def _place(self, size: tuple[int, int]) -> None:
+        """Places the nodes whose offsets hang on the screen's size or on the numbers' sizes."""
+        width, height = size
+        self._centre.offset = (width // 2, SCORE_TOP)
+        self._sides[LEFT_SIDE].offset = (-SCORE_GAP - self._numbers[LEFT_SIDE].size[0], 0)  # ends a gap before
+        you = self._you
+        if you is not None and self._local_seat is not None:  # centred under this PC's number
+            number = self._numbers[side_of(self._local_seat)]
+            you.offset = (centred(number.size[0], you.size[0]), number.size[1])
+        result = self._result
+        if result is not None:
+            result.offset = (centred(width, result.size[0]), centred(height, result.size[1]))
+```
+
+- **A linha do meio** fica a meio da largura, à altura `SCORE_TOP`. O `//` é a divisão inteira: as posições da árvore são píxeis inteiros ([`node.md`](../ui/node.md)).
+- **A posição diz de quem é cada número.** O lado esquerdo começa à esquerda da linha do meio, a 24 px mais a largura do número, por isso o número acaba 24 px antes da linha. O direito começa 24 px depois, desde o construtor. Assim, quem não distingue o vermelho do azul sabe na mesma qual é o seu.
+- **O «TU», em rede, fica centrado por baixo do número deste PC:** o deslocamento é em relação ao lado, que é o pai dele. Na horizontal, centra-se na largura do número; na vertical, começa onde o número acaba. O `side_of` escolheu o lado no construtor: o esquerdo no lugar 0 e o direito no lugar 1. Também aqui é a posição que diz de quem é, e não uma cor. Como o «TU» se centra no número normal e não no pulso, não salta quando o número deste PC pulsa.
+- **Quando o número da esquerda passa de «9» a «10»**, o lado esquerdo recua, e o «TU» desse lado vai com ele, porque é filho do lado: é a vantagem das posições relativas ao pai. Um teste prova-o ([`test_hud.md`](../../tests/test_hud.md)).
+- **O resultado** fica centrado no ecrã, com o `centred` dos menus ([`panel.md`](../ui/panel.md)).
+- O `if ... is not None` antes do «TU» e do resultado deixa o verificador de tipos saber que, lá dentro, o nó existe.
+
+### `_show_pulse`: o pulso no lugar do número
+
+**Problema:** enquanto pulsa, o número de quem marcou tem de dar o lugar à imagem do pulso deste momento, centrada nele, e o outro número tem de continuar normal.
+
+```python
+    def _show_pulse(self) -> None:
+        """Shows the pulse's size of this moment in place of the scorer's number, centred on it,
+        and each plain number everywhere else."""
+        frame = self._pulse_frame()
+        pulsing = None if frame is None or self._pulse_seat is None else side_of(self._pulse_seat)
+        for side in SIDES:
+            self._numbers[side].visible = side != pulsing
+            self._glows[side].visible = side == pulsing
+        if frame is not None and pulsing is not None:
+            width, height = self._numbers[pulsing].size
+            glow = self._glows[pulsing]
+            glow.image = frame
+            glow.offset = (centred(width, frame.get_width()), centred(height, frame.get_height()))
+```
+
+- `_pulse_frame` dá a imagem deste momento do pulso, ou `None` se não há pulso. `pulsing` é o lado que pulsa (pelo `side_of`), ou `None`.
+- **Em cada lado, um dos dois nós aparece:** o número normal, se esse lado não pulsa, ou o pulso, se pulsa. Sem pulso, `pulsing` é `None`, nenhum lado é igual a `None`, e os dois números aparecem.
+- **O pulso centra-se no número.** A imagem do pulso é maior do que o número, por isso o `centred` dá um deslocamento negativo: o pulso começa antes do canto do número, à esquerda e acima, e cresce à volta do centro dele.
+- **Não escreve texto:** troca a imagem do nó por uma das 12 que o `goal` preparou.
+- **A diferença de 1 píxel.** Quando o pulso sai pelo topo do ecrã, o deslocamento negativo arredonda para baixo (−4,5 dá −5), e antes da árvore o pygame cortava para o zero (−4). Na janela do jogo, fixa em 800×600, isto acontece nos 3 primeiros dos 12 tamanhos do pulso (os primeiros 100 ms), que ficam 1 px acima; tudo o resto do HUD ficou igual, comparado ao píxel com a versão anterior em 64 estados e 3 tamanhos de janela. Noutros tamanhos de janela, que o jogo não usa, o pulso e o «TU» podem ficar também 1 px à esquerda: antes, o meio do ecrã e a centragem eram duas metades com decimais, que somadas davam um píxel inteiro antes do corte; a árvore arredonda cada uma para baixo. Igualar o antigo obrigava a guardar meios píxeis nos nós, e o filho deixava de ficar a uma distância fixa do pai ([`node.md`](../ui/node.md)).
 
 ### `_pulse_frame`: que tamanho mostrar agora
 
@@ -265,7 +363,7 @@ class Hud:
 - `elapsed * PULSE_STEPS // PULSE_NS` diz em que doze avos do pulso estamos: com 100 ms passados, `100 × 12 // 400 = 3`, a quarta imagem. O `//` é a divisão inteira, que deita fora a parte decimal; assim a conta fica em inteiros, como os nanossegundos ([bases: Tempo em nanossegundos](../../../bases.md#tempo-em-nanossegundos)).
 - **O pulso conta tempo real, não ticks.** É desenho, como a interpolação: a física não sabe dele. Se o jogador abrir a pausa a meio do pulso, o pulso acaba na mesma enquanto a pausa está aberta.
 
-### `_render_numbers` e `_render_result`: o texto
+### `_render_numbers` e `_show_result`: o texto
 
 ```python
     def _render_numbers(self, score: tuple[int, int]) -> tuple[pygame.Surface, pygame.Surface]:
@@ -274,26 +372,25 @@ class Hud:
         right.set_alpha(SCORE_ALPHA)
         return left, right
 
-    def _render_result(self, state: State[Any]) -> pygame.Surface:
-        """Who won and the final score, one line each, centred on a dark backdrop."""
+    def _show_result(self, state: State[Any]) -> None:
+        """Hangs who won and the final score, one line each, centred on a dark backdrop, from the
+        root, in place of any result before; while the match is on, there is none."""
+        if self._result is not None:
+            self._root.remove(self._result)
+            self._result = None
+        if state.outcome is Outcome.PLAYING:
+            return
         first, second = state.score
         texts = (result_text(state.outcome, self._local_seat), f"{first}-{second}")
-        lines = [self._result_font.render(text, True, TEXT_COLOUR) for text in texts]
-        width = max(line.get_width() for line in lines) + 2 * RESULT_PADDING
-        height = sum(line.get_height() for line in lines) + 2 * RESULT_PADDING
-        panel = pygame.Surface((width, height))
-        panel.fill(BACKDROP_COLOUR)
-        top = RESULT_PADDING
-        for line in lines:
-            panel.blit(line, ((width - line.get_width()) / 2, top))
-            top += line.get_height()
-        return panel
+        lines = [ImageNode(self._result_font.render(text, True, TEXT_COLOUR)) for text in texts]
+        self._result = self._root.add(column(lines, RESULT_LINE_GAP, RESULT_PADDING, BACKDROP_COLOUR))
 ```
 
 - `font.render(texto, True, cor)` desenha o texto numa superfície nova. O `True` liga o antialiasing, que suaviza as bordas das letras.
 - Os dois números desenham-se com a mesma expressão, uma vez por lugar, e desembrulham-se em `left` e `right`. O `set_alpha` dá a cada imagem a opacidade `SCORE_ALPHA`: no `blit`, o pygame mistura-a com o que já está no ecrã. O painel do fim não leva transparência, porque aparece com o mundo parado e tem o seu próprio fundo.
-- O painel do fim tem duas linhas: quem ganhou («GANHA A ESQUERDA» contra a IA, «GANHASTE» ou «PERDESTE» em rede, pelo `result_text`) e o resultado («5-3»). A largura é a da linha mais comprida mais a margem dos dois lados, e a altura é a soma das duas linhas mais as margens.
-- O painel é uma superfície nova, pintada da cor escura, com as duas linhas centradas lá dentro. Faz-se uma vez, quando a partida acaba.
+- **O resultado entra e sai da árvore.** Corre quando o marcador ou o resultado mudam. Primeiro tira o resultado antigo, se houver: numa revanche, o HUD passa para a partida nova, e o painel da anterior tem de sair. Com a partida a decorrer, fica assim, sem painel.
+- **Com um vencedor, monta o painel:** duas linhas, quem ganhou («GANHA A ESQUERDA» contra a IA, «GANHASTE» ou «PERDESTE» em rede, pelo `result_text`) e o resultado («5-3»). Cada linha é um `ImageNode`, e a `column` empilha-as num fundo escuro, centradas, com 24 px de margem. É a mesma `column` do painel dos menus ([`panel.md`](../ui/panel.md)): antes da árvore, o HUD tinha a sua cópia desta conta.
+- O painel pende da raiz, e o `_place` centra-o no ecrã. Faz-se uma vez, quando a partida acaba.
 - `f"{first}-{second}"` é uma f-string: põe os valores dentro do texto ([bases: Erros](../../../bases.md#erros-raise-try-e-with), onde a f-string aparece pela primeira vez).
 
 ## Números
@@ -327,17 +424,20 @@ print(f"draw, pulse on: {timeit.timeit(lambda: hud.draw(surface, state), number=
 
 O `timeit` corre a função muitas vezes e devolve o tempo total; a divisão dá a média de uma chamada, em microssegundos. O relógio do HUD é uma lista com um número, mudada à mão, para o pulso ficar parado a meio enquanto se mede.
 
+A árvore (#17, ADR 0035), medida a 2026-11-28 com `python -m tools.measure_draw`, antes e depois no mesmo portátil (o mais rápido de 5 × 2000 frames, três corridas de cada lado, fora do ecrã): o HUD só com o marcador passou de 2,0 para 2,7 µs, com o «TU» de 2,7 para 3,5 µs e com o resultado de 25 para 86 µs. O resultado é o que mais sobe: antes era uma imagem opaca, colada de uma vez; agora são o fundo e duas linhas de letra grande, cujas bordas suaves se misturam com o fundo em cada frame. São 0,52% de um frame a 60 FPS, só no fim da partida, e não se otimiza ([`measure_draw.md`](../../tools/measure_draw.md)).
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
 |---|---|---|
+| Scene graph | P9 p.16 | o HUD é um ramo da árvore: a linha do meio, os lados, os números, os pulsos, o «TU» e o resultado, cada um em relação ao pai |
 | Double Buffer | P4 p.23 | o HUD só lê o estado, desenha no buffer de trás, e o ecrã mostra tudo no `flip` |
 | Game Loop: o render | P4 p.24 | `draw`, uma vez por frame, depois do desenho do minijogo |
 | Observer, na forma funcional | P4 pp.12–14 | `goal` é um handler do `GOAL_SCORED`, inscrito pelo ecrã da partida |
 | Evento, comando e estado | P7 p.4 | o marcador lê-se do estado; o golo ouve-se como evento |
 | Handler | P7 p.3 | `goal` reage ao evento quando ele lhe chega |
 
-Fora dos slides: desenhar o texto só quando o que ele mostra muda (é a ideia do padrão Dirty Flag, que não está na P4); a informação dada pela posição e não só pela cor (acessibilidade); o contraste do texto, medido com a fórmula do WCAG; a curva *ease-out* do pulso.
+Fora dos slides: desenhar o texto e calcular as posições só quando o que eles mostram muda (é a ideia do padrão Dirty Flag, que não está na P4); as posições relativas ao pai, que são dos engines e não do slide; a informação dada pela posição e não só pela cor (acessibilidade); o contraste do texto, medido com a fórmula do WCAG; a curva *ease-out* do pulso.
 
 ## O que dizer na defesa
 
@@ -345,6 +445,7 @@ Fora dos slides: desenhar o texto só quando o que ele mostra muda (é a ideia d
 - "O pygame cria uma superfície nova sempre que desenha texto, por isso o HUD só o faz quando o marcador ou o resultado mudam. Nos outros frames reaproveita as imagens que já tem."
 - "Cada número está do lado do seu jogador: a posição diz de quem é, sem depender da cor. Em rede, o «TU» por baixo de um dos números diz qual é o deste PC, e o fim diz «GANHASTE» ou «PERDESTE»."
 - "O marcador é estado, e o HUD lê-o do estado. O golo é um evento, P7 p.4, e o HUD ouve-o com um handler, o Observer da P4: quando chega, prepara os 12 tamanhos do pulso de uma vez, e cada frame só escolhe um."
+- "O HUD é um ramo do scene graph da P9: a linha do meio é o pai dos dois lados, cada lado é o pai do seu número, do pulso e do «TU». Cada nó guarda só a posição em relação ao pai, e a árvore soma-as ao desenhar."
 
 ## Perguntas que o docente pode fazer
 
@@ -353,12 +454,15 @@ Fora dos slides: desenhar o texto só quando o que ele mostra muda (é a ideia d
 3. **Como sabe o jogador de quem é cada número?** Pela posição: o da esquerda é de quem joga à esquerda, e o da direita de quem joga à direita. A cor não é precisa, o que conta para quem não distingue cores.
 4. **O que aparece no fim?** A frase de quem ganhou e o resultado, num painel escuro ao centro, por cima do mundo parado. A revanche e o sair são do ecrã de fim, no fluxo do jogo (o DFA do ADR 0024, `flow.md`).
 5. **E quando houver empate, na Pinta?** Hoje o `Outcome` não tem empate. Quando a Pinta o trouxer (ADR 0021), junta-se esse valor e a frase dele ao `WINNER_TEXT`. Se alguém se esquecer da frase, um teste falha antes de o jogo dar erro. Em rede, o `result_text` também vai precisar de um caso para o empate: hoje, um resultado que não é a vitória deste lugar dá «PERDESTE».
-6. **Quanto custa?** O frame inteiro, com o hóquei e o HUD, demora 68,9 µs fora do ecrã; antes das balizas e do HUD eram 58,5 µs. É 0,4% de um frame a 60 FPS.
+6. **Quanto custa?** O frame inteiro, com o hóquei e o HUD, demora 68,9 µs fora do ecrã; antes das balizas e do HUD eram 58,5 µs. É 0,4% de um frame a 60 FPS. O HUD sozinho, já com a árvore, demora 2,7 µs só com o marcador e 86 µs com o resultado ([`measure_draw.md`](../../tools/measure_draw.md)).
 7. **Porque é que os números são transparentes?** Porque, opacos, tapavam o disco quando ele passava por baixo deles. A 63% de opacidade, o disco vê-se através, e os números ficam com um contraste de 7 para 1 sobre o gelo, acima dos 4,5 para 1 que o WCAG 2.1 pede ao texto normal.
 8. **Em rede, como sabe cada jogador qual é o seu lado?** O «TU» fica por baixo do número de quem joga neste PC: à esquerda no anfitrião, à direita no convidado. É a posição que o diz, e não uma cor. No fim, a frase fala com o jogador («GANHASTE»), em vez de o obrigar a lembrar-se de que lado jogava (ADR 0032).
 9. **Porque é que o HUD não pergunta se está em rede?** Não precisa: recebe o lugar deste PC, ou nada. O ecrã da partida em rede cria dois HUD, um por lugar, e usa o do lado deste PC ([`screens.md`](../screens.md)). O jogo contra a IA cria um sem lugar.
 10. **Porque é que o golo chega como evento e o marcador não?** Porque o marcador é estado: continua verdadeiro de frame para frame, e lê-se quando é preciso. O golo é um facto de um momento (P7 p.4). Se o HUD o tirasse do estado, teria de guardar o marcador do frame anterior e comparar, e o som do golo (M4) teria de fazer o mesmo. Assim, a comparação faz-se uma vez, no produtor (`MatchEvents`, [`events.md`](events.md)), e quem precisa ouve.
 11. **Porque não usar o bit `GOAL` do estado?** Porque só o estado do tick do golo o tem, e o convidado recebe os estados por UDP e pode perder esse (ADR 0027). O marcador está em todos os estados que vêm depois.
-12. **O pulso cria imagens em cada frame?** Não. O `goal` desenha os 12 tamanhos uma vez, quando o golo chega (cerca de 40 µs). Em cada frame, o `draw` só escolhe um deles pela hora. É a regra do `CLAUDE.md` para os caminhos quentes. Os únicos objetos por frame são as posições que o `blit` recebe, como antes do pulso.
+12. **O pulso cria imagens em cada frame?** Não. O `goal` desenha os 12 tamanhos uma vez, quando o golo chega (cerca de 40 µs). Em cada frame, o `draw` só escolhe um deles pela hora. É a regra do `CLAUDE.md` para os caminhos quentes. Por frame, só ficam objetos pequenos: o tamanho do ecrã, as posições que o `blit` recebe e os iteradores dos ciclos da árvore.
 13. **E se o jogador estiver no menu da sala quando o golo acontece?** O ecrã da partida só inscreve o HUD enquanto a partida está no ecrã (P7 p.25), por isso esse golo não pulsa. O marcador muda na mesma, porque é lido do estado.
 14. **O pulso pode aparecer na partida seguinte?** Não. O HUD passa de uma partida para a outra, mas o ecrã de fim ignora as teclas durante 500 ms, mais do que os 400 ms do pulso, por isso a revanche nunca começa com o número antigo a pulsar sobre o 0-0. Um teste prende essa relação (`test_the_winning_goals_pulse_is_over_before_a_rematch_can_start`, em `test_screens.py`).
+15. **Porque é que o «TU» é filho do lado e não do ecrã?** Porque fica sempre por baixo do seu número. Quando o número da esquerda passa de «9» a «10», fica mais largo e o lado recua; o «TU» vai com o lado sem ninguém lhe mexer na posição em relação ao ecrã. Só o centramento por baixo do número se refaz no `_place` (P9 p.16, ADR 0035).
+16. **Porque é que o pulso é outro nó e não a imagem do número trocada?** Porque o pulso é maior e centra-se no número: a conta precisa do tamanho do número normal, e o «TU» também. Com dois nós, o número normal fica com o seu tamanho, e só a visibilidade de cada um muda.
+17. **A árvore mudou o que se vê?** Comparámos ao píxel com a versão anterior, em 64 estados e 3 tamanhos de janela. Na janela do jogo (800×600), só os primeiros 100 ms do pulso ficam 1 px acima, porque o pulso sai pelo topo, a árvore arredonda para baixo e o pygame cortava para o zero. Noutros tamanhos de janela, que o jogo não usa, o pulso e o «TU» podem ficar 1 px ao lado.
