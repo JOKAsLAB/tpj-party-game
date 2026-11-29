@@ -52,8 +52,8 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `events` → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick` e `tools/measure_own_goals`.
-5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw` e `tools/measure_own_goals`.
+5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
 
@@ -86,7 +86,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
 | `party/core/events.py` | eventos de jogo: o golo e o fim da partida, tirados da comparação de cada estado com o anterior, metidos na fila do pygame e entregues no início do frame seguinte a quem se inscreveu | Observer, Event Queue (P4); produtor e handler, `custom_type`, fila e ordem no frame (P7) |
 | `party/core/flow.py` | fluxo do jogo: os ecrãs, os acontecimentos, a tabela de transições e quem a percorre | 5-tuplo, DFA, objetos de estado (P5); State (P4) |
-| `party/core/hud.py` | o que todos os minijogos mostram por cima: o marcador, cujo número pulsa a cada golo, e, no fim, quem ganhou | Double Buffer (P4): só lê o estado; Observer (P4) e handler (P7): ouve o golo |
+| `party/core/hud.py` | o que todos os minijogos mostram por cima: o marcador, cujo número pulsa a cada golo, e, no fim, quem ganhou, numa árvore montada uma vez | Double Buffer (P4): só lê o estado; Observer (P4) e handler (P7): ouve o golo; scene graph (P9) |
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
 | `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas; as teclas já premidas ao voltar ao jogo | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
@@ -116,8 +116,11 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
-| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, e inscreve o HUD enquanto está no ecrã), a pausa e o fim | State, Observer (P4); objetos de estado, ciclo de vida (P5); produtor, vida de um listener (P7) |
+| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, e inscreve o HUD enquanto está no ecrã), a pausa e o fim; o painel dos menus, com o marcador filho da linha escolhida | State, Observer (P4); objetos de estado, ciclo de vida (P5); produtor, vida de um listener (P7); scene graph (P9) |
+| `party/ui/node.py` | a árvore da interface: nós com a posição em relação ao pai, desenhados da raiz para baixo, cada um antes dos filhos; nós que mostram uma imagem ou pintam um retângulo | scene graph (P9); herança (P3) |
+| `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
+| `tools/measure_draw.py` | tempo de desenhar os menus, o fim e o HUD, antes e depois de uma mudança na interface | Game Loop (P4): orçamento do frame; scene graph (P9) |
 | `tools/measure_own_goals.py` | autogolos, golos e custo da IA do hóquei contra um jogador ao acaso, antes e depois de uma mudança | NPC (P10): medir o comportamento |
 
 ## P2 História e hardware: `p02_hardware.md`
@@ -185,7 +188,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [ ] Actor e componentes: entidades
 - [ ] ECS e data oriented design: gotas da Pinta, comparadas com sprites
 - [ ] Singletons e alternativas: Service Locator
-- [ ] Scene graph: menus, HUD e ecrã de fim
+- [X] Scene graph: os menus, os painéis, o fim e o HUD são árvores de nós com posições relativas ao pai (ADR 0035)
 - [ ] Subsistemas: que módulo faz de rendering, física, som, IA e rede (README)
 
 ## P10 IA: `p10_ia.md`

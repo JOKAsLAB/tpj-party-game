@@ -94,7 +94,7 @@ apresenta-o como extensão.
 | Entidades | P4 Component, P9 actor | o jogador da Pinta feito de componentes (ADR 0021); o ECS fica só para as gotas da Pinta |
 | Eventos | P7, P4 Observer e Event Queue | o golo e o fim da partida são eventos próprios do pygame (`custom_type`): o `MatchEvents` compara o estado de cada frame com o anterior e publica-os na fila, e o loop entrega-os no início do frame seguinte, pela ordem da fila, a quem se inscreveu no `GameEvents` (o HUD ouve o golo; o fluxo ouve o fim e muda de ecrã; o som ouve os dois) (ADR 0033); a thread do lobby mete as mensagens TCP numa fila que o loop esvazia uma vez por frame (ADR 0029); a porta UDP da partida lê-se no loop, uma vez por frame, sem thread (ADR 0031) |
 | Serviços | P4 Service Locator e Singleton, P9 p.5 | o áudio por locator, com o `NullAudio` por defeito, que é o que os testes ouvem; o golo e o fim pedem lá o seu som (ADR 0034). A rede não passa pelo locator: abre e fecha com o seu ecrã, e a `app.py` entrega-a (ADR 0028). Nenhum Singleton, e o `docs/defesa/p04_padroes.md` explica porquê |
-| UI | P9 p.16, scene graph | menus, HUD e ecrã de fim como árvore de nós com posições relativas ao pai |
+| UI | P9 p.16, scene graph | os menus, os painéis, o fim e o HUD como árvores de nós com posições relativas ao pai, em píxeis inteiros; cada ecrã monta a sua uma vez e desenha-a em cada frame, da raiz para baixo (ADR 0035) |
 | Códigos no menu | P5, NDFA | vários códigos de teclas com prefixos comuns, reconhecidos por um NDFA simulado com um conjunto de estados; desbloqueiam cores de tinta |
 
 ## Aspeto

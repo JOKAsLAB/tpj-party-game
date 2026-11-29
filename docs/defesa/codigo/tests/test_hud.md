@@ -1,8 +1,8 @@
 # `tests/test_hud.py`
 
-**Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda. Numa partida em rede, a palavra «TU» aparece só por baixo do número deste PC, e o fim diz «GANHASTE» ou «PERDESTE». Quando o HUD ouve um golo, o número de quem marcou cresce e volta ao tamanho normal; os testes veem-no com um relógio que eles próprios avançam.
+**Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda. Numa partida em rede, a palavra «TU» aparece só por baixo do número deste PC, e o fim diz «GANHASTE» ou «PERDESTE». Outros testes confirmam com contas onde fica cada peça: os números, o «TU» e o resultado. Quando o HUD ouve um golo, o número de quem marcou cresce e volta ao tamanho normal; os testes veem-no com um relógio que eles próprios avançam.
 
-Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 17: 9 do marcador e do resultado (`HudTest`) e 8 do pulso do golo (`HudPulseTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
+Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 24: 9 do marcador e do resultado (`HudTest`), 6 do sítio de cada peça (`HudPlacesTest`) e 9 do pulso do golo (`HudPulseTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
 
 ## O código, bloco a bloco
 
@@ -149,21 +149,77 @@ class HudTest(unittest.TestCase):
         hud = Hud()
         surface = pygame.Surface((WIDTH, HEIGHT))
         hud.draw(surface, START)
-        numbers = hud._numbers
+        images = [number.image for number in hud.numbers]
         hud.draw(surface, replace(START, tick=1))  # a later tick with the same score
-        self.assertIs(hud._numbers, numbers)
+        self.assertTrue(all(number.image is image for number, image in zip(hud.numbers, images, strict=True)))
         won = replace(START, tick=2, score=(GOALS_TO_WIN, 0), outcome=Outcome.SEAT_0_WON)
         hud.draw(surface, won)
-        self.assertIsNot(hud._numbers, numbers)
-        result = hud._result
+        self.assertIsNot(hud.numbers[0].image, images[0])
+        result = hud.result
         hud.draw(surface, replace(won, tick=3))  # the match is over, and the frames go on
-        self.assertIs(hud._result, result)
+        self.assertIs(hud.result, result)
 ```
 
-- `_numbers` guarda as imagens dos dois números. Depois de um tick com o mesmo marcador, continua a ser o mesmo objeto. É isso que o `assertIs` verifica: o mesmo objeto, e não só um objeto igual.
-- Com um marcador novo, aqui o da vitória, o HUD desenha os números outra vez, e `_numbers` passa a ser outro objeto.
-- **O painel do fim também não se refaz.** Com a partida acabada, os frames continuam (o mundo parado desenha-se até alguém sair). Num frame seguinte, `_result` continua a ser o mesmo painel.
-- O teste lê um campo privado (o `_` à frente do nome) porque o que se testa não se vê de fora: o ecrã fica igual com ou sem reaproveitamento. A alternativa era contar as chamadas ao `font.render` com um objeto falso (um mock), o que prendia o teste ainda mais ao código.
+- O `hud.numbers` dá os dois nós dos números, e o `.image` de cada um é a imagem que ele desenha ([`hud.md`](../party/core/hud.md)). O teste guarda as duas imagens numa lista.
+- Depois de um tick com o mesmo marcador, cada número continua com a mesma imagem. É isso que o `is` verifica: o mesmo objeto, e não só um objeto igual. O `zip` junta cada nó à imagem que tinha, e o `strict=True` dá erro se as duas listas tiverem tamanhos diferentes.
+- Com um marcador novo, aqui o da vitória, o HUD desenha os números outra vez, e o da esquerda passa a ter outra imagem.
+- **O painel do fim também não se refaz.** Com a partida acabada, os frames continuam (o mundo parado desenha-se até alguém sair). Num frame seguinte, o `hud.result` continua a ser o mesmo nó.
+- O teste lê propriedades públicas, só de leitura, que o HUD dá para isto e para os testes dos sítios. O que se testa não se vê nos píxeis: o ecrã fica igual com ou sem reaproveitamento. A alternativa era contar as chamadas ao `font.render` com um objeto falso (um mock), o que prendia o teste ao código. Antes da árvore, este teste lia os campos privados `_numbers` e `_result`.
+
+### Onde fica cada peça: `HudPlacesTest`
+
+**Problema:** cada peça do HUD é um nó da árvore da interface, posto em relação ao seu pai (P9 p.16). Os testes de píxeis dizem de que lado está cada coisa, mas não o sítio exato. Estes confirmam o sítio no ecrã com contas escritas no teste.
+
+```python
+    def test_the_numbers_sit_a_gap_away_from_each_side_of_the_centre_line_at_the_top(self) -> None:
+        hud = Hud()
+        hud.draw(self.surface, replace(START, score=(10, 3)))
+        left, right = hud.numbers
+        self.assertEqual(left.global_position, (WIDTH // 2 - SCORE_GAP - left.size[0], SCORE_TOP))
+        self.assertEqual(right.global_position, (WIDTH // 2 + SCORE_GAP, SCORE_TOP))
+
+    def test_tu_is_centred_under_this_pcs_number_on_either_side(self) -> None:
+        for seat in (0, 1):  # seat 0 plays on the left, seat 1 on the right
+            hud = Hud(local_seat=seat)
+            hud.draw(self.surface, START)
+            you, number = hud.you, hud.numbers[seat]
+            if you is None:
+                self.fail("a room's HUD shows TU")
+            x, y = number.global_position
+            self.assertEqual(you.global_position, (x + (number.size[0] - you.size[0]) // 2, y + number.size[1]))
+
+    def test_a_wider_number_takes_tu_along_because_tu_hangs_from_its_side(self) -> None:
+        hud = Hud(local_seat=0)
+        hud.draw(self.surface, START)
+        you = hud.you
+        if you is None:
+            self.fail("a room's HUD shows TU")
+        before = you.global_position[0]
+        hud.draw(self.surface, replace(START, score=(10, 0)))
+        number = hud.numbers[0]
+        self.assertLess(you.global_position[0], before)  # the left number grew to the left, and TU with it
+        self.assertEqual(you.global_position[0], number.global_position[0] + (number.size[0] - you.size[0]) // 2)
+```
+
+- **Os números:** o da esquerda acaba uma folga (`SCORE_GAP`) antes da linha do meio, por isso começa na largura dele mais a folga à esquerda do meio; o da direita começa uma folga depois. Os dois ficam a `SCORE_TOP` do topo. O marcador 10 contra 3 dá números de larguras diferentes, para o teste apanhar uma conta que usasse a largura do número errado.
+- O `global_position` é a soma dos deslocamentos desde a raiz ([`node.md`](../party/ui/node.md)). O teste não o usa para calcular o esperado: escreve a conta com o tamanho do ecrã e as constantes.
+- **O «TU» centrado por baixo do número deste PC**, nos dois lugares: começa onde começa o número, mais metade do que sobra, e fica logo abaixo dele. O `self.fail` só corre se o HUD de uma sala não tivesse «TU». Serve também para o Pyright saber que, depois do `if`, o `you` não é `None`.
+- **Um número mais largo leva o «TU» com ele.** De 0 para 10, o número da esquerda cresce para a esquerda, porque acaba sempre a uma folga do meio. O «TU» é filho do lado, que o HUD volta a pôr no sítio quando o número muda de largura, e por isso vai junto e fica centrado. É a vantagem da árvore: mexe-se no pai, e os filhos seguem.
+- Os outros dois testes: o resultado fica centrado no ecrã; e, com a partida a decorrer e contra a IA, não há resultado nem «TU» (as duas propriedades dão `None`).
+
+```python
+    def test_a_rematch_takes_the_result_of_the_match_before_away(self) -> None:
+        """The same HUD lives on into the rematch, so the result must leave its tree."""
+        hud = Hud()
+        hud.draw(self.surface, replace(START, score=(GOALS_TO_WIN, 0), outcome=Outcome.SEAT_0_WON))
+        rematch = pygame.Surface((WIDTH, HEIGHT))
+        hud.draw(rematch, START)
+        self.assertIsNone(hud.result)
+        whole = rematch.get_rect()
+        self.assertEqual(_pixels(rematch, whole), _pixels(_frame(START), whole))  # as a new HUD draws it
+```
+
+- **A revanche tira o resultado.** O jogo usa o mesmo HUD na revanche, por isso o painel do fim tem de sair da árvore quando a partida nova começa. O teste desenha a vitória e depois o estado inicial, com o mesmo HUD. O `result` volta a `None`, e o frame é igual, píxel a píxel, ao de um HUD novo (o `_frame`). Sem o `remove` no `_show_result`, o `result` voltava a `None` na mesma, mas o painel ficava pendurado na raiz e continuava a desenhar-se: é a comparação dos píxeis que o apanha.
 
 ### O pulso do golo
 
@@ -253,6 +309,31 @@ class HudPulseTest(unittest.TestCase):
 - **No fim** (400 ms), a zona é igual, píxel a píxel, à do frame sem pulso. Não fica nenhum resto do pulso no ecrã.
 
 ```python
+    def test_mid_pulse_the_pulse_is_centred_on_the_hidden_number_and_tu_stays_on_top(self) -> None:
+        self.hud = Hud(local_seat=0, now=lambda: self.clock_ns)
+        self._goal()
+        self.clock_ns = PULSE_NS // 2
+        self._draw()
+        number, glow, you = self.hud.numbers[0], self.hud.glows[0], self.hud.you
+        side = number.parent
+        if you is None or side is None:
+            self.fail("a room's HUD shows TU, and a number hangs from its side")
+        self.assertFalse(number.visible)  # the pulse shows in its place, not over it
+        self.assertTrue(glow.visible)
+        self.assertFalse(self.hud.glows[1].visible)
+        x, y = number.global_position
+        width, height = number.size
+        self.assertEqual(glow.global_position, (x + (width - glow.size[0]) // 2, y + (height - glow.size[1]) // 2))
+        self.assertIs(you.parent, side)
+        self.assertIs(side.children[-1], you)  # drawn last, so over the pulse
+```
+
+- **O pulso na árvore** ([`hud.md`](../party/core/hud.md)): a meio do pulso, num HUD de sala com o «TU» à esquerda. Os testes de píxeis de cima veem que o número cresce, mas não onde fica a imagem maior, nem o que fica por cima de quê.
+- **Em vez do número, e não por cima dele:** o número da esquerda está escondido e o pulso dele visível; o pulso da direita continua escondido. Se o número ficasse visível, as letras pequenas viam-se através das grandes, porque as duas são transparentes.
+- **Centrado no número:** o pulso começa onde começa o número, menos metade do que tem a mais, em cada eixo. A conta está escrita no teste.
+- **O «TU» por cima do pulso:** o «TU» é filho do mesmo lado e o último filho, por isso desenha-se depois do pulso e fica por cima dele (o algoritmo do pintor, [`node.md`](../party/ui/node.md)).
+
+```python
     def test_the_sizes_are_rendered_at_the_goal_and_not_on_each_frame(self) -> None:
         self._goal()
         sizes = self.hud._pulse
@@ -270,7 +351,7 @@ class HudPulseTest(unittest.TestCase):
         self.assertGreater(first_drop, last_drop)  # slower as it gets there: no jump at the end
 ```
 
-- **Os tamanhos fazem-se no golo, e não em cada frame:** logo depois do golo há 12 imagens, e um frame a meio do pulso não as troca (`assertIs`: o mesmo tuplo). Lê o campo privado `_pulse` pela mesma razão do teste anterior: o reaproveitamento não se vê nos píxeis.
+- **Os tamanhos fazem-se no golo, e não em cada frame:** logo depois do golo há 12 imagens, e um frame a meio do pulso não as troca (`assertIs`: o mesmo tuplo). Lê o campo privado `_pulse` (o `_` à frente do nome diz que é só da classe), porque o reaproveitamento não se vê nos píxeis e o HUD não dá uma propriedade para estas imagens.
 - **A curva:** começa no pico (1,5), acaba no tamanho normal (1), nunca sobe pelo caminho (a lista de tamanhos é igual a si própria ordenada do maior para o menor), e a primeira descida é maior do que a última. Isto é o *ease-out*: rápido no início, devagar no fim, para o número não dar um salto quando o pulso acaba.
 
 ## O que dizer na defesa
@@ -279,13 +360,14 @@ class HudPulseTest(unittest.TestCase):
 - "O texto só se volta a desenhar quando o marcador muda. O pygame cria uma imagem nova a cada texto, e as regras do projeto não deixam criar objetos a cada frame no caminho quente."
 - "Em rede, o «TU» marca o número de quem joga neste PC, e o fim diz «GANHASTE» ou «PERDESTE». A frase é uma função pura, por isso testa-se sem desenhar; o «TU» testa-se como os números, pela zona que muda."
 - "O pulso testa-se com um relógio que o teste avança à mão: no golo o número cresce, a meio está a voltar, e aos 400 ms o ecrã é igual ao de sem golo."
+- "Cada peça do HUD é um nó do scene graph (P9 p.16). Os testes leem a posição no ecrã de cada nó e comparam-na com contas escritas à mão. Quando o número cresce, o «TU» vai com ele, porque é filho do mesmo lado."
 
 ## Perguntas que o docente pode fazer
 
 1. **Como provam que o número está do lado certo sem ler o texto?** Comparam a zona de cada lado com a do frame de 0–0. Só muda a zona de quem marcou.
 2. **Porque é que a imagem do teste é preta?** Para só lá estar o HUD. Tudo o que não é preto foi o HUD que desenhou.
 3. **Porque não usam a cor para dizer de quem é o número?** Porque nem todos os jogadores distinguem as cores, e a posição funciona para todos. É uma regra de acessibilidade.
-4. **Porque é que o teste lê um campo privado?** Porque o reaproveitamento não se vê nos pixels. Contar as chamadas ao `font.render` com um mock prendia o teste ainda mais ao código.
+4. **Porque é que um teste lê um campo privado?** Só o dos tamanhos do pulso lê o `_pulse`, porque o reaproveitamento não se vê nos píxeis. Contar as chamadas ao `font.render` com um mock prendia o teste ainda mais ao código. O teste do texto já não precisa: lê os nós pelas propriedades `numbers` e `result`, que o HUD passou a dar com a árvore.
 5. **Um HUD para os três minijogos?** Lê só o marcador e o resultado, que todos os estados têm no cabeçalho (ADR 0021), por isso o desenho serve qualquer minijogo. As frases do fim dizem os lados do hóquei; um empate, ou um minijogo sem lados, vai precisar das suas, e o teste das frases avisa. Os testes usam o estado do hóquei porque é o único minijogo que já existe.
 6. **Como se testa que uma coisa é transparente?** Desenha-se sobre o preto e vê-se se o píxel mais claro fica abaixo da cor do texto. Opaco, o meio das letras teria a cor exata do texto.
 7. **Porque é que o resultado em rede diz «GANHASTE» e não «GANHA A DIREITA»?** Porque cada PC tem um só jogador, e o convidado teria de se lembrar de que joga à direita. Contra a IA, os dois estão no mesmo teclado, e aí «ganhaste» não diria a qual; por isso a frase do lado fica. O teste cobre as quatro combinações e o caso contra a IA.
@@ -295,3 +377,4 @@ class HudPulseTest(unittest.TestCase):
 11. **Como sabem que o número cresceu, se não leem o texto?** Contam os píxeis acesos na zona do número. Um número maior acende mais. Os números são transparentes, por isso conta-se tudo o que não é preto, e não a cor do texto.
 12. **Como sabem que o número que pulsa é o certo, se não leem o texto?** Comparam picos entre si. O mesmo número de quem marcou dá o mesmo pico, seja qual for o número do outro lado; um número diferente dá outro pico. Não é preciso saber que imagem tem o «2»: basta que o pico só mude quando muda o número de quem marcou.
 13. **Porque é que um teste começa com o relógio a meio?** Porque no jogo o relógio nunca está no zero quando há um golo. Se o HUD contasse o pulso desde o zero do relógio, e não desde o golo, os testes que começam no zero passavam e o jogo não mostrava pulso nenhum.
+14. **Se já há testes de píxeis, para que servem os dos sítios?** Os de píxeis dizem de que lado ficou cada coisa, mas não o sítio exato: um «TU» 3 píxeis ao lado passava. Os dos sítios leem a posição de cada nó e comparam-na com a conta.

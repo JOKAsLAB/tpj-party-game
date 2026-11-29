@@ -32,6 +32,7 @@ from party.screens import (
     LEAVE_ROOM,
     LOBBY_HINT,
     LOBBY_TITLE,
+    MARKER_GAP,
     MAX_ADDRESSES_SHOWN,
     MAX_ROOMS_SHOWN,
     MENU_BACKGROUND,
@@ -40,6 +41,7 @@ from party.screens import (
     OTHER_LEFT,
     OTHER_READY,
     OTHER_WAITING,
+    PANEL_PADDING,
     ROOM_END_OPTIONS,
     ROOM_MENU_TITLE,
     ROOM_TAKEN,
@@ -53,6 +55,7 @@ from party.screens import (
     MainMenuScreen,
     MatchOverScreen,
     MenuItem,
+    MenuPanel,
     MenuScreen,
     PauseScreen,
     PlayingScreen,
@@ -60,7 +63,6 @@ from party.screens import (
     RoomMatchScreen,
     RoomMenuScreen,
     Screen,
-    render_panels,
 )
 from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, won_at_once
 
@@ -477,9 +479,16 @@ def _window_with(title: str, lines: Sequence[str], hint: str = BACK_HINT, choice
     `choices`, the first that many lines can be chosen, and the one at `chosen` is."""
     surface = pygame.Surface(SIZE)
     surface.fill(MENU_BACKGROUND)
-    panel = render_panels(title, (*lines, hint), choices > 0, choices)[chosen]
-    surface.blit(panel, ((SIZE[0] - panel.get_width()) / 2, (SIZE[1] - panel.get_height()) / 2))
+    panel = MenuPanel(title, (*lines, hint), choices)
+    panel.choose(chosen)
+    _draw_at(surface, panel, (SIZE[1] - panel.node.size[1]) // 2)
     return pygame.image.tobytes(surface, "RGB")
+
+
+def _draw_at(surface: pygame.Surface, panel: MenuPanel, top: int) -> None:
+    """Draws `panel` centred across `surface`, `top` pixels down, placed by the test's own sums."""
+    panel.node.offset = ((surface.get_width() - panel.node.size[0]) // 2, top)
+    panel.node.draw(surface)
 
 
 def _drawn(screen: Screen) -> bytes:
@@ -519,29 +528,59 @@ def _over_match(under: Screen, lines: Sequence[str], choices: int = 0, chosen: i
     With `choices`, the first that many lines can be chosen, and the one at `chosen` is."""
     surface = pygame.Surface(SIZE)
     under.draw(surface)
-    panel = render_panels(None, lines, choices > 0, choices)[chosen]
-    top = min(SIZE[1] / 2 + END_MENU_OFFSET, SIZE[1] - panel.get_height())
-    surface.blit(panel, ((SIZE[0] - panel.get_width()) / 2, top))
+    panel = MenuPanel(None, lines, choices)
+    panel.choose(chosen)
+    _draw_at(surface, panel, min(SIZE[1] // 2 + END_MENU_OFFSET, SIZE[1] - panel.node.size[1]))
     return pygame.image.tobytes(surface, "RGB")
 
 
-class RenderPanelsTest(unittest.TestCase):
+class MenuPanelTest(unittest.TestCase):
     def test_only_the_first_lines_can_be_chosen_when_a_count_is_given(self) -> None:
-        panels = render_panels("T", ("a", "b", "c"), choices=2)
-        self.assertEqual(len(panels), 2)
-        self.assertNotEqual(pygame.image.tobytes(panels[0], "RGB"), pygame.image.tobytes(panels[1], "RGB"))
-        for panel in panels:
-            self.assertGreater(_pixels(panel, CHOSEN_COLOUR).count(), 0)
+        panel = MenuPanel("T", ("a", "b", "c"), choices=2)
+        panel.choose(1)
+        self.assertIs(panel.marker.parent, panel.lines[1])
+        with self.assertRaises(ValueError):
+            panel.choose(2)
 
-    def test_with_no_line_to_choose_there_is_one_panel_with_none_chosen(self) -> None:
-        panels = render_panels("T", ("a", "b"), choices=0)
-        self.assertEqual(len(panels), 1)
-        self.assertEqual(_pixels(panels[0], CHOSEN_COLOUR).count(), 0)
+    def test_with_no_line_to_choose_none_is_chosen(self) -> None:
+        panel = MenuPanel("T", ("a", "b"), choices=0)
+        panel.choose(0)  # nothing to choose: does nothing
+        self.assertIsNone(panel.marker.parent)
+        surface = pygame.Surface(SIZE)
+        panel.node.draw(surface)
+        self.assertEqual(_pixels(surface, CHOSEN_COLOUR).count(), 0)
 
-    def test_every_panel_of_a_list_has_the_same_size(self) -> None:
-        """The chosen line's marker fits in the margin, so moving the choice moves nothing else."""
-        sizes = {panel.get_size() for panel in render_panels("T", ("a", "bbbbbbbb", "c"), choices=2)}
-        self.assertEqual(len(sizes), 1)
+    def test_the_chosen_line_alone_is_in_the_chosen_colour(self) -> None:
+        panel = MenuPanel(None, ("a", "b"))
+        panel.choose(1)
+        surface = pygame.Surface(SIZE)
+        panel.node.draw(surface)
+        top = panel.lines[1].global_position[1]
+        bottom = top + panel.lines[1].size[1]
+        rects = _pixels(surface, CHOSEN_COLOUR).get_bounding_rects()
+        self.assertTrue(rects)
+        self.assertTrue(all(top <= rect.top and rect.bottom <= bottom for rect in rects))
+        line = pygame.Rect(panel.lines[1].global_position, panel.lines[1].size)
+        self.assertGreater(_pixels(surface.subsurface(line), CHOSEN_COLOUR).count(), 0)  # the line, not only its marker
+
+    def test_the_marker_sits_left_of_the_chosen_line_and_follows_the_choice(self) -> None:
+        panel = MenuPanel("T", ("a", "bbbbbbbb", "c"))
+        panel.node.offset = (100, 50)  # wherever a screen puts the panel
+        for index, line in enumerate(panel.lines):
+            panel.choose(index)
+            x, y = line.global_position
+            self.assertEqual(panel.marker.global_position, (x - MARKER_GAP - panel.marker.size[0], y))
+
+    def test_the_backdrop_leaves_room_for_the_marker_on_both_sides_of_the_widest_line(self) -> None:
+        panel = MenuPanel("T", ("a", "bbbbbbbb", "c"))
+        margin = panel.marker.size[0] + MARKER_GAP
+        self.assertEqual(panel.node.size[0], panel.lines[1].size[0] + 2 * margin + 2 * PANEL_PADDING)
+
+    def test_moving_the_choice_moves_nothing_else(self) -> None:
+        panel = MenuPanel("T", ("a", "bbbbbbbb", "c"), choices=2)
+        before = (panel.node.size, [line.offset for line in panel.lines])
+        panel.choose(1)
+        self.assertEqual((panel.node.size, [line.offset for line in panel.lines]), before)
 
 
 class MinigameNamesTest(unittest.TestCase):
@@ -1211,8 +1250,8 @@ class RoomMenuScreenTest(_TwoPCsInARoom):
     def test_the_title_says_the_match_goes_on_and_the_match_is_not_darkened(self) -> None:
         surface = pygame.Surface(SIZE)
         self.host_room.draw(surface)
-        panel = render_panels(ROOM_MENU_TITLE, ("Continuar", LEAVE_ROOM))[0]
-        surface.blit(panel, ((SIZE[0] - panel.get_width()) / 2, (SIZE[1] - panel.get_height()) / 2))
+        panel = MenuPanel(ROOM_MENU_TITLE, ("Continuar", LEAVE_ROOM))
+        _draw_at(surface, panel, (SIZE[1] - panel.node.size[1]) // 2)
         self.assertEqual(_drawn(self.menu), pygame.image.tobytes(surface, "RGB"))
 
 

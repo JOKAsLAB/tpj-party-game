@@ -139,10 +139,10 @@ class MenuItem:
 class MenuScreen(Screen):
     """A list of options: up and down move the choice, Enter or Space confirms it, and Esc goes
     back. The menus that differ only in their options are objects of this class; the screens that
-    behave differently are subclasses. A menu renders its panels once, the first time it is drawn,
-    one per chosen option, and every frame after that reuses them (as the HUD does)."""
+    behave differently are subclasses. A menu makes its panel once, the first time it is drawn,
+    and every frame after that draws the same tree; moving the choice renders nothing."""
 
-    __slots__ = ("_title", "_items", "_chosen", "_panels")
+    __slots__ = ("_title", "_items", "_chosen", "_panel")
 
     def __init__(self, title: str | None, items: Sequence[MenuItem]) -> None:
         if not items:
@@ -150,7 +150,7 @@ class MenuScreen(Screen):
         self._title: str | None = title
         self._items: tuple[MenuItem, ...] = tuple(items)
         self._chosen: int = 0
-        self._panels: tuple[pygame.Surface, ...] = ()  # one per option, rendered on the first draw
+        self._panel: MenuPanel | None = None  # made on the first draw
 
     @property
     def chosen(self) -> MenuItem:
@@ -204,80 +204,122 @@ class MenuScreen(Screen):
 ```python
     def draw(self, surface: pygame.Surface) -> None:
         self._draw_under(surface)
-        if not self._panels:
-            self._panels = render_panels(self._title, [item.label for item in self._items])
-        panel = self._panels[self._chosen]
-        left = (surface.get_width() - panel.get_width()) / 2
-        surface.blit(panel, (left, self._panel_top(surface, panel)))
+        if self._panel is None:
+            self._panel = MenuPanel(self._title, [item.label for item in self._items])
+        self._panel.choose(self._chosen)
+        draw_panel(surface, self._panel, self._panel_top(surface, self._panel.node.size[1]))
 
     def _draw_under(self, surface: pygame.Surface) -> None:
         """What the menu goes over: a plain background, unless a subclass says otherwise."""
         surface.fill(MENU_BACKGROUND)
 
-    def _panel_top(self, surface: pygame.Surface, panel: pygame.Surface) -> float:
-        """Where the menu's panel starts: centred, unless a subclass says otherwise."""
-        return (surface.get_height() - panel.get_height()) / 2
+    def _panel_top(self, surface: pygame.Surface, height: int) -> int:
+        """Where the menu's panel, `height` pixels tall, starts: centred, unless a subclass says otherwise."""
+        return centred(surface.get_height(), height)
 ```
 
-- O pygame cria uma imagem nova (uma `Surface`) de cada vez que escreve um texto. Escrever as opções em cada frame criava dezenas de imagens por segundo, e o `CLAUDE.md` partilhado proíbe criar objetos a cada frame nos caminhos quentes. Por isso, no primeiro desenho, o menu faz um painel pronto para cada opção escolhida, e os frames seguintes só escolhem o painel certo. Mudar a escolha é trocar de painel. O HUD faz o mesmo ([`hud.md`](core/hud.md)).
-- O `blit` cola uma imagem noutra, na posição dada. O painel fica centrado na horizontal.
+- O pygame cria uma imagem nova (uma `Surface`) de cada vez que escreve um texto. Escrever as opções em cada frame criava dezenas de imagens por segundo, e o `CLAUDE.md` partilhado proíbe criar objetos a cada frame nos caminhos quentes. Por isso, no primeiro desenho, o menu monta o seu painel, um ramo da árvore da interface com todo o texto já escrito (o `MenuPanel`, no bloco seguinte). Os frames seguintes desenham a mesma árvore.
+- **Mudar a escolha não escreve texto.** O `choose` passa a escolha do menu ao painel em cada frame, e o painel só mexe em alguma coisa quando ela mudou: troca duas imagens e muda o marcador de linha.
+- **O `draw_panel` põe o painel no sítio e desenha-o:** centrado na horizontal, à altura que o `_panel_top` disser. O ecrã só põe a raiz do painel; a árvore põe o resto.
 - O `draw` segue sempre os mesmos passos e deixa duas perguntas às subclasses: o que fica por baixo do menu (`_draw_under`) e a que altura fica o painel (`_panel_top`). A pausa e o fim respondem de outra maneira. Esta forma de organizar, um método da base com passos fixos e pontos que as filhas redefinem, é o padrão *Template Method*, que não está nos slides.
+- O `_panel_top` recebe a altura do painel, um inteiro, e devolve um inteiro: as posições da árvore são píxeis inteiros, e o `centred` arredonda como o pygame ([`panel.md`](ui/panel.md)).
 
-### O painel de texto: `render_panels`
+### O painel de texto: `MenuPanel` e `draw_panel`
 
-**Problema:** o painel tem de mostrar o título e as linhas, com a escolhida bem marcada. Os ecrãs das salas querem o mesmo aspeto, uns sem linha escolhida e outro com as primeiras linhas a poderem escolher-se e as últimas não.
+**Problema:** o painel tem de mostrar o título e as linhas, com a escolhida bem marcada. Os ecrãs das salas querem o mesmo aspeto, uns sem linha escolhida e outro com as primeiras linhas a poderem escolher-se e as últimas não. E mudar a escolha não pode escrever texto.
 
 ```python
-def render_panels(
-    title: str | None, lines: Sequence[str], choosable: bool = True, choices: int | None = None
-) -> tuple[pygame.Surface, ...]:
-    """The title and the lines on a dark backdrop: the look of every menu. With `choosable`, one
-    panel for each line that can be chosen, that line in another colour and with the marker on its
-    left; without, one panel with no line chosen. The lines that can be chosen are the first
-    `choices`, or all of them. pygame makes a new surface for every text it renders, so this runs
-    once per menu, or when a screen's lines change, never on every frame."""
-    pygame.font.init()  # safe to call again; the menu may be made before pygame.init()
-    title_font = pygame.font.Font(None, TITLE_SIZE)
-    item_font = pygame.font.Font(None, ITEM_SIZE)
-    heading = None if title is None else title_font.render(title, True, TEXT_COLOUR)
-    marker = item_font.render(MARKER, True, CHOSEN_COLOUR)
-    count = 0 if not choosable else len(lines) if choices is None else choices
-    plain = [item_font.render(line, True, TEXT_COLOUR) for line in lines]
-    lit = [item_font.render(line, True, CHOSEN_COLOUR) for line in lines[:count]]
-    lines_width = max(line.get_width() for line in plain) + 2 * (marker.get_width() + MARKER_GAP)
-    width = max(lines_width, 0 if heading is None else heading.get_width()) + 2 * PANEL_PADDING
-    heading_height = 0 if heading is None else heading.get_height() + LINE_GAP
-    lines_height = sum(line.get_height() for line in plain) + LINE_GAP * (len(plain) - 1)
-    height = heading_height + lines_height + 2 * PANEL_PADDING
-    panels: list[pygame.Surface] = []
-    for chosen in range(count) if count else (None,):
-        panel = pygame.Surface((width, height))
-        panel.fill(BACKDROP_COLOUR)
-        top = PANEL_PADDING
-        if heading is not None:
-            panel.blit(heading, ((width - heading.get_width()) / 2, top))
-            top += heading_height
-        for index, normal in enumerate(plain):
-            line = lit[index] if index == chosen else normal
-            left = (width - line.get_width()) / 2
-            panel.blit(line, (left, top))
-            if index == chosen:
-                panel.blit(marker, (left - MARKER_GAP - marker.get_width(), top))
-            top += line.get_height() + LINE_GAP
-        panels.append(panel)
-    return tuple(panels)
+class MenuPanel:
+    """The look of every menu, as a branch of the scene graph (P9 p.16): the title and the lines
+    stacked on a dark backdrop, which is the branch's root. The first `choices` lines can be
+    chosen: all of them with None, none with 0. Each of those has two images, rendered once, one
+    plain and one in the chosen colour. The chosen line shows the second and holds the marker as
+    its child, on its left, so choosing another line swaps two images and moves the marker to
+    another parent, and the tree places it: nothing is rendered. The backdrop leaves room for the
+    marker on both sides of the widest line, so the lines stay centred and the choice moves nothing
+    else. pygame makes a new surface for every text it renders, so a panel is made once per menu,
+    or when a screen's lines change, never on every frame."""
+
+    __slots__ = ("_node", "_lines", "_plain", "_lit", "_marker", "_chosen")
+
+    def __init__(self, title: str | None, lines: Sequence[str], choices: int | None = None) -> None:
+        count = len(lines) if choices is None else choices
+        if not lines or not 0 <= count <= len(lines):
+            raise ValueError(f"a panel needs a line, and 0 to {len(lines)} of them to choose; got {choices}")
+        pygame.font.init()  # safe to call again; the menu may be made before pygame.init()
+        title_font = pygame.font.Font(None, TITLE_SIZE)
+        item_font = pygame.font.Font(None, ITEM_SIZE)
+        self._plain: tuple[pygame.Surface, ...] = tuple(item_font.render(line, True, TEXT_COLOUR) for line in lines)
+        self._lit: tuple[pygame.Surface, ...] = tuple(
+            item_font.render(line, True, CHOSEN_COLOUR) for line in lines[:count]
+        )
+        self._lines: tuple[ImageNode, ...] = tuple(ImageNode(image) for image in self._plain)
+        marker = item_font.render(MARKER, True, CHOSEN_COLOUR)
+        self._marker: ImageNode = ImageNode(marker, (-MARKER_GAP - marker.get_width(), 0))  # left of its line
+        heading = () if title is None else (ImageNode(title_font.render(title, True, TEXT_COLOUR)),)
+        lines_width = max(image.get_width() for image in self._plain) + 2 * (marker.get_width() + MARKER_GAP)
+        self._node: BoxNode = column((*heading, *self._lines), LINE_GAP, PANEL_PADDING, BACKDROP_COLOUR, lines_width)
+        self._chosen: int | None = None  # None while no line is chosen
+        if count:
+            self.choose(0)
 ```
 
-- É uma função do módulo, não um método: no ficheiro, fica antes do `MenuItem`. Era um método do `MenuScreen` até à #18. Os ecrãs das salas precisavam do mesmo painel e não são menus, por isso saiu da classe. Recebe o título e os textos, e não sabe quem a chama.
+- **Desde a #17, o painel é um ramo do scene graph da P9 p.16** ([`node.md`](ui/node.md), ADR 0035). Antes, uma função (`render_panels`) fazia uma imagem pronta para cada linha escolhida, e o ecrã colava a certa. Agora há um só painel, feito de nós: o fundo é a raiz, e o título e as linhas são filhos dele.
+- O ficheiro importa, do `party/ui/`, o `BoxNode` e o `ImageNode` ([`node.md`](ui/node.md)) e o `centred` e a `column` ([`panel.md`](ui/panel.md)).
+- **`count` é quantas linhas se podem escolher.** Com `choices` a `None`, todas: é o caso dos menus. Com um número, só as primeiras: na lista de salas, as salas escolhem-se, e a linha «e mais N» e a dica do Esc não. Com 0, nenhuma. Uma lista vazia, ou um `choices` fora de 0 a `len(lines)`, é um erro de quem chama e dá `ValueError`.
 - `pygame.font.Font(None, tamanho)` é a letra que vem com o pygame, com a altura em píxeis. O `render` escreve um texto numa imagem nova; o `True` suaviza as bordas das letras.
-- **`count` é quantas linhas se podem escolher.** Sem `choosable`, nenhuma. Com `choosable` e sem `choices`, todas: é o caso dos menus. Com `choices`, só as primeiras: na lista de salas, as salas escolhem-se, e a linha «e mais N» e a dica do Esc não. A expressão lê-se da esquerda para a direita: `0 if not choosable else (len(lines) if choices is None else choices)`.
-- Todas as linhas se escrevem na cor normal (`plain`). Só as que se podem escolher se escrevem também na cor da escolha (`lit`): `lines[:count]` são as primeiras `count`. O marcador é escrito uma vez.
-- A largura dá espaço ao marcador dos dois lados, para a linha mais larga ficar centrada com o marcador à esquerda. A altura soma o título, as linhas e os espaços entre elas.
-- O ciclo de fora faz um painel por cada linha que pode estar escolhida. O de dentro escreve as linhas de cima para baixo e, na escolhida, usa a outra cor (`lit[index]`) e põe o marcador à esquerda.
-- **Sem nenhuma linha para escolher** (`count` a 0), o ciclo de fora corre uma vez, com `chosen` a `None`. Nenhum número é igual a `None`, por isso nenhuma linha fica acesa, e sai um painel só.
-- O `choices` entrou com a #19. Antes, um painel ou tinha todas as linhas para escolher ou nenhuma.
-- Com dois ou três itens, são dois ou três painéis por menu, feitos uma vez.
-- O título é opcional: o fim da partida não tem, porque o HUD já mostra quem ganhou. Chama-se `heading` lá dentro para não se confundir com o texto `title` que entra.
+- **Cada linha que se pode escolher tem duas imagens**, escritas uma vez: a normal (`_plain`) e a da cor da escolha (`_lit`). As que não se escolhem só têm a normal (`lines[:count]` são as primeiras `count`). Cada linha é um nó (`_lines`) que começa com a imagem normal.
+- **O marcador «>» é um nó com deslocamento negativo:** fica à esquerda do pai, a `MARKER_GAP` píxeis, à mesma altura. Ainda não tem pai: o `choose` dá-lhe a linha escolhida.
+- O título é opcional: o fim da partida não tem, porque o HUD já mostra quem ganhou. Chama-se `heading` lá dentro para não se confundir com o texto `title` que entra. É um tuplo com um nó, ou vazio, para se poder espalhar à frente das linhas (`(*heading, *self._lines)`).
+- **A `column` monta o ramo:** empilha o título e as linhas, centrados, num fundo escuro. A largura mínima (`lines_width`) é a da linha mais larga mais o marcador e a folga dos dois lados. Assim a linha mais larga, com o marcador à esquerda, cabe centrada, e mudar a escolha não muda o tamanho do painel.
+- No fim, se há linhas para escolher, a primeira fica escolhida.
+
+**Problema:** escolher outra linha tem de mudar a cor e o marcador sem escrever texto, e o painel tem de ir para o sítio que o ecrã quiser.
+
+```python
+    @property
+    def node(self) -> BoxNode:
+        """The branch's root, the backdrop: placing it places the whole panel."""
+        return self._node
+
+    @property
+    def lines(self) -> tuple[ImageNode, ...]:
+        """The nodes of the lines, top to bottom, without the title."""
+        return self._lines
+
+    @property
+    def marker(self) -> ImageNode:
+        return self._marker
+
+    def choose(self, index: int) -> None:
+        """Makes line `index` the chosen one. With no line to choose, there is none to make, and
+        this does nothing."""
+        if not self._lit or index == self._chosen:
+            return
+        if not 0 <= index < len(self._lit):
+            raise ValueError(f"only lines 0 to {len(self._lit) - 1} can be chosen; got {index}")
+        if self._chosen is not None:
+            self._lines[self._chosen].image = self._plain[self._chosen]
+        line = self._lines[index]
+        line.image = self._lit[index]
+        line.add(self._marker)  # leaves the line it was on
+        self._chosen = index
+
+
+def draw_panel(surface: pygame.Surface, panel: MenuPanel, top: int) -> None:
+    """Draws `panel` centred across `surface`, `top` pixels down: the screen places the panel's
+    root, and the tree places the rest."""
+    node = panel.node
+    node.offset = (centred(surface.get_width(), node.size[0]), top)
+    node.draw(surface)
+```
+
+- `node`, `lines` e `marker` deixam os testes ver a árvore ([`test_screens.md`](../tests/test_screens.md)).
+- **O `choose` não faz nada** quando não há linhas para escolher, ou quando a linha já é a escolhida. Como os ecrãs o chamam em cada frame, este segundo caso é o de quase todos os frames.
+- **Mudar a escolha:** a linha que estava escolhida volta à imagem normal, a nova recebe a da cor da escolha, e o marcador passa a ser filho da nova. O `add` tira-o da linha antiga ([`node.md`](ui/node.md)). O marcador nunca muda de deslocamento: é a árvore que o põe à esquerda da linha nova. Nenhum texto se escreve.
+- **O `draw_panel`** é uma função do módulo, para os menus e os ecrãs que não são menus a usarem da mesma maneira. Põe a raiz centrada na horizontal, à altura `top`, e desenha a árvore.
+- **Custo:** o desenho do menu principal passou de 70 para 90 µs por frame com a árvore, porque cada linha se mistura com o fundo em cada frame, em vez de se colar uma imagem já composta. É 0,54% de um frame a 60 FPS, e não se otimiza ([`measure_draw.md`](../tools/measure_draw.md)).
+- Ao píxel, os menus e os painéis ficaram iguais aos de antes da árvore, comparados em 64 estados e 3 tamanhos de janela.
 
 ### O menu principal: `MainMenuScreen`
 
@@ -311,20 +353,20 @@ class MainMenuScreen(MenuScreen):
 class PanelScreen(Screen, ABC):
     """A screen with no menu: a title, a few lines, and a last one that says how to leave, on the
     menus' panel. Esc goes back. Each subclass says what the lines are (`_text`) and when they
-    changed (`_version`); the panels are rendered again only then. A subclass whose first lines can
-    be chosen says how many (`_choices`) and which one is (`_chosen_line`): one panel per choice is
-    rendered, so moving the choice renders nothing."""
+    changed (`_version`); the panel is made again only then. A subclass whose first lines can be
+    chosen says how many (`_choices`) and which one is (`_chosen_line`); the panel has those lines
+    in both colours, so moving the choice renders nothing."""
 
-    __slots__ = ("_title", "_hint", "_panels", "_shown")
+    __slots__ = ("_title", "_hint", "_panel", "_shown")
 
     def __init__(self, title: str, hint: str = BACK_HINT) -> None:
         self._title: str = title
         self._hint: str = hint
-        self._panels: tuple[pygame.Surface, ...] = ()  # rendered on the first draw, and on each change
-        self._shown: int = 0  # the `_version` the panels show
+        self._panel: MenuPanel | None = None  # made on the first draw, and on each change
+        self._shown: int = 0  # the `_version` the panel shows
 
     def enter(self) -> None:
-        self._panels = ()
+        self._panel = None
 
     def key_down(self, key: int) -> FlowEvent | None:
         return FlowEvent.BACK if key == BACK_KEY else None
@@ -332,24 +374,22 @@ class PanelScreen(Screen, ABC):
     def draw(self, surface: pygame.Surface) -> None:
         surface.fill(MENU_BACKGROUND)
         version = self._version()
-        if not self._panels or version != self._shown:
-            choices = self._choices()
-            self._panels = render_panels(self._title, (*self._text(), self._hint), choices > 0, choices)
+        if self._panel is None or version != self._shown:
+            self._panel = MenuPanel(self._title, (*self._text(), self._hint), self._choices())
             self._shown = version
-        panel = self._panels[self._chosen_line()]
-        left = (surface.get_width() - panel.get_width()) / 2
-        top = (surface.get_height() - panel.get_height()) / 2
-        surface.blit(panel, (left, top))
+        self._panel.choose(self._chosen_line())
+        draw_panel(surface, self._panel, centred(surface.get_height(), self._panel.node.size[1]))
 ```
 
 - Entrou com a #19. Até aí, este desenho vivia no `RoomScreen`, a base dos dois ecrãs das salas. Os dois ecrãs novos (a entrar e o lobby) mostram o mesmo painel sem abrirem rede nenhuma. O desenho subiu para uma base própria, e o `RoomScreen` ficou só com a rede.
 - Herda do `Screen` e do `ABC`: é uma classe abstrata, um molde incompleto de que não se cria nenhum objeto, só das filhas ([bases: Herança e classes abstratas](../../bases.md#herança-e-classes-abstratas)).
 - `hint` é a última linha, a que diz como sair. Por omissão é «Esc: voltar»; o lobby passa a sua.
-- O `enter` apaga os painéis, e cada visita desenha de novo.
+- O `enter` apaga o painel, e cada visita monta-o de novo.
 - Sem opções, só o Esc faz alguma coisa: devolve `BACK`, e a tabela diz para onde se volta.
-- **Os painéis só se refazem quando o texto muda:** na primeira vez (`_panels` vazio) ou quando a `_version` deixa de ser a que os painéis mostram (`_shown`). Escrever texto cria imagens novas, como nos menus.
+- **O painel só se refaz quando o texto muda:** na primeira vez (`_panel` a `None`) ou quando a `_version` deixa de ser a que o painel mostra (`_shown`). Escrever texto cria imagens novas, como nos menus.
 - O `(*self._text(), self._hint)` faz um tuplo com as linhas e a dica no fim: o `*` espalha as linhas lá dentro, como espalha os argumentos de uma função ([bases: Funções](../../bases.md#funções)).
-- `choices > 0` diz ao `render_panels` se há linhas para escolher, e `choices` diz quantas. Sem nenhuma, sai um painel só, e `_chosen_line` dá 0, que é esse painel.
+- O `_choices()` diz ao painel quantas das primeiras linhas se escolhem. O `choose(self._chosen_line())`, em cada frame, passa-lhe a escolhida; sem linhas para escolher, não faz nada.
+- O painel fica centrado na janela: o `centred` dá a altura, e o `draw_panel` centra na horizontal.
 
 **Problema:** o `draw` precisa de saber, de cada ecrã, o texto, se mudou, quantas linhas se escolhem e qual está escolhida, e a maior parte dos ecrãs só tem texto.
 
@@ -443,7 +483,7 @@ class RoomScreen[N: RoomNetwork](PanelScreen):
     def _fail(self) -> None:
         """The network failed: all this screen opened is closed, and the panel says so."""
         self.exit()
-        self._panels = ()
+        self._panel = None
 
     def _text(self) -> Sequence[str]:
         return NO_NETWORK if self._network is None else self._lines(self._network)
@@ -454,7 +494,7 @@ class RoomScreen[N: RoomNetwork](PanelScreen):
 ```
 
 - O `update` passa o tempo do frame à rede, que anuncia ou lê. Um `OSError` aqui quer dizer que a rede caiu a meio, e o ecrã chama o `_fail`.
-- **`_fail` fecha tudo o que o ecrã abriu**, com o seu próprio `exit`, e apaga os painéis, que se voltam a fazer com «Sem rede». Chama o `exit` da filha, e não só o desta classe: no anfitrião, isso fecha também quem escuta e a sala. Para tentar outra vez, sai-se e volta-se a entrar. Quando o fluxo sair do ecrã, o `exit` corre outra vez e não faz nada, porque já está tudo fechado.
+- **`_fail` fecha tudo o que o ecrã abriu**, com o seu próprio `exit`, e apaga o painel, que se volta a fazer com «Sem rede». Chama o `exit` da filha, e não só o desta classe: no anfitrião, isso fecha também quem escuta e a sala. Para tentar outra vez, sai-se e volta-se a entrar. Quando o fluxo sair do ecrã, o `exit` corre outra vez e não faz nada, porque já está tudo fechado.
 - `_text` é o gancho que o `PanelScreen` pede. Sem rede, as duas linhas do «Sem rede». Com rede, o que a filha disser em `_lines`.
 - O `@abstractmethod` obriga cada filha a dizer o que mostra. Uma filha sem `_lines` não se deixa criar: o Python dá `TypeError`.
 - O `_lines` recebe a rede já aberta, com o tipo certo (`N`). Assim, nenhuma filha tem de perguntar se a rede é `None`.
@@ -653,7 +693,7 @@ class FindRoomScreen(RoomScreen[RoomFinder]):
 - `_rooms` são as salas que a procura ouviu, ou nenhuma sem rede.
 - `_choices` diz ao painel quantas linhas se podem escolher: as salas mostradas, no máximo seis. A linha «e mais N» e a dica do Esc não se escolhem.
 - `_chosen_line` procura, entre as salas mostradas, a que tem o IP guardado. Se não a encontrar, é a linha 0, a primeira sala.
-- **Mexer a escolha não escreve texto.** Quando a lista muda, o painel refaz-se uma vez, com uma imagem por sala que pode estar escolhida. As setas só trocam de imagem.
+- **Mexer a escolha não escreve texto.** Quando a lista muda, o painel refaz-se uma vez, com duas imagens por sala, a normal e a da escolha. As setas só trocam essas imagens e passam o marcador para a linha nova.
 - A sala escolhida tem outra cor e o `>` à esquerda, como nos menus.
 
 ### A entrar numa sala: `JoiningScreen`
@@ -995,8 +1035,8 @@ class MatchOverScreen(MenuScreen):
     def _draw_under(self, surface: pygame.Surface) -> None:
         self._under.draw(surface)
 
-    def _panel_top(self, surface: pygame.Surface, panel: pygame.Surface) -> float:
-        return surface.get_height() / 2 + END_MENU_OFFSET
+    def _panel_top(self, surface: pygame.Surface, height: int) -> int:
+        return surface.get_height() // 2 + END_MENU_OFFSET
 ```
 
 - Duas opções, Revanche e Menu principal, sem título: o HUD, desenhado pelo ecrã do jogo por baixo, já mostra quem ganhou e o resultado.
@@ -1267,24 +1307,24 @@ class RoomMatchOverScreen(Screen):
     match's frame goes on under it, through the match's screen: the host keeps sending the last
     state, so the end reaches the guest even if some states were lost (ADR 0031)."""
 
-    __slots__ = ("_under", "_session", "_shown_ns", "_chosen", "_panels", "_shown")
+    __slots__ = ("_under", "_session", "_shown_ns", "_chosen", "_panel", "_shown")
 
     def __init__(self, under: RoomMatchScreen[Any], session: RoomSession) -> None:
         self._under: RoomMatchScreen[Any] = under
         self._session: RoomSession = session
         self._shown_ns: int = 0
         self._chosen: int = REMATCH_OPTION
-        self._panels: tuple[pygame.Surface, ...] = ()  # rendered on the first draw, and on each change
-        self._shown: int = 0  # the `_version` the panels show
+        self._panel: MenuPanel | None = None  # made on the first draw, and on each change
+        self._shown: int = 0  # the `_version` the panel shows
 
     def enter(self) -> None:
         self._shown_ns = 0
         self._chosen = REMATCH_OPTION
-        self._panels = ()
+        self._panel = None
 ```
 
-- **Não é um `MenuScreen`.** Depois do «sim», as opções desaparecem e o ecrã espera como o lobby. Um menu tem sempre opções, e por isso este ecrã faz a escolha ele próprio, com as mesmas teclas e o mesmo painel (`render_panels`).
-- `_shown_ns` conta o tempo desde que o fim apareceu, como no fim contra a IA. `_chosen` é a opção escolhida, a começar na revanche. `_panels` e `_shown` são a cache dos painéis e a versão que eles mostram.
+- **Não é um `MenuScreen`.** Depois do «sim», as opções desaparecem e o ecrã espera como o lobby. Um menu tem sempre opções, e por isso este ecrã faz a escolha ele próprio, com as mesmas teclas e o mesmo painel (`MenuPanel`).
+- `_shown_ns` conta o tempo desde que o fim apareceu, como no fim contra a IA. `_chosen` é a opção escolhida, a começar na revanche. `_panel` e `_shown` são a cache do painel e a versão que ele mostra.
 - O `enter` repõe tudo: cada fim começa do zero.
 
 **Problema:** cada tecla tem de fazer a coisa certa conforme o momento: cedo demais, depois do «sim», ou com a revanche já começada.
@@ -1331,19 +1371,19 @@ class RoomMatchOverScreen(Screen):
         if not self._ready():
             return  # the result alone, until the options take keys
         version = self._version()
-        if not self._panels or version != self._shown:
-            self._panels = self._render()
+        if self._panel is None or version != self._shown:
+            self._panel = self._render()
             self._shown = version
-        panel = self._panels[0 if self._said_yes() else self._chosen]
-        top = min(surface.get_height() / 2 + END_MENU_OFFSET, surface.get_height() - panel.get_height())
-        surface.blit(panel, ((surface.get_width() - panel.get_width()) / 2, top))
+        self._panel.choose(self._chosen)  # nothing to choose once this player said yes
+        height = surface.get_height()
+        draw_panel(surface, self._panel, min(height // 2 + END_MENU_OFFSET, height - self._panel.node.size[1]))
 
-    def _render(self) -> tuple[pygame.Surface, ...]:
+    def _render(self) -> MenuPanel:
         lobby = self._session.lobby
         other = OTHER_READY if lobby is not None and lobby.remote_ready else OTHER_WAITING
         if self._said_yes():
-            return render_panels(None, (YOU_READY, other, LOBBY_HINT), choosable=False)
-        return render_panels(None, (*ROOM_END_OPTIONS, other), choices=len(ROOM_END_OPTIONS))
+            return MenuPanel(None, (YOU_READY, other, LOBBY_HINT), choices=0)
+        return MenuPanel(None, (*ROOM_END_OPTIONS, other), choices=len(ROOM_END_OPTIONS))
 
     def _said_yes(self) -> bool:
         lobby = self._session.lobby
@@ -1360,8 +1400,8 @@ class RoomMatchOverScreen(Screen):
 ```
 
 - **Antes do «sim»:** «Revanche», «Sair da sala» e uma linha com o estado do outro («Outro jogador: a decidir» ou «a postos»). Só as duas primeiras se escolhem (`choices=2`). Assim, quem ainda não decidiu sabe se o outro já está à espera.
-- **Depois do «sim»:** «Tu: a postos», o estado do outro e «Esc: sair da sala», as mesmas linhas do lobby, sem marcador (`choosable=False`).
-- **A cache:** os painéis fazem-se uma vez e refazem-se só quando a versão muda. Há quatro conjuntos de linhas, um por cada combinação dos dois «sim»: `2 * local_ready + remote_ready` dá 0, 1, 2 ou 3. Em Python, numa conta, `True` vale 1 e `False` vale 0, porque o `bool` é um tipo especial de `int`.
+- **Depois do «sim»:** «Tu: a postos», o estado do outro e «Esc: sair da sala», as mesmas linhas do lobby, sem marcador (`choices=0`). O `choose` desse painel não faz nada, por isso o `draw` pode chamá-lo sempre, sem perguntar se o jogador já disse que sim.
+- **A cache:** o painel faz-se uma vez e refaz-se só quando a versão muda. Há quatro conjuntos de linhas, um por cada combinação dos dois «sim»: `2 * local_ready + remote_ready` dá 0, 1, 2 ou 3. Em Python, numa conta, `True` vale 1 e `False` vale 0, porque o `bool` é um tipo especial de `int`.
 - **O sítio do painel:** abaixo do resultado do HUD, como contra a IA, mas nunca a sair da janela. O painel em rede tem uma linha a mais, e o `min` sobe-o o que for preciso. Há um teste que confirma as duas coisas.
 
 ## Matéria usada
@@ -1388,8 +1428,9 @@ class RoomMatchOverScreen(Screen):
 | Vida de um listener: inscrever ao ativar, tirar ao desativar | P7 p.25 | o `enter` e o `exit` dos dois ecrãs da partida inscrevem e tiram o handler do HUD |
 | Observer, na forma funcional | P4 p.14 | o `hud.goal` e o `_goal` como handlers do `GOAL_SCORED` |
 | O fim chega ao fluxo como evento, no frame seguinte | P7 pp.12–13 | o `update` dos ecrãs da partida devolve `None`; o `MATCH_ENDED` vem do handler da `app.py` |
+| Scene graph | P9 p.16 | o `MenuPanel` é um ramo da árvore: o fundo é o pai das linhas, e a linha escolhida é o pai do marcador |
 
-Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, os painéis feitos uma vez (uma cache, como no HUD) e refeitos só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos.
+Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, as posições relativas ao pai no painel, o painel feito uma vez (uma cache, como no HUD) e refeito só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos.
 
 ## Perguntas que o docente pode fazer
 
@@ -1398,7 +1439,7 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 3. **Como é que a partida sobrevive à pausa?** A partida vive no objeto do ecrã do jogo. Ir para a pausa corre o `exit` do jogo, que para o relógio sem apagar a partida, e voltar corre o `enter`, que o retoma.
 4. **Como sabe o ecrã do jogo se a partida é nova ou retomada?** Não sabe, nem precisa. A partida nova é criada pela opção que a pede, antes de entrar. O `enter` faz sempre o mesmo (P5 p.19).
 5. **Porque é que o ecrã de fim ignora as teclas durante meio segundo?** Porque aparece sem o jogador o pedir. Uma tecla carregada para o jogo no último instante escolheria a revanche sem querer. Nesse meio segundo, as opções não aparecem, para nada no ecrã ignorar teclas.
-6. **Porque é que os menus não escrevem o texto em cada frame?** Porque o pygame cria uma imagem nova de cada vez que escreve um texto. Os painéis fazem-se uma vez, um por cada opção escolhida, e os frames seguintes reaproveitam-nos.
+6. **Porque é que os menus não escrevem o texto em cada frame?** Porque o pygame cria uma imagem nova de cada vez que escreve um texto. O painel faz-se uma vez, com duas imagens de cada linha que se pode escolher, e os frames seguintes desenham a mesma árvore. Mudar a escolha troca duas imagens e muda o marcador de pai.
 7. **Como é que a pausa desenha o jogo por baixo sem conhecer a partida?** Recebe o ecrã do jogo como um `Screen` e pede-lhe que se desenhe. Depois, escurece-o.
 8. **O Esc no menu principal sai do jogo?** Não. Leva a escolha para «Sair», e é preciso um Enter. Assim, dois Esc seguidos num submenu nunca fecham o jogo por engano.
 9. **Porque abrem o socket ao entrar no ecrã e não no arranque do jogo?** Porque só esse ecrã precisa dele. O `enter` abre e o `exit` fecha (P5 p.19), e o fluxo corre o `exit` em qualquer saída, até ao fechar a janela. Um anfitrião que saiu nunca fica a anunciar uma sala vazia, e cada visita lê outra vez as placas de rede.
@@ -1422,3 +1463,4 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 27. **Porque é que o HUD se inscreve no `enter` e não no construtor?** Porque a P7 p.25 diz que um listener se inscreve quando fica ativo e sai quando fica inativo. Inscrito no construtor, o HUD ouvia golos com o ecrã fechado, e ninguém o tirava. Inscrever e tirar em cada entrada e saída é seguro porque o `GameEvents` recusa a mesma inscrição duas vezes: um erro no par `enter`/`exit` aparece nos testes.
 28. **Em rede, porque inscrevem um `_goal` e não o `goal` do HUD?** Porque há dois HUD e o ecrã escolhe um quando a partida começa. O `exit` tem de tirar exatamente o que o `enter` inscreveu. O `_goal` é sempre o mesmo método do mesmo ecrã, e passa o golo ao HUD que estiver ativo.
 29. **Um golo com o menu da sala aberto não pulsa. É um bug?** É uma escolha registada no ADR 0033. Com o menu aberto, o ecrã da partida saiu (`exit`), e o HUD deixou de ouvir. O marcador muda na mesma, porque o menu chama o mesmo `update`. Pulsar por baixo de um painel opaco quase não se via.
+30. **Como é que o marcador «>» segue a escolha sem ninguém lhe calcular a posição?** É filho da linha escolhida, com um deslocamento fixo à esquerda dela (P9 p.16). Escolher outra linha muda-o de pai, e a árvore soma os deslocamentos ao desenhar. Antes da #17 havia um painel inteiro por cada linha escolhida.
