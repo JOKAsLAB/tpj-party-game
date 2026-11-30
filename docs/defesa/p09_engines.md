@@ -226,6 +226,6 @@ Medido com `python -m tools.measure_drops` a 2026-11-30, no PC do António: micr
 
 ## Tópicos da P9 que ainda não estão no código
 
-- **Actor e componentes** (pp.4, 7–8): as entidades feitas de componentes entram com o jogador da Pinta.
+- **Actor feito de componentes** (p.7): o jogador da Pinta é uma entidade com componentes que têm código, a forma do padrão Component da P4 pp.32–33; está explicado em [`p04_padroes.md`](p04_padroes.md#component-pp3233) (ADR 0041).
 - **Singletons** (p.5): o projeto não os usa, por regra do `CLAUDE.md`. Os serviços (áudio, rede) chegam pelo Service Locator, que entra com a issue #16.
 - **Subsistemas** (pp.9–15): que módulo faz de rendering, física, som, IA e rede, no README.

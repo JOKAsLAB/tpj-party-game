@@ -17,9 +17,6 @@ from party.minigames.paint.simulation import (
     MATCH_TICKS,
     MAX_RANGE,
     MIN_RANGE,
-    PLAYER_RADIUS,
-    PLAYER_SPEED,
-    SHOT_COOLDOWN,
     SPLAT_RADIUS,
     START,
     PaintSimulation,
@@ -27,6 +24,7 @@ from party.minigames.paint.simulation import (
     landing_point,
     shot_range,
 )
+from party.minigames.paint.player import PLAYER_RADIUS, PLAYER_SPEED, SHOT_COOLDOWN
 from party.minigames.paint.state import (
     CELLS,
     COLUMNS,

@@ -20,17 +20,10 @@ ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # 800, as the hockey's: the same windo
 ARENA_HEIGHT: float = ROWS * CELL_SIZE  # 600
 MATCH_SECONDS: int = 60  # design.md: after 60 s the larger area wins
 MATCH_TICKS: int = MATCH_SECONDS * TICK_RATE  # the time counts ticks, which the loop keeps at TICK_RATE
-PLAYER_RADIUS: float = 18.0  # world units
-PLAYER_MASS: float = 1.0
-PLAYER_SPEED: float = 220.0  # world units per second at full stick
-PLAYER_RESTITUTION: float = 0.0  # two players that meet stop against each other instead of bouncing
-AIM_SPEED: float = 3.0  # radians per second at full turn: half a turn in about a second
-CHARGE_SECONDS: float = 1.0  # holding the charge this long reaches the full range
 MIN_RANGE: float = 80.0  # world units a tap reaches: past the player's own feet
 MAX_RANGE: float = 400.0  # a full charge: half the arena's width
 LAUNCH_SPEED: float = 400.0  # world units per second upwards, the same for every shot
 FLIGHT_SECONDS: float = time_to_land(0.0, LAUNCH_SPEED, GRAVITY)  # 0.82 s: every ball flies as long
-SHOT_COOLDOWN: float = 0.25  # seconds between two shots: so at most MAX_BALLS_PER_SEAT balls of a seat fly at once
 BALL_RADIUS: float = 6.0
 BALL_MASS: float = 0.1  # a ball that lands on a player barely nudges it, in the step it lands
 SPLAT_RADIUS: float = 40.0  # world units round the landing point that the paint covers: about 13 cells
@@ -54,7 +47,7 @@ START: tuple[tuple[float, float, float], tuple[float, float, float]] = (
 - **O tempo conta-se em ticks:** 60 s × 60 ticks por segundo = 3600. Contar ticks e não somar `dt` evita o erro de arredondamento que o hóquei já tinha encontrado (60 somas de 1/60 não dão bem 1).
 - **O disparo:** todas as bolas saem a 400 por segundo para cima. Com g = 980, ficam no ar `time_to_land(0, 400, 980)` = 2 × 400 / 980 ≈ 0,82 s (balística, ficha; [`world.md`](../../physics/world.md)). Como todas voam o mesmo tempo, o alcance só depende da velocidade de lado.
 - **O alcance:** de 80 (um toque) a 400 (carga cheia, 1 s). 80 é mais do que o raio do jogador, por isso a bola nunca cai em cima de quem a atirou.
-- **O intervalo entre disparos:** 0,25 s. Em 0,82 s de voo cabem no máximo 4 disparos, o número de lugares de cada jogador no estado.
+- **O intervalo entre disparos** (`SHOT_COOLDOWN`, no [`player.py`](player.md)): 0,25 s. Em 0,82 s de voo cabem no máximo 4 disparos, o número de lugares de cada jogador no estado.
 - **A mancha:** raio de 40, que apanha cerca de 13 casas (π × 2² ≈ 12,6 casas de 20 × 20). É 1% do chão.
 - **As gotas (ADR 0040):** cada bola que cai atira 6, uma a cada 60°. Sobem a 160 por segundo e ficam no ar 2 × 160 / 980 ≈ 0,33 s; de lado andam 70 ÷ 0,33 ≈ 214 por segundo, para caírem a 70 do centro, fora da mancha de 40. Cada uma pinta as casas cujo centro está a menos de 15: 1 casa se cair no meio de uma, até 4 se cair num canto.
 - **`DROP_DIRECTIONS`:** as 6 direções, já feitas em `cos` e `sin`, uma vez, quando o módulo carrega. `math.tau` é 2π, uma volta inteira. Assim cada salpico não volta a calcular senos.
@@ -83,56 +76,9 @@ def landing_point(player: PlayerState) -> tuple[float, float]:
 - **`shot_range`:** uma reta entre o alcance mínimo e o máximo. Com metade da carga, 240.
 - **`landing_point`:** o alcance na direção da pontaria. O `cos` e o `sin` dão o passo em x e em y de uma direção com esse ângulo: é a mesma conta da rotação 2D do `outline.py`. O desenho marca este ponto enquanto o jogador carrega, e a IA usa-o para apontar.
 
-### `Painter`: o jogador
+### O jogador, noutro ficheiro
 
-**Problema:** cada jogador transforma a sua intenção (as teclas, ou os comandos da IA) em movimento, pontaria e carga. A simulação só tem de lhe pedir isso uma vez por tick.
-
-```python
-class Painter:
-    """A player of the Pinta. Update Method (P4 pp.25-26): every tick the simulation calls `update`,
-    which turns the player's intent into motion, a new aim and a charge; the physics then moves the
-    body. A shot is the simulation's to make, because the ball goes into the world: `update` only
-    says how charged the shot it wants is."""
-```
-
-- É o **Update Method** (P4 pp.25–26): a simulação chama o `update` de cada jogador, e cada um sabe atualizar-se. É o mesmo arranjo dos tacos do hóquei.
-- O corpo é um círculo da física, com massa 1 e restituição 0: dois jogadores que se encontram param um contra o outro, em vez de ressaltarem.
-
-```python
-    def update(self, intent: PlayerIntent, dt: float) -> float | None:
-        body = self.body
-        stick = math.hypot(intent.move_x, intent.move_y)
-        speed = PLAYER_SPEED / stick if stick > 1.0 else PLAYER_SPEED  # a diagonal is no faster
-        reach = PLAYER_RADIUS
-        body.vx = _stop_at_edge(intent.move_x * speed, body.x, reach, ARENA_WIDTH - reach, dt)
-        body.vy = _stop_at_edge(intent.move_y * speed, body.y, reach, ARENA_HEIGHT - reach, dt)
-        self.aim = _wrap(self.aim + intent.turn * AIM_SPEED * dt)
-        self._cooldown = max(self._cooldown - dt, 0.0)
-        if intent.charging:
-            self._charged = min(self._charged + dt, CHARGE_SECONDS)
-        if not intent.released:
-            return None
-        charge = self.charge
-        self._charged = 0.0
-        if self._cooldown > 0.0:
-            return None
-        self._cooldown = SHOT_COOLDOWN
-        return charge
-```
-
-- **Mover:** a velocidade vem do stick; na diagonal divide-se pelo comprimento, para não andar mais depressa. `_stop_at_edge` corta a velocidade para o passo acabar no limite da arena, no máximo. Não há paredes: o jogador para no limite.
-- **Apontar:** a pontaria roda 3 radianos por segundo com Q ou E. O `_wrap` (com `math.remainder`) mantém o ângulo entre −π e π, para não crescer sem fim depois de muitas voltas.
-- **Carregar:** enquanto a tecla está premida (`charging`), a carga sobe até 1 s.
-- **Largar:** no tick em que a tecla é largada (`released`), devolve a carga para o disparo e volta a zero. Um toque, premir e largar no mesmo tick, dispara com carga 0: o alcance mínimo.
-- **O intervalo:** um disparo durante o intervalo perde-se, e a carga com ele. É o que o jogador vê: largou a tecla e não saiu nada.
-- **Quem cria a bola é a simulação**, e não o jogador: a bola vai para o mundo da física, e só a simulação lhe chega, pelas operações da base (Subclass Sandbox).
-
-```python
-    def confine(self) -> None:
-        """Back inside the arena after the other player has pushed this one; against an edge it stops."""
-```
-
-- O `_stop_at_edge` trata do movimento do próprio jogador. O `confine` trata do resto: o outro jogador pode empurrá-lo para fora, no choque. Depois do passo, volta para dentro e para nesse eixo.
+O jogador (`Painter`) e as suas constantes (o tamanho, a velocidade, a rotação, a carga e o intervalo entre disparos) estão no [`player.py`](player.md), feito de três componentes: o movimento, a pontaria e o disparo (Component, P4 pp.32–33; ADR 0041). A simulação só lhe pede três coisas: o `update` em cada tick, que devolve a carga do disparo a fazer ou `None`; o `confine`, depois do passo da física; e o `snapshot`, para o estado.
 
 ### `PaintSimulation`: a classe e o que guarda
 
@@ -144,7 +90,9 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 
     def __init__(self) -> None:
         super().__init__(PaintEvent(0))
-        self._painters: tuple[Painter, Painter] = (Painter(*START[0]), Painter(*START[1]))
+        self._painters: tuple[Painter, Painter] = (
+            Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT), Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT)
+        )
         self._flying: dict[Body, int] = {}  # each ball in the air and its seat, oldest first
         self._drops: Drops = Drops(MAX_DROPS)  # the state has a slot for each
         self._drip: Paint = self._drop_paints  # made once: `land` calls it for every drop that lands
@@ -212,9 +160,10 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
     def _shoot(self, seat: int, painter: Painter, charge: float) -> None:
         body = painter.body
         speed = shot_range(charge) / FLIGHT_SECONDS
+        angle = painter.aim.angle
         ball = Body(
             Circle(BALL_RADIUS), body.x, body.y,
-            vx=speed * math.cos(painter.aim), vy=speed * math.sin(painter.aim), mass=BALL_MASS, vz=LAUNCH_SPEED,
+            vx=speed * math.cos(angle), vy=speed * math.sin(angle), mass=BALL_MASS, vz=LAUNCH_SPEED,
         )
         self._flying[ball] = seat
         self._add_body(ball)
@@ -329,7 +278,8 @@ Com as gotas (#25), medido lado a lado com a versão da #24, no mesmo PC, em tr�
 | Tópico | Slides | No código |
 |---|---|---|
 | Subclass Sandbox | P4 pp.28–29 | `PaintSimulation._play`, só com as operações da base |
-| Update Method | P4 pp.25–26 | `Painter.update`, chamado em cada tick |
+| Update Method | P4 pp.25–26 | `Painter.update`, chamado em cada tick ([`player.md`](player.md)) |
+| Component | P4 pp.32–33 | o `Painter`, feito de componentes ([`player.md`](player.md)) |
 | Double Buffer | P4 p.23 | o chão em `bytes` imutáveis no estado, copiado só quando muda |
 | Leis de Newton | P6 p.2 | a bola anda a direito de lado; os jogadores chocam |
 | Balística e gravidade | ficha da UC | `LAUNCH_SPEED`, `FLIGHT_SECONDS`, `_shoot`, as aterragens; `DROP_FLIGHT_SECONDS` e `DROP_SPEED` |
@@ -355,7 +305,7 @@ Fora dos slides: a contagem incremental das casas, o corte ao quadrado à volta 
 7. **Porque contam o tempo em ticks?** Porque o loop corre sempre a 60 ticks por segundo, e somar 3600 vezes o `dt` não dá exatamente 60 s. Com ticks, a partida acaba sempre no tick 3600.
 8. **Porque é que o chão vai em `bytes` e não no `bytearray`?** O estado é imutável. O `bytearray` muda a cada mancha; o estado leva uma cópia fixa, feita só quando o chão mudou.
 9. **Quantas bolas podem estar no ar?** Quatro por jogador: o voo dura 0,82 s e o intervalo entre disparos é 0,25 s. Um teste prende essa relação, para ninguém mudar uma constante sem dar por isso.
-10. **O que falta à Pinta?** A rede (#32), a broad phase (#26), o jogador feito de componentes (#27), o Flyweight no chão (#28), os tipos de disparo (#29), a arena por semente (#30) e a IA com A* (#31).
+10. **O que falta à Pinta?** A rede (#32), a broad phase (#26), o Flyweight no chão (#28), os tipos de disparo (#29), a arena por semente (#30) e a IA com A* (#31).
 11. **Porque é que as gotas não são corpos da física, como as bolas?** Porque não chocam com nada e são todas iguais. Na física, cada uma era um `Body` e entrava no teste de pares (O(n²), P6 p.4). Como ECS, um sistema faz o voo de todas de seguida, sem objetos novos.
 12. **E se uma bola cair perto da borda?** As gotas que cairiam fora do chão não nascem. Um teste dispara do topo da arena e conta 4 gotas em vez de 6.
 

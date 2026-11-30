@@ -8,6 +8,7 @@ from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS, Minigame
 from party.core.state import PERCENT_MAX
 from party.minigames.paint.drops import Drops, Paint, fly, land
+from party.minigames.paint.player import Painter
 from party.minigames.paint.state import (
     CELLS,
     COLUMNS,
@@ -28,17 +29,10 @@ ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # 800, as the hockey's: the same windo
 ARENA_HEIGHT: float = ROWS * CELL_SIZE  # 600
 MATCH_SECONDS: int = 60  # design.md: after 60 s the larger area wins
 MATCH_TICKS: int = MATCH_SECONDS * TICK_RATE  # the time counts ticks, which the loop keeps at TICK_RATE
-PLAYER_RADIUS: float = 18.0  # world units
-PLAYER_MASS: float = 1.0
-PLAYER_SPEED: float = 220.0  # world units per second at full stick
-PLAYER_RESTITUTION: float = 0.0  # two players that meet stop against each other instead of bouncing
-AIM_SPEED: float = 3.0  # radians per second at full turn: half a turn in about a second
-CHARGE_SECONDS: float = 1.0  # holding the charge this long reaches the full range
 MIN_RANGE: float = 80.0  # world units a tap reaches: past the player's own feet
 MAX_RANGE: float = 400.0  # a full charge: half the arena's width
 LAUNCH_SPEED: float = 400.0  # world units per second upwards, the same for every shot
 FLIGHT_SECONDS: float = time_to_land(0.0, LAUNCH_SPEED, GRAVITY)  # 0.82 s: every ball flies as long
-SHOT_COOLDOWN: float = 0.25  # seconds between two shots: so at most MAX_BALLS_PER_SEAT balls of a seat fly at once
 BALL_RADIUS: float = 6.0
 BALL_MASS: float = 0.1  # a ball that lands on a player barely nudges it, in the step it lands
 SPLAT_RADIUS: float = 40.0  # world units round the landing point that the paint covers: about 13 cells
@@ -83,74 +77,6 @@ def _inside(x: float, y: float) -> bool:
     return 0.0 <= x <= ARENA_WIDTH and 0.0 <= y <= ARENA_HEIGHT
 
 
-def _wrap(angle: float) -> float:
-    """The same direction, in (-pi, pi]: the aim never grows without end after many turns."""
-    return math.remainder(angle, math.tau)
-
-
-def _stop_at_edge(velocity: float, position: float, low: float, high: float, dt: float) -> float:
-    """The velocity on one axis, cut so that this step ends at the edge at most. There are no walls:
-    the player stops at the edge of the arena instead of being pushed back from it."""
-    return min(max(velocity, (low - position) / dt), (high - position) / dt)
-
-
-class Painter:
-    """A player of the Pinta. Update Method (P4 pp.25-26): every tick the simulation calls `update`,
-    which turns the player's intent into motion, a new aim and a charge; the physics then moves the
-    body. A shot is the simulation's to make, because the ball goes into the world: `update` only
-    says how charged the shot it wants is."""
-
-    __slots__ = ("body", "aim", "_charged", "_cooldown")
-
-    def __init__(self, x: float, y: float, aim: float) -> None:
-        self.body: Body = Body(Circle(PLAYER_RADIUS), x, y, mass=PLAYER_MASS, restitution=PLAYER_RESTITUTION)
-        self.aim: float = aim
-        self._charged: float = 0.0  # seconds the charge has been held, up to CHARGE_SECONDS
-        self._cooldown: float = 0.0  # seconds before this player may shoot again
-
-    @property
-    def charge(self) -> float:
-        """How far the charge has got, from 0 to 1."""
-        return self._charged / CHARGE_SECONDS
-
-    def update(self, intent: PlayerIntent, dt: float) -> float | None:
-        """Move, turn and charge as the intent says. Returns the charge of the shot to make this
-        tick, or None. A release shoots with the charge held so far, a tap with none; a release
-        during the cooldown is lost, and the charge with it, as the key went up."""
-        body = self.body
-        stick = math.hypot(intent.move_x, intent.move_y)
-        speed = PLAYER_SPEED / stick if stick > 1.0 else PLAYER_SPEED  # a diagonal is no faster
-        reach = PLAYER_RADIUS
-        body.vx = _stop_at_edge(intent.move_x * speed, body.x, reach, ARENA_WIDTH - reach, dt)
-        body.vy = _stop_at_edge(intent.move_y * speed, body.y, reach, ARENA_HEIGHT - reach, dt)
-        self.aim = _wrap(self.aim + intent.turn * AIM_SPEED * dt)
-        self._cooldown = max(self._cooldown - dt, 0.0)
-        if intent.charging:
-            self._charged = min(self._charged + dt, CHARGE_SECONDS)
-        if not intent.released:
-            return None
-        charge = self.charge
-        self._charged = 0.0
-        if self._cooldown > 0.0:
-            return None
-        self._cooldown = SHOT_COOLDOWN
-        return charge
-
-    def confine(self) -> None:
-        """Back inside the arena after the other player has pushed this one; against an edge it stops."""
-        body = self.body
-        x = min(max(body.x, PLAYER_RADIUS), ARENA_WIDTH - PLAYER_RADIUS)
-        y = min(max(body.y, PLAYER_RADIUS), ARENA_HEIGHT - PLAYER_RADIUS)
-        if x != body.x:
-            body.x, body.vx = x, 0.0
-        if y != body.y:
-            body.y, body.vy = y, 0.0
-
-    def snapshot(self) -> PlayerState:
-        body = self.body
-        return PlayerState(body.x, body.y, self.aim, self.charge)
-
-
 class PaintSimulation(Minigame[PaintState, PaintEvent]):
     """The Pinta a arena. Its rules are in `_play`, the sandbox method of `Minigame` (Subclass
     Sandbox, P4 pp.28-29). The players move, aim and charge; a shot is a ball that flies in an arc
@@ -166,7 +92,9 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 
     def __init__(self) -> None:
         super().__init__(PaintEvent(0))
-        self._painters: tuple[Painter, Painter] = (Painter(*START[0]), Painter(*START[1]))
+        self._painters: tuple[Painter, Painter] = (
+            Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT), Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT)
+        )
         self._flying: dict[Body, int] = {}  # each ball in the air and its seat, oldest first
         self._drops: Drops = Drops(MAX_DROPS)  # the state has a slot for each
         self._drip: Paint = self._drop_paints  # made once: `land` calls it for every drop that lands
@@ -210,9 +138,10 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         speed along the ground times that time (ballistics, ficha)."""
         body = painter.body
         speed = shot_range(charge) / FLIGHT_SECONDS
+        angle = painter.aim.angle
         ball = Body(
             Circle(BALL_RADIUS), body.x, body.y,
-            vx=speed * math.cos(painter.aim), vy=speed * math.sin(painter.aim), mass=BALL_MASS, vz=LAUNCH_SPEED,
+            vx=speed * math.cos(angle), vy=speed * math.sin(angle), mass=BALL_MASS, vz=LAUNCH_SPEED,
         )
         self._flying[ball] = seat
         self._add_body(ball)

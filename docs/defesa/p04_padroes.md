@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
 
 ## Command (pp.3–7)
 
@@ -209,7 +209,7 @@ O `Paddle.update` transforma a intenção do jogador em velocidade; a física mo
 - O `update` do minijogo recebe o tick, as intenções e o dt, e devolve o `State`: os dados entram por argumento e saem pelo retorno (data coupling, P3 p.9), e o loop não precisa de saber como o minijogo guarda as coisas.
 - O taco muda a velocidade, não a posição. Mover corpos é trabalho da física, que vai precisar da velocidade do taco para os choques.
 - **Ficou de fora:** o `pygame.sprite.Group.update` que o `design.md` previa. Os objetos do jogo são Python puro, sem pygame, para se testarem sem janela (regra do `CLAUDE.md`).
-- Os componentes (P4 pp.32–33) ficaram para o jogador da Pinta (ADR 0021). No hóquei, o segundo nível continua a ser o `update` de cada taco.
+- Os componentes (P4 pp.32–33) ficaram para o jogador da Pinta (ADR 0021 e 0041; secção Component, abaixo). No hóquei, o segundo nível continua a ser o `update` de cada taco; na Pinta, o `update` do jogador chama o de cada componente.
 
 ### Perguntas que o júri pode fazer
 
@@ -656,6 +656,100 @@ Medido com o `measure_tick` a 2026-11-11, antes e depois da base, no mesmo PC: o
 6. **Porque é que a base não toca sons, como o `play_sound` do slide?** Porque o minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas tem de tocar os mesmos sons; por isso o som vai sair dos eventos do estado.
 7. **O que impede um minijogo de fugir ao sandbox, redefinindo o `update`?** O `@final`: o `update`, o `initial_state` e as oito operações estão marcados, e o Pyright recusa quem os redefina. O Python não o verifica a correr, por isso não custa nada.
 8. **Como é que a mesma base acaba o hóquei por pontos e a Pinta por tempo?** O hóquei dá à base os pontos para ganhar, e o `_award_point` acaba a partida no ponto da vitória. A Pinta não dá (`None`): conta os seus ticks e chama o `_end_match` no último, e a base decide pelo marcador, com empate se for igual (ADR 0037).
+
+## Component (pp.32–33)
+
+### O conceito
+
+- Uma entidade do jogo costuma tocar em várias áreas: anda (física), aponta, dispara, desenha-se. Se tudo isso estiver numa classe só, a classe cresce e as áreas ficam presas umas às outras.
+- A P4 p.32 diz o objetivo do **Component**: deixar uma entidade estender-se por vários domínios sem prender os domínios uns aos outros. Um domínio é uma área do jogo, como a física ou o desenho.
+- Uma imagem do dia a dia: um telemóvel não é uma peça só. Tem câmara, bateria e ecrã, cada uma feita por quem percebe dela. Trocar a câmara não mexe na bateria.
+- A p.33 mostra o código: um `GameObject` tem um `_input`, um `_physics` e um `_graphics`, cada um com o seu `update`. O `update` do objeto só chama o de cada componente, por ordem.
+- **Diferença para o ECS** (P9 pp.7–8, [`p09_engines.md`](p09_engines.md)): aqui cada componente é um objeto com dados e código, e a entidade continua a ser um objeto. No ECS, a entidade é só um número, os componentes são só dados, e o código está nos sistemas. A Pinta tem os dois: o jogador é feito de componentes, e as gotas são um ECS.
+
+Um exemplo pequeno, com duas entidades feitas de peças diferentes:
+
+```python
+class Walk:
+    def update(self, entity: "Entity") -> None:
+        entity.x += 1
+
+
+class Jump:
+    def update(self, entity: "Entity") -> None:
+        entity.y += 5
+
+
+class Entity:
+    def __init__(self, *components: Walk | Jump) -> None:
+        self.x, self.y = 0, 0
+        self.components = components
+
+    def update(self) -> None:
+        for component in self.components:
+            component.update(self)
+
+
+walker = Entity(Walk())
+jumper = Entity(Walk(), Jump())
+walker.update()
+jumper.update()
+print((walker.x, walker.y), (jumper.x, jumper.y))  # (1, 0) (1, 5)
+```
+
+- As duas entidades são da mesma classe. O que as faz diferentes são as peças que levam.
+- Com herança, seriam precisas classes `Walker` e `WalkerJumper`, e cada combinação nova era mais uma classe.
+- O `*components` junta num tuplo todos os argumentos que vierem ([bases: Funções](bases.md#funções)).
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/player.py`:** o jogador da Pinta, o `Painter`, é a entidade. Tem o corpo da física e três componentes, um por domínio. Explicação em [`codigo/party/minigames/paint/player.md`](codigo/party/minigames/paint/player.md).
+
+```python
+class Painter:
+    __slots__ = ("body", "movement", "aim", "launcher")
+
+    def __init__(self, x: float, y: float, aim: float, width: float, height: float) -> None:
+        self.body: Body = Body(Circle(PLAYER_RADIUS), x, y, mass=PLAYER_MASS, restitution=PLAYER_RESTITUTION)
+        self.movement: Movement = Movement(self.body, width, height)
+        self.aim: Aim = Aim(aim)
+        self.launcher: Launcher = Launcher()
+
+    def update(self, intent: PlayerIntent, dt: float) -> float | None:
+        self.movement.update(intent, dt)
+        self.aim.update(intent, dt)
+        return self.launcher.update(intent, dt)
+```
+
+- **`Movement`**, o domínio da física: põe a velocidade do corpo a partir do stick e mantém o corpo dentro da arena. É o único que mexe no corpo.
+- **`Aim`**, a pontaria: roda o ângulo.
+- **`Launcher`**, o disparo: a carga e o intervalo entre disparos. Diz com que carga se dispara; a bola é a simulação que a faz, porque vai para o mundo da física.
+- Os três não se conhecem. O `Launcher` não sabe onde o jogador está, e o `Movement` não sabe que há disparos.
+- O `update` do `Painter` é o da p.33: passa a intenção a cada componente, por ordem. A simulação chama-o uma vez por tick (Update Method, secção acima).
+- **Os testes:** o [`test_paint_player.md`](codigo/tests/test_paint_player.md) testa cada componente sozinho, sem a Pinta à volta. Os testes da simulação passaram sem mudar uma linha das regras: o jogador portou-se igual.
+
+### Porquê assim, e o que ficou de fora
+
+- **Antes (#24), o `Painter` fazia tudo num `update`.** Mover, apontar e carregar estavam misturados no mesmo método. Agora cada parte testa-se sozinha, e o disparo pode mudar (os tipos de disparo da #29) sem tocar no movimento.
+- **Não há componente de desenho**, ao contrário do `_graphics` da p.33. A simulação nunca desenha: o desenho lê o estado (ADR 0008), e assim a simulação corre sem pygame e o outro PC desenha o mesmo estado.
+- **Não há componente de input.** A intenção (`PlayerIntent`), que os comandos escrevem (Command, pp.3–7), já é o input. Venha do teclado, da IA ou da rede, os componentes recebem a mesma coisa.
+- **O hóquei não mudou** (ADR 0021): os tacos só se movem, e um taco com um componente só não ganhava nada.
+
+### Números
+
+O tick da Pinta, IA contra IA, medido lado a lado antes e depois, em três corridas alternadas: 92–93 µs antes e 93–95 µs depois. Fica dentro do ruído: uma chamada a mais por componente não se nota.
+
+### O que dizer na defesa
+
+- "O jogador da Pinta é feito de componentes, da P4 pp.32–33: o `Movement`, para a física, o `Aim`, para a pontaria, e o `Launcher`, para o disparo. O `update` do jogador passa a intenção a cada um, como o `GameObject` do slide."
+- "Não há componente de desenho, como no slide, porque a nossa simulação nunca desenha: o desenho lê o estado. E o input já chega como intenção, pelos comandos."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre isto e herança?** Com herança, um jogador que anda e dispara seria uma subclasse de um que anda. Aqui, o jogador tem as peças: cada uma faz uma coisa e muda-se sem tocar nas outras.
+2. **Qual é a diferença para o ECS das gotas?** Aqui, cada componente tem código e a entidade é um objeto. No ECS, a entidade é só um número, os componentes são só arrays de dados, e o código está nos sistemas.
+3. **Porque não há `Graphics`, como no slide?** Porque a simulação não desenha (ADR 0008): o renderer lê o estado. Assim a simulação corre sem janela, e o outro PC desenha o mesmo estado.
+4. **Os componentes falam uns com os outros?** Não. O `Movement` só conhece o corpo, o `Aim` só o ângulo, e o `Launcher` só a carga e o intervalo. Quem junta tudo é o `Painter`, no `snapshot`.
 
 ## State (pp.20–22)
 

@@ -5,7 +5,8 @@ import math
 from party.core.commands import Aim, Charge, Command, Move, Release
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS
-from party.minigames.paint.simulation import CELL_SIZE, MAX_RANGE, MIN_RANGE, SHOT_COOLDOWN, cell_at
+from party.minigames.paint.player import SHOT_COOLDOWN
+from party.minigames.paint.simulation import CELL_SIZE, MAX_RANGE, MIN_RANGE, cell_at
 from party.minigames.paint.state import COLUMNS, PaintState, paint_of
 
 RETARGET_TICKS: int = TICK_RATE // 2  # how often the AI looks for a new target: the floor changes slowly
