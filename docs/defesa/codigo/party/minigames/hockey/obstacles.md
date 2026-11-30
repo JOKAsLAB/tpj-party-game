@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from party.minigames.hockey.data import Colour, colour, field
+from party.core.data import Colour, colour, field
 from party.physics.body import MAX_RESTITUTION, MIN_RESTITUTION, Compound, Point, Polygon
 from party.physics.concave import convex_parts, make_compound
 
@@ -62,7 +62,7 @@ OBSTACLES_FILE: Path = Path(__file__).with_name("obstacles.json")
 - `Path(__file__).with_name("obstacles.json")` é o ficheiro com esse nome na mesma pasta deste módulo. Assim encontra-se o ficheiro seja qual for a pasta de onde se corre o jogo.
 - `Any` é o tipo "qualquer coisa": o que vem do JSON só se sabe o que é depois de verificado ([bases: Variáveis e type hints](../../../../bases.md#variáveis-e-type-hints)).
 - Os limites da restituição vêm do `body.py`, para a validação ser a mesma.
-- `Colour`, `colour` e `field` vêm do `data.py` (`data.md`): o tipo das cores e as verificações que os dois leitores de dados partilham, o dos obstáculos e o dos power-ups.
+- `Colour`, `colour` e `field` vêm do `data.py` ([`data.md`](../../core/data.md)): o tipo das cores e as verificações que os dois leitores de dados partilham, o dos obstáculos e o dos power-ups.
 
 ### `ObstacleType`: o tipo
 

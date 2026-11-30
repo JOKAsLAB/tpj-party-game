@@ -1,4 +1,4 @@
-"""What the hockey JSON files share: fields that must be there, and colours."""
+"""What the JSON data files share: fields that must be there, and colours. The hockey and the Pinta read them."""
 
 from typing import Any
 

@@ -7,7 +7,7 @@ from party.core.events import GOAL_SCORED, MATCH_OVER, MatchEvents
 from party.core.state import Outcome
 from party.minigames.hockey.simulation import GOALS_TO_WIN, HockeySimulation
 from party.minigames.hockey.state import HockeyState
-from tests.doubles import EventQueue
+from tests.doubles import SHARE_START, EventQueue
 
 START: HockeyState = HockeySimulation().initial_state()
 GOAL_TICK: int = 300  # any tick after the first
@@ -140,6 +140,19 @@ class MatchEventsTest(unittest.TestCase):
         self.producer.start(START)  # the rematch, from 0-0
         self.producer.watch(replace(START, tick=GOAL_TICK, score=(1, 0)))
         self.assertEqual(self._types(), [GOAL_SCORED])
+
+    def test_a_share_that_goes_up_is_not_a_goal(self) -> None:
+        """The Pinta's score is the area painted (ADR 0037): it goes up and down every few ticks."""
+        self.producer.start(SHARE_START)
+        self.producer.watch(replace(SHARE_START, tick=GOAL_TICK, score=(12, 0)))
+        self.producer.watch(replace(SHARE_START, tick=GOAL_TICK + 1, score=(10, 7)))
+        self.assertEqual(self.queue.posted, [])
+
+    def test_a_match_that_ends_on_time_publishes_its_end(self) -> None:
+        self.producer.start(SHARE_START)
+        self.producer.watch(replace(SHARE_START, tick=GOAL_TICK, score=(40, 40), outcome=Outcome.DRAW))
+        self.assertEqual(self._types(), [MATCH_OVER])
+        self.assertIs(self.queue.posted[0].outcome, Outcome.DRAW)
 
     def test_watching_before_a_match_started_raises(self) -> None:
         with self.assertRaises(RuntimeError):

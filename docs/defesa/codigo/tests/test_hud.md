@@ -100,6 +100,29 @@ class HudTest(unittest.TestCase):
 - **O lado certo:** a vitória do lugar 0 diz «ESQUERDA», e a do lugar 1 diz «DIREITA». Se as frases se trocassem, o teste apanhava-o.
 - **Os números transparentes:** desenha-se o HUD sobre o preto e procura-se o píxel mais claro da metade esquerda da faixa de cima. Há número (o píxel mais claro não é preto), mas nenhum píxel chega ao branco do texto: com a opacidade `SCORE_ALPHA`, o branco mistura-se com o que está por baixo. Sobre o gelo, é isso que deixa ver o disco através dos números.
 
+### O empate e a percentagem
+
+**Problema:** a Pinta pode acabar empatada, e o seu marcador é uma percentagem. O HUD tem de ter palavras para o empate, as mesmas nos dois PCs, e tem de escrever «37%» e não «37».
+
+```python
+    def test_a_draw_reads_the_same_on_both_pcs_and_against_the_ai(self) -> None:
+        self.assertEqual({result_text(Outcome.DRAW, seat) for seat in (0, 1, None)}, {DRAW_TEXT})
+
+    def test_a_drawn_match_shows_its_result(self) -> None:
+        drawn = replace(SHARE_START, tick=1, score=(40, 40), outcome=Outcome.DRAW)
+        self.assertGreater(_text_pixels(_frame(drawn), MIDDLE), 0)
+
+    def test_a_share_shows_with_its_percent_sign(self) -> None:
+        self.assertEqual(score_text(37, ScoreKind.PERCENT), "37%")
+        self.assertEqual(score_text(3, ScoreKind.POINTS), "3")
+```
+
+- **O empate lê-se igual** no anfitrião (lugar 0), no convidado (lugar 1) e contra a IA (`None`): o conjunto das três frases tem uma só, `DRAW_TEXT`. Sem o caso do empate no `result_text`, os dois PCs liam «PERDESTE».
+- **O empate aparece**: o meio do ecrã tem texto quando a partida acaba empatada.
+- **A percentagem tem «%»**, e os pontos não.
+- O teste `test_every_end_of_a_match_has_words_that_name_the_winning_side` ganhou uma linha: o `WINNER_TEXT` do empate é o `DRAW_TEXT`. Foi este teste que falhou quando o `DRAW` entrou no `Outcome` sem frase.
+- O `_frame` passou a aceitar o estado de qualquer minijogo (`State[Any]`), para receber o `ShareState` dos duplos.
+
 ### Numa sala: o «TU» e o resultado de quem joga neste PC
 
 **Problema:** em rede, nada diz ao convidado que ele joga à direita, e «GANHA A DIREITA» obriga-o a pensar se a direita é ele. O HUD tem de marcar o número deste PC e dizer o resultado na pessoa de quem joga, e só em rede.

@@ -37,7 +37,7 @@ DIM_ALPHA: int = 150  # of 255: how much the pause darkens the stopped match und
 END_MENU_OFFSET: int = 110  # pixels below the centre: the end's options go under the HUD's result
 END_INPUT_DELAY_NS: int = NANOSECONDS_PER_SECOND // 2  # how long the end of a match ignores keys
 GAME_TITLE: str = "PARTY GAME"
-MINIGAME_NAMES: dict[MinigameId, str] = {MinigameId.HOCKEY: "Hóquei"}
+MINIGAME_NAMES: dict[MinigameId, str] = {MinigameId.HOCKEY: "Hóquei", MinigameId.PAINT: "Pinta a arena"}
 HOST_TITLE: str = "CRIAR SALA"
 FIND_TITLE: str = "PROCURAR SALA"
 WAITING: str = "À espera de outro jogador…"
@@ -235,6 +235,27 @@ class MenuScreen(Screen):
     def _panel_top(self, surface: pygame.Surface, height: int) -> int:
         """Where the menu's panel, `height` pixels tall, starts: centred, unless a subclass says otherwise."""
         return centred(surface.get_height(), height)
+
+
+class ChangingMenuScreen(MenuScreen):
+    """A menu whose options hang on a choice made on an earlier screen, as the modes hang on the
+    minigame: a minigame not yet played over the network offers no rooms. `options` gives them, and
+    each visit reads them again; the panel is made again only when they changed."""
+
+    __slots__ = ("_options",)
+
+    def __init__(self, title: str | None, options: Callable[[], Sequence[MenuItem]]) -> None:
+        super().__init__(title, options())
+        self._options: Callable[[], Sequence[MenuItem]] = options
+
+    def enter(self) -> None:
+        items = tuple(self._options())
+        if not items:
+            raise ValueError("a menu needs at least one option")
+        if items != self._items:
+            self._items = items
+            self._panel = None  # made again on the next draw, with these options
+        super().enter()
 
 
 class MainMenuScreen(MenuScreen):

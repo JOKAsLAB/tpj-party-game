@@ -24,7 +24,7 @@
 - Ambiente: `python -m venv .venv`, ativar, `pip install -r requirements.txt`.
 - Testes: `unittest` da biblioteca padrão, em `tests/`. Na raiz do repositório, com o `.venv` ativo: `python -m unittest discover -s tests -t .`
 - Jogar: `python -m party`, na raiz do repositório, com o `.venv` ativo.
-- Smoke test: `python -m party --smoke 5`. Entra numa partida pelo menu (Enter três vezes) e joga 5 s sem janela real (`SDL_VIDEODRIVER=dummy`), porque 3 s não chegam a um serviço. Passa, com código de saída 0, se o loop fizer pelo menos 90% dos ticks que esse tempo vale e nunca mais do que o tempo real que passou. Quando houver mais minijogos, passa a correr cada um.
+- Smoke test: `python -m party --smoke 5`. Para cada minijogo, entra numa partida pelo menu (as teclas de cada um estão no `SMOKE_RUNS` de `party/__main__.py`) e joga 5 s sem janela real (`SDL_VIDEODRIVER=dummy`), porque 3 s não chegam a um serviço do hóquei. Passa, com código de saída 0, se em todos o loop fizer pelo menos 90% dos ticks que esse tempo vale e nunca mais do que o tempo real que passou.
 - Repositório: GitHub, privado, os dois com acesso. Fora do git: `.venv/`, o `CLAUDE.local.md` de cada um, na raiz (é o único sítio onde o Claude Code o lê), e o `.claude/ESTADO.md` e o `.claude/uso_de_ia.md`.
 - Não ler: `.venv/`, `__pycache__/`.
 

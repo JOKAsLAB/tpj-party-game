@@ -1,8 +1,8 @@
 # P6 e ficha, física e colisões, no nosso código
 
-**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), a peça em L, com o convex hull e a decomposição (ADR 0014), e a deteção contínua, que impede o disco de atravessar paredes finas (ADR 0015).
+**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), a peça em L, com o convex hull e a decomposição (ADR 0014), a deteção contínua, que impede o disco de atravessar paredes finas (ADR 0015), e a broad phase com uma grelha, que evita testar todos os pares quando há centenas de corpos (ADR 0041).
 
-**Para ver no ecrã:** no jogo, o F3 liga o modo de debug (ADR 0016), que desenha por cima as hitboxes, o hull e as partes do L, as normais das arestas (os eixos do SAT) e a velocidade do disco. Serve para mostrar estes tópicos na defesa. Explicação em [`codigo/party/minigames/hockey/debug.md`](codigo/party/minigames/hockey/debug.md).
+**Para ver no ecrã:** no jogo, o F3 liga o modo de debug (ADR 0016), que desenha por cima as hitboxes, o hull e as partes do L, as normais das arestas (os eixos do SAT), a velocidade do disco e a broad phase: a caixa (AABB) de cada corpo e as células da grelha onde há caixas. Serve para mostrar estes tópicos na defesa. Explicação em [`codigo/party/minigames/hockey/debug.md`](codigo/party/minigames/hockey/debug.md).
 
 Os slides são os da P6, "Physics Engine", de Diogo Gomes (19 páginas). A P6 dá as leis de Newton e a deteção de colisões; a forma de **responder** a um choque (o impulso, a restituição, o atrito) não está nos slides, e diz-se em cada sítio.
 
@@ -77,7 +77,7 @@ O atrito fica no `_apply_friction`, antes de o corpo andar (Euler semi-implícit
 - **Impulsos, e não forças de mola.** Uma alternativa é empurrar os corpos sobrepostos com uma força proporcional à sobreposição. Precisa de passos muito pequenos para não ficar a vibrar ou a atravessar. O impulso resolve o choque num passo.
 - **Atrito constante, e não um fator que multiplica a velocidade** (ADR 0012). Com o fator, a velocidade nunca chega a 0, e a petanca precisa de saber quando todas as bolas pararam.
 - **A menor restituição dos dois** (ADR 0012). O Box2D usa a maior; com ela, uma bola saltitona fazia saltar tudo o que tocasse.
-- **Todos os pares, O(n²)** (P6 p.4). Com cerca de dez corpos chega; a broad phase entra na Pinta, com centenas de gotas.
+- **Todos os pares, O(n²)** (P6 p.4), até à #26. Com cerca de dez corpos chegava; para as centenas de gotas da Pinta entrou a broad phase (secção abaixo).
 - **Uma passagem por passo.** Os motores como o Box2D resolvem os contactos várias vezes por passo, para pilhas de corpos encostados. O hóquei e a petanca não as têm; repete-se se fizer falta.
 - **Sem rotação nem atrito no choque.** Vistos de cima, os círculos não precisam de rodar para o jogo se perceber.
 
@@ -103,7 +103,144 @@ Medido com `python -m tools.measure_tick` a 2026-11-02, no mesmo PC antes e depo
 3. **Porque é que uma parede não se mexe?** Tem massa inversa 0, como se fosse infinitamente pesada. O impulso vezes 0 dá 0.
 4. **Como provam que o choque está certo?** Com testes que verificam o momento linear para várias massas e restituições, a energia num choque elástico, e que duas bolas iguais trocam de velocidade num choque de frente.
 5. **Porque é que o corpo trava antes de andar?** É o Euler semi-implícito: anda com a velocidade já atualizada. É mais estável do que o Euler explícito. Na altura do voo em arco usa-se outra coisa, a fórmula exata da aceleração constante (secção da balística, abaixo).
-6. **E com mil corpos?** Testar todos os pares é O(n²), quase meio milhão de pares. Aí entra a broad phase, com AABB e uma grelha (P6 pp.5–8), como na Pinta.
+6. **E com mil corpos?** Testar todos os pares é O(n²), quase meio milhão de pares. Por isso há uma broad phase, com AABB e uma grelha (P6 pp.4–8): com mil bolas espalhadas, a narrow phase recebe 614 pares (secção abaixo).
+
+## Broad phase: AABB e grelha uniforme (pp.4–8)
+
+### O conceito
+
+- Para saber que peças chocam, a P6 divide o trabalho em duas fases (pp.4–5). A **broad phase** (fase larga) deita fora depressa os pares que não podem estar a tocar-se. A **narrow phase** (fase fina, secção seguinte) confirma os que sobram.
+- Sem broad phase, testa-se cada peça com todas as outras. Com n peças são n × (n − 1) ÷ 2 testes: 10 peças dão 45, 1000 dão quase meio milhão. A isto chama-se **O(n²)**: com o dobro das peças, o quádruplo do trabalho (P6 p.4).
+- A **AABB** (*axis-aligned bounding box*, pp.6–8) é a caixa mais pequena, com os lados na horizontal e na vertical, que contém a peça. Duas caixas tocam-se se se tocam em x e em y: quatro comparações. Se as caixas não se tocam, as peças também não.
+- A **grelha uniforme** (pp.4–8) divide o chão em quadrados iguais, as células. Cada caixa entra nas células que cobre, e só se comparam caixas da mesma célula. É como procurar quem está perto de quem numa cidade: compara-se só quem está no mesmo quarteirão.
+- Com peças pequenas e espalhadas, cada célula tem poucas caixas, e o trabalho fica perto de **O(n)**: com o dobro das peças, o dobro do trabalho. No pior caso, tudo na mesma célula, volta a O(n²).
+
+Um exemplo pequeno, com caixas (min x, min y, max x, max y):
+
+```python
+import math
+
+def overlap(a, b):
+    """Duas caixas (min_x, min_y, max_x, max_y) tocam-se se se tocam em x e em y."""
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+def pairs_with_grid(boxes, cell):
+    cells = {}
+    for index, (min_x, min_y, max_x, max_y) in enumerate(boxes):
+        for row in range(math.floor(min_y / cell), math.floor(max_y / cell) + 1):
+            for column in range(math.floor(min_x / cell), math.floor(max_x / cell) + 1):
+                cells.setdefault((column, row), []).append(index)
+    found = set()
+    for members in cells.values():
+        for p, i in enumerate(members):
+            for j in members[p + 1:]:
+                if overlap(boxes[i], boxes[j]):
+                    found.add((i, j))
+    return sorted(found)
+
+boxes = [(0, 0, 10, 10), (5, 5, 15, 15), (100, 100, 110, 110), (8, 0, 30, 4)]
+print(pairs_with_grid(boxes, 64))  # [(0, 1), (0, 3)]
+print([(i, j) for i in range(4) for j in range(i + 1, 4) if overlap(boxes[i], boxes[j])])  # o mesmo, com todos os pares
+```
+
+- A caixa 2 está noutra célula e nunca é comparada com as outras.
+- O `set` evita repetir um par que partilha várias células. O nosso código faz isto sem conjunto (abaixo).
+
+### Onde está no nosso código
+
+- `party/physics/broadphase.py`: a `UniformGrid`. Explicação linha a linha em [`codigo/party/physics/broadphase.md`](codigo/party/physics/broadphase.md).
+- `party/physics/world.py`: o `_fill_grid` põe as caixas dos corpos na grelha; o `_find_contacts` e o `_find_impacts` usam os pares que ela dá. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
+- `party/minigames/hockey/debug.py`: o F3 desenha as caixas e as células ocupadas ([`debug.md`](codigo/party/minigames/hockey/debug.md)).
+
+O mundo pede os pares à grelha e só esses vão à narrow phase:
+
+```python
+        count = self._fill_grid(0.0)
+        grid, grounded = self._grid, self._grounded
+        first, second = grid.first, grid.second
+        for k in range(count):
+            a, b = bodies[grounded[first[k]]], bodies[grounded[second[k]]]
+            if a.is_static and b.is_static:
+                continue
+            hit = collide(a, b)
+```
+
+- `_fill_grid` põe na grelha a caixa de cada corpo no chão e devolve quantos pares de caixas se tocam.
+- O par número k é a caixa `first[k]` com a `second[k]`; o `_grounded` diz que corpo é cada caixa.
+- O `collide` é a narrow phase, como antes.
+
+Na grelha, um par que partilha várias células conta só numa, a do canto onde as caixas começam a sobrepor-se:
+
+```python
+                    if (math.floor(max(i_min_x, min_x[j]) / size) != column
+                            or math.floor(max(i_min_y, min_y[j]) / size) != row):
+                        continue  # this pair is kept in another cell
+                    keys.append(i * count + j)  # members go in by index, so i < j
+        keys.sort()
+```
+
+- O maior dos dois mínimos x e o maior dos dois mínimos y são o canto de cima à esquerda da zona comum às duas caixas. Esse canto está numa célula só.
+- Cada par guarda-se como um número, `i × count + j`, e ordenam-se. Assim saem pela ordem de um ciclo duplo, e a física resolve os choques pela mesma ordem de antes: os resultados são iguais, número a número.
+
+### Porquê assim, e o que ficou de fora
+
+- **Grelha, e não quadtree nem sweep and prune** (ADR 0041). As outras duas servem melhor peças de tamanhos muito diferentes ou juntas num canto. As gotas da Pinta são iguais e espalham-se pela arena, que é o caso ideal da grelha.
+- **A grelha só conhece caixas**, em quatro listas paralelas, e não corpos. As gotas da Pinta vão viver em arrays (P9, ECS), e entram assim sem virar objetos.
+- **Também na deteção contínua.** Antes, cada círculo perguntava a todos os outros corpos se ia bater, o que também era O(n²). Agora a caixa de cada corpo cresce o que ele pode andar no passo, e só se pergunta aos pares cujas caixas alargadas se tocam.
+- **A mesma ordem de antes**, para os resultados não mudarem. Há um teste que compara com um ciclo duplo, em 20 cenas ao acaso, e 10 partidas de hóquei deram os mesmos estados, tick a tick.
+- **Células de 64**, um pouco mais do que um taco. Mediu-se de 8 a 256 (abaixo).
+
+### Números
+
+Medido com `python -m tools.measure_broadphase` a 2026-11-30, no PC do António: bolas de raio 6 a andar dentro de uma arena de 800 × 600 com 4 paredes, o mais rápido de 5 × 60 passos. "Todos os pares" é o mundo da `main` antes da #26 (`bf8412e`).
+
+| Bolas | Todos os pares | Com a grelha | Pares testados: todos → grelha |
+|---|---|---|---|
+| 10 | 0,40 ms | 0,17 ms | 91 → 4 |
+| 50 | 3,4 ms | 0,34 ms | 1 431 → 6 |
+| 100 | 10,8 ms | 0,57 ms | 5 356 → 11 |
+| 200 | 35,9 ms | 1,1 ms | 20 706 → 30 |
+| 500 | 208 ms | 3,4 ms | 126 756 → 151 |
+| 1000 | 784 ms | 9,1 ms | 503 506 → 614 |
+
+- Um frame a 60 FPS tem 16,7 ms. Com todos os pares, 100 bolas já não cabiam; com a grelha, 1000 cabem.
+- Com o dobro das bolas, todos os pares custam cerca do quádruplo (O(n²)); a grelha custa entre 1,9 e 2,7 vezes mais (perto de O(n); sobe um pouco mais do que o dobro porque, com mais bolas na mesma arena, cada célula tem mais).
+
+O tamanho da célula, com 500 bolas (só a grelha: encher e achar os pares, a mediana de 5):
+
+| Célula | 8 | 16 | 32 | **64** | 128 | 256 |
+|---|---|---|---|---|---|---|
+| Tempo | 3,2 ms | 1,6 ms | 1,1 ms | **0,90 ms** | 0,99 ms | 1,6 ms |
+
+- Células pequenas põem cada caixa em muitas células (as paredes compridas, em centenas). Células grandes juntam caixas que estão longe. O mínimo está nos 64.
+
+O hóquei, com os seus 15 corpos, paga a grelha sem precisar dela. Medido com `python -m tools.measure_tick` a 2026-11-30, três corridas antes (`bf8412e`) e três depois, alternadas, no mesmo PC (mais carregado do que na medição do voo em arco, por isso todos os números são maiores):
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Tick do hóquei, o mais rápido de 5 × 10 000 | 157 a 165 µs (1,0% do frame) | 261 a 266 µs (1,6% do frame) |
+| Memória temporária por tick | 664 bytes | 664 bytes |
+| Memória retida depois de 10 000 ticks | 0,7 KiB | 15,3 KiB |
+
+- Porquê mais lento: o perfil (`cProfile`) mostra o tempo quase todo no `_fill_cells`. As quatro paredes e os obstáculos são compridos e cobrem muitas células, e a grelha enche-se duas vezes por passo, na deteção contínua e na procura de contactos, com cerca de 150 células de cada vez. Com 15 corpos, isto custa mais do que os 105 pares que poupa.
+- A memória retida são as listas das células, que a grelha guarda para as reusar em vez de criar listas novas em cada passo. Não cresce mais, porque a arena tem sempre as mesmas células.
+- Com 1,6% do frame, não se otimiza. Se fizer falta, as caixas dos corpos parados podem ficar na grelha de um passo para o outro, em vez de entrarem de novo em cada passo.
+- Os resultados não mudam: 10 partidas da IA contra um jogador ao acaso, até 5000 ticks cada, dão os mesmos estados antes e depois, tick a tick (o mesmo resumo SHA-256 de todos os estados).
+
+### O que dizer na defesa
+
+- "A broad phase põe uma AABB à volta de cada corpo e arruma-as numa grelha uniforme. Só os pares que partilham uma célula chegam à narrow phase: com mil bolas, 614 pares em vez de meio milhão, e o passo desce de 784 para 9 ms."
+- "Usamos a grelha também na deteção contínua, com a caixa alargada pelo que o corpo anda no passo. Os pares saem pela ordem de um ciclo duplo, por isso a física dá exatamente os mesmos resultados de antes; está testado."
+- "O tamanho da célula, 64, foi escolhido medindo de 8 a 256."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é uma AABB?** A caixa mais pequena, com os lados paralelos aos eixos, que contém a forma. Testar duas são quatro comparações.
+2. **A broad phase pode dar pares que não se tocam?** Pode, porque as caixas são maiores do que as formas. A narrow phase confirma. Perder um par é que era um erro, e por isso as caixas têm uma margem de arredondamento.
+3. **Como não repetem um par que partilha várias células?** Conta só na célula do canto onde as caixas começam a sobrepor-se.
+4. **Porque grelha e não quadtree?** As gotas são todas do mesmo tamanho e espalhadas, que é o caso ideal da grelha. A quadtree compensa com tamanhos muito diferentes.
+5. **Qual é o pior caso?** Tudo na mesma célula: volta a O(n²). Numa arena de jogo, com peças espalhadas, não acontece.
+6. **Como sabem que a física não mudou?** Os pares saem pela ordem do ciclo duplo, e um teste compara os contactos com os de um ciclo duplo em 20 cenas ao acaso. E 10 partidas de hóquei, com os tacos ao acaso, deram os mesmos estados antes e depois.
 
 ## Narrow phase: os pares que se tocam mesmo (p.9)
 
@@ -153,7 +290,7 @@ O teste círculo-polígono trabalha "do ponto de vista do polígono": roda o cen
 
 - **Um módulo só para a narrow phase** (ADR 0013). O mundo não sabe de formas; o `collide` não sabe de impulsos. O GJK da petanca entra no mesmo módulo.
 - **No referencial do polígono**, e não com os cantos rodados para o mundo, que criava uma lista de cantos por par e por tick.
-- **Sem broad phase.** Com 7 corpos no hóquei são 15 pares por tick; a broad phase faz falta na Pinta.
+- **A broad phase veio depois** (#26). Com os 15 corpos do hóquei, testar todos os pares chegava; a grelha entrou para a Pinta (secção abaixo).
 - **Paredes como corpos**, e não uma regra que prende o disco à arena: o mesmo impulso serve para paredes e tacos, e as balizas são aberturas entre retângulos (ADR 0022).
 
 ### Números
@@ -168,14 +305,14 @@ O teste círculo-polígono trabalha "do ponto de vista do polígono": roda o cen
 
 - "A narrow phase confirma se um par se toca mesmo e calcula a normal e a profundidade, que são o que o impulso precisa (P6 p.9). Escolhemos o teste pelo par de formas."
 - "Para o disco contra uma parede ou uma barra, procuramos o ponto do retângulo mais perto do centro do disco; se estiver a menos de um raio, há choque. Contra um taco, que é redondo, basta comparar a distância entre os centros com a soma dos raios."
-- "Ainda não há broad phase porque o hóquei tem 7 corpos; está medido, e entra na Pinta."
+- "A narrow phase só recebe os pares que a broad phase deixa passar: os que têm as caixas na mesma célula da grelha e a tocar-se."
 
 ### Perguntas que o júri pode fazer
 
 1. **Qual é a diferença entre broad e narrow phase?** A broad descarta depressa os pares que não podem tocar-se; a narrow confirma os que sobram e calcula o contacto (P6 pp.4–9).
 2. **O que é a normal do contacto?** A direção em que os dois corpos se separam, de `a` para `b`, com comprimento 1. O impulso aplica-se nessa direção.
 3. **E se o centro do disco já estiver dentro de uma barra?** Sai pela aresta mais perto, e a profundidade é o raio mais a distância do centro a essa aresta.
-4. **Porque não têm broad phase?** Porque com 7 corpos são 15 pares, e o tick inteiro gasta 0,43% do frame. Está medido.
+4. **A narrow phase testa todos os pares?** Não: só os que a broad phase deixa passar (secção abaixo).
 
 ## SAT: o teorema do eixo separador (pp.13–15)
 
@@ -356,17 +493,14 @@ print(time_of_impact(0, 0, 100, 0, 10, 1, 2))  # ~0.0827: de raspão, precisa de
 ### Onde está no nosso código
 
 - `party/physics/collision.py`: o `time_of_impact`, o `_impact` (o avanço conservador) e o `_circle_distance` (a função distância). Explicação linha a linha em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
-- `party/physics/world.py`: o `_first_impact` decide quanto tempo cada corpo anda no passo. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
+- `party/physics/world.py`: o `_find_impacts` decide quanto tempo cada corpo anda no passo, e o `_impact` faz a pergunta para cada par que a grelha deixa passar. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
 - `party/minigames/hockey/ai.py`: a IA usa o mesmo `time_of_impact` para outra pergunta, "se eu rematar daqui para ali, o disco bate num obstáculo logo no início?" (`LookAhead.shot_is_clear`, issue #58). Dá ao disco uma velocidade que o leva pelos primeiros 100 da linha de tiro num só passo, e um impacto nesse passo quer dizer que a linha está tapada. Explicação em [`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md).
 
 O círculo rápido anda só até ao seu time of impact:
 
 ```python
-        travel = self._travel
-        travel.clear()
-        for body in bodies:
-            travel.append(self._first_impact(body, dt))
-        for body, time in zip(bodies, travel):
+        self._find_impacts(dt)
+        for body, time in zip(bodies, self._travel):
             if body.is_static:
                 continue
             if body.is_airborne:
@@ -377,6 +511,7 @@ O círculo rápido anda só até ao seu time of impact:
 
 - Um corpo no ar não usa o time of impact: usa o tempo que o `_fly` devolve, o passo inteiro ou o instante em que aterra (secção da balística, abaixo).
 
+- Os candidatos vêm da broad phase: a caixa de cada corpo cresce o que ele pode andar neste passo, por isso dois corpos que se vão encontrar têm as caixas a tocar-se (secção da broad phase, abaixo).
 - Primeiro calcula-se, para cada corpo, quanto tempo anda; só depois se movem todos. Assim todos os time of impact se medem com os corpos nas posições do início do passo.
 - No instante do choque, o círculo fica 0,01 (a pele) dentro do outro corpo, e a fase discreta de sempre vê o contacto e faz o impulso.
 

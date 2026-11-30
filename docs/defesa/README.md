@@ -52,7 +52,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw` e `tools/measure_own_goals`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `drops`, `player`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor` e `tools/measure_broadphase`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -96,13 +96,20 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/net/rooms.py` | salas: o anfitrião anuncia por multicast em cada placa, quem procura entra no grupo e lista as salas ouvidas; uma sala calada sai | multicast, classe D, TTL, sockets UDP, protocolo binário (P8) |
 | `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física e, a atacar, dá a volta ao disco pelo lado onde cabe e remata do ponto de toque para o poste livre | Command (P4), FSM, Moore e Mealy (P5), NPC (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado, menos no tick do serviço, que é um salto; o L, que não se mexe; as bocas das balizas e o «GOLO» da pausa; liga o modo de debug | Double Buffer (P4) |
-| `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco | hull, decomposição, SAT (P6) |
-| `party/minigames/hockey/data.py` | o que os ficheiros JSON do hóquei partilham: campos obrigatórios e cores | — |
+| `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco, caixas (AABB) e células ocupadas da grelha | hull, decomposição, SAT, broad phase (P6) |
+| `party/core/data.py` | o que os ficheiros JSON partilham: campos obrigatórios e cores; usado pelo hóquei e pela Pinta | — |
 | `party/minigames/hockey/obstacles.py` | tipos de obstáculo e pista, lidos de `obstacles.json` | Type Object (P4) |
 | `party/minigames/hockey/bytecode.py` | VM de pilha e montador dos efeitos dos power-ups | Bytecode (P4) |
 | `party/minigames/hockey/powerups.py` | tipos de power-up e calendário, lidos de `powerups.json` | Type Object, Bytecode (P4) |
 | `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes com as bocas das balizas, obstáculos, choques do disco, golos, pausa e serviço, disco parado, power-ups, fotografia do tick | Subclass Sandbox, Update Method, Bytecode (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
+| `party/minigames/paint/simulation.py` | regras da Pinta: jogadores que andam, apontam e carregam; bolas de tinta em arco, que pintam as casas à volta de onde caem; área de cada um; fim aos 60 s, com empate | Subclass Sandbox, Update Method (P4); balística (ficha) |
+| `party/minigames/paint/state.py` | estado da Pinta: jogadores, bolas no ar, tempo que falta e a grelha do chão, um byte por casa | Double Buffer (P4), protocolo binário (P8) |
+| `party/minigames/paint/renderer.py` | desenho da Pinta: o chão guardado numa superfície e repintado só nas casas que mudaram, as bolas com a sombra, a pontaria, o ponto de queda e o tempo; no debug, a grelha e os alvos | Double Buffer (P4); balística (ficha) |
+| `party/minigames/paint/player.py` | o jogador da Pinta como entidade com três componentes: o movimento (o corpo da física), a pontaria e o disparo (a carga e o intervalo) | Component, Update Method (P4); actor (P9) |
+| `party/minigames/paint/shots.py` | os tipos de disparo como protótipos lidos de `shots.json`, o clone de cada bola, e o calendário das marcas no chão | Prototype, Type Object (P4); balística (ficha) |
+| `party/minigames/paint/drops.py` | as gotas dos salpicos em ECS: um array por componente, feitos uma vez, e os sistemas do voo e da aterragem | ECS e data oriented design (P9); balística (ficha) |
+| `party/minigames/paint/ai.py` | IA da Pinta como controlador: vai à casa por pintar mais próxima e carrega o que faz a bola lá cair | Command (P4), NPC (P10) |
 | `party/net/link.py` | a ligação TCP do lobby: uma thread por ligação, que mete o que chega numa fila lida uma vez por frame; o socket do anfitrião que espera pelo convidado | sockets e TCP (P8); Event Queue (P4); trabalhadores (P7) |
 | `party/net/lobby.py` | as regras do lobby, sem rede: as cinco mensagens, o corte do fluxo em mensagens, o anfitrião árbitro dos dois sins e o número de cada partida | TCP, framing, validação, protocolo binário (P8) |
 | `party/net/match.py` | o número da partida, no início de cada datagrama, para um datagrama atrasado da partida anterior não entrar na nova | UDP, protocolo binário (P8) |
@@ -112,7 +119,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/net/datagrams.py` | a porta UDP da sala: numa porta livre que o lobby diz ao outro PC, lida sem bloquear, no máximo 30 datagramas por frame, e só do outro PC | sockets UDP, sem bloquear, orçamento de leitura (P8) |
 | `party/net/remote_match.py` | a partida em rede: o anfitrião corre o minijogo e manda os estados, o convidado manda os comandos e desenha; a queda vê-se por 3 s de silêncio | autoridade do anfitrião, UDP sem ligação, timeout (P8); Command, Game Loop (P4) |
 | `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição, atrito e altura | Newton, convexo e côncavo, hull, decomposição (P6); balística (ficha) |
-| `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, voo em arco até aterrar, pares e impulsos | Game Loop (P4); Newton, deteção contínua (P6); balística e gravidade (ficha) |
+| `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, voo em arco até aterrar, pares pela grelha e impulsos | Game Loop (P4); Newton, broad phase, deteção contínua (P6); balística e gravidade (ficha) |
+| `party/physics/broadphase.py` | broad phase: a caixa (AABB) de cada forma numa grelha uniforme; os pares de caixas que se tocam, cada um uma vez, pela ordem de um ciclo duplo | broad phase, AABB, grelha uniforme (P6) |
 | `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
@@ -121,7 +129,10 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 | `tools/measure_draw.py` | tempo de desenhar os menus, o fim e o HUD, antes e depois de uma mudança na interface | Game Loop (P4): orçamento do frame; scene graph (P9) |
+| `tools/measure_floor.py` | a tinta do chão com e sem partilha: a memória de um objeto e um ladrilho por casa contra 3 partilhados, e o tempo de desenhar o chão inteiro | Flyweight (P4) |
+| `tools/measure_drops.py` | as gotas em ECS contra um `Sprite` e contra um objeto por gota, de 18 a 10 000 gotas, em tempo e memória; o tick e o frame da Pinta | ECS e data oriented design (P9) |
 | `tools/measure_own_goals.py` | autogolos, golos e custo da IA do hóquei contra um jogador ao acaso, antes e depois de uma mudança | NPC (P10): medir o comportamento |
+| `tools/measure_broadphase.py` | passo da física com 10 a 1000 bolas, com todos os pares (outro commit) e com a grelha; a grelha com células de 8 a 256 | broad phase (P6); orçamento do frame (P4) |
 
 ## P2 História e hardware: `p02_hardware.md`
 
@@ -139,16 +150,16 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Double Buffer: `display.flip`, e os estados `previous` e `current` com interpolação
 - [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato e os controladores do teclado e da IA estão explicados; faltam o da rede e o desfazer)
 - [X] State: fluxo do jogo, um objeto por ecrã
-- [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse
-- [ ] Component: entidades feitas de componentes, no jogador da Pinta (ADR 0021)
+- [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse; o fim por pontos ou pelo apito do minijogo, com empate (ADR 0037)
+- [X] Component: o jogador da Pinta feito de componentes, movimento, pontaria e disparo (ADR 0021 e 0041)
 - [X] Observer: o golo e o fim da partida, com os handlers inscritos no `GameEvents`; o HUD ouve o golo e o fluxo ouve o fim
 - [X] Event Queue: a fila do teclado; a thread da ligação TCP do lobby mete as mensagens numa `SimpleQueue`, e o loop tira-as uma vez por frame; a caixa de entrada dos comandos da rede
 - [X] Service Locator: o áudio, com o `NullAudio` por defeito e nos testes; o golo e o fim pedem o seu som. A rede chega pelo construtor (ADR 0028 e 0034)
 - [X] Singleton: não se usa, e o ficheiro explica porquê
 - [X] Type Object: obstáculos e power-ups do hóquei em JSON
 - [X] Bytecode: power-ups do hóquei numa VM de pilha
-- [ ] Flyweight: grelha do chão da Pinta
-- [ ] Prototype: tipos de disparo da Pinta
+- [X] Flyweight: a tinta do chão da Pinta, um objeto por cor na simulação e um ladrilho por cor no desenho (ADR 0042)
+- [X] Prototype: os tipos de disparo da Pinta (normal, rápido, largo), clonados em cada disparo e trocados ao apanhar uma marca no chão (ADR 0043)
 
 ## P5 Máquinas de estados: `p05_fsm.md`
 
@@ -161,7 +172,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [X] Leis de Newton: disco, tacos e bolas (inércia, atrito, impulsos)
 - [X] Balística e gravidade: voo em arco no módulo da física, z'' = −g pela fórmula exata, com a previsão do ponto de queda (ADR 0036); a sombra desenha-se com a Pinta e a petanca
-- [ ] Broad phase, AABB e grelha uniforme: gotas da Pinta, com medição antes e depois
+- [X] Broad phase, AABB e grelha uniforme: no mundo da física, para os contactos e a deteção contínua, medida antes e depois com 10 a 1000 bolas (ADR 0041), e no modo de debug do hóquei; falta medir com as gotas da Pinta
 - [X] Narrow phase: disco contra taco e barras
 - [X] SAT: polígono contra polígono, na física e nos testes. Desde os tacos redondos (ADR 0020), não corre durante a partida; volta ao jogo na petanca, comparado com o GJK
 - [X] Convexo e côncavo, convex hull e decomposição: a peça em L do hóquei
@@ -186,7 +197,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 ## P9 Game engines: `p09_engines.md`
 
 - [ ] Actor e componentes: entidades
-- [ ] ECS e data oriented design: gotas da Pinta, comparadas com sprites
+- [X] ECS e data oriented design: gotas da Pinta, comparadas com sprites e com objetos (ADR 0040)
 - [ ] Singletons e alternativas: Service Locator
 - [X] Scene graph: os menus, os painéis, o fim e o HUD são árvores de nós com posições relativas ao pai (ADR 0035)
 - [ ] Subsistemas: que módulo faz de rendering, física, som, IA e rede (README)

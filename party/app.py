@@ -2,8 +2,9 @@
 
 import random
 import time
-from collections.abc import Callable, Iterable, Sequence
-from typing import Any
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import partial
+from typing import Any, Protocol
 
 import pygame
 
@@ -18,6 +19,10 @@ from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
 from party.minigames.hockey.state import HockeyState
+from party.minigames.paint.ai import PaintAI
+from party.minigames.paint.renderer import PaintRenderer
+from party.minigames.paint.simulation import PaintSimulation
+from party.minigames.paint.state import PaintState
 from party.net.datagrams import open_port
 from party.net.link import connect, open_listener
 from party.net.lobby import MatchNumbers
@@ -27,12 +32,14 @@ from party.net.rooms import RoomAnnouncer, RoomFinder, open_announcer, open_find
 from party.net.session import Listener, RoomSession
 from party.screens import (
     MINIGAME_NAMES,
+    ChangingMenuScreen,
     FindRoomScreen,
     HostRoomScreen,
     JoiningScreen,
     LobbyScreen,
     MainMenuScreen,
     MatchOverScreen,
+    MatchRenderer,
     MenuItem,
     MenuScreen,
     PauseScreen,
@@ -52,6 +59,92 @@ MAX_FPS: int = 120  # cap on drawing only; the simulation keeps its own tick rat
 def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
     """The M1 match: this PC's keyboard plays the left paddle (seat 0), the AI the right (seat 1)."""
     return GameLoop(HockeySimulation(), (keyboard, HockeyAI(seat=1)), FixedStep())
+
+
+def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
+    """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one."""
+    return GameLoop(PaintSimulation(), (keyboard, PaintAI(seat=1)), FixedStep())
+
+
+MatchMaker = Callable[[KeyboardController], GameLoop[Any]]  # makes a match against the AI
+AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
+    MinigameId.HOCKEY: hockey_against_ai,
+    MinigameId.PAINT: paint_against_ai,
+}
+NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
+
+
+class MinigameChoice:
+    """The minigame picked on the menu, which the mode menu and the match against the AI read. It
+    lives outside the flow's states, like the match of the playing screen: a DFA remembers only its
+    state (P5 p.7), and the minigame is a choice of the player, not a state of the flow."""
+
+    __slots__ = ("_against_ai", "_networked", "_chosen")
+
+    def __init__(self, against_ai: Mapping[MinigameId, MatchMaker], networked: frozenset[MinigameId]) -> None:
+        if not against_ai:
+            raise ValueError("there must be a minigame to choose")
+        self._against_ai: dict[MinigameId, MatchMaker] = dict(against_ai)
+        self._networked: frozenset[MinigameId] = networked
+        self._chosen: MinigameId = next(iter(self._against_ai))
+
+    @property
+    def minigames(self) -> tuple[MinigameId, ...]:
+        """The minigames, in the order the menu shows them."""
+        return tuple(self._against_ai)
+
+    @property
+    def chosen(self) -> MinigameId:
+        return self._chosen
+
+    @property
+    def networked(self) -> bool:
+        """Whether the chosen minigame can be played in a room yet."""
+        return self._chosen in self._networked
+
+    def choose(self, minigame: MinigameId) -> None:
+        if minigame not in self._against_ai:
+            raise ValueError(f"no minigame {minigame!r} to choose")
+        self._chosen = minigame
+
+    def against_ai(self, keyboard: KeyboardController) -> GameLoop[Any]:
+        """A new match of the chosen minigame against the AI."""
+        return self._against_ai[self._chosen](keyboard)
+
+
+class Debuggable(Protocol):
+    """Whatever F3 switches: a drawing with a debug view."""
+
+    debug: bool
+
+
+class DebugRenderer[S](MatchRenderer[S], Debuggable, Protocol):
+    """A minigame's renderer: it draws a frame and has a debug view."""
+
+
+class MinigameRenderers:
+    """Draws each state with its own minigame's renderer, picked by the id the state carries
+    (`MINIGAME`), so a match screen holds one renderer whatever the minigame. F3 switches the
+    debug view of all of them at once: it stays on from one minigame to the next."""
+
+    __slots__ = ("_renderers", "_debug")
+
+    def __init__(self, renderers: Mapping[MinigameId, DebugRenderer[Any]]) -> None:
+        self._renderers: dict[MinigameId, DebugRenderer[Any]] = dict(renderers)
+        self._debug: bool = False
+
+    @property
+    def debug(self) -> bool:
+        return self._debug
+
+    @debug.setter
+    def debug(self, on: bool) -> None:
+        self._debug = on
+        for renderer in self._renderers.values():
+            renderer.debug = on
+
+    def draw(self, surface: pygame.Surface, previous: State[Any], current: State[Any], alpha: float) -> None:
+        self._renderers[current.MINIGAME].draw(surface, previous, current, alpha)
 
 
 def match_in_room[S: State[Any]](
@@ -76,30 +169,36 @@ def hockey_in_room(session: RoomSession, number: int, keyboard: KeyboardControll
 
 
 def build_flow(
-    playing: PlayingScreen[HockeyState],
+    playing: PlayingScreen[Any],
     room: RoomMatchScreen[HockeyState],
     announce: Callable[[], RoomAnnouncer],
     find: Callable[[], RoomFinder],
     listen: Callable[[], Listener],
     session: RoomSession,
     events: GameEvents,
+    choice: MinigameChoice,
 ) -> Flow[Screen]:
-    """One object per state of the DFA (P5 pp.20-24). The minigame is the hockey, the only one so
-    far. `playing` is the match against the AI and `room` the match between two PCs, each with the
-    screens over it. `announce`, `find` and `listen` open the network of the room screens, so the
-    tests give them a network of their own. `session` is the room this PC is in, which the screens
-    of a room share. "Contra a IA" stays first: it plays with no network. `events` carries the game
-    events: the end of a match, which either match screen publishes, moves the flow (ADR 0033)."""
+    """One object per state of the DFA (P5 pp.20-24). Each option of the minigame menu writes its
+    minigame into `choice`, which the mode menu and `playing` read. `playing` is the match against
+    the AI and `room` the match between two PCs, each with the screens over it; rooms are offered
+    only for a minigame already played over the network, the hockey. `announce`, `find` and
+    `listen` open the network of the room screens, so the tests give them a network of their own.
+    `session` is the room this PC is in, which the screens of a room share. "Contra a IA" stays
+    first: it plays with no network. `events` carries the game events: the end of a match, which
+    either match screen publishes, moves the flow (ADR 0033)."""
+    against_ai = MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match)
+    every_mode = (against_ai, MenuItem("Criar sala", FlowEvent.HOST), MenuItem("Procurar sala", FlowEvent.FIND))
+
+    def modes() -> tuple[MenuItem, ...]:
+        return every_mode if choice.networked else (against_ai,)
+
     flow: Flow[Screen] = Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
-        ScreenId.CHOOSE_MINIGAME: MenuScreen(
-            "ESCOLHE O MINIJOGO", (MenuItem(MINIGAME_NAMES[MinigameId.HOCKEY], FlowEvent.PICKED),)
-        ),
-        ScreenId.CHOOSE_MODE: MenuScreen("ESCOLHE O MODO", (
-            MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match),
-            MenuItem("Criar sala", FlowEvent.HOST),
-            MenuItem("Procurar sala", FlowEvent.FIND),
+        ScreenId.CHOOSE_MINIGAME: MenuScreen("ESCOLHE O MINIJOGO", tuple(
+            MenuItem(MINIGAME_NAMES[minigame], FlowEvent.PICKED, partial(choice.choose, minigame))
+            for minigame in choice.minigames
         )),
+        ScreenId.CHOOSE_MODE: ChangingMenuScreen("ESCOLHE O MODO", modes),
         ScreenId.HOST_ROOM: HostRoomScreen(announce, listen, session),
         ScreenId.FIND_ROOM: FindRoomScreen(find, session),
         ScreenId.JOINING: JoiningScreen(session),
@@ -143,7 +242,7 @@ def subscribe_sounds(events: GameEvents) -> None:
     events.subscribe(MATCH_OVER, play_match_over)
 
 
-def switch_debug(event: pygame.event.Event, renderer: HockeyRenderer) -> bool:
+def switch_debug(event: pygame.event.Event, renderer: Debuggable) -> bool:
     """F3 is the game's, not a screen's: going down, it switches the debug drawing on this PC only,
     on any screen, the pause too. Neither its press nor its release reaches the flow, so it is
     never a symbol of it nor a command (ADR 0016, ADR 0024). Returns True when it took the event."""
@@ -171,7 +270,7 @@ def handle_event(event: pygame.event.Event, flow: Flow[Screen]) -> None:
 
 
 def deliver_events(
-    pending: Iterable[pygame.event.Event], events: GameEvents, flow: Flow[Screen], renderer: HockeyRenderer
+    pending: Iterable[pygame.event.Event], events: GameEvents, flow: Flow[Screen], renderer: Debuggable
 ) -> None:
     """The start of a frame (P7 p.13): the events taken from pygame's queue, in its order. A game
     event goes to its handlers, F3 to the debug drawing, and the rest to the flow. pygame reads the
@@ -191,10 +290,11 @@ def update_screen(flow: Flow[Screen], frame_ns: int) -> None:
         flow.fire(meaning)
 
 
-def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
+def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charge: bool = False) -> int:
     """Open the window on the main menu and run until the flow reaches EXIT or `max_seconds` pass.
     `keys` are pressed and released, in order, before the first frame: the smoke test goes into a
-    match with them. Returns the last tick of the match being played, 0 if none was started."""
+    match with them. `tap_to_charge` makes the charge key work by two taps instead of being held
+    (#80). Returns the last tick of the match being played, 0 if none was started."""
     # The first match number is drawn, so a game opened again does not repeat the last one's (ADR 0029).
     numbers = MatchNumbers(random.randrange(MATCH_NUMBERS))
     session = RoomSession(MinigameId.HOCKEY, numbers, open_port, connect)
@@ -203,13 +303,16 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         window = pygame.display.set_mode(WINDOW_SIZE)
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
-        renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
-        keyboard = KeyboardController()  # this PC's, for whichever match is on
+        # F3 switches their debug drawing, whatever screen is on
+        renderer = MinigameRenderers({MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer()})
+        keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
-        playing = PlayingScreen(keyboard, hockey_against_ai, renderer, Hud(), events)
+        choice = MinigameChoice(AGAINST_AI, NETWORKED)
+        playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
         room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events)
         flow = build_flow(
-            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events
+            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events,
+            choice,
         )
         subscribe_sounds(events)
         for key in keys:

@@ -32,7 +32,7 @@ DIM_ALPHA: int = 150  # of 255: how much the pause darkens the stopped match und
 END_MENU_OFFSET: int = 110  # pixels below the centre: the end's options go under the HUD's result
 END_INPUT_DELAY_NS: int = NANOSECONDS_PER_SECOND // 2  # how long the end of a match ignores keys
 GAME_TITLE: str = "PARTY GAME"
-MINIGAME_NAMES: dict[MinigameId, str] = {MinigameId.HOCKEY: "Hóquei"}
+MINIGAME_NAMES: dict[MinigameId, str] = {MinigameId.HOCKEY: "Hóquei", MinigameId.PAINT: "Pinta a arena"}
 HOST_TITLE: str = "CRIAR SALA"
 FIND_TITLE: str = "PROCURAR SALA"
 WAITING: str = "À espera de outro jogador…"
@@ -64,7 +64,7 @@ MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line
 - **Os tamanhos de letra** são grandes por defeito, em constantes. Um tamanho ajustável fica para as Opções, quando existirem.
 - **O `END_INPUT_DELAY_NS`:** meio segundo, em nanossegundos, como o resto do tempo do jogo ([bases: Tempo em nanossegundos](../../bases.md#tempo-em-nanossegundos)). Explica-se no ecrã do fim.
 - A cor do texto e a do fundo dos painéis vêm do HUD (`TEXT_COLOUR`, `BACKDROP_COLOUR`), para os menus e o marcador terem o mesmo aspeto ([`hud.md`](core/hud.md)).
-- **O nome de cada minijogo** vive num só sítio, o `MINIGAME_NAMES`: o menu da escolha e as salas mostram o mesmo. Hoje só tem o hóquei; cada minijogo novo acrescenta uma linha.
+- **O nome de cada minijogo** vive num só sítio, o `MINIGAME_NAMES`: o menu da escolha e as salas mostram o mesmo. Tem o hóquei e a Pinta, que ganhou o seu nome com o seu id (`MinigameId.PAINT`, ADR 0037); cada minijogo novo acrescenta uma linha, e o teste `test_every_minigame_has_a_name_to_show` falha se faltar.
 - **Os textos das salas:** os dois títulos, a espera, a procura e o «Sem rede», que diz também o que fazer. O `BACK_HINT` só aparece nos ecrãs das salas: não têm opções, e sem ele nada dizia como sair. Nos menus, o Esc volta atrás por convenção.
 - **Os textos do lobby (#19).** Cada falha diz o que aconteceu e, quando há alguma coisa a fazer, o quê: «Este PC já tem uma sala. Fecha o outro jogo e volta.» O «sim» de cada jogador lê-se nas palavras («a postos», «a decidir»), e não numa cor. No lobby, a dica do Esc é outra, «Esc: sair da sala», porque aí o Esc acaba a sala para os dois.
 - **Os textos da partida em rede (passo 3b da #19, ADR 0032).** O título do menu por cima da partida é «A PARTIDA CONTINUA», e não «PAUSA», porque a partida não para: o título diz o que acontece. «Sair da sala» substitui «Menu principal» no fim, porque sair do fim em rede acaba a sala para os dois. A revanche é a primeira opção (`REMATCH_OPTION`), como contra a IA.
@@ -320,6 +320,39 @@ def draw_panel(surface: pygame.Surface, panel: MenuPanel, top: int) -> None:
 - **O `draw_panel`** é uma função do módulo, para os menus e os ecrãs que não são menus a usarem da mesma maneira. Põe a raiz centrada na horizontal, à altura `top`, e desenha a árvore.
 - **Custo:** o desenho do menu principal passou de 70 para 90 µs por frame com a árvore, porque cada linha se mistura com o fundo em cada frame, em vez de se colar uma imagem já composta. É 0,54% de um frame a 60 FPS, e não se otimiza ([`measure_draw.md`](../tools/measure_draw.md)).
 - Ao píxel, os menus e os painéis ficaram iguais aos de antes da árvore, comparados em 64 estados e 3 tamanhos de janela.
+
+### O menu que muda com uma escolha anterior: `ChangingMenuScreen`
+
+**Problema:** as opções do menu dos modos dependem do minijogo escolhido no ecrã antes. O hóquei já se joga numa sala; a Pinta ainda não (#32), e uma opção «Criar sala» para ela abria um jogo que não sabe ir pela rede.
+
+```python
+class ChangingMenuScreen(MenuScreen):
+    """A menu whose options hang on a choice made on an earlier screen, as the modes hang on the
+    minigame: a minigame not yet played over the network offers no rooms. `options` gives them, and
+    each visit reads them again; the panel is made again only when they changed."""
+
+    __slots__ = ("_options",)
+
+    def __init__(self, title: str | None, options: Callable[[], Sequence[MenuItem]]) -> None:
+        super().__init__(title, options())
+        self._options: Callable[[], Sequence[MenuItem]] = options
+
+    def enter(self) -> None:
+        items = tuple(self._options())
+        if not items:
+            raise ValueError("a menu needs at least one option")
+        if items != self._items:
+            self._items = items
+            self._panel = None  # made again on the next draw, with these options
+        super().enter()
+```
+
+- **Recebe uma função, e não as opções:** `options` é uma função sem argumentos que devolve as opções de agora. Na `app.py` é a `modes`, que pergunta ao `MinigameChoice` se o minijogo escolhido já se joga em rede ([`app.md`](app.md)).
+- **Lê as opções em cada visita, no `enter`**, a ação de entrada da P5 p.19. Entre visitas, o menu não muda: nunca muda debaixo dos olhos do jogador.
+- **Refaz o painel só se as opções mudaram.** Pôr o `_panel` a `None` faz o `draw` seguinte fazê-lo outra vez, com as opções novas; se forem as mesmas, fica o painel que já existe e não se escreve texto novo. Dois `MenuItem` com os mesmos campos são iguais (`==`), porque são uma dataclass.
+- **O `super().enter()` vem no fim**, e põe a escolha na primeira opção. Assim, a escolha nunca aponta para uma opção que deixou de existir: vinda do hóquei com «Procurar sala» escolhida, a Pinta tem uma opção só.
+- **É uma subclasse, e não um `MenuScreen` com mais um parâmetro**, porque se comporta de outra maneira (relê as opções), como a regra deste ficheiro diz: os menus que só mudam nos dados são objetos do `MenuScreen`; os que mudam no comportamento são subclasses.
+- **Alternativa que ficou de lado:** um estado do DFA por minijogo («modos do hóquei», «modos da Pinta»). Duplicava as regras do fluxo a cada minijogo novo, e o minijogo é uma escolha do jogador, não um estado do fluxo (P5 p.7; ADR 0024 e 0039).
 
 ### O menu principal: `MainMenuScreen`
 
@@ -1413,6 +1446,7 @@ class RoomMatchOverScreen(Screen):
 | Comportamentos diferentes, sem `if` sobre o estado | P5 p.21 | `key_down`, `update` e `draw` de cada ecrã |
 | Ciclo de vida: enter e exit fazem o mesmo venha-se de onde vier | P5 p.19 | o `enter` dos menus e do jogo; a partida nova é ação da opção |
 | O DFA só se lembra do estado | P5 p.7 | a partida vive no `PlayingScreen`, fora de Q |
+| O DFA só se lembra do estado | P5 p.7 | o minijogo escolhido vive fora de Q; o `ChangingMenuScreen` lê as opções dele no `enter` |
 | Command e Event Queue: as teclas viram comandos na fila | P4 pp.3–7 e 34–35 | o `PlayingScreen` passa as teclas ao `KeyboardController` |
 | Game Loop | P4 p.24 | o `update` do jogo avança o `GameLoop` |
 | Herança para uma interface comum | P3, P5 p.20 | `Screen`, `MenuScreen`, `PanelScreen`, `RoomScreen` |
@@ -1464,3 +1498,4 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 28. **Em rede, porque inscrevem um `_goal` e não o `goal` do HUD?** Porque há dois HUD e o ecrã escolhe um quando a partida começa. O `exit` tem de tirar exatamente o que o `enter` inscreveu. O `_goal` é sempre o mesmo método do mesmo ecrã, e passa o golo ao HUD que estiver ativo.
 29. **Um golo com o menu da sala aberto não pulsa. É um bug?** É uma escolha registada no ADR 0033. Com o menu aberto, o ecrã da partida saiu (`exit`), e o HUD deixou de ouvir. O marcador muda na mesma, porque o menu chama o mesmo `update`. Pulsar por baixo de um painel opaco quase não se via.
 30. **Como é que o marcador «>» segue a escolha sem ninguém lhe calcular a posição?** É filho da linha escolhida, com um deslocamento fixo à esquerda dela (P9 p.16). Escolher outra linha muda-o de pai, e a árvore soma os deslocamentos ao desenhar. Antes da #17 havia um painel inteiro por cada linha escolhida.
+31. **Porque é que a Pinta não mostra «Criar sala»?** Porque ainda não se joga em rede (é a #32). O menu dos modos é um `ChangingMenuScreen`: em cada visita pergunta que opções há para o minijogo escolhido, e a Pinta só tem «Contra a IA». Quando a #32 entrar, basta pôr a Pinta no `NETWORKED` da `app.py`.

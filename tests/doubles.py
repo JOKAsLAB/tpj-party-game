@@ -2,9 +2,12 @@
 moment the real game takes minutes to reach, or that play the network without touching it."""
 
 import socket
+import struct
 from collections import deque
 from collections.abc import Iterable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from enum import IntFlag
+from typing import Self
 
 import pygame
 
@@ -13,7 +16,7 @@ from party.core.events import GameEvents
 from party.core.keyboard import KeyboardController
 from party.core.loop import FixedStep, GameLoop
 from party.core.services import Audio, Sound
-from party.core.state import Outcome
+from party.core.state import BodyValue, Header, MinigameId, Outcome, ScoreKind, State
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
@@ -23,6 +26,31 @@ from party.net.lobby import LinkEvent, Message, pack, unpack_from
 ANY_CARD: str = "0.0.0.0"  # what a socket sends through before it is told a card
 FIRST_UDP_PORT: int = 50200  # the first port a fake network gives; each one after is one more
 SOME_PC_IP: str = "192.168.1.77"  # a fake PC's IP, where a test does not say another
+
+
+class ShareEvent(IntFlag):
+    NOTHING = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ShareState(State[ShareEvent]):
+    """The smallest state whose score is a share in percent, as the Pinta's area painted: a header
+    and nothing else."""
+
+    MINIGAME = MinigameId.PAINT  # any id will do: the tests send it only to themselves
+    EVENT_BITS = 0
+    BODY = struct.Struct("!")
+    SCORE_KIND = ScoreKind.PERCENT
+
+    def _body_values(self) -> tuple[BodyValue, ...]:
+        return ()
+
+    @classmethod
+    def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
+        return cls(header.tick, ShareEvent(header.events), header.score, header.outcome)
+
+
+SHARE_START: ShareState = ShareState(0, ShareEvent(0), (0, 0), Outcome.PLAYING)
 
 
 class WonAtOnce:

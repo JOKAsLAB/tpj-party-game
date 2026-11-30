@@ -46,12 +46,21 @@ class KeyboardController:
     pp.34-35) until the next poll turns them into commands for that tick, in the order they came,
     so a tap shorter than a frame still gives a Charge and a Release. Move and Aim go out only
     when the held keys change them, because the intent keeps the last ones; they come from what
-    is held when the tick runs, so a tap on a movement key between two ticks moves nothing."""
+    is held when the tick runs, so a tap on a movement key between two ticks moves nothing.
 
-    __slots__ = ("_bindings", "_keys", "_held", "_queue", "_commands", "_move_x", "_move_y", "_turn")
+    With `tap_to_charge`, for whoever cannot hold a key down (#80), one tap on the charge key
+    starts the charge and the next shoots; letting the key up does nothing. The commands are the
+    same Charge and Release, so the minigames, the AI and the network do not change."""
 
-    def __init__(self, bindings: KeyBindings = DEFAULT_BINDINGS) -> None:
+    __slots__ = (
+        "_bindings", "_tap_to_charge", "_charging", "_keys", "_held", "_queue", "_commands", "_move_x", "_move_y",
+        "_turn",
+    )
+
+    def __init__(self, bindings: KeyBindings = DEFAULT_BINDINGS, tap_to_charge: bool = False) -> None:
         self._bindings: KeyBindings = bindings
+        self._tap_to_charge: bool = tap_to_charge
+        self._charging: bool = False  # with tap_to_charge: a tap started a charge the next tap shoots
         self._keys: frozenset[int] = frozenset(astuple(bindings))
         self._held: set[int] = set()
         self._queue: list[TickCommand] = []
@@ -65,8 +74,10 @@ class KeyboardController:
         if key not in self._keys or key in self._held:
             return
         self._held.add(key)
-        if key == self._bindings.charge:
-            self._queue.append(Charge)
+        if key != self._bindings.charge:
+            return
+        self._queue.append(Release if self._charging else Charge)
+        self._charging = self._tap_to_charge and not self._charging  # always False when the key is held
 
     def release(self, key: int) -> None:
         """A key went up. A key not seen going down (pressed before the window had focus) does
@@ -74,7 +85,7 @@ class KeyboardController:
         if key not in self._held:
             return
         self._held.remove(key)
-        if key == self._bindings.charge:
+        if key == self._bindings.charge and not self._tap_to_charge:
             self._queue.append(Release)
 
     def let_go(self) -> None:
@@ -85,6 +96,7 @@ class KeyboardController:
         self._held.clear()
         self._queue.clear()
         self._queue.append(Neutral)
+        self._charging = False
         self._move_x = self._move_y = self._turn = 0
 
     def hold_pressed(self, is_down: Callable[[int], bool]) -> None:

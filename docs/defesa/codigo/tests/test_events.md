@@ -217,6 +217,29 @@ class MatchEventsTest(unittest.TestCase):
 - **O fim leva o resultado, o marcador e o tick:** o ecrã de fim e o som (M4) não precisam de ler o estado.
 - **Uma vez:** o fim só se publica na passagem de «a jogar» para «acabou». Dois estados seguidos com «acabou» dão um só `MATCH_OVER`.
 
+### A Pinta: percentagem sem golos, e o fim por tempo
+
+**Problema:** na Pinta o marcador sobe e desce quase em cada tick. Nenhuma dessas subidas é um golo, mas o fim tem de se publicar, mesmo empatado.
+
+```python
+    def test_a_share_that_goes_up_is_not_a_goal(self) -> None:
+        """The Pinta's score is the area painted (ADR 0037): it goes up and down every few ticks."""
+        self.producer.start(SHARE_START)
+        self.producer.watch(replace(SHARE_START, tick=GOAL_TICK, score=(12, 0)))
+        self.producer.watch(replace(SHARE_START, tick=GOAL_TICK + 1, score=(10, 7)))
+        self.assertEqual(self.queue.posted, [])
+
+    def test_a_match_that_ends_on_time_publishes_its_end(self) -> None:
+        self.producer.start(SHARE_START)
+        self.producer.watch(replace(SHARE_START, tick=GOAL_TICK, score=(40, 40), outcome=Outcome.DRAW))
+        self.assertEqual(self._types(), [MATCH_OVER])
+        self.assertIs(self.queue.posted[0].outcome, Outcome.DRAW)
+```
+
+- **Sem golos:** o lugar 0 sobe para 12%, depois desce para 10% enquanto o 1 sobe para 7%. Nada se publica.
+- **O fim por tempo:** 40%–40% e empate. Sai um `MATCH_OVER`, e só ele, com o empate lá dentro, que é o que o HUD e o fluxo de ecrãs precisam.
+- Usam o `ShareState` dos duplos ([`doubles.md`](doubles.md)).
+
 ### A revanche e o uso errado
 
 **Problema:** a revanche começa do 0-0. Se o produtor continuasse a comparar com o fim da partida anterior, nunca mais publicava um fim. E usar o produtor sem partida é um erro do programador.

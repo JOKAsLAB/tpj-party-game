@@ -59,7 +59,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from party.minigames.hockey.bytecode import assemble
-from party.minigames.hockey.data import Colour, colour, field
+from party.core.data import Colour, colour, field
 from party.minigames.hockey.state import POWERUP_KIND_MAX
 from party.physics.body import Point
 
@@ -67,7 +67,7 @@ POWERUPS_FILE: Path = Path(__file__).with_name("powerups.json")
 ```
 
 - `assemble` transforma o programa escrito com nomes em bytecode (`bytecode.md`).
-- `field` e `colour` são as mesmas funções que o leitor dos obstáculos usa (`data.md`).
+- `field` e `colour` são as mesmas funções que o leitor dos obstáculos usa ([`data.md`](../../core/data.md)).
 - `POWERUP_KIND_MAX` vem do estado: o tipo do power-up viaja num byte (`state.md`), por isso não pode haver mais de 255 tipos.
 
 ### `PowerUpType`: o tipo

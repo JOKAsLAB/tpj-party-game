@@ -2,7 +2,7 @@ import unittest
 
 import pygame
 
-from party.minigames.hockey.debug import HITBOX_COLOUR, HULL_COLOUR
+from party.minigames.hockey.debug import BOX_COLOUR, CELL_COLOUR, HITBOX_COLOUR, HULL_COLOUR
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES, Obstacle
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import (
@@ -13,6 +13,7 @@ from party.minigames.hockey.simulation import (
     HockeySimulation,
 )
 from party.physics.body import Point
+from party.physics.world import CELL_SIZE
 
 NEAR: int = 1  # pixels around a point where a one pixel line may land
 L_PIECE: Obstacle = next(obstacle for obstacle in ARENA_OBSTACLES if obstacle.kind.name == "l_piece")
@@ -27,6 +28,13 @@ L_HULL_MIDDLE: tuple[int, int] = (  # the middle of the hull's slanted edge, ove
 L_CUT_POINT: tuple[int, int] = (round(L_PIECE.x + BAR_RIGHT), round(L_PIECE.y + (FOOT_TOP + L_BOTTOM) / 2))
 PADDLE_EDGE_POINT: tuple[int, int] = (  # the rightmost point of the left paddle's circle
     round(PADDLE_START_INSET + PADDLE_RADIUS) - 1, round(ARENA_HEIGHT / 2),
+)
+
+PADDLE_BOX_CORNER: tuple[int, int] = (  # the top left corner of the left paddle's box, outside its circle
+    round(PADDLE_START_INSET - PADDLE_RADIUS), round(ARENA_HEIGHT / 2 - PADDLE_RADIUS),
+)
+PADDLE_CELL_TOP: tuple[int, int] = (  # on the top edge of the grid cell that holds that corner
+    PADDLE_BOX_CORNER[0] + 4, int(PADDLE_BOX_CORNER[1] // CELL_SIZE * CELL_SIZE),
 )
 
 
@@ -60,6 +68,14 @@ class DebugModeTest(unittest.TestCase):
     def test_the_hitbox_of_a_paddle_shows_only_in_debug_mode(self) -> None:
         self.assertTrue(_colour_near(_frame(True), PADDLE_EDGE_POINT, HITBOX_COLOUR))
         self.assertFalse(_colour_near(_frame(False), PADDLE_EDGE_POINT, HITBOX_COLOUR))
+
+    def test_the_box_of_a_paddle_shows_only_in_debug_mode(self) -> None:
+        self.assertTrue(_colour_near(_frame(True), PADDLE_BOX_CORNER, BOX_COLOUR))
+        self.assertFalse(_colour_near(_frame(False), PADDLE_BOX_CORNER, BOX_COLOUR))
+
+    def test_the_grid_cell_round_a_paddle_shows_only_in_debug_mode(self) -> None:
+        self.assertTrue(_colour_near(_frame(True), PADDLE_CELL_TOP, CELL_COLOUR))
+        self.assertFalse(_colour_near(_frame(False), PADDLE_CELL_TOP, CELL_COLOUR))
 
 
 if __name__ == "__main__":

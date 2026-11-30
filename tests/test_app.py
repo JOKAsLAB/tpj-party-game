@@ -1,17 +1,23 @@
 import os
 import unittest
 from collections.abc import Callable
+from typing import Any
 from unittest import mock
 
 import pygame
 
 from party.app import (
+    NETWORKED,
+    WINDOW_SIZE,
+    MinigameChoice,
+    MinigameRenderers,
     build_flow,
     deliver_events,
     handle_event,
     hockey_against_ai,
     hockey_in_room,
     match_in_room,
+    paint_against_ai,
     subscribe_sounds,
     switch_debug,
     update_screen,
@@ -25,6 +31,10 @@ from party.core.services import Sound, services
 from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
+from party.minigames.paint.renderer import PaintRenderer
+from party.minigames.paint.simulation import ARENA_HEIGHT as PAINT_HEIGHT
+from party.minigames.paint.simulation import ARENA_WIDTH as PAINT_WIDTH
+from party.minigames.paint.state import PaintState
 from party.net.lobby import LobbyEvent, MatchNumbers
 from party.net.remote_match import PEER_SILENCE_NS, GuestMatch, HostMatch
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder, pack_announcement
@@ -69,7 +79,11 @@ def _tap(flow: Flow[Screen], key: int) -> None:
     handle_event(_key(pygame.KEYUP, key), flow)
 
 
-def _frame(flow: Flow[Screen], queue: EventQueue, renderer: HockeyRenderer, frame_ns: int) -> None:
+def _renderers() -> MinigameRenderers:
+    return MinigameRenderers({MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer()})
+
+
+def _frame(flow: Flow[Screen], queue: EventQueue, renderer: MinigameRenderers, frame_ns: int) -> None:
     """One frame as `run` makes it, with no keys: first the game events the last frame published,
     through the same `deliver_events` (P7 p.13), then the screen's own step."""
     deliver_events(queue.take(), queue.events, flow, renderer)
@@ -88,11 +102,14 @@ class AppTest(unittest.TestCase):
         """The game put together as `run` does it, with the matches `make_match` makes. Its game
         events wait in `self.queue`, a list, unless a test gives `events` of its own."""
         keyboard = KeyboardController()
-        self.renderer: HockeyRenderer = HockeyRenderer()
+        self.renderer: MinigameRenderers = _renderers()
         self.queue: EventQueue = EventQueue()
         self.events: GameEvents = self.queue.events if events is None else events
-        self.playing: PlayingScreen[HockeyState] = PlayingScreen(
-            keyboard, make_match, self.renderer, Hud(), self.events, self.down.__contains__
+        self.choice: MinigameChoice = MinigameChoice(
+            {MinigameId.HOCKEY: make_match, MinigameId.PAINT: paint_against_ai}, NETWORKED
+        )
+        self.playing: PlayingScreen[Any] = PlayingScreen(
+            keyboard, self.choice.against_ai, self.renderer, Hud(), self.events, self.down.__contains__
         )
         self.net: FakeRoomNetwork = FakeRoomNetwork()
         self.session: RoomSession = RoomSession(
@@ -102,7 +119,7 @@ class AppTest(unittest.TestCase):
             self.session, keyboard, hockey_in_room, self.renderer, self.events, self.down.__contains__
         )
         self.flow: Flow[Screen] = build_flow(
-            self.playing, room, self._announcer, self._finder, self.net.listen, self.session, self.events
+            self.playing, room, self._announcer, self._finder, self.net.listen, self.session, self.events, self.choice
         )
 
     def _announcer(self) -> RoomAnnouncer:
@@ -122,7 +139,7 @@ class AppTest(unittest.TestCase):
             _tap(self.flow, pygame.K_DOWN)
         _tap(self.flow, pygame.K_RETURN)
 
-    def _match(self) -> GameLoop[HockeyState]:
+    def _match(self) -> GameLoop[Any]:
         loop = self.playing.match
         if loop is None:
             raise AssertionError("no match")
@@ -274,6 +291,47 @@ class AppTest(unittest.TestCase):
             raise AssertionError("the mode screen is not a menu")
         self.assertEqual([item.label for item in mode.items], ["Contra a IA", "Criar sala", "Procurar sala"])
 
+    def test_the_pinta_is_the_second_minigame_and_plays_against_the_ai(self) -> None:
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # Pinta a arena
+        mode = self.flow.screens[ScreenId.CHOOSE_MODE]
+        if not isinstance(mode, MenuScreen):
+            raise AssertionError("the mode screen is not a menu")
+        self.assertEqual([item.label for item in mode.items], ["Contra a IA"])  # no rooms before issue #32
+        _tap(self.flow, pygame.K_RETURN)
+        self.assertIs(self.flow.current, ScreenId.PLAYING)
+        self.assertIsInstance(self._match().current, PaintState)
+        self._tick(2)
+        self.assertEqual(self._match().current.tick, 2)
+
+    def test_going_back_from_the_pinta_to_the_hockey_brings_the_rooms_back(self) -> None:
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # Pinta a arena
+        _tap(self.flow, BACK_KEY)
+        _tap(self.flow, pygame.K_RETURN)  # Hóquei: each visit to a menu starts on its first option
+        mode = self.flow.screens[ScreenId.CHOOSE_MODE]
+        if not isinstance(mode, MenuScreen):
+            raise AssertionError("the mode screen is not a menu")
+        self.assertEqual([item.label for item in mode.items], ["Contra a IA", "Criar sala", "Procurar sala"])
+        _tap(self.flow, pygame.K_RETURN)
+        self.assertIsInstance(self._match().current, HockeyState)
+
+    def test_each_minigame_is_drawn_by_its_own_renderer_and_f3_switches_both(self) -> None:
+        hockey, paint = HockeyRenderer(), PaintRenderer()
+        renderers = MinigameRenderers({MinigameId.HOCKEY: hockey, MinigameId.PAINT: paint})
+        renderers.debug = True
+        self.assertTrue(hockey.debug and paint.debug and renderers.debug)
+        surface = pygame.Surface(WINDOW_SIZE)
+        with mock.patch.object(PaintRenderer, "draw") as draw:
+            state = paint_against_ai(KeyboardController()).current
+            renderers.draw(surface, state, state, 0.0)
+        draw.assert_called_once_with(surface, state, state, 0.0)
+
+    def test_the_window_fits_the_pinta_too(self) -> None:
+        self.assertEqual(WINDOW_SIZE, (int(PAINT_WIDTH), int(PAINT_HEIGHT)))
+
     def test_making_a_room_announces_it_until_esc_goes_back_to_the_mode(self) -> None:
         self._choose_mode(1)  # Criar sala
         self.assertIs(self.flow.current, ScreenId.HOST_ROOM)
@@ -355,16 +413,18 @@ class _Pc:
             MinigameId.HOCKEY, MatchNumbers(first_number), self.net.open_port, self.net.connect
         )
         keyboard = KeyboardController()
-        self.renderer: HockeyRenderer = HockeyRenderer()
+        self.renderer: MinigameRenderers = _renderers()
         self.queue: EventQueue = EventQueue()  # this PC's game events
-        playing: PlayingScreen[HockeyState] = PlayingScreen(
-            keyboard, hockey_against_ai, self.renderer, Hud(), self.queue.events, self.down.__contains__
+        choice = MinigameChoice({MinigameId.HOCKEY: hockey_against_ai, MinigameId.PAINT: paint_against_ai}, NETWORKED)
+        playing: PlayingScreen[Any] = PlayingScreen(
+            keyboard, choice.against_ai, self.renderer, Hud(), self.queue.events, self.down.__contains__
         )
         self.room: RoomMatchScreen[HockeyState] = RoomMatchScreen(
             self.session, keyboard, make_room, self.renderer, self.queue.events, self.down.__contains__
         )
         self.flow: Flow[Screen] = build_flow(
-            playing, self.room, self._announcer, self._finder, self.net.listen, self.session, self.queue.events
+            playing, self.room, self._announcer, self._finder, self.net.listen, self.session, self.queue.events,
+            choice,
         )
 
     def _announcer(self) -> RoomAnnouncer:

@@ -4,7 +4,7 @@ import pygame
 
 from party.core.interpolation import lerp
 from party.core.state import Outcome
-from party.minigames.hockey.data import Colour
+from party.core.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
 from party.minigames.hockey.powerups import POWERUPS
@@ -77,6 +77,7 @@ class HockeyRenderer:
         for colour, outline in self._obstacles:
             pygame.draw.polygon(surface, colour, outline)
         if self.debug:
+            self._debug_view.draw_broad_phase(surface, current)
             self._debug_view.draw_static(surface)
         powerup = current.powerup
         if powerup.kind != NO_POWERUP:

@@ -11,7 +11,7 @@ import pygame
 
 from party.core.interpolation import lerp
 from party.core.state import Outcome
-from party.minigames.hockey.data import Colour
+from party.core.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
 from party.minigames.hockey.powerups import POWERUPS
@@ -43,7 +43,7 @@ GOAL_TEXT_COLOUR: Colour = (245, 245, 245)
 - É um dos dois ficheiros do hóquei que importam o pygame; o outro é o `debug.py`, que desenha o modo de debug. As regras e a física não o conhecem.
 - `place` vem de `physics/outline.py` (`outline.md`): põe os cantos de uma forma no mundo, rodados. Hoje só os obstáculos o usam. `Corner` é o tipo de cada canto, uma lista `[x, y]`.
 - As medidas vêm da simulação (`ARENA_WIDTH`, `PUCK_RADIUS`, `PADDLE_SHAPE`, o círculo do taco) e os obstáculos do `obstacles.py` (`ARENA_OBSTACLES`, com o contorno, a cor, a posição e o ângulo de cada um): o que se desenha é exatamente o que a física usa, como pede o `design.md` ("o que se vê é a hitbox").
-- `Colour` é um nome para o tipo "três inteiros RGB", só para os tipos se lerem melhor. Vem do `data.py`, onde se validam as cores dos ficheiros de dados (`data.md`).
+- `Colour` é um nome para o tipo "três inteiros RGB", só para os tipos se lerem melhor. Vem do `data.py`, onde se validam as cores dos ficheiros de dados ([`data.md`](../../core/data.md)).
 - Cada jogador tem uma cor (vermelho e azul), a mesma em tudo o que é dele (`design.md`, paleta). Os obstáculos, que não são de ninguém, são cinzentos.
 - Da simulação vêm também as medidas das balizas (`GOAL_TOP`, onde começa cada boca, e `GOAL_WIDTH`, a largura) e a função `goal_holding_puck`, que diz em que baliza está o disco inteiro (`simulation.md`). O desenho usa a mesma regra do golo que a simulação, sem a repetir.
 - `GOAL_MARK_WIDTH` é a largura da faixa que marca cada boca na borda do ecrã, com a cor de quem a defende: vermelha à esquerda, azul à direita. A posição também diz de quem é a baliza, por isso a cor não é a única pista.

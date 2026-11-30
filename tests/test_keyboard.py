@@ -158,6 +158,61 @@ class KeyboardControllerTest(unittest.TestCase):
         self.assertEqual(self.poll(), [])
 
 
+class TapToChargeTest(unittest.TestCase):
+    """The accessible mode (#80): one tap starts the charge and the next shoots, so nobody has to
+    hold the key down."""
+
+    def setUp(self) -> None:
+        self.keyboard = KeyboardController(tap_to_charge=True)
+
+    def tap(self) -> None:
+        self.keyboard.press(pygame.K_SPACE)
+        self.keyboard.release(pygame.K_SPACE)
+
+    def poll(self, tick: int = 1) -> list[Command]:
+        return list(self.keyboard.poll(tick, STATE))
+
+    def test_the_first_tap_charges_and_the_second_shoots(self) -> None:
+        self.tap()
+        commands = self.poll(1)
+        self.assertEqual(commands, [Charge(1)])
+        self.assertTrue(_intent_after(commands).charging)
+        self.assertEqual(self.poll(2), [])  # the charge goes on with the key up
+        self.tap()
+        self.assertEqual(self.poll(3), [Release(3)])
+
+    def test_letting_the_key_up_does_not_shoot(self) -> None:
+        self.keyboard.press(pygame.K_SPACE)
+        self.assertEqual(self.poll(1), [Charge(1)])
+        self.keyboard.release(pygame.K_SPACE)
+        self.assertEqual(self.poll(2), [])
+
+    def test_two_taps_between_two_ticks_charge_and_shoot_in_order(self) -> None:
+        self.tap()
+        self.tap()
+        self.assertEqual(self.poll(), [Charge(1), Release(1)])
+
+    def test_a_repeated_press_of_the_held_key_does_not_shoot(self) -> None:
+        self.keyboard.press(pygame.K_SPACE)
+        self.keyboard.press(pygame.K_SPACE)  # the system repeats a key held down
+        self.assertEqual(self.poll(), [Charge(1)])
+
+    def test_after_letting_go_the_next_tap_charges_again(self) -> None:
+        """The Neutral of a pause or a match end drops the charge, so the next tap starts one
+        instead of shooting a charge that is no longer there."""
+        self.tap()
+        self.poll(1)
+        self.keyboard.let_go()
+        self.assertEqual(self.poll(2), [Neutral(2)])
+        self.tap()
+        self.assertEqual(self.poll(3), [Charge(3)])
+
+    def test_the_other_keys_work_as_before(self) -> None:
+        self.keyboard.press(pygame.K_d)
+        self.keyboard.press(pygame.K_e)
+        self.assertEqual(self.poll(), [Move(1, 1.0, 0.0), Aim(1, 1.0)])
+
+
 class KeyBindingsTest(unittest.TestCase):
     def test_remapped_keys_give_the_same_commands(self) -> None:
         arrows = KeyBindings(

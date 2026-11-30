@@ -64,7 +64,11 @@ def won_in_room(session: RoomSession, number: int, keyboard: KeyboardController)
 **Problema:** um frame dos testes tem de ser igual a um frame do `run`: primeiro os eventos de jogo à espera, depois o passo do ecrã.
 
 ```python
-def _frame(flow: Flow[Screen], queue: EventQueue, renderer: HockeyRenderer, frame_ns: int) -> None:
+def _renderers() -> MinigameRenderers:
+    return MinigameRenderers({MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer()})
+
+
+def _frame(flow: Flow[Screen], queue: EventQueue, renderer: MinigameRenderers, frame_ns: int) -> None:
     """One frame as `run` makes it, with no keys: first the game events the last frame published,
     through the same `deliver_events` (P7 p.13), then the screen's own step."""
     deliver_events(queue.take(), queue.events, flow, renderer)
@@ -74,6 +78,7 @@ def _frame(flow: Flow[Screen], queue: EventQueue, renderer: HockeyRenderer, fram
 - O `queue.take()` faz à lista de teste o que o `pygame.event.get()` faz à fila do pygame: devolve o que estava à espera e esvazia-a ([`doubles.md`](doubles.md#eventqueue-a-fila-do-pygame-numa-lista)).
 - Essa lista vai para o `deliver_events`, a mesma função que o `run` chama ([`app.md`](../party/app.md#deliver_events)). Entrega cada evento de jogo aos seus handlers; entre eles está o handler do fim, que o `build_flow` inscreveu e que muda o ecrã. Por isso o `_frame` recebe o desenho: o `deliver_events` precisa dele para o F3. Com a mesma função, um erro na entrega do jogo também faz falhar estes testes; com uma cópia nos testes, passavam.
 - Depois, o `update_screen` corre o passo do ecrã aberto, como no `run`.
+- O `_renderers` monta os desenhos dos dois minijogos como o `run` os monta: um `MinigameRenderers` que escolhe o desenho pelo id de cada estado ([`app.md`](../party/app.md)).
 - As teclas não passam por aqui: os testes dão-nas com o `_tap`, entre frames, como chegariam pelo `event.get()`.
 
 **Problema:** cada teste precisa do jogo montado como na `app.py`, e muitos precisam de começar já numa partida.
@@ -91,11 +96,14 @@ class AppTest(unittest.TestCase):
         """The game put together as `run` does it, with the matches `make_match` makes. Its game
         events wait in `self.queue`, a list, unless a test gives `events` of its own."""
         keyboard = KeyboardController()
-        self.renderer: HockeyRenderer = HockeyRenderer()
+        self.renderer: MinigameRenderers = _renderers()
         self.queue: EventQueue = EventQueue()
         self.events: GameEvents = self.queue.events if events is None else events
-        self.playing: PlayingScreen[HockeyState] = PlayingScreen(
-            keyboard, make_match, self.renderer, Hud(), self.events, self.down.__contains__
+        self.choice: MinigameChoice = MinigameChoice(
+            {MinigameId.HOCKEY: make_match, MinigameId.PAINT: paint_against_ai}, NETWORKED
+        )
+        self.playing: PlayingScreen[Any] = PlayingScreen(
+            keyboard, self.choice.against_ai, self.renderer, Hud(), self.events, self.down.__contains__
         )
         self.net: FakeRoomNetwork = FakeRoomNetwork()
         self.session: RoomSession = RoomSession(
@@ -105,7 +113,7 @@ class AppTest(unittest.TestCase):
             self.session, keyboard, hockey_in_room, self.renderer, self.events, self.down.__contains__
         )
         self.flow: Flow[Screen] = build_flow(
-            self.playing, room, self._announcer, self._finder, self.net.listen, self.session, self.events
+            self.playing, room, self._announcer, self._finder, self.net.listen, self.session, self.events, self.choice
         )
 
     def _announcer(self) -> RoomAnnouncer:
@@ -125,7 +133,7 @@ class AppTest(unittest.TestCase):
             _tap(self.flow, pygame.K_DOWN)
         _tap(self.flow, pygame.K_RETURN)
 
-    def _match(self) -> GameLoop[HockeyState]:
+    def _match(self) -> GameLoop[Any]:
         loop = self.playing.match
         if loop is None:
             raise AssertionError("no match")
@@ -149,6 +157,7 @@ class AppTest(unittest.TestCase):
 - **A sala:** o `RoomSession` é o mesmo do jogo, montado como no `run`, mas sobre um `FakeRoomNetwork` ([`doubles.md`](doubles.md)): as portas UDP, as esperas pelo convidado e as ligações são de mentira, e o duplo guarda cada uma, para o teste ver se fechou.
 - O `_choose_mode` leva do menu principal ao modo e escolhe a opção que está tantas linhas abaixo: 1 é «Criar sala», 2 é «Procurar sala».
 - O `setUp` monta-o com a partida a sério, o hóquei contra a IA (`hockey_against_ai`). O teste do fim monta-o outra vez com uma partida que acaba logo (bloco da revanche).
+- **O minijogo escolhido:** como no `run`, o ecrã do jogo recebe o `choice.against_ai`, que monta a partida do minijogo escolhido no menu. O `make_match` do teste fica no lugar do hóquei; a Pinta é a verdadeira (`paint_against_ai`). O `NETWORKED` é o do jogo: só o hóquei tem salas. A partida pode ser de qualquer minijogo, por isso o tipo é `GameLoop[Any]` (`Any` aceita qualquer tipo).
 - O `_start_match` faz o que o jogador faz: três Enter, Jogar, Hóquei e Contra a IA. Devolve a partida criada.
 - O `_tick` corre frames de um tick pelo `_frame`, igual ao frame do `run` ([`app.md`](../party/app.md)). Assim, a partida só anda se o jogo estiver mesmo no ecrã do jogo, e o fim da partida chega ao fluxo como no jogo: publicado num frame, ouvido no início do seguinte.
 
@@ -422,6 +431,62 @@ class AppTest(unittest.TestCase):
 - O `isinstance` deixa de fora os ecrãs que não são menus: o jogo e a saída.
 - As opções «Criar sala» e «Procurar sala» da #18 passaram por aqui: sem as regras delas na tabela, este teste falhava. O mesmo vale para as opções que vierem.
 
+### A Pinta no menu, e um desenho por minijogo
+
+**Problema:** a Pinta tem de se escolher no menu e jogar-se contra a IA; o menu dos modos não pode oferecer salas a um minijogo que ainda não se joga em rede; e cada estado tem de ser desenhado pelo desenho do seu minijogo.
+
+```python
+    def test_the_pinta_is_the_second_minigame_and_plays_against_the_ai(self) -> None:
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # Pinta a arena
+        mode = self.flow.screens[ScreenId.CHOOSE_MODE]
+        if not isinstance(mode, MenuScreen):
+            raise AssertionError("the mode screen is not a menu")
+        self.assertEqual([item.label for item in mode.items], ["Contra a IA"])  # no rooms before issue #32
+        _tap(self.flow, pygame.K_RETURN)
+        self.assertIs(self.flow.current, ScreenId.PLAYING)
+        self.assertIsInstance(self._match().current, PaintState)
+        self._tick(2)
+        self.assertEqual(self._match().current.tick, 2)
+
+    def test_going_back_from_the_pinta_to_the_hockey_brings_the_rooms_back(self) -> None:
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # Pinta a arena
+        _tap(self.flow, BACK_KEY)
+        _tap(self.flow, pygame.K_RETURN)  # Hóquei: each visit to a menu starts on its first option
+        mode = self.flow.screens[ScreenId.CHOOSE_MODE]
+        if not isinstance(mode, MenuScreen):
+            raise AssertionError("the mode screen is not a menu")
+        self.assertEqual([item.label for item in mode.items], ["Contra a IA", "Criar sala", "Procurar sala"])
+        _tap(self.flow, pygame.K_RETURN)
+        self.assertIsInstance(self._match().current, HockeyState)
+```
+
+- **A Pinta é a segunda opção:** uma seta para baixo e um Enter escolhem-na. O menu dos modos só tem «Contra a IA», e o Enter abre uma partida cujo estado é um `PaintState`. Dois ticks depois, o estado está no tick 2: a partida anda.
+- **Voltar ao hóquei devolve as salas:** o menu dos modos lê as opções em cada visita ([`screens.md`](../party/screens.md), o `ChangingMenuScreen`). Sem isso, as opções da Pinta ficavam presas e o hóquei perdia as salas. O mesmo teste confirma que a partida aberta a seguir é do hóquei: a escolha guardada mudou.
+
+```python
+    def test_each_minigame_is_drawn_by_its_own_renderer_and_f3_switches_both(self) -> None:
+        hockey, paint = HockeyRenderer(), PaintRenderer()
+        renderers = MinigameRenderers({MinigameId.HOCKEY: hockey, MinigameId.PAINT: paint})
+        renderers.debug = True
+        self.assertTrue(hockey.debug and paint.debug and renderers.debug)
+        surface = pygame.Surface(WINDOW_SIZE)
+        with mock.patch.object(PaintRenderer, "draw") as draw:
+            state = paint_against_ai(KeyboardController()).current
+            renderers.draw(surface, state, state, 0.0)
+        draw.assert_called_once_with(surface, state, state, 0.0)
+
+    def test_the_window_fits_the_pinta_too(self) -> None:
+        self.assertEqual(WINDOW_SIZE, (int(PAINT_WIDTH), int(PAINT_HEIGHT)))
+```
+
+- **O F3 liga os dois:** pôr o `debug` dos `MinigameRenderers` a `True` põe-no nos dois desenhos.
+- **Cada estado vai ao seu desenho:** o `mock.patch.object` troca, só dentro do `with`, o `draw` do `PaintRenderer` por um objeto que regista as chamadas. Um estado da Pinta tem de chegar lá, com os mesmos argumentos, uma vez.
+- **A janela serve às duas arenas:** a janela tem o tamanho da arena do hóquei, uma unidade por píxel. A da Pinta tem de ter o mesmo, ou ficava cortada.
+
 ### Dois PCs, do anúncio ao fim: `RoomOnTwoPcsTest` e `RoomMatchToTheEndTest`
 
 **Problema:** cada ecrã testa-se sozinho no [`test_screens.md`](test_screens.md), mas o caminho completo só se vê com dois jogos a falar um com o outro: o anfitrião cria a sala, o convidado ouve-a, escolhe-a, liga-se, os dois chegam ao lobby, jogam a partida e chegam ao fim.
@@ -438,16 +503,18 @@ class _Pc:
             MinigameId.HOCKEY, MatchNumbers(first_number), self.net.open_port, self.net.connect
         )
         keyboard = KeyboardController()
-        self.renderer: HockeyRenderer = HockeyRenderer()
+        self.renderer: MinigameRenderers = _renderers()
         self.queue: EventQueue = EventQueue()  # this PC's game events
-        playing: PlayingScreen[HockeyState] = PlayingScreen(
-            keyboard, hockey_against_ai, self.renderer, Hud(), self.queue.events, self.down.__contains__
+        choice = MinigameChoice({MinigameId.HOCKEY: hockey_against_ai, MinigameId.PAINT: paint_against_ai}, NETWORKED)
+        playing: PlayingScreen[Any] = PlayingScreen(
+            keyboard, choice.against_ai, self.renderer, Hud(), self.queue.events, self.down.__contains__
         )
         self.room: RoomMatchScreen[HockeyState] = RoomMatchScreen(
             self.session, keyboard, make_room, self.renderer, self.queue.events, self.down.__contains__
         )
         self.flow: Flow[Screen] = build_flow(
-            playing, self.room, self._announcer, self._finder, self.net.listen, self.session, self.queue.events
+            playing, self.room, self._announcer, self._finder, self.net.listen, self.session, self.queue.events,
+            choice,
         )
 ```
 
@@ -820,3 +887,4 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver 
 17. **E como sabem que a fila verdadeira do pygame se porta como a vossa lista?** Um teste usa-a: sem janela, com o driver `dummy` do SDL, publica o fim com o `pygame.event.post`, põe um Esc na fila a seguir e entrega a lista do `pygame.event.get()` ao `deliver_events`. O fim sai primeiro, ainda com a partida no ecrã, e o Esc chega já ao ecrã do fim.
 18. **O que acontece se o foco sair entre o fim e o frame que o ouve?** A pausa abre primeiro, e depois chega o fim. A tabela tem a regra (pausa, fim) → fim, por isso o jogo vai para o fim. Sem ela, o fim, que só se publica uma vez, perdia-se, e «Continuar» voltava a uma partida acabada. Um teste joga exatamente esse caso.
 19. **Como testam um som que não se ouve?** Dão ao locator do jogo um provider que anota os sons que lhe pedem, em vez de os tocar. O handler não sabe a diferença, porque só conhece a interface `Audio`. No fim de cada teste, o `addCleanup` repõe o `NullAudio`, e os outros testes correm em silêncio.
+20. **Como sabem que a Pinta não abre uma sala?** Um teste escolhe a Pinta no menu e confirma que o menu dos modos só tem «Contra a IA». Outro volta ao hóquei e confirma que as três opções voltam: o menu lê as opções do minijogo escolhido em cada visita.

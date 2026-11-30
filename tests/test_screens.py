@@ -52,6 +52,7 @@ from party.screens import (
     HostRoomScreen,
     JoiningScreen,
     LobbyScreen,
+    ChangingMenuScreen,
     MainMenuScreen,
     MatchOverScreen,
     MenuItem,
@@ -272,6 +273,41 @@ class MenuScreenTest(unittest.TestCase):
         self.menu.draw(surface)
         second = _pixels(surface, BACKDROP_COLOUR)
         self.assertLess(first.overlap_area(second, (0, 0)), first.count())
+
+
+class ChangingMenuScreenTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.wide: bool = True
+        self.menu: ChangingMenuScreen = ChangingMenuScreen("TITLE", self._options)
+
+    def _options(self) -> tuple[MenuItem, ...]:
+        first = MenuItem("first", FlowEvent.PLAY)
+        return (first, MenuItem("second", FlowEvent.QUIT)) if self.wide else (first,)
+
+    def test_the_options_are_read_again_on_each_visit(self) -> None:
+        self.menu.enter()
+        self.assertEqual([item.label for item in self.menu.items], ["first", "second"])
+        self.wide = False
+        self.assertEqual(len(self.menu.items), 2)  # nothing changes until the next visit
+        self.menu.enter()
+        self.assertEqual([item.label for item in self.menu.items], ["first"])
+
+    def test_the_panel_shows_the_options_of_this_visit(self) -> None:
+        surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
+        self.menu.enter()
+        self.menu.draw(surface)
+        wide = pygame.image.tobytes(surface, "RGB")
+        self.wide = False
+        self.menu.enter()
+        self.menu.draw(surface)
+        self.assertNotEqual(pygame.image.tobytes(surface, "RGB"), wide)
+
+    def test_the_choice_stays_on_an_option_that_exists(self) -> None:
+        self.menu.enter()
+        self.menu.key_down(pygame.K_DOWN)
+        self.wide = False
+        self.menu.enter()
+        self.assertEqual(self.menu.chosen.label, "first")
 
 
 class MainMenuScreenTest(unittest.TestCase):
