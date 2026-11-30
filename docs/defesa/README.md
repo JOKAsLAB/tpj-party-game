@@ -52,7 +52,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`state`, `drops`, `player`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops` e `tools/measure_floor`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `drops`, `player`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops` e `tools/measure_floor`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -97,7 +97,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física e, a atacar, dá a volta ao disco pelo lado onde cabe e remata do ponto de toque para o poste livre | Command (P4), FSM, Moore e Mealy (P5), NPC (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado, menos no tick do serviço, que é um salto; o L, que não se mexe; as bocas das balizas e o «GOLO» da pausa; liga o modo de debug | Double Buffer (P4) |
 | `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco | hull, decomposição, SAT (P6) |
-| `party/minigames/hockey/data.py` | o que os ficheiros JSON do hóquei partilham: campos obrigatórios e cores | — |
+| `party/core/data.py` | o que os ficheiros JSON partilham: campos obrigatórios e cores; usado pelo hóquei e pela Pinta | — |
 | `party/minigames/hockey/obstacles.py` | tipos de obstáculo e pista, lidos de `obstacles.json` | Type Object (P4) |
 | `party/minigames/hockey/bytecode.py` | VM de pilha e montador dos efeitos dos power-ups | Bytecode (P4) |
 | `party/minigames/hockey/powerups.py` | tipos de power-up e calendário, lidos de `powerups.json` | Type Object, Bytecode (P4) |
@@ -107,6 +107,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/paint/state.py` | estado da Pinta: jogadores, bolas no ar, tempo que falta e a grelha do chão, um byte por casa | Double Buffer (P4), protocolo binário (P8) |
 | `party/minigames/paint/renderer.py` | desenho da Pinta: o chão guardado numa superfície e repintado só nas casas que mudaram, as bolas com a sombra, a pontaria, o ponto de queda e o tempo; no debug, a grelha e os alvos | Double Buffer (P4); balística (ficha) |
 | `party/minigames/paint/player.py` | o jogador da Pinta como entidade com três componentes: o movimento (o corpo da física), a pontaria e o disparo (a carga e o intervalo) | Component, Update Method (P4); actor (P9) |
+| `party/minigames/paint/shots.py` | os tipos de disparo como protótipos lidos de `shots.json`, o clone de cada bola, e o calendário das marcas no chão | Prototype, Type Object (P4); balística (ficha) |
 | `party/minigames/paint/drops.py` | as gotas dos salpicos em ECS: um array por componente, feitos uma vez, e os sistemas do voo e da aterragem | ECS e data oriented design (P9); balística (ficha) |
 | `party/minigames/paint/ai.py` | IA da Pinta como controlador: vai à casa por pintar mais próxima e carrega o que faz a bola lá cair | Command (P4), NPC (P10) |
 | `party/net/link.py` | a ligação TCP do lobby: uma thread por ligação, que mete o que chega numa fila lida uma vez por frame; o socket do anfitrião que espera pelo convidado | sockets e TCP (P8); Event Queue (P4); trabalhadores (P7) |
@@ -156,7 +157,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Type Object: obstáculos e power-ups do hóquei em JSON
 - [X] Bytecode: power-ups do hóquei numa VM de pilha
 - [X] Flyweight: a tinta do chão da Pinta, um objeto por cor na simulação e um ladrilho por cor no desenho (ADR 0042)
-- [ ] Prototype: tipos de disparo da Pinta
+- [X] Prototype: os tipos de disparo da Pinta (normal, rápido, largo), clonados em cada disparo e trocados ao apanhar uma marca no chão (ADR 0043)
 
 ## P5 Máquinas de estados: `p05_fsm.md`
 

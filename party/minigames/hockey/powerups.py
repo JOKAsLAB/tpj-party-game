@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from party.minigames.hockey.bytecode import assemble
-from party.minigames.hockey.data import Colour, colour, field
+from party.core.data import Colour, colour, field
 from party.minigames.hockey.state import POWERUP_KIND_MAX
 from party.physics.body import Point
 

@@ -11,7 +11,7 @@ Corre-se na raiz do repositório, com o `.venv` ativo: `python -m tools.measure_
 **Problema:** a comparação tem de ser justa e repetível: as mesmas gotas, os mesmos ticks, o mesmo número de repetições.
 
 ```python
-COUNTS: tuple[int, ...] = (18, 100, 1_000, 10_000)  # drops in the air at once; 18 is the game's MAX_DROPS
+COUNTS: tuple[int, ...] = (18, 100, 1_000, 10_000)  # drops in the air at once; 18 was the game's MAX_DROPS, 16 now
 TICKS: int = 300  # five seconds of play for each count
 REPEATS: int = 3  # the fastest repeat is the one least disturbed by the rest of the PC
 FRAMES: int = 2_000
@@ -19,7 +19,7 @@ SEED: int = 25  # the same drops for the three ways, every run
 SPAWNS: int = 4_096  # drops made beforehand, used in turn: the timing does not include the random numbers
 ```
 
-- **18** é o máximo do jogo; os outros mostram como cada maneira cresce.
+- **18** era o máximo do jogo quando se mediu, na #25; a #29 baixou-o para 16, e a diferença de 2 gotas não muda as conclusões; os outros mostram como cada maneira cresce.
 - **O mais rápido de 3:** o mais rápido é o que o resto do PC menos atrapalhou, como no `measure_tick` ([`measure_tick.md`](measure_tick.md)).
 - **As gotas fazem-se antes:** 4096 gotas ao calhas, com a semente 25, sorteadas antes de medir. Assim, o sorteio não entra no tempo, e as três maneiras recebem as mesmas gotas pela mesma ordem.
 - No topo, `SDL_VIDEODRIVER=dummy`: o frame desenha-se sem janela, como no smoke test ([`__main__.md`](../party/__main__.md)).

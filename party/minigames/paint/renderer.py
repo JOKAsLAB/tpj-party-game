@@ -9,12 +9,13 @@ from party.core.loop import TICK_RATE
 from party.minigames.paint.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
-    BALL_RADIUS,
     CELL_SIZE,
+    PICKUP_RADIUS,
     landing_point,
 )
 from party.minigames.paint.player import PLAYER_RADIUS
-from party.minigames.paint.state import CELLS, COLUMNS, INKS, ROWS, PaintState, PlayerState
+from party.minigames.paint.shots import SHOTS
+from party.minigames.paint.state import CELLS, COLUMNS, INKS, ROWS, PaintState, PickupState, PlayerState
 
 Colour = tuple[int, int, int]
 
@@ -33,6 +34,9 @@ TARGET_WIDTH: int = 2
 SHADOW_COLOUR: Colour = (15, 15, 18)
 BALL_LIFT: float = 0.5  # pixels up the screen per unit of height: a view from above, tilted a little
 DROP_RADIUS: int = 3  # pixels: a drop has no size in the rules, only a dot on the screen
+SHOT_RING_GAP: int = 4  # pixels between a player and the ring of the kind of shot it picked up
+SHOT_RING_WIDTH: int = 2
+PICKUP_CORE: float = 0.5  # the inner part of a pick-up, as a share of its radius, in the floor's colour
 CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 CLOCK_BOTTOM: int = 8  # pixels from the bottom of the screen
 CLOCK_COLOUR: Colour = (245, 245, 245)
@@ -58,7 +62,9 @@ class PaintRenderer:
     slide from the previous tick to the current one. The balls are drawn where the current tick has
     them: they come and go, so the same slot may hold another ball a tick later. A ball's shadow is
     where it is over the floor, the ball itself higher up the screen the higher it flies (ADR 0036);
-    the drops of a splash are drawn the same way, smaller.
+    the drops of a splash are drawn the same way, smaller. A ball is as big as its kind of shot. A
+    pick-up on the floor is a disc in its kind's colour, and a player holding a picked-up kind wears
+    a ring of that colour.
     The floor is a surface kept from frame to frame: only the cells whose paint changed are drawn
     again, at most a splat's worth per tick, instead of 1200 every frame. Each cell is drawn with
     the tile of its ink, one tile per ink made once and shared by every cell of that ink (Flyweight,
@@ -85,9 +91,12 @@ class PaintRenderer:
         surface.blit(self._floor, (0, 0))
         if self.debug:
             self._draw_grid(surface)
+        if current.pickup is not None:
+            self._draw_pickup(surface, current.pickup)
         for ball in current.balls:
-            pygame.draw.circle(surface, SHADOW_COLOUR, (ball.x, ball.y), BALL_RADIUS)
-            pygame.draw.circle(surface, PLAYER_COLOURS[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), BALL_RADIUS)
+            radius = SHOTS.prototypes[ball.kind].ball_radius
+            pygame.draw.circle(surface, SHADOW_COLOUR, (ball.x, ball.y), radius)
+            pygame.draw.circle(surface, PLAYER_COLOURS[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), radius)
         for drop in current.drops:
             pygame.draw.circle(surface, SHADOW_COLOUR, (drop.x, drop.y), DROP_RADIUS)
             pygame.draw.circle(surface, PLAYER_COLOURS[drop.seat], (drop.x, drop.y - drop.z * BALL_LIFT), DROP_RADIUS)
@@ -114,10 +123,19 @@ class PaintRenderer:
         tip = (x + reach * math.cos(after.aim), y + reach * math.sin(after.aim))
         pygame.draw.line(surface, colour, (x, y), tip, AIM_WIDTH)
         pygame.draw.circle(surface, colour, (x, y), PLAYER_RADIUS)
+        if after.shot:
+            ring = PLAYER_RADIUS + SHOT_RING_GAP
+            pygame.draw.circle(surface, SHOTS.prototypes[after.shot].colour, (x, y), ring, SHOT_RING_WIDTH)
         if after.charge > 0.0 or self.debug:
             target_x, target_y = landing_point(after)
             target = (target_x + x - after.x, target_y + y - after.y)  # the ring slides with the player
             pygame.draw.circle(surface, colour, target, TARGET_RADIUS, TARGET_WIDTH)
+
+    def _draw_pickup(self, surface: pygame.Surface, pickup: PickupState) -> None:
+        """A disc in the colour of its kind, with a hole of the floor's colour: a ring on the floor."""
+        centre = (pickup.x, pickup.y)
+        pygame.draw.circle(surface, SHOTS.prototypes[pickup.kind].colour, centre, PICKUP_RADIUS)
+        pygame.draw.circle(surface, FLOOR_COLOUR, centre, PICKUP_RADIUS * PICKUP_CORE)
 
     def _draw_clock(self, surface: pygame.Surface, ticks_left: int) -> None:
         """The whole seconds left, rounded up, so the clock reads 0 only when the time is up."""

@@ -10,11 +10,23 @@ from party.minigames.paint.renderer import (
     FLOOR_COLOUR,
     PAINT_COLOURS,
     PLAYER_COLOURS,
+    SHOT_RING_GAP,
     SHADOW_COLOUR,
     PaintRenderer,
 )
-from party.minigames.paint.simulation import ARENA_HEIGHT, ARENA_WIDTH, CELL_SIZE, START, PaintSimulation
-from party.minigames.paint.state import CELLS, COLUMNS, NO_PAINT, BallState, DropState, PaintState, paint_of
+from party.minigames.paint.simulation import ARENA_HEIGHT, ARENA_WIDTH, CELL_SIZE, PICKUP_RADIUS, START, PaintSimulation
+from party.minigames.paint.player import PLAYER_RADIUS
+from party.minigames.paint.shots import SHOTS
+from party.minigames.paint.state import (
+    CELLS,
+    COLUMNS,
+    NO_PAINT,
+    BallState,
+    DropState,
+    PaintState,
+    PickupState,
+    paint_of,
+)
 
 WIDTH: int = int(ARENA_WIDTH)
 HEIGHT: int = int(ARENA_HEIGHT)
@@ -95,6 +107,30 @@ class PaintRendererTest(unittest.TestCase):
         frame = _frame(PaintRenderer(), state)
         self.assertEqual(frame.get_at((x, y))[:3], SHADOW_COLOUR)
         self.assertEqual(frame.get_at((x, int(y - z * BALL_LIFT)))[:3], PLAYER_COLOURS[1])
+
+    def test_a_ball_is_as_big_as_its_kind_of_shot(self) -> None:
+        usual, _fast, wide = SHOTS.prototypes
+        x, y = 400, 150
+        edge = round((usual.ball_radius + wide.ball_radius) / 2)  # outside the usual ball, inside the wide one
+        for kind, colour in ((usual.kind, FLOOR_COLOUR), (wide.kind, PLAYER_COLOURS[0])):
+            with self.subTest(kind=kind):
+                frame = _frame(PaintRenderer(), replace(START_STATE, balls=(BallState(0, x, y, 0.0, kind),)))
+                self.assertEqual(frame.get_at((x + edge, y))[:3], colour)
+
+    def test_a_pick_up_shows_in_its_kinds_colour(self) -> None:
+        fast = SHOTS.prototypes[1]
+        frame = _frame(PaintRenderer(), replace(START_STATE, pickup=PickupState(fast.kind, 420, 130)))
+        on_the_ring = 420 + round(PICKUP_RADIUS * 0.75), 130  # the middle is a hole of floor colour
+        self.assertEqual(frame.get_at(on_the_ring)[:3], fast.colour)
+
+    def test_a_player_holding_a_picked_up_shot_wears_its_colour(self) -> None:
+        wide = SHOTS.prototypes[2]
+        left, right = START_STATE.players
+        x, y = int(left.x), int(left.y + PLAYER_RADIUS + SHOT_RING_GAP - 1)  # inside the ring, below: the aim points right
+        plain = _frame(PaintRenderer(), START_STATE)
+        holding = _frame(PaintRenderer(), replace(START_STATE, players=(replace(left, shot=wide.kind), right)))
+        self.assertEqual(plain.get_at((x, y))[:3], FLOOR_COLOUR)
+        self.assertEqual(holding.get_at((x, y))[:3], wide.colour)
 
     def test_the_clock_shows_at_the_bottom(self) -> None:
         frame = _frame(PaintRenderer(), START_STATE)

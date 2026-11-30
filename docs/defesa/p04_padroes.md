@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041), o Flyweight (a tinta do chão da Pinta, ADR 0042) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041), o Flyweight (a tinta do chão da Pinta, ADR 0042), o Prototype (os tipos de disparo da Pinta, ADR 0043) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
 
 ## Command (pp.3–7)
 
@@ -835,6 +835,84 @@ Medido com `python -m tools.measure_floor` a 2026-11-30, no PC do António, em d
 2. **Porque é que a grelha guarda bytes e não referências a objetos, como o slide?** Um byte é uma referência: o índice na tabela. Ocupa 1 byte por casa, contra os 8 de uma referência numa lista, e é o formato que vai pela rede.
 3. **O que se poupa?** Na memória, 1875 KiB de píxeis passam a 4,7 KiB, e 314 KiB de objetos passam a 1,3 KiB. No tempo, desenhar o chão inteiro com salpicos passa de 5,3 ms para 2,2 ms.
 4. **Os objetos `Ink` podem mudar?** Não: são `frozen`. Um Flyweight tem de ser imutável, porque é partilhado; mudar um mudava todas as casas que apontam para ele.
+
+## Prototype (pp.15–17)
+
+### O conceito
+
+- A P4 p.15 cita o livro dos padrões: **dizer que tipos de objetos se criam com uma instância que serve de modelo, e criar objetos novos copiando esse modelo**. O modelo chama-se **protótipo**.
+- **A versão ingénua** (p.16): para cada tipo de monstro, uma classe (`Ghost`, `Sorceror`) e uma classe que o cria (`Ghost_Spawner`, `Sorceror_Spawner`). Cada tipo novo são duas classes novas.
+- **Com o Prototype** (p.17): cada monstro sabe copiar-se (`clone`). Há um só `Spawner`, que recebe um protótipo e devolve `prototype.clone()`. Um tipo novo é só outro objeto-modelo, com outros valores.
+- Uma imagem do dia a dia: um carimbo. Fazes o desenho uma vez, e cada carimbadela é uma cópia. Para outro desenho, trocas de carimbo, e não de máquina.
+
+Um exemplo pequeno:
+
+```python
+import copy
+
+
+class Ghost:
+    def __init__(self, health: int, speed: float) -> None:
+        self.health, self.speed = health, speed
+
+    def clone(self) -> "Ghost":
+        return copy.copy(self)
+
+
+fast_ghost = Ghost(health=10, speed=3.0)  # the prototype
+spawned = [fast_ghost.clone() for _ in range(3)]
+spawned[0].health -= 4
+print([ghost.health for ghost in spawned], fast_ghost.health)  # [6, 10, 10] 10
+```
+
+- Os três fantasmas nascem iguais ao protótipo, e cada um é um objeto seu: tirar vida a um não mexe nos outros nem no modelo.
+- `copy.copy` faz uma cópia rasa (*shallow*): um objeto novo com os mesmos valores, e os objetos lá dentro partilhados, não copiados.
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/shots.py`:** o `Shot` é o protótipo de um tipo de disparo: normal, rápido e largo. Faz-se uma vez, a partir do `shots.json`, já com tudo calculado (o tempo de voo, as direções das gotas). Explicação em [`codigo/party/minigames/paint/shots.md`](codigo/party/minigames/paint/shots.md).
+
+```python
+    def clone(self, seat: int) -> "Shot":
+        shot = copy.copy(self)
+        shot.seat = seat
+        return shot
+```
+
+- **O clone** é a cópia do protótipo para uma bola de um jogador: os mesmos valores, mais o lugar de quem a atirou. Não volta a calcular nada; as direções das gotas são o mesmo tuplo.
+- **`party/minigames/paint/player.py`:** o `Launcher`, o componente do disparo do jogador (secção Component, acima), faz de `Spawner` da p.17. Guarda o protótipo que o jogador tem, e cada disparo é um clone dele (`shoot`). Explicação em [`codigo/party/minigames/paint/player.md`](codigo/party/minigames/paint/player.md).
+
+```python
+    def shoot(self, seat: int) -> Shot:
+        return self.prototype.clone(seat)
+```
+
+- **Como se troca de protótipo:** no chão aparecem apanhas. O jogador que passa por cima fica com esse tipo durante uns segundos (`load`), e depois volta ao normal. A simulação nunca pergunta que tipo é: pede um disparo ao `Launcher`, e o clone traz o raio da bola, a velocidade para cima, o raio da mancha e as gotas ([`simulation.md`](codigo/party/minigames/paint/simulation.md)).
+- **Os tipos são dados:** os três estão no `shots.json`. Um tipo novo é mais uma entrada no ficheiro, sem código novo (como o Type Object do hóquei, secção acima).
+
+### Porquê assim, e o que ficou de fora
+
+- **Ficou de lado uma classe por tipo** (`NormalShot`, `FastShot`, `WideShot`), que é a versão ingénua da p.16. Os três só diferem nos números.
+- **Ficou de lado uma tecla para trocar de tipo.** Era um comando novo, e o contrato dos comandos (`core/commands.py`) só muda num PR à parte, lido pelos dois. As apanhas no chão não precisam de input novo, e dão jogo.
+- **Porquê clonar, se um `Shot` frozen podia ser partilhado?** Porque cada bola leva coisas suas: o lugar de quem a atirou. O clone junta o que é do tipo, partilhado, e o que é da bola.
+- **A IA não vai buscar as apanhas:** procurar o caminho até elas é a #31 (A*). Usa o tipo que tiver.
+
+### Números
+
+- O estado passou de 1460 para 1463 bytes, abaixo dos 1472 de um datagrama. Entraram o tipo de cada jogador e de cada bola e a apanha (5 bytes); para caberem, as gotas no ar baixaram de 18 para 16.
+- O tick da Pinta, IA contra IA, lado a lado com a versão anterior em três corridas: 95–98 µs antes e 97–104 µs depois. O desenho ficou igual.
+
+### O que dizer na defesa
+
+- "Os tipos de disparo da Pinta são protótipos, da P4 pp.15–17: o normal, o rápido e o largo são três objetos `Shot`, lidos do JSON. Cada bola leva um clone do protótipo que o jogador tem, com o lugar de quem a atirou."
+- "O componente de disparo do jogador é o `Spawner` do slide: guarda o protótipo e devolve um clone em cada disparo. Para mudar de tipo, apanha-se uma marca no chão, e o `Launcher` passa a guardar outro protótipo."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre o Prototype e o Type Object?** No Type Object, os objetos apontam para o seu tipo, partilhado. No Prototype, cada objeto novo é uma cópia do modelo, e pode ter valores seus: a bola leva uma cópia do tipo com o lugar de quem a atirou.
+2. **O que ganharam com o clone?** O tempo de voo e as direções das gotas calculam-se uma vez, ao ler o ficheiro. Cada disparo só copia. E um tipo novo é uma entrada no JSON, não duas classes.
+3. **A cópia é rasa. Isso não é perigoso?** Seria, se alguém mudasse o que é partilhado. As direções são um tuplo, que não se pode mudar, e o clone só muda o lugar, que é dele. Um teste confirma que mudar um clone não mexe no protótipo.
+4. **Como sabem que um disparo largo pinta mais?** Um teste apanha o largo no chão, dispara, e compara as casas pintadas com as de um disparo normal.
 
 ## State (pp.20–22)
 

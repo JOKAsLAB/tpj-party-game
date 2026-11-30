@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from party.minigames.hockey.data import Colour, colour, field
+from party.core.data import Colour, colour, field
 from party.physics.body import MAX_RESTITUTION, MIN_RESTITUTION, Compound, Point, Polygon
 from party.physics.concave import convex_parts, make_compound
 

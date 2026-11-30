@@ -26,7 +26,7 @@ Na imagem: o taco vermelho, redondo, acabou de bater no disco, que vai para a di
 ```python
 import pygame
 
-from party.minigames.hockey.data import Colour
+from party.core.data import Colour
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
 from party.minigames.hockey.simulation import PADDLE_SHAPE, POWERUP_RADIUS, PUCK_RADIUS, WALLS
 from party.physics.body import Compound, Polygon

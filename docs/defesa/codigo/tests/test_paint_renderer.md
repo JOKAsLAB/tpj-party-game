@@ -2,7 +2,7 @@
 
 **Em resumo:** desenha estados da Pinta numa imagem fora do ecrã e confirma a cor de alguns píxeis: a tinta onde há tinta, o chão onde não há, os jogadores onde estão, a sombra por baixo da bola e da gota, o relógio em baixo e a grelha em debug.
 
-Os testes do desenho da Pinta (`party/minigames/paint/renderer.py`, [explicação](../party/minigames/paint/renderer.md)). Comando: `python -m unittest tests.test_paint_renderer`, na raiz e com o `.venv` ativo. São 9 testes.
+Os testes do desenho da Pinta (`party/minigames/paint/renderer.py`, [explicação](../party/minigames/paint/renderer.md)). Comando: `python -m unittest tests.test_paint_renderer`, na raiz e com o `.venv` ativo. São 12 testes.
 
 ## O código, bloco a bloco
 
@@ -20,6 +20,9 @@ Os testes do desenho da Pinta (`party/minigames/paint/renderer.py`, [explicaçã
 - **Entre dois ticks:** o jogador que andou 40 desenha-se a meio, 20 à frente.
 - **A sombra:** uma bola a 60 de altura tem a sombra no seu x e y, e a bola 30 píxeis acima (60 × `BALL_LIFT`).
 - **A sombra da gota:** uma gota do lugar 1 a 12 de altura tem a sombra no seu x e y, e a gota 6 píxeis acima, na cor do lugar 1. Escrito antes do desenho das gotas, falhava: no x e y estava a cor do chão.
+- **A bola do tamanho do seu tipo** (#29): um píxel entre o raio da bola normal e o da larga tem a cor do chão com a normal, e a do jogador com a larga.
+- **A marca no chão** tem a cor do seu tipo, no anel (o meio é um buraco da cor do chão).
+- **O anel do jogador:** por baixo do jogador (a pontaria aponta para a direita), dentro do anel, está a cor do chão sem disparo apanhado e a cor do largo com ele.
 - **O relógio:** a faixa de baixo, ao centro, tem mais cores do que o chão.
 - **O debug** muda o desenho (a grelha e os anéis dos alvos).
 
