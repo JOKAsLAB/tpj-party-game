@@ -1,6 +1,6 @@
 # `party/physics/world.py`
 
-**Em resumo:** o mundo da física guarda todas as peças (os corpos) e faz o tempo andar, um bocadinho de cada vez. Em cada passo, trava as peças que deslizam, move-as, vê quais se estão a tocar e fá-las ressaltar umas nas outras, como bolas de bilhar. Quem diz se dois corpos se tocam é a narrow phase, em `collision.py`; o mundo decide a ordem das coisas e responde aos choques. Um disco muito rápido anda só até ao instante em que vai bater, para não atravessar uma parede fina entre duas imagens. Uma bola atirada ao ar sobe e desce com a gravidade, passa por cima de tudo e cai exatamente onde o mundo disse que ia cair.
+**Em resumo:** o mundo da física guarda todas as peças (os corpos) e faz o tempo andar, um bocadinho de cada vez. Em cada passo, trava as peças que deslizam, move-as, vê quais se estão a tocar e fá-las ressaltar umas nas outras, como bolas de bilhar. Para não comparar cada peça com todas as outras, uma grelha (a broad phase, em `broadphase.py`) diz primeiro que pares estão perto; quem diz se se tocam mesmo é a narrow phase, em `collision.py`. O mundo decide a ordem das coisas e responde aos choques. Um disco muito rápido anda só até ao instante em que vai bater, para não atravessar uma parede fina entre duas imagens. Uma bola atirada ao ar sobe e desce com a gravidade, passa por cima de tudo e cai exatamente onde o mundo disse que ia cair.
 
 ## A ideia, sem código
 
@@ -8,10 +8,10 @@ Pensa numa mesa de bilhar filmada a 60 imagens por segundo. Entre uma imagem e a
 
 1. Cada bola perde um pouco de velocidade com o atrito do pano.
 2. Cada bola anda o que a sua velocidade manda nesse 1/60 s. Se for tão rápida que, nesse tempo, passaria por cima de alguma coisa, anda só até lhe tocar.
-3. Procuram-se bolas que ficaram sobrepostas, ou seja, que se tocaram.
+3. Procuram-se bolas que ficaram sobrepostas, ou seja, que se tocaram. Para não comparar cada bola com todas, olha-se primeiro só para as que estão na mesma zona da mesa.
 4. Para cada par que se toca, as duas ressaltam e afastam-se até deixarem de estar sobrepostas.
 
-O `step` faz exatamente estes quatro pontos. Na matéria, o ponto 1 e o 4 vêm das leis de Newton (P6 p.2), o "só até lhe tocar" do 2 é a deteção contínua (P6 pp.17–18), o 3 é a narrow phase (P6 p.9), e a ideia de testar todos os pares, com o seu custo, é a da P6 p.4.
+O `step` faz exatamente estes quatro pontos. Na matéria, o ponto 1 e o 4 vêm das leis de Newton (P6 p.2), o "só até lhe tocar" do 2 é a deteção contínua (P6 pp.17–18), o 3 é a broad phase com uma grelha (P6 pp.4–8) seguida da narrow phase (P6 p.9).
 
 Agora imagina que alguém atira uma bola por cima da mesa. Enquanto está no ar, o pano não a trava e ela passa por cima das outras bolas; só a gravidade a puxa para baixo. Quando chega ao pano, para de cair, e daí em diante é uma bola como as outras. É a balística da ficha da cadeira.
 
@@ -21,9 +21,10 @@ Agora imagina que alguém atira uma bola por cima da mesa. Enquanto está no ar,
  step(dt)
    │ 1. atrito, só no chão: a velocidade desce friction × dt       _apply_friction
    │ 2. movimento: posição += velocidade × tempo                    (Euler semi-implícito)
-   │    o tempo é dt, ou o time of impact de um círculo rápido     _first_impact → time_of_impact
+   │    o tempo é dt, ou o time of impact de um círculo rápido     _find_impacts → grelha → time_of_impact
    │    no ar: a altura segue a parábola; ao chegar ao chão, aterra _fly → time_to_land
-   │ 3. procura de choques: os pares no chão, pela narrow phase      _find_contacts → collide
+   │ 3. procura de choques: a grelha dá os pares, a narrow phase     _find_contacts → grelha → collide
+   │    confirma
    │ 4. resposta: impulso nas velocidades, e separar as posições    _resolve
    ▼
  devolve a lista de contactos deste passo (o hóquei tira dela os eventos de choque);
@@ -42,19 +43,23 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from party.physics.body import Body, Circle, Point
+from party.physics.broadphase import UniformGrid
 from party.physics.collision import collide, time_of_impact
 
 CONTINUOUS_TRAVEL: float = 0.5  # radii a circle may move in a step before it is checked for tunneling
 GRAVITY: float = 980.0  # world units per second squared: the Earth's g if a world unit were a centimetre
+CELL_SIZE: float = 64.0  # world units: a little over a paddle across; measured in tools/measure_broadphase.py
 ```
 
 - `math`, para o `isfinite` e o `hypot` (comprimento de um vetor).
 - `Sequence` é "algo que se lê por índice e se percorre", sem prometer que se pode alterar. É o tipo que o mundo devolve, para quem está de fora não mexer na lista por dentro ([bases: Variáveis e type hints](../../../bases.md#variáveis-e-type-hints)).
+- `UniformGrid` é a broad phase (`broadphase.md`): uma grelha que diz que pares de corpos têm as caixas a tocar-se, sem os comparar todos.
 - `collide` é a narrow phase (`collision.md`): recebe dois corpos e diz se se tocam, com a normal e a profundidade.
 - `time_of_impact` é a deteção contínua (`collision.md`): diz em que instante do passo um círculo rápido vai tocar noutro corpo. `Circle` entra porque só os círculos a usam.
 - `CONTINUOUS_TRAVEL`: um círculo que, em relação a outro corpo, anda mais de meio raio num passo é procurado com a deteção contínua. Abaixo disso, a fase discreta chega: o círculo entra pouco no outro corpo e sai pelo lado certo.
 - `Point` é um par (x, y), o tipo do ponto onde uma bola vai cair (`landing`, abaixo).
 - `GRAVITY` é a **gravidade**, a aceleração que puxa para o chão tudo o que está no ar. Na Terra, *g* é 9,8 m/s², ou 980 cm/s². No jogo, uma unidade do mundo é um píxel; com 980, um píxel porta-se como um centímetro. Uma bola atirada a 45° a 626 por segundo cai a 400 píxeis, meia arena, depois de 0,9 s no ar. É um valor de partida: a Pinta e a petanca afinam-no ao jogar (o mundo recebe-o no construtor, abaixo).
+- `CELL_SIZE` é o lado de cada célula da grelha, em unidades do mundo. 64 é pouco mais do que um taco (60 de diâmetro) e cerca de cinco gotas. Escolheu-se medindo vários tamanhos (`measure_broadphase.md`).
 
 ### `Contact`: dois corpos a tocar
 
@@ -87,7 +92,7 @@ class PhysicsWorld:
     """The game loop calls `step` with a fixed dt (Game Loop, P4), so the result does not
     depend on the frame rate."""
 
-    __slots__ = ("_bodies", "_contacts", "_gravity", "_landings", "_travel")
+    __slots__ = ("_bodies", "_contacts", "_gravity", "_grid", "_grounded", "_landings", "_travel")
 
     def __init__(self, gravity: float = GRAVITY) -> None:
         if not (math.isfinite(gravity) and gravity > 0):
@@ -95,6 +100,8 @@ class PhysicsWorld:
         self._bodies: list[Body] = []
         self._contacts: list[Contact] = []
         self._gravity: float = gravity
+        self._grid: UniformGrid = UniformGrid(CELL_SIZE)  # broad phase (P6 pp.4-8)
+        self._grounded: list[int] = []  # the index of each body in the grid, for the grid's pairs
         self._landings: list[Body] = []
         self._travel: list[float] = []  # how long each body moves this step; reused
 
@@ -104,9 +111,10 @@ class PhysicsWorld:
 ```
 
 - O mundo é dono da lista de corpos. Quem está de fora lê-a por `bodies`, que devolve a mesma lista sem copiar (ler a cada tick não cria objetos). Como o tipo é `Sequence`, o verificador de tipos não deixa chamar `append` nela. Para pôr e tirar corpos há o `add` e o `remove`.
-- `__slots__` escrito à mão, porque esta classe não é uma dataclass: só pode ter estes cinco atributos ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
+- `__slots__` escrito à mão, porque esta classe não é uma dataclass: só pode ter estes sete atributos ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
 - A gravidade chega pelo construtor, com o `GRAVITY` por omissão: o hóquei faz `PhysicsWorld()` e não muda nada, e um minijogo que precise de outra passa-a ali. Tem de ser positiva e finita: com 0, uma bola atirada ao ar nunca mais descia; negativa, caía para cima.
 - `_contacts` é criada uma vez e reutilizada em todos os passos, para não fazer uma lista nova a cada passo. O `_travel` e o `_landings`, também: um guarda quanto tempo cada corpo anda no passo, o outro os corpos que aterraram (abaixo).
+- `_grid` é a grelha da broad phase, criada uma vez. `_grounded` diz, para cada caixa da grelha, que corpo é: a caixa 3 é o corpo `_bodies[_grounded[3]]`. Os corpos no ar não entram na grelha, por isso os números não coincidem.
 
 ### `landings` e `landing`: quem aterrou, e onde vai cair
 
@@ -174,11 +182,8 @@ class PhysicsWorld:
         for body in bodies:
             if not (body.is_static or body.is_airborne):
                 _apply_friction(body, dt)
-        travel = self._travel
-        travel.clear()
-        for body in bodies:
-            travel.append(self._first_impact(body, dt))
-        for body, time in zip(bodies, travel):
+        self._find_impacts(dt)
+        for body, time in zip(bodies, self._travel):
             if body.is_static:
                 continue
             if body.is_airborne:
@@ -196,7 +201,7 @@ class PhysicsWorld:
 - Os corpos estáticos (paredes) saltam-se: não travam nem andam.
 - A lista dos que aterraram esvazia-se logo no início: o `landings` diz só o que aconteceu neste passo.
 - Os corpos no ar não levam atrito: o atrito é o do chão, e no ar não há chão. A resistência do ar fica de fora; com bolas pesadas e voos de um segundo, não se nota.
-- O passo tem agora três voltas aos corpos. Primeiro o atrito, nos que estão no chão. Depois, para cada corpo, quanto tempo anda neste passo (`_first_impact`, abaixo): dt, ou menos, se for um círculo rápido que vai bater. Só no fim se move cada um pelo seu tempo. Um corpo no ar tem o tempo dado pelo `_fly` (abaixo): dt, ou o instante em que aterra, se for neste passo.
+- O passo tem agora três voltas aos corpos. Primeiro o atrito, nos que estão no chão. Depois, para cada corpo, quanto tempo anda neste passo (`_find_impacts`, abaixo): dt, ou menos, se for um círculo rápido que vai bater. Só no fim se move cada um pelo seu tempo. Um corpo no ar tem o tempo dado pelo `_fly` (abaixo): dt, ou o instante em que aterra, se for neste passo.
 - Porque não mover logo cada corpo? Porque o time of impact de um corpo calcula-se com os outros nas posições do início do passo. Se um já se tivesse movido, o seguinte media-se contra ele no sítio errado.
 - Para os outros, primeiro muda a velocidade (atrito) e só depois a posição, com a velocidade já nova. Chama-se **Euler semi-implícito**. A versão simples (Euler explícito) usa a velocidade antiga para andar e só depois a muda. Com forças que puxam para um ponto (uma mola, uma órbita), o explícito ganha energia aos poucos e fica instável; o semi-implícito não. Com o atrito, a diferença quase não se vê. Na altura do voo em arco não se usa nenhum dos dois: a gravidade é constante, e para uma aceleração constante há uma fórmula exata (`_fly`, abaixo). Os dois métodos estão fora dos slides. O teste `test_friction_slows_the_body_before_it_moves` verifica a ordem.
 - Sem atrito e sem choque à frente, o corpo anda velocidade × dt e a velocidade não muda: é a primeira lei de Newton, a **inércia** (P6 p.2). Um disco no gelo continua a deslizar até alguma coisa o parar.
@@ -239,70 +244,104 @@ class PhysicsWorld:
 - O caso do `z > 0.0`: com números reais, se o tempo até ao chão é maior do que o passo, a altura no fim do passo é positiva. Com números do computador, que arredondam, pode dar um zero ou um negativo minúsculo quando as duas coisas quase coincidem. Aí, a bola aterra no fim do passo. Sem isto, ficava com altura 0 e velocidade para baixo: deixava de contar como no ar, sem nunca ter aterrado.
 - Ao aterrar, a velocidade de lado fica como estava. A petanca pode travá-la no impacto, se ao jogar fizer falta; a física não decide isso (ADR 0036).
 
-### `_first_impact`: quanto tempo anda cada corpo
+### `_find_impacts`: quanto tempo anda cada corpo
 
-**Problema:** um disco que anda num passo mais do que a espessura de uma parede atravessa-a (tunneling, P6 p.17). Tem de andar só até ao instante em que vai tocar.
+**Problema:** um disco que anda num passo mais do que a espessura de uma parede atravessa-a (tunneling, P6 p.17). Tem de andar só até ao instante em que vai tocar. E isto sem perguntar a cada círculo por todos os outros corpos, que com mil corpos é um milhão de perguntas por passo.
 
 ```python
-    def _first_impact(self, body: Body, dt: float) -> float:
-        """How long `body` moves this step: all of dt, or only up to its first time of impact if
-        it is a circle that moves fast enough, against something, to pass through it (continuous
-        collision detection, P6 pp.17-18). Slower bodies are left to the discrete test, and bodies
-        in the air touch nothing."""
+    def _find_impacts(self, dt: float) -> None:
+        """How long each body moves this step, into `_travel`: ..."""
+        bodies = self._bodies
+        travel = self._travel
+        travel.clear()
+        for _ in bodies:
+            travel.append(dt)
+        count = self._fill_grid(dt)
+        grid, grounded = self._grid, self._grounded
+        first, second = grid.first, grid.second
+        for k in range(count):
+            i, j = grounded[first[k]], grounded[second[k]]
+            a, b = bodies[i], bodies[j]
+            self._impact(a, i, b, dt)
+            self._impact(b, j, a, dt)
+
+    def _impact(self, body: Body, index: int, other: Body, dt: float) -> None:
+        """If `body` is a circle fast enough against `other` to pass through it, and it hits it
+        sooner than anything else seen so far, it moves only up to that moment."""
         shape = body.shape
-        if body.is_static or body.is_airborne or not isinstance(shape, Circle):
-            return dt
-        reach = shape.radius * CONTINUOUS_TRAVEL
-        earliest = dt
-        for other in self._bodies:
-            if other is body or other.is_airborne:
-                continue
-            if math.hypot(body.vx - other.vx, body.vy - other.vy) * dt <= reach:
-                continue
-            impact = time_of_impact(body, shape.radius, other, dt)
-            if impact is not None and impact < earliest:
-                earliest = impact
-        return earliest
+        if body.is_static or not isinstance(shape, Circle):
+            return
+        if math.hypot(body.vx - other.vx, body.vy - other.vy) * dt <= shape.radius * CONTINUOUS_TRAVEL:
+            return
+        impact = time_of_impact(body, shape.radius, other, dt)
+        if impact is not None and impact < self._travel[index]:
+            self._travel[index] = impact
 ```
 
-- Só os círculos se procuram: o disco e as bolas da petanca são as peças rápidas. Os tacos andam 6,7 por tick e têm 16 de espessura, por isso nunca atravessam nada. Os corpos estáticos não andam.
-- Os corpos no ar ficam de fora dos dois lados: uma bola no ar não para em nada, e um disco no chão não para numa bola que lhe passa por cima (teste `test_a_fast_ball_on_the_ground_passes_under_a_ball_in_the_air`). O tempo de uma bola no ar decide-o o `_fly`.
-- Para cada outro corpo, a distância que o círculo anda **em relação a ele** neste passo é a velocidade relativa × dt. Se for menos de meio raio (`reach`), salta-se: a fase discreta trata disso. Esta conta barata deixa de fora quase todos os pares quando o disco vai devagar.
-- Para os outros, pede-se o time of impact (`collision.md`). Fica o mais cedo de todos: o disco para no primeiro corpo em que bate.
+- Começa por dar a todos os corpos o passo inteiro, dt.
+- Depois pede à grelha os pares que **podem** bater neste passo (`_fill_grid(dt)`, abaixo). A caixa de cada corpo cresce, para todos os lados, o que ele anda no passo (rapidez × dt). Se dois corpos se encontram a meio do passo, nesse instante cada um está dentro da sua caixa alargada, e as caixas tocam-se. Por isso a grelha nunca deixa de fora um par que ia bater. Também é por isso que a caixa cresce para todos os lados e não só para a frente: o `time_of_impact` olha para a velocidade **relativa**, e só pergunta quando a distância é menor do que ela × dt; as duas caixas alargadas cobrem essa distância.
+- Cada par serve nos dois sentidos: `a` pode parar por causa de `b`, e `b` por causa de `a`.
+- O `_impact` é a pergunta de antes, para um par. Só os círculos se procuram: o disco e as bolas da petanca são as peças rápidas. Os tacos andam 6,7 por tick e têm 16 de espessura, por isso nunca atravessam nada. Os corpos estáticos não andam.
+- Se a distância que o círculo anda **em relação ao outro** neste passo (velocidade relativa × dt) for menos de meio raio (`CONTINUOUS_TRAVEL`), salta-se: a fase discreta trata disso.
+- Para os outros, pede-se o time of impact (`collision.md`). Fica o mais cedo de todos: o disco para no primeiro corpo em que bate. Ficar com o menor não depende da ordem dos pares, por isso o resultado é igual ao de perguntar a todos.
+- Os corpos no ar ficam de fora dos dois lados, porque não entram na grelha: uma bola no ar não para em nada, e um disco no chão não para numa bola que lhe passa por cima (teste `test_a_fast_ball_on_the_ground_passes_under_a_ball_in_the_air`). O tempo de uma bola no ar decide-o o `_fly`.
 - O resto do passo, depois do choque, perde-se para esse círculo: fica parado, encostado (uma pele, 0,01, dentro do outro corpo). A fase discreta vê o contacto e o impulso vira-lhe a velocidade, e no passo seguinte já anda para o outro lado. Perder parte de um passo (no máximo 1/60 s) não se nota. Os motores como o Box2D dividem o passo em pedaços para não perder esse tempo; aqui não fez falta (ADR 0015).
 
 ### `_find_contacts`: que pares se tocam?
 
-**Problema:** descobrir que corpos se tocam, sem esquecer nenhum par e sem testar o mesmo par duas vezes.
+**Problema:** descobrir que corpos se tocam, sem esquecer nenhum par, sem testar o mesmo par duas vezes, e sem testar todos os pares.
 
 ```python
     def _find_contacts(self) -> None:
-        """Test every pair once: O(n²) (P6 p.4). Hockey and petanca have about ten bodies, so no
-        broad phase yet; the narrow phase (`collide`) checks each pair. A body in the air flies
-        over the others (ADR 0036)."""
+        """The broad phase (P6 pp.4-8) gives the pairs whose boxes overlap, in the order of a
+        double loop, so the contacts come in the same order as testing every pair, O(n²), and
+        are resolved in that order. The narrow phase (`collide`) checks each of them. Two static
+        bodies never collide, and a body in the air flies over the others (ADR 0036)."""
         contacts = self._contacts
         contacts.clear()
         bodies = self._bodies
-        count = len(bodies)
-        for i in range(count):
-            a = bodies[i]
-            if a.is_airborne:
+        count = self._fill_grid(0.0)
+        grid, grounded = self._grid, self._grounded
+        first, second = grid.first, grid.second
+        for k in range(count):
+            a, b = bodies[grounded[first[k]]], bodies[grounded[second[k]]]
+            if a.is_static and b.is_static:
                 continue
-            for j in range(i + 1, count):
-                b = bodies[j]
-                if (a.is_static and b.is_static) or b.is_airborne:
-                    continue
-                hit = collide(a, b)
-                if hit is not None:
-                    contacts.append(Contact(a, b, *hit))
+            hit = collide(a, b)
+            if hit is not None:
+                contacts.append(Contact(a, b, *hit))
 ```
 
-- Os dois ciclos percorrem todos os pares: o `j` começa em `i + 1`, por isso cada par aparece uma vez (o par (1, 2) entra, o (2, 1) não) e nenhum corpo se testa consigo próprio.
-- Com n corpos são n × (n − 1) ÷ 2 pares: 10 corpos dão 45 pares, 1000 dão quase meio milhão. Este crescimento é o **O(n²)** da P6 p.4. Com os cerca de dez corpos do hóquei e da petanca, chega. A **broad phase** (P6 pp.5–8), que corta os pares que não podem tocar-se antes de os testar, faz falta na Pinta, com centenas de gotas (M3).
-- Usa-se `range` e índices, e não `bodies[i + 1:]`, porque a fatia criava uma lista nova em cada volta do ciclo.
+- Testar todos os pares, com n corpos, são n × (n − 1) ÷ 2 testes: 10 corpos dão 45, 1000 dão quase meio milhão. Este crescimento é o **O(n²)** da P6 p.4. Até à #26 o mundo fazia isso, com um ciclo duplo.
+- Agora a **broad phase** (P6 pp.4–8) faz a primeira escolha: a grelha (`broadphase.md`) dá só os pares cujas caixas (AABB) se tocam, já depois de os corpos se moverem. As caixas aqui não crescem (`_fill_grid(0.0)`): procura-se quem está a tocar agora, não quem pode vir a tocar.
+- A grelha devolve os pares pela ordem que o ciclo duplo dava: primeiro todos os do corpo 0, depois os do 1, e assim por diante. Os choques resolvem-se um a um, e cada impulso muda as velocidades para o choque seguinte, por isso a ordem conta. Com a mesma ordem, os resultados são iguais aos de antes, número a número (teste `test_the_world_finds_every_contact_in_the_order_of_a_double_loop`; ADR 0041).
 - Dois corpos estáticos nunca colidem: duas paredes encostadas não se empurram. Isto também garante que o `_resolve` nunca divide por zero (abaixo).
-- Um corpo no ar passa por cima de tudo, paredes incluídas: não entra em nenhum par. Uma bola que aterra em cima de outra já está no chão quando os pares se procuram, por isso o choque apanha-a e separa-as nesse passo (teste `test_a_ball_that_lands_on_another_pushes_it`). Obstáculos com altura, que travem uma bola no ar, ficam para a Pinta, se fizerem falta (ADR 0036).
-- O `collide` escolhe o teste pelo par de formas (círculo-círculo, círculo-polígono ou SAT) e devolve a normal e a profundidade, ou `None`. O mundo junta-lhes os dois corpos e faz o `Contact`. O `*hit` desempacota os três números como argumentos ([bases: Funções](../../../bases.md#funções)).
+- Um corpo no ar passa por cima de tudo, paredes incluídas: não entra na grelha, por isso não entra em nenhum par. Uma bola que aterra em cima de outra já está no chão quando os pares se procuram, por isso o choque apanha-a e separa-as nesse passo (teste `test_a_ball_that_lands_on_another_pushes_it`). Obstáculos com altura, que travem uma bola no ar, ficam para a Pinta, se fizerem falta (ADR 0036).
+- O `collide` é a narrow phase: escolhe o teste pelo par de formas (círculo-círculo, círculo-polígono ou SAT) e devolve a normal e a profundidade, ou `None`. O mundo junta-lhes os dois corpos e faz o `Contact`. O `*hit` desempacota os três números como argumentos ([bases: Funções](../../../bases.md#funções)).
+
+### `_fill_grid`: as caixas dos corpos na grelha
+
+**Problema:** as duas procuras acima precisam da grelha cheia com as caixas dos corpos no chão, uma com as caixas alargadas pelo passo e a outra sem.
+
+```python
+    def _fill_grid(self, dt: float) -> int:
+        """Puts the box of every body on the ground in the grid, grown by how far it goes in `dt`,
+        and returns how many pairs of boxes overlap. `_grounded` says which body each box is."""
+        grid, grounded = self._grid, self._grounded
+        grid.clear()
+        grounded.clear()
+        for index, body in enumerate(self._bodies):
+            if body.is_airborne:
+                continue
+            grounded.append(index)
+            grid.add_shape(body.shape, body.x, body.y, body.angle, math.hypot(body.vx, body.vy) * dt)
+        return grid.find_pairs()
+```
+
+- Esvazia a grelha e a lista `_grounded`, sem criar listas novas.
+- Para cada corpo no chão, guarda o índice dele e põe a caixa na grelha. A caixa cresce rapidez × `dt`: com o dt do passo, para a deteção contínua; com 0, para os contactos.
+- O `enumerate` dá o índice e o corpo ao mesmo tempo ([bases: Funções](../../../bases.md#funções)).
+- As caixas das paredes calculam-se outra vez em cada passo, embora não se mexam. Guardá-las era otimizar sem medição a pedir; não se fez.
 
 ### `time_to_land`: quanto tempo falta para chegar ao chão
 
@@ -406,6 +445,8 @@ Medido com `python -m tools.measure_tick` a 2026-11-02, no PC do António (Pytho
 
 Os 4,4 µs do README foram medidos noutro PC; comparam-se só números do mesmo PC.
 
+Com a broad phase (ADR 0041), medido a 2026-11-30, três corridas antes e três depois, alternadas, no mesmo PC (mais carregado do que na medição do voo em arco): o tick do hóquei passou de 157–165 para 261–266 µs, de 1,0% para 1,6% do frame. O tempo vai para encher a grelha duas vezes por passo com as paredes e os obstáculos, que cobrem muitas células. A memória temporária ficou nos 664 bytes. Com 1000 bolas, o passo desce de 784 para 9,1 ms. Tabelas completas na secção da broad phase de [`p06_fisica.md`](../../../p06_fisica.md) e em [`measure_broadphase.md`](../../tools/measure_broadphase.md).
+
 Com o voo em arco (ADR 0036), medido a 2026-11-30 num PC diferente do da tabela, três corridas antes e três depois, as seis nesse PC: o tick do hóquei passou de 83,6–84,0 para 86,7–87,1 µs, o mais rápido de 5 × 10 000. São mais 3 µs, das perguntas "está no ar?" a cada corpo e a cada par, e o tick continua a ser 0,5% do frame. A memória temporária ficou nos 664 bytes. Não se otimiza.
 
 ## Matéria usada
@@ -416,18 +457,19 @@ Com o voo em arco (ADR 0036), medido a 2026-11-30 num PC diferente do da tabela,
 | 1.ª lei de Newton, inércia | P6 p.2 | sem atrito, posição += velocidade × dt |
 | 2.ª lei de Newton, F = m·a | P6 p.2 | impulso × `inverse_mass` |
 | 3.ª lei de Newton, ação e reação | P6 p.2 | o mesmo impulso, com sinais opostos |
-| Todos os pares, O(n²) | P6 p.4 | `_find_contacts` |
+| Todos os pares, O(n²), e o que custa | P6 p.4 | o que o `_find_contacts` fazia antes da #26 |
+| Broad phase com AABB e grelha uniforme (a grelha está em `broadphase.md`) | P6 pp.4–8 | `_fill_grid`, `_find_contacts`, `_find_impacts` |
 | Narrow phase (o teste está em `collision.md`) | P6 p.9 | `collide` em `_find_contacts`, `Contact` |
-| Deteção contínua e time of impact | P6 pp.17–18 | `_first_impact`, que para o círculo rápido no time of impact; o `_fly` para a bola no instante em que toca no chão |
+| Deteção contínua e time of impact | P6 pp.17–18 | `_find_impacts` e `_impact`, que param o círculo rápido no time of impact; o `_fly` para a bola no instante em que toca no chão |
 | Balística e gravidade | ficha | `GRAVITY`, `_fly` (z'' = −g, fórmula exata), `time_to_land`, `landing`, `landings` |
 
-Fora dos slides: o limiar de meio raio para a deteção contínua, perder o resto do passo depois do choque, o Euler semi-implícito, o atrito de Coulomb, a fórmula do impulso com restituição, a separação pela profundidade, `Sequence`, `__slots__`, a fórmula exata para a aceleração constante em vez do Euler, passar por cima de tudo no ar e a física só dizer que aterrou (ADR 0036).
+Fora dos slides: alargar a caixa pelo caminho do passo para a deteção contínua, os pares pela ordem do ciclo duplo, o limiar de meio raio para a deteção contínua, perder o resto do passo depois do choque, o Euler semi-implícito, o atrito de Coulomb, a fórmula do impulso com restituição, a separação pela profundidade, `Sequence`, `__slots__`, a fórmula exata para a aceleração constante em vez do Euler, passar por cima de tudo no ar e a física só dizer que aterrou (ADR 0036).
 
 ## O que dizer na defesa
 
 - "Cada passo da física faz quatro coisas: atrito, movimento com Euler semi-implícito, deteção dos choques e resposta por impulsos. A ordem é sempre a mesma e o dt é fixo, por isso o resultado não depende dos FPS."
 - "O impulso aplica a 2.ª e a 3.ª leis de Newton: os dois corpos levam o mesmo impulso em sentidos opostos, por isso o momento linear conserva-se, e cada um muda de velocidade na proporção de 1 ÷ massa. As paredes têm massa inversa 0."
-- "Testamos todos os pares, que é O(n²); com dez corpos chega. A broad phase entra na Pinta, onde há centenas de gotas."
+- "Antes da narrow phase há uma broad phase: uma grelha uniforme com a AABB de cada corpo, e só os pares que partilham uma célula são testados. Os pares saem pela ordem do ciclo duplo, por isso os resultados são iguais aos de testar todos os pares, que era O(n²)."
 - "Um círculo rápido anda só até ao seu time of impact, para não atravessar paredes finas: é a deteção contínua da P6. Os mais lentos ficam com a fase discreta."
 - "No ar, a altura segue z'' = −g com a fórmula exata da aceleração constante, e não com Euler; por isso a bola cai exatamente onde o `landing` previu, e os testes comparam com 9 casas decimais. No ar não há atrito nem choques, e ao tocar no chão a bola para nesse instante, como no time of impact."
 
@@ -440,10 +482,12 @@ Fora dos slides: o limiar de meio raio para a deteção contínua, perder o rest
 5. **Onde se decide se dois corpos se tocam?** Na narrow phase, em `collision.py`. O mundo só percorre os pares, chama o `collide` e responde aos choques.
 6. **Porque é que não há impulso quando já se estão a afastar?** Porque o choque já foi resolvido. Outro impulso puxava-os um para o outro e ficavam a vibrar ou colados.
 7. **Para que serve separar as posições, se o impulso já muda as velocidades?** As velocidades só afastam os corpos nos passos seguintes; neste passo continuam um dentro do outro. A separação pela profundidade desfaz isso já.
-8. **O que acontece com 1000 corpos?** Quase meio milhão de pares por passo. Aí faz falta uma broad phase, com AABB e uma grelha (P6 pp.5–8), como vai ter a Pinta.
+8. **O que acontece com 1000 corpos?** Testar todos os pares eram quase meio milhão de testes por passo. Com a grelha, só os pares que partilham uma célula: com bolas espalhadas, umas centenas (`measure_broadphase.md`).
 9. **Como evitam que o disco atravesse uma parede fina?** Com deteção contínua: um círculo que anda mais de meio raio num passo, em relação a outro corpo, só anda até ao time of impact. Há um teste com uma bola a 100 por passo contra uma parede de 0,5: sem isto atravessava, com isto ressalta.
 10. **O que acontece ao resto do passo, depois do choque?** Perde-se para esse círculo, que fica encostado até ao passo seguinte. No máximo é 1/60 s e não se nota; os motores grandes dividem o passo em pedaços para o aproveitar.
 11. **Porque não usam o Euler semi-implícito também na altura?** Porque o Euler perde g·dt²/2 de altura em cada passo, e a bola chegava ao chão um tick antes do previsto (5 píxeis ao lado, a 300 por segundo). Com a gravidade constante, a fórmula z + v·t − g·t²/2 é exata, e aplicada passo a passo dá a parábola certa em cada tick.
 12. **Como sabem onde a bola vai cair?** Pelo tempo no ar, a raiz positiva de z + v·t − g·t²/2 = 0, vezes a velocidade de lado, que no ar não muda. Há um teste com cinco lançamentos (para cima, a cair, para baixo, com passos maiores, a aterrar no primeiro passo) que compara a previsão com o sítio onde a bola aterra.
 13. **Uma bola no ar choca com o quê?** Com nada: passa por cima das outras bolas e das paredes. Choca ao aterrar, se cair em cima de outra. Obstáculos com altura ficaram para a Pinta, se ela precisar (ADR 0036).
 14. **Porque é que a física não faz a bola rebentar ou rolar ao aterrar?** Porque isso é regra do minijogo. A física põe-na em `landings`; a Pinta rebenta-a, a petanca deixa-a rolar. O mesmo mundo serve os dois.
+15. **Como sabem que a grelha não perde choques?** Os testes comparam, em 20 cenas ao acaso, os contactos do mundo com os de um ciclo duplo, um a um e pela mesma ordem. E 10 partidas de hóquei com os tacos ao acaso deram os mesmos estados, tick a tick, antes e depois.
+16. **Porque é que a caixa cresce com a velocidade, na deteção contínua?** Porque aí não se pergunta "tocam-se agora?", mas "podem tocar-se durante este passo?". A caixa alargada cobre todos os sítios onde o corpo pode estar durante o passo; se dois se encontram, as caixas alargadas tocam-se.

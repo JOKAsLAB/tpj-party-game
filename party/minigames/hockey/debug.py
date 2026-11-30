@@ -5,9 +5,14 @@ import pygame
 from party.core.data import Colour
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
 from party.minigames.hockey.simulation import PADDLE_SHAPE, POWERUP_RADIUS, PUCK_RADIUS, WALLS
-from party.physics.body import Compound, Polygon
+from party.minigames.hockey.state import HockeyState
+from party.physics.body import Circle, Compound, Polygon
+from party.physics.broadphase import UniformGrid
 from party.physics.outline import Arrow, Corner, edge_normals, place
+from party.physics.world import CELL_SIZE
 
+BOX_COLOUR: Colour = (255, 150, 60)
+CELL_COLOUR: Colour = (70, 90, 120)
 HITBOX_COLOUR: Colour = (90, 255, 140)
 HULL_COLOUR: Colour = (255, 210, 60)
 NORMAL_COLOUR: Colour = (255, 90, 200)
@@ -15,17 +20,20 @@ VELOCITY_COLOUR: Colour = (90, 210, 255)
 LINE_WIDTH: int = 1
 NORMAL_LENGTH: float = 12.0  # world units: long enough to see, short enough not to clutter
 VELOCITY_SECONDS: float = 0.1  # the velocity arrow ends where the puck will be this long from now
+PUCK_SHAPE: Circle = Circle(PUCK_RADIUS)
 
 
 class HockeyDebugView:
     """Draws the hitboxes (each physics shape, outlined), the convex hull and the convex parts of
-    the L (P6 pp.11-12), the outward edge normals that SAT tries (P6 p.15) and the puck's velocity.
-    All of it comes from the geometry the physics uses, so what it shows is what collides. The
-    static pieces never move, so their outlines and normals are worked out once."""
+    the L (P6 pp.11-12), the outward edge normals that SAT tries (P6 p.15), the puck's velocity,
+    and the broad phase: each box (AABB) and the cells of the uniform grid that hold one (P6
+    pp.4-8). All of it comes from the geometry the physics uses, so what it shows is what
+    collides. The static pieces never move, so their outlines and normals are worked out once."""
 
-    __slots__ = ("_outlines", "_hulls", "_normals")
+    __slots__ = ("_outlines", "_hulls", "_normals", "_grid")
 
     def __init__(self) -> None:
+        self._grid: UniformGrid = UniformGrid(CELL_SIZE)  # the physics world's cell size
         self._outlines: list[list[Corner]] = []
         self._hulls: list[list[Corner]] = []
         self._normals: list[list[Arrow]] = []
@@ -46,6 +54,29 @@ class HockeyDebugView:
         edge_normals(outline, NORMAL_LENGTH, normals)
         self._outlines.append(outline)
         self._normals.append(normals)
+
+    def draw_broad_phase(self, surface: pygame.Surface, state: HockeyState) -> None:
+        """The broad phase as the physics sees it when it looks for contacts on this tick (P6
+        pp.4-8): the cells of the uniform grid that hold a box, and each body's box (AABB). Only
+        bodies whose boxes share a cell go on to the narrow phase. The bodies are where the tick
+        left them, not where the frame draws them between two ticks."""
+        grid = self._grid
+        grid.clear()
+        for wall, x, y in WALLS:
+            grid.add_shape(wall, x, y, 0.0, 0.0)
+        for obstacle in ARENA_OBSTACLES:
+            grid.add_shape(obstacle.kind.shape, obstacle.x, obstacle.y, obstacle.angle, 0.0)
+        grid.add_shape(PUCK_SHAPE, state.puck.x, state.puck.y, 0.0, 0.0)
+        for paddle in state.paddles:
+            grid.add_shape(PADDLE_SHAPE, paddle.x, paddle.y, 0.0, 0.0)
+        grid.find_pairs()
+        size = grid.cell_size
+        for column, row in grid.occupied_cells():
+            pygame.draw.rect(surface, CELL_COLOUR, (column * size, row * size, size, size), LINE_WIDTH)
+        min_x, min_y, max_x, max_y = grid.min_x, grid.min_y, grid.max_x, grid.max_y
+        for i in range(grid.count):
+            box = (min_x[i], min_y[i], max_x[i] - min_x[i], max_y[i] - min_y[i])
+            pygame.draw.rect(surface, BOX_COLOUR, box, LINE_WIDTH)
 
     def draw_static(self, surface: pygame.Surface) -> None:
         for hull in self._hulls:
