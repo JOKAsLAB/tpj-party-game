@@ -37,7 +37,7 @@ class RemoteStates[S: State[Any]]:
     screen, never extrapolated. Every `CHECK_SAMPLES` ticks with a state, it checks how far ahead
     of the drawn moment the states came: all further than the delay, it skips the extra; all
     nearer, it waits. When one of the two PCs stood still, it starts over from the newest state,
-    and the drawn moment stands still until a newer one comes. UDP loses, repeats and reorders
+    and the drawn moment stands still for the rest of that frame. UDP loses, repeats and reorders
     datagrams (P8 p.11); each state carries its tick, so the buffer keeps them in tick order, each
     once. The match reads the room's port once per frame and only queues each datagram; `advance`
     takes them in the tick (Event Queue, P4 pp.34-35). It all runs in the game loop's thread (ADR
@@ -60,7 +60,7 @@ class RemoteStates[S: State[Any]]:
         self._handed: int = NO_TICK  # advance passed the states up to this tick, or skipped them
         self._rate: int = 1  # ticks the drawn moment moves in this tick: 1, or 0 while it waits or stands still
         self._waits_left: int = 0  # ticks still to wait, to give the delay back
-        self._standing: bool = False  # started over, and no newer state since: the drawn moment stands still
+        self._standing: bool = False  # started over in this frame: the drawn moment stands still until the next
         self._starving: bool = False  # no state ahead of the drawn moment
         self._samples: int = 0  # ticks with a state since the last check
         self._least: int = 0  # the least ticks ahead of the drawn moment that a state came, since the last check
@@ -78,12 +78,22 @@ class RemoteStates[S: State[Any]]:
         """Queue one datagram, read from the room's port; the next advance takes it."""
         self._inbox.put(datagram)
 
+    def begin_frame(self) -> None:
+        """Once per frame, before its ticks, even with none. After a slow frame, the fixed step runs
+        the ticks it owes in a row, at once (the accumulator, not in the slides: Nystrom, "Game
+        Loop", and Fiedler, "Fix Your Timestep!"), so those after a start over bring no time: the
+        drawn moment stands still in them, and moves on from the next frame, a newer state or not."""
+        if self._standing:
+            self._standing = False
+            self._rate = 1
+
     def advance(self) -> Sequence[S]:
-        """Once per tick: move the drawn moment on, take the datagrams queued before this call, and
-        mend the delay when the states say so. Returns the states the drawn moment passed, oldest
-        first, each once, for their events. When it starts over, it passes none of those it skips,
-        as they are too old to play. After this PC stood still, it reads only the newest
-        MAX_READ_PER_TICK datagrams. The list is reused on the next advance: copy it to keep it."""
+        """Once per tick, in the frame `begin_frame` began: move the drawn moment on, take the
+        datagrams queued before this call, and mend the delay when the states say so. Returns the
+        states the drawn moment passed, oldest first, each once, for their events. When it starts
+        over, it passes none of those it skips, as they are too old to play. After this PC stood
+        still, it reads only the newest MAX_READ_PER_TICK datagrams. The list is reused on the next
+        advance: copy it to keep it."""
         passed = self._passed
         passed.clear()
         if self._started:
@@ -115,7 +125,7 @@ class RemoteStates[S: State[Any]]:
         this_pc_stood_still = newest - self._playout > JUMP_LAG_TICKS  # what came meanwhile is too old to play
         if not self._started or host_stood_still or this_pc_stood_still:
             self._start_over(newest)
-        if self._standing:  # it just started over, or nothing newer came since: the other ticks of a slow frame
+        if self._standing:  # it started over in this frame: its other ticks bring no time
             return passed
         if nearest is not None:
             self._check(nearest)
@@ -142,7 +152,7 @@ class RemoteStates[S: State[Any]]:
         """Double Buffer (P4 p.23): two finished states and where to draw between them, as the
         renderer takes them, for `alpha`, the fraction of a tick the loop has left. The same state
         twice, at 0, until the drawn moment reaches the first state, and while no newer one has
-        come; while it waits, or stands still after a start over, `alpha` does not move it. None
+        come; while it waits, or stands still in the frame of a start over, `alpha` does not move it. None
         before any state. Each call makes a tuple, against the rule of no new objects per frame:
         0.1 µs, so not worth avoiding."""
         buffer = self._buffer
@@ -179,9 +189,9 @@ class RemoteStates[S: State[Any]]:
 
     def _start_over(self, newest: int) -> None:
         """At the first states, and when one of the PCs stood still: draw the delay behind the
-        newest state, as if it had just come on time, and stand still until a newer one comes. A
+        newest state, as if it had just come on time, and stand still for the rest of this frame. A
         slow frame runs its ticks in a row, and the first takes all the states, so moving on in the
-        others would run the drawn moment past them; a newer state says time moved on. The states
+        others would run the drawn moment past them; the next frame says time moved on. The states
         at or before that moment are not passed, and a state already passed is not passed again,
         even if the drawn moment goes back."""
         if self._started:
@@ -202,8 +212,7 @@ class RemoteStates[S: State[Any]]:
 
     def _take(self, datagram: bytes) -> int | None:
         """Skip a datagram from another match or one that does not unpack; keep the state in tick
-        order, unless its tick is already drawn or already kept. After a start over, the first state
-        newer than all moves the drawn moment on from this tick. The newest late state, if newer
+        order, unless its tick is already drawn or already kept. The newest late state, if newer
         than all, is kept aside: if nothing newer comes in this tick, and before it the state after
         the newest that came was overdue by more than JUMP_LAG_TICKS, the host stood still, and
         `advance` starts over from it, the newest of the ticks the host ran in a row when it came
@@ -225,9 +234,6 @@ class RemoteStates[S: State[Any]]:
         if state.tick > self._seen:
             self._seen = state.tick
         buffer = self._buffer
-        if self._standing and state.tick > buffer[-1].tick:  # time moved on: this tick moves, as any other
-            self._standing = False
-            self._playout += 1
         ahead = state.tick - self._playout
         # drawn already, or, at the start, older than the one on screen
         if self._started and (ahead <= 0 or state.tick < buffer[0].tick):

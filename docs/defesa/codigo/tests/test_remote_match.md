@@ -19,6 +19,8 @@ HOST_IP: str = "192.168.1.50"
 GUEST_IP: str = "192.168.1.98"
 BURST_TICKS: int = 3  # one frame three ticks long, as after a slow frame
 HALF_TICK_NS: int = TICK_NS // 2  # a frame shorter than a tick, as at 120 frames per second
+QUARTER_TICK_NS: int = TICK_NS // 4  # what a frame a quarter longer than a tick leaves for the next one
+SLOW_FRAME_TICKS: int = 5  # a slow first frame, longer than the delay, so the drawn moment falls between two states
 SHORT_MATCH_FRAMES: int = 20  # a third of a second, one tick per frame
 LONG_MATCH_FRAMES: int = 90  # three seconds, two ticks per frame
 PAIR_TICKS: int = 2  # ticks per frame when each side must send a pair the wire can swap
@@ -34,6 +36,8 @@ Script = Mapping[int, Sequence[Callable[[int], Command]]]
 - Os IPs e as portas são só texto e números: nada liga a lado nenhum. Servem para apontar as portas de mentira, como a sala faz.
 - `BURST_TICKS` é um frame com 3 ticks, como depois de um frame lento ([explicação do loop](../party/core/loop.md)).
 - `HALF_TICK_NS` é o contrário: um frame com meio tick. O desenho corre até 120 frames por segundo e o tick a 60, por isso há frames em que não corre tick nenhum, e o desenho fica a meio entre dois estados. `//` é a divisão inteira.
+- `QUARTER_TICK_NS` é o quarto de tick que sobra de um frame de um tick e um quarto. Com o meio tick do frame seguinte, faz três quartos: esse frame não corre tick nenhum.
+- `SLOW_FRAME_TICKS` é um primeiro frame lento, de 5 ticks. Com 5 estados, o convidado desenha 3 ticks atrás do 5, entre o 2 e o 3. Com 3 ou menos, ficava parado no primeiro estado, e o teste não via se o desenho andou.
 - O teste importa também o `PLAYOUT_DELAY_TICKS`, a reserva de 3 ticks do convidado ([`remote_state.md`](../party/net/remote_state.md)), para o limite do atraso não ser um número solto.
 - `LOSE_EVERY = 3` perde um datagrama em cada três, nos dois sentidos: 33%, muito acima dos 0 a 2% medidos no hotspot (ADR 0007). É de propósito: se o código aguenta isto, aguenta a rede real.
 - `GUEST_SEAT` é o lugar do convidado no anfitrião: o 1. O anfitrião joga no 0.
@@ -299,6 +303,48 @@ class RemoteMatchTest(unittest.TestCase):
 - No convidado: o estado do tick 1, que o anfitrião acabou de mandar, espera na porta. Nesse frame, o convidado já o desenha.
 - Um mutante prova o lado do anfitrião: com a porta lida depois dos ticks, o teste falha. É a ordem que a P8 Expanded p.28 pede: ler, e só depois avançar o tick.
 
+**Problema:** o convidado tem de dizer ao buffer onde começa cada frame. Sem isso, depois dos primeiros estados, o desenho ficava parado à espera de um estado mais novo, ou só andava aos saltos de recomeços.
+
+```python
+    def test_after_its_first_states_the_guest_moves_on_in_the_next_frame_without_a_newer_one(self) -> None:
+        host, guest = self._host(), self._guest()
+        host.advance(PAIR_TICKS * TICK_NS)  # the host's first frame: the states of ticks 1 and 2
+        self.guest_port.inbox.extend(self.host_port.sent)
+        guest.advance(TICK_NS)  # it starts over, 3 ticks behind 2
+        for _ in range(PLAYOUT_DELAY_TICKS - 1):  # nothing more comes, yet each frame moves it a tick: to 1
+            guest.advance(TICK_NS)
+        self.assertEqual((guest.previous.tick, guest.current.tick), (1, 2))
+```
+
+- O anfitrião corre um frame de 2 ticks e manda os estados 1 e 2. O convidado lê-os os dois no primeiro frame e recomeça 3 ticks atrás do 2: o momento desenhado fica no -1.
+- Depois, nada mais chega, como se os estados seguintes se atrasassem. Mesmo assim, cada frame anda um tick, e ao fim de 2 o desenho vai do 1 para o 2.
+- Prova a ligação entre as duas classes: o `GuestMatch` chama o `begin_frame` ([explicação](../party/net/remote_match.md)). Sem a chamada, ou com o buffer antigo, que esperava por um estado mais novo, o desenho ficava no -1 e o teste via o 1 parado, `(1, 1)`. Foi o que deu antes da correção.
+
+**Problema:** o `begin_frame` tem de vir antes dos ticks de cada frame, mesmo num frame sem nenhum. Noutro sítio, o desenho anda nos ticks em atraso de um frame lento, ou o `alpha` fica parado.
+
+```python
+    def test_a_slow_first_frame_draws_the_delay_behind_the_newest_state(self) -> None:
+        host, guest = self._host(), self._guest()
+        host.advance(SLOW_FRAME_TICKS * TICK_NS)  # the states of ticks 1 to 5
+        self.guest_port.inbox.extend(self.host_port.sent)
+        guest.advance(SLOW_FRAME_TICKS * TICK_NS)  # the first tick starts it over, 3 behind 5; the others stand still
+        self.assertEqual((guest.previous.tick, guest.current.tick, guest.alpha), (2, 3, 0.0))
+
+    def test_alpha_moves_the_picture_from_the_frame_after_a_start_over_even_with_no_tick(self) -> None:
+        host, guest = self._host(), self._guest()
+        host.advance(SLOW_FRAME_TICKS * TICK_NS)  # the states of ticks 1 to 5
+        self.guest_port.inbox.extend(self.host_port.sent)
+        guest.advance(TICK_NS + QUARTER_TICK_NS)  # one tick, which starts it over at 2, and a quarter left over
+        self.assertEqual((guest.previous.tick, guest.current.tick, guest.alpha), (2, 3, 0.0))  # alpha does not move it
+        self.assertEqual(guest.advance(HALF_TICK_NS), 0)  # the next frame runs no tick...
+        self.assertEqual((guest.previous.tick, guest.current.tick), (2, 3))
+        self.assertAlmostEqual(guest.alpha, (QUARTER_TICK_NS + HALF_TICK_NS) / TICK_NS)  # ...but alpha moves it
+```
+
+- **O primeiro:** o primeiro frame do convidado é lento e corre 5 ticks seguidos. O primeiro tick apanha os 5 estados e recomeça 3 ticks atrás do 5, no 2. Os outros 4 não trazem tempo, e o desenho fica no 2, entre o 2 e o 3, com o `alpha` a 0. Se o `begin_frame` estivesse dentro do ciclo dos ticks, o 2.º tick soltava o desenho, e no fim do frame ele estava no 6, para lá do mais novo: o teste via o 5 parado, `(5, 5, 0.0)`.
+- **O segundo:** o frame do recomeço tem um tick e um quarto. O tick recomeça no 2, e sobra um quarto de tick para o `alpha`. Nesse frame, o `alpha` não mexe no desenho, porque os ticks do frame do recomeço não trazem tempo. O frame seguinte tem meio tick e não corre tick nenhum, como a 120 frames por segundo. Mesmo assim, já é outro frame, e o `alpha`, três quartos de tick, mexe no desenho.
+- **Os mutantes da chamada.** Correram-se com a chamada em três sítios errados, um de cada vez, em memória, sem mudar o código do repositório. Dentro do ciclo dos ticks, falham os dois testes. Só quando o frame tem ticks, o segundo falha: o frame sem tick não chama o `begin_frame`, e o `alpha` fica parado. Depois dos ticks, também o segundo falha, mas na primeira verificação: o `begin_frame` vinha antes do `frame`, e o `alpha` já mexia no frame do próprio recomeço. É por isso que o frame do recomeço deixa sobrar um quarto de tick. Com o `alpha` a 0, este mutante passava nos dois testes.
+
 **Problema:** um datagrama atrasado da partida anterior não pode mexer no jogador do convidado.
 
 ```python
@@ -356,11 +402,11 @@ class RemoteMatchTest(unittest.TestCase):
 |---|---|---|
 | TCP e UDP: o UDP não tem ligação nem reenvia o que se perde | P8 p.11 | o `_Wire` perde e troca datagramas; a queda vê-se pelo silêncio |
 | Command: o pedido como objeto | P4 pp.3–7 | o `_Scripted` devolve comandos, e o anfitrião recebe-os no lugar 1 como de outro controlador |
-| Game Loop: passo fixo, vários ticks num frame lento | P4 p.24 | `advance(BURST_TICKS * TICK_NS)` corre 3 ticks e manda 3 estados |
+| Game Loop: ler o input, atualizar, desenhar | P4 p.24 | cada `advance` da partida é uma volta do ciclo, um frame |
 | Autoridade do anfitrião | P8 Expanded p.30 | o anfitrião corre o hóquei; o convidado só manda comandos e desenha |
 | Timeout como decisão de política | P8 Expanded p.43 | os 3 s de `PEER_SILENCE_NS`, testados na fronteira |
 
-Fora dos slides: os duplos de teste, o `subTest`, os alias de tipo, as `lambda` e os mutantes.
+Fora dos slides: o passo fixo com acumulador, em que um frame lento corre vários ticks seguidos (`advance(BURST_TICKS * TICK_NS)` corre 3 e manda 3 estados; Nystrom, "Game Loop", e Fiedler, "Fix Your Timestep!", [explicação do loop](../party/core/loop.md)); os duplos de teste, o `subTest`, os alias de tipo, as `lambda` e os mutantes.
 
 ## O que dizer na defesa
 

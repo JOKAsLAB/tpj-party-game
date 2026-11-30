@@ -12,21 +12,18 @@ from party.minigames.paint.simulation import (
     DROP_FLIGHT_SECONDS,
     DROP_REACH,
     DROP_SPLAT_RADIUS,
-    DROPS_PER_SPLASH,
-    FLIGHT_SECONDS,
     MATCH_TICKS,
     MAX_RANGE,
     MIN_RANGE,
-    PLAYER_RADIUS,
-    PLAYER_SPEED,
-    SHOT_COOLDOWN,
-    SPLAT_RADIUS,
+    PICKUP_REACH,
     START,
     PaintSimulation,
     cell_at,
     landing_point,
     shot_range,
 )
+from party.minigames.paint.player import PLAYER_RADIUS, PLAYER_SPEED, SHOT_COOLDOWN
+from party.minigames.paint.shots import SHOTS
 from party.minigames.paint.state import (
     CELLS,
     COLUMNS,
@@ -35,10 +32,17 @@ from party.minigames.paint.state import (
     NO_PAINT,
     PaintEvent,
     PaintState,
+    PickupState,
     paint_of,
 )
 
 DT: float = 1 / TICK_RATE
+USUAL, FAST, WIDE = SHOTS.prototypes  # the shot every player starts with, then the two to pick up
+FLIGHT_SECONDS: float = USUAL.flight_seconds
+SPLAT_RADIUS: float = USUAL.splat_radius
+DROPS_PER_SPLASH: int = len(USUAL.directions)
+PICKUP_TICKS: int = round(SHOTS.every_seconds * TICK_RATE)  # the first pick-up shows on this tick
+LASTS_TICKS: int = round(SHOTS.lasts_seconds * TICK_RATE)
 FLIGHT_TICKS: int = math.ceil(FLIGHT_SECONDS * TICK_RATE)  # a ball shot in tick 1 lands in this tick
 DROP_FLIGHT_TICKS: int = math.ceil(DROP_FLIGHT_SECONDS * TICK_RATE)  # drops made in a tick land this many ticks later
 COOLDOWN_TICKS: int = math.ceil(SHOT_COOLDOWN * TICK_RATE)
@@ -287,6 +291,70 @@ class EndTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             PaintSimulation().update(1, tuple(PlayerIntent() for _ in range(PLAYERS + 1)), DT)
 
+
+
+class PickupTest(unittest.TestCase):
+    def _take(self, match: Match, towards: tuple[float, float]) -> PaintState:
+        """Seat 0 walks straight to `towards` until the pick-up there is taken."""
+        for _ in range(3 * TICK_RATE):
+            player = match.state.players[0]
+            dx, dy = towards[0] - player.x, towards[1] - player.y
+            reach = math.hypot(dx, dy) or 1.0
+            state = match.play(_intents(move_x=dx / reach, move_y=dy / reach))
+            if state.pickup is None:
+                return state
+        raise AssertionError("the pick-up was never taken")
+
+    def test_a_pick_up_shows_at_the_first_spot_when_its_time_comes(self) -> None:
+        match = Match()
+        self.assertIsNone(match.play(IDLE, PICKUP_TICKS - 1).pickup)
+        x, y = SHOTS.spots[0]
+        self.assertEqual(match.play(IDLE).pickup, PickupState(FAST.kind, round(x), round(y)))
+
+    def test_walking_over_it_gives_its_shot_for_a_while(self) -> None:
+        match = Match()
+        match.play(IDLE, PICKUP_TICKS)
+        taken = self._take(match, SHOTS.spots[0])
+        player = taken.players[0]
+        self.assertLessEqual(math.hypot(player.x - SHOTS.spots[0][0], player.y - SHOTS.spots[0][1]), PICKUP_REACH)
+        self.assertEqual(player.shot, FAST.kind)
+        self.assertEqual(taken.players[1].shot, USUAL.kind)
+        self.assertEqual(match.play(IDLE, LASTS_TICKS - 1).players[0].shot, FAST.kind)
+        self.assertEqual(match.play(IDLE, 2).players[0].shot, USUAL.kind)
+
+    def test_the_next_pick_up_is_the_next_kind_at_the_next_spot(self) -> None:
+        match = Match()
+        match.play(IDLE, PICKUP_TICKS)
+        self._take(match, SHOTS.spots[0])
+        x, y = SHOTS.spots[1]
+        self.assertEqual(match.play(IDLE, PICKUP_TICKS).pickup, PickupState(WIDE.kind, round(x), round(y)))
+
+    def test_a_fast_shot_lands_sooner_and_paints_less(self) -> None:
+        match = Match()
+        match.play(IDLE, PICKUP_TICKS)
+        self._take(match, SHOTS.spots[0])
+        shot = match.play(TAP)
+        self.assertEqual(shot.balls[0].kind, FAST.kind)
+        landed = match.play(IDLE, math.ceil(FAST.flight_seconds * TICK_RATE) - 1)
+        self.assertIn(PaintEvent.SPLAT, landed.events)
+        self.assertLess(FAST.flight_seconds, USUAL.flight_seconds)
+        self.assertEqual(len(landed.drops), len(FAST.directions))
+
+    def test_a_wide_shot_paints_more_than_the_usual_one(self) -> None:
+        usual = Match()
+        usual.play(TAP)
+        usual_cells = usual.play(IDLE, FLIGHT_TICKS - 1).floor.count(paint_of(0))
+        match = Match()
+        match.play(IDLE, PICKUP_TICKS)
+        self._take(match, SHOTS.spots[0])
+        match.play(IDLE, PICKUP_TICKS)
+        self._take(match, SHOTS.spots[1])
+        self.assertEqual(match.state.players[0].shot, WIDE.kind)
+        before = match.state.floor.count(paint_of(0))
+        match.play(TAP)
+        landed = match.play(IDLE, math.ceil(WIDE.flight_seconds * TICK_RATE) - 1)
+        self.assertIn(PaintEvent.SPLAT, landed.events)
+        self.assertGreater(landed.floor.count(paint_of(0)) - before, usual_cells)
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,30 +20,17 @@ ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # 800, as the hockey's: the same windo
 ARENA_HEIGHT: float = ROWS * CELL_SIZE  # 600
 MATCH_SECONDS: int = 60  # design.md: after 60 s the larger area wins
 MATCH_TICKS: int = MATCH_SECONDS * TICK_RATE  # the time counts ticks, which the loop keeps at TICK_RATE
-PLAYER_RADIUS: float = 18.0  # world units
-PLAYER_MASS: float = 1.0
-PLAYER_SPEED: float = 220.0  # world units per second at full stick
-PLAYER_RESTITUTION: float = 0.0  # two players that meet stop against each other instead of bouncing
-AIM_SPEED: float = 3.0  # radians per second at full turn: half a turn in about a second
-CHARGE_SECONDS: float = 1.0  # holding the charge this long reaches the full range
 MIN_RANGE: float = 80.0  # world units a tap reaches: past the player's own feet
 MAX_RANGE: float = 400.0  # a full charge: half the arena's width
-LAUNCH_SPEED: float = 400.0  # world units per second upwards, the same for every shot
-FLIGHT_SECONDS: float = time_to_land(0.0, LAUNCH_SPEED, GRAVITY)  # 0.82 s: every ball flies as long
-SHOT_COOLDOWN: float = 0.25  # seconds between two shots: so at most MAX_BALLS_PER_SEAT balls of a seat fly at once
-BALL_RADIUS: float = 6.0
 BALL_MASS: float = 0.1  # a ball that lands on a player barely nudges it, in the step it lands
-SPLAT_RADIUS: float = 40.0  # world units round the landing point that the paint covers: about 13 cells
-DROPS_PER_SPLASH: int = 6  # drops a landing ball throws, evenly round it
+PICKUP_RADIUS: float = 14.0  # world units: a pick-up on the floor, as the renderer draws it
+PICKUP_REACH: float = PLAYER_RADIUS + PICKUP_RADIUS  # a player whose centre is this close takes it
+PICKUP_TICKS: int = round(SHOTS.every_seconds * TICK_RATE)  # from the start, or the last taken, to the next
 DROP_REACH: float = 70.0  # world units from the splat's centre where a drop lands: past the splat's edge
 DROP_LAUNCH_SPEED: float = 160.0  # world units per second upwards: a short hop, under a ball's height
 DROP_FLIGHT_SECONDS: float = time_to_land(0.0, DROP_LAUNCH_SPEED, GRAVITY)  # 0.33 s
 DROP_SPEED: float = DROP_REACH / DROP_FLIGHT_SECONDS  # along the floor, to land DROP_REACH away
 DROP_SPLAT_RADIUS: float = 15.0  # a drop paints the 1 to 4 cells whose centre is this close
-DROP_DIRECTIONS: tuple[tuple[float, float], ...] = tuple(
-    (math.cos(math.tau * k / DROPS_PER_SPLASH), math.sin(math.tau * k / DROPS_PER_SPLASH))
-    for k in range(DROPS_PER_SPLASH)
-)
 START: tuple[tuple[float, float, float], tuple[float, float, float]] = (
     (ARENA_WIDTH / 4, ARENA_HEIGHT / 2, 0.0),
     (ARENA_WIDTH * 3 / 4, ARENA_HEIGHT / 2, math.pi),
@@ -52,12 +39,13 @@ START: tuple[tuple[float, float, float], tuple[float, float, float]] = (
 
 - **A arena sai da grelha:** 40 casas de 20 dão 800, e 30 dão 600, o tamanho da janela do hóquei. Assim a mesma janela serve os dois, e um teste da `app.py` confirma-o.
 - **O tempo conta-se em ticks:** 60 s × 60 ticks por segundo = 3600. Contar ticks e não somar `dt` evita o erro de arredondamento que o hóquei já tinha encontrado (60 somas de 1/60 não dão bem 1).
-- **O disparo:** todas as bolas saem a 400 por segundo para cima. Com g = 980, ficam no ar `time_to_land(0, 400, 980)` = 2 × 400 / 980 ≈ 0,82 s (balística, ficha; [`world.md`](../../physics/world.md)). Como todas voam o mesmo tempo, o alcance só depende da velocidade de lado.
+- **O disparo:** os números de cada tipo (a velocidade para cima, o raio da bola, o da mancha e as gotas) vêm dos protótipos do [`shots.py`](shots.md), lidos do `shots.json` (#29). O normal sobe a 400 por segundo; com g = 980, fica no ar `time_to_land(0, 400, 980)` = 2 × 400 / 980 ≈ 0,82 s (balística, ficha; [`world.md`](../../physics/world.md)). As bolas do mesmo tipo voam todas o mesmo tempo, por isso o alcance só depende da velocidade de lado.
+- **As apanhas (#29):** uma marca no chão tem raio 14, e quem tiver o centro a menos de 18 + 14 = 32 apanha-a. Aparecem 8 s depois de a anterior ser apanhada, contados em ticks (480).
 - **O alcance:** de 80 (um toque) a 400 (carga cheia, 1 s). 80 é mais do que o raio do jogador, por isso a bola nunca cai em cima de quem a atirou.
-- **O intervalo entre disparos:** 0,25 s. Em 0,82 s de voo cabem no máximo 4 disparos, o número de lugares de cada jogador no estado.
-- **A mancha:** raio de 40, que apanha cerca de 13 casas (π × 2² ≈ 12,6 casas de 20 × 20). É 1% do chão.
+- **O intervalo entre disparos** (`SHOT_COOLDOWN`, no [`player.py`](player.md)): 0,25 s. Em 0,82 s de voo cabem no máximo 4 disparos, o número de lugares de cada jogador no estado.
+- **A mancha:** a do normal tem raio 40, que apanha cerca de 13 casas (π × 2² ≈ 12,6 casas de 20 × 20). É 1% do chão.
 - **As gotas (ADR 0040):** cada bola que cai atira 6, uma a cada 60°. Sobem a 160 por segundo e ficam no ar 2 × 160 / 980 ≈ 0,33 s; de lado andam 70 ÷ 0,33 ≈ 214 por segundo, para caírem a 70 do centro, fora da mancha de 40. Cada uma pinta as casas cujo centro está a menos de 15: 1 casa se cair no meio de uma, até 4 se cair num canto.
-- **`DROP_DIRECTIONS`:** as 6 direções, já feitas em `cos` e `sin`, uma vez, quando o módulo carrega. `math.tau` é 2π, uma volta inteira. Assim cada salpico não volta a calcular senos.
+- **As direções das gotas** vêm de cada protótipo, já feitas em `cos` e `sin` ao ler o ficheiro: 4, 6 ou 8, conforme o tipo. Assim cada salpico não volta a calcular senos.
 - **`START`:** o lugar 0 começa a um quarto da largura, a apontar para a direita; o 1 a três quartos, a apontar para a esquerda (π radianos).
 
 ### `cell_at`, `shot_range` e `landing_point`: contas que outros também usam
@@ -83,56 +71,9 @@ def landing_point(player: PlayerState) -> tuple[float, float]:
 - **`shot_range`:** uma reta entre o alcance mínimo e o máximo. Com metade da carga, 240.
 - **`landing_point`:** o alcance na direção da pontaria. O `cos` e o `sin` dão o passo em x e em y de uma direção com esse ângulo: é a mesma conta da rotação 2D do `outline.py`. O desenho marca este ponto enquanto o jogador carrega, e a IA usa-o para apontar.
 
-### `Painter`: o jogador
+### O jogador, noutro ficheiro
 
-**Problema:** cada jogador transforma a sua intenção (as teclas, ou os comandos da IA) em movimento, pontaria e carga. A simulação só tem de lhe pedir isso uma vez por tick.
-
-```python
-class Painter:
-    """A player of the Pinta. Update Method (P4 pp.25-26): every tick the simulation calls `update`,
-    which turns the player's intent into motion, a new aim and a charge; the physics then moves the
-    body. A shot is the simulation's to make, because the ball goes into the world: `update` only
-    says how charged the shot it wants is."""
-```
-
-- É o **Update Method** (P4 pp.25–26): a simulação chama o `update` de cada jogador, e cada um sabe atualizar-se. É o mesmo arranjo dos tacos do hóquei.
-- O corpo é um círculo da física, com massa 1 e restituição 0: dois jogadores que se encontram param um contra o outro, em vez de ressaltarem.
-
-```python
-    def update(self, intent: PlayerIntent, dt: float) -> float | None:
-        body = self.body
-        stick = math.hypot(intent.move_x, intent.move_y)
-        speed = PLAYER_SPEED / stick if stick > 1.0 else PLAYER_SPEED  # a diagonal is no faster
-        reach = PLAYER_RADIUS
-        body.vx = _stop_at_edge(intent.move_x * speed, body.x, reach, ARENA_WIDTH - reach, dt)
-        body.vy = _stop_at_edge(intent.move_y * speed, body.y, reach, ARENA_HEIGHT - reach, dt)
-        self.aim = _wrap(self.aim + intent.turn * AIM_SPEED * dt)
-        self._cooldown = max(self._cooldown - dt, 0.0)
-        if intent.charging:
-            self._charged = min(self._charged + dt, CHARGE_SECONDS)
-        if not intent.released:
-            return None
-        charge = self.charge
-        self._charged = 0.0
-        if self._cooldown > 0.0:
-            return None
-        self._cooldown = SHOT_COOLDOWN
-        return charge
-```
-
-- **Mover:** a velocidade vem do stick; na diagonal divide-se pelo comprimento, para não andar mais depressa. `_stop_at_edge` corta a velocidade para o passo acabar no limite da arena, no máximo. Não há paredes: o jogador para no limite.
-- **Apontar:** a pontaria roda 3 radianos por segundo com Q ou E. O `_wrap` (com `math.remainder`) mantém o ângulo entre −π e π, para não crescer sem fim depois de muitas voltas.
-- **Carregar:** enquanto a tecla está premida (`charging`), a carga sobe até 1 s.
-- **Largar:** no tick em que a tecla é largada (`released`), devolve a carga para o disparo e volta a zero. Um toque, premir e largar no mesmo tick, dispara com carga 0: o alcance mínimo.
-- **O intervalo:** um disparo durante o intervalo perde-se, e a carga com ele. É o que o jogador vê: largou a tecla e não saiu nada.
-- **Quem cria a bola é a simulação**, e não o jogador: a bola vai para o mundo da física, e só a simulação lhe chega, pelas operações da base (Subclass Sandbox).
-
-```python
-    def confine(self) -> None:
-        """Back inside the arena after the other player has pushed this one; against an edge it stops."""
-```
-
-- O `_stop_at_edge` trata do movimento do próprio jogador. O `confine` trata do resto: o outro jogador pode empurrá-lo para fora, no choque. Depois do passo, volta para dentro e para nesse eixo.
+O jogador (`Painter`) e as suas constantes (o tamanho, a velocidade, a rotação, a carga e o intervalo entre disparos) estão no [`player.py`](player.md), feito de três componentes: o movimento, a pontaria e o disparo (Component, P4 pp.32–33; ADR 0041). A simulação só lhe pede três coisas: o `update` em cada tick, que devolve a carga do disparo a fazer ou `None`; o `confine`, depois do passo da física; e o `snapshot`, para o estado.
 
 ### `PaintSimulation`: a classe e o que guarda
 
@@ -140,12 +81,17 @@ class Painter:
 
 ```python
 class PaintSimulation(Minigame[PaintState, PaintEvent]):
-    __slots__ = ("_painters", "_flying", "_drops", "_drip", "_floor", "_painted", "_floor_bytes", "_ticks_left")
+    __slots__ = (
+        "_painters", "_flying", "_drops", "_drip", "_floor", "_painted", "_floor_bytes", "_ticks_left",
+        "_pickup", "_pickup_wait", "_pickups_made",
+    )
 
     def __init__(self) -> None:
         super().__init__(PaintEvent(0))
-        self._painters: tuple[Painter, Painter] = (Painter(*START[0]), Painter(*START[1]))
-        self._flying: dict[Body, int] = {}  # each ball in the air and its seat, oldest first
+        self._painters: tuple[Painter, Painter] = (
+            Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT), Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT)
+        )
+        self._flying: dict[Body, Shot] = {}  # each ball in the air and its shot, a clone, oldest first
         self._drops: Drops = Drops(MAX_DROPS)  # the state has a slot for each
         self._drip: Paint = self._drop_paints  # made once: `land` calls it for every drop that lands
         self._floor: bytearray = bytearray(CELLS)  # who painted each cell last; NO_PAINT if nobody
@@ -158,11 +104,12 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 
 - É a segunda subclasse do `Minigame` (Subclass Sandbox, P4 pp.28–29; [`minigame.md`](../../core/minigame.md)), depois do hóquei.
 - **`super().__init__(PaintEvent(0))`:** sem `points_to_win`. Nenhum marcador acaba a partida; acaba o relógio, com o `_end_match` (ADR 0037).
-- **`_flying`:** um dicionário (`dict`, uma tabela de chave para valor, como uma lista telefónica) de cada bola no ar para o seu lugar. O `Body` compara-se por identidade (`eq=False`), por isso pode ser chave. Um dicionário guarda a ordem de entrada, por isso as bolas saem no estado da mais velha para a mais nova.
+- **`_flying`:** um dicionário (`dict`, uma tabela de chave para valor, como uma lista telefónica) de cada bola no ar para o seu disparo, o clone do protótipo que a fez (#29), que diz de quem é e como pinta. O `Body` compara-se por identidade (`eq=False`), por isso pode ser chave. Um dicionário guarda a ordem de entrada, por isso as bolas saem no estado da mais velha para a mais nova.
 - **`_floor`:** um `bytearray`, a versão que se pode mudar de uma fila de bytes. Uma casa muda com `floor[cell] = paint`, sem criar nada.
 - **`_painted`:** quantas casas tem cada lugar. Atualiza-se em cada mancha, para o marcador não ter de contar as 1200 casas em cada tick.
 - **`_floor_bytes`:** a cópia imutável que vai no estado (explicada no `_snapshot`).
-- **`_drops`:** as gotas no ar, em arrays com lugar para `MAX_DROPS` = 18, as vagas do estado ([`drops.md`](drops.md)).
+- **`_drops`:** as gotas no ar, em arrays com lugar para `MAX_DROPS` = 16, as vagas do estado ([`drops.md`](drops.md)).
+- **`_pickup`, `_pickup_wait` e `_pickups_made`:** a marca no chão (ou `None`), os ticks até à próxima, e quantas já apareceram, para a próxima ter o sítio e o tipo seguintes (#29).
 - **`_drip`:** o que o sistema `land` chama por cada gota que cai. É o método `_drop_paints`, guardado uma vez: escrever `self._drop_paints` cria um objeto novo (um *bound method*) de cada vez que se lê, e assim não se cria um em cada tick.
 
 ### `_play`: um tick da Pinta
@@ -180,13 +127,14 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         if land(self._drops, self._drip):
             self._emit(PaintEvent.DRIP)
         for ball in self._landings():
-            seat = self._flying.pop(ball)
-            self._splat(ball.x, ball.y, seat, SPLAT_RADIUS)
-            self._splash(ball.x, ball.y, seat)
+            shot = self._flying.pop(ball)
+            self._splat(ball.x, ball.y, shot.seat, shot.splat_radius)
+            self._splash(ball.x, ball.y, shot)
             self._remove_body(ball)
             self._emit(PaintEvent.SPLAT)
         for painter in self._painters:
             painter.confine()
+        self._offer_pickup()
         first, second = self._painted
         self._set_score(first * PERCENT_MAX // CELLS, second * PERCENT_MAX // CELLS)
         self._ticks_left -= 1
@@ -200,7 +148,7 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 - **3. Gotas:** os dois sistemas do ECS (P9 pp.7–8; [`drops.md`](drops.md)). O `fly` move todas as gotas no ar; o `land` faz pintar as que chegaram ao chão e tira-as. Se alguma caiu, levanta `DRIP`. As gotas não estão no mundo da física: não chocam com nada.
 - **4. Aterragens das bolas:** cada bola que chegou ao chão neste passo pinta, rebenta em gotas (`_splash`), sai do dicionário e do mundo, e levanta `SPLAT`. O `pop` tira-a do dicionário e devolve o lugar dela.
 - **As gotas de um salpico só começam a voar no tick seguinte:** o `fly` deste tick já correu. Assim, no tick em que a bola cai, o estado mostra as gotas no ponto de queda, ainda no chão.
-- **5. Dentro da arena:** se um empurrou o outro para fora, volta.
+- **5. Dentro da arena:** se um empurrou o outro para fora, volta. Depois, a marca no chão aparece ou é apanhada (`_offer_pickup`, mais abaixo): com os jogadores já onde acabam o tick.
 - **6. Marcador:** a percentagem inteira de casas de cada um. `//` arredonda para baixo, por isso os dois somam no máximo 100.
 - **7. Relógio:** menos um tick. No último, `_end_match`: ganha a maior percentagem, ou é empate. A partir daí a base já não chama o `_play`, e tudo fica parado.
 
@@ -211,12 +159,14 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 ```python
     def _shoot(self, seat: int, painter: Painter, charge: float) -> None:
         body = painter.body
-        speed = shot_range(charge) / FLIGHT_SECONDS
+        shot = painter.launcher.shoot(seat)
+        speed = shot_range(charge) / shot.flight_seconds
+        angle = painter.aim.angle
         ball = Body(
-            Circle(BALL_RADIUS), body.x, body.y,
-            vx=speed * math.cos(painter.aim), vy=speed * math.sin(painter.aim), mass=BALL_MASS, vz=LAUNCH_SPEED,
+            Circle(shot.ball_radius), body.x, body.y,
+            vx=speed * math.cos(angle), vy=speed * math.sin(angle), mass=BALL_MASS, vz=shot.launch_speed,
         )
-        self._flying[ball] = seat
+        self._flying[ball] = shot
         self._add_body(ball)
         self._emit(PaintEvent.SHOT)
 ```
@@ -225,18 +175,20 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 - A bola nasce no centro do jogador, com `vz = 400`, por isso está no ar desde o primeiro passo (`is_airborne`), e não choca com o próprio jogador.
 - **Um objeto por bola:** cada disparo cria um `Body`. É um objeto por disparo, não por frame, por isso não fere a regra dos caminhos quentes. As bolas ficam na física porque são poucas e chocam com os jogadores; as gotas, muitas e todas iguais, são o ECS (ADR 0040).
 
+- **O disparo é um clone (Prototype, P4 pp.15–17):** o `Launcher` do jogador devolve uma cópia do protótipo que o jogador tem, com o lugar dele ([`player.md`](player.md)). A simulação nunca pergunta o tipo: lê do clone a velocidade, o raio e o tempo de voo.
+
 ### `_splash` e `_drop_paints`: a bola rebenta em gotas
 
 **Problema:** quando uma bola cai, as gotas têm de sair do ponto de queda em direções certas, sem cair fora do chão nem passar o lugar que o estado tem para elas.
 
 ```python
-    def _splash(self, x: float, y: float, seat: int) -> None:
+    def _splash(self, x: float, y: float, shot: Shot) -> None:
         if not _inside(x, y):
             return
-        for cos, sin in DROP_DIRECTIONS:
+        for cos, sin in shot.directions:
             if not _inside(x + DROP_REACH * cos, y + DROP_REACH * sin):
                 continue
-            if not self._drops.add(seat, x, y, DROP_SPEED * cos, DROP_SPEED * sin, DROP_LAUNCH_SPEED):
+            if not self._drops.add(shot.seat, x, y, DROP_SPEED * cos, DROP_SPEED * sin, DROP_LAUNCH_SPEED):
                 return
 
     def _drop_paints(self, x: float, y: float, seat: int) -> None:
@@ -245,8 +197,38 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 
 - **Uma gota por direção:** sai do ponto de queda, com a velocidade de lado que a leva a 70, e sobe a 160. O `add` escreve-a nos arrays ([`drops.md`](drops.md)).
 - **Fora do chão, não nasce:** uma bola que caiu fora da arena (um disparo cheio virado para a borda) não tem gotas. Uma gota que cairia fora também não. O `_inside` confere o ponto. Como a gota vai em linha reta de um ponto dentro para outro dentro, e a arena é um retângulo, passa sempre por dentro. Por isso a posição dela cabe sempre num inteiro sem sinal, no estado.
-- **Sem lugar, fica por ali:** se os arrays estão cheios (18 gotas), o `add` devolve `False`, e o salpico acaba com as gotas que já pôs. Só acontece com os dois a disparar o mais depressa possível. Há um teste para isso.
+- **As gotas de cada tipo:** as direções vêm do disparo: 4 no rápido, 6 no normal, 8 no largo.
+- **Sem lugar, fica por ali:** se os arrays estão cheios (16 gotas), o `add` devolve `False`, e o salpico acaba com as gotas que já pôs. Só acontece com os dois a disparar o mais depressa possível. Há um teste para isso.
 - **`_drop_paints`:** uma gota pinta como uma bola, com o raio pequeno. O `_splat` recebe o raio, e serve as duas.
+
+### `_offer_pickup`: as marcas no chão
+
+**Problema:** de tempos a tempos, uma marca tem de aparecer num sítio e com um tipo à vez, e quem passa por cima fica com esse tipo de disparo.
+
+```python
+    def _offer_pickup(self) -> None:
+        pickup = self._pickup
+        if pickup is None:
+            self._pickup_wait -= 1
+            if self._pickup_wait == 0:
+                made = self._pickups_made
+                x, y = SHOTS.spots[made % len(SHOTS.spots)]
+                kind = 1 + made % (len(SHOTS.prototypes) - 1)
+                self._pickup = PickupState(kind, round(x), round(y))
+                self._pickups_made = made + 1
+            return
+        for painter in self._painters:
+            body = painter.body
+            if math.hypot(body.x - pickup.x, body.y - pickup.y) <= PICKUP_REACH:
+                painter.launcher.load(SHOTS.prototypes[pickup.kind], SHOTS.lasts_seconds)
+                self._pickup = None
+                self._pickup_wait = PICKUP_TICKS
+                return
+```
+
+- **Sem marca, conta:** a espera desce um tick de cada vez. Quando chega a 0, a marca aparece no sítio seguinte, com o tipo seguinte. O `%` (resto da divisão) dá a volta às listas. O tipo 0, o normal, nunca aparece: `1 + made % 2` dá 1, 2, 1, 2…
+- **Com marca, vê quem a apanha:** o primeiro jogador cujo centro está a menos de `PICKUP_REACH` fica com o protótipo desse tipo durante 6 s (`load`, no [`player.md`](player.md)). A marca sai, e a espera recomeça.
+- **A marca vai no estado** como um `PickupState`, para o desenho a mostrar e o outro PC a ver ([`state.md`](state.md)).
 
 ### `_splat`: a tinta no chão
 
@@ -271,15 +253,16 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
                 before = floor[cell]
                 if before == paint:
                     continue
-                if before:
-                    painted[before - 1] -= 1
+                owner = INKS[before].owner
+                if owner is not None:
+                    painted[owner] -= 1
                 painted[seat] += 1
                 floor[cell] = paint
 ```
 
 - **Só o quadrado à volta do círculo:** as colunas e linhas que o círculo pode tocar, cortadas aos limites da arena. Uma mancha perto da borda pinta só a parte de dentro. São no máximo 5 × 5 = 25 casas a ver numa bola, e 2 × 2 numa gota, e não 1200.
 - **Dentro do círculo:** compara o quadrado da distância ao centro da casa com o quadrado do raio. Evita a raiz quadrada, que não é precisa para comparar.
-- **A contagem:** uma casa que já era desta cor não conta. Uma que era do outro tira-lhe uma (`painted[before - 1] -= 1`). Assim o marcador desce para quem perde casas.
+- **A contagem:** uma casa que já era desta cor não conta. Uma que era do outro tira uma ao dono dela. Quem é o dono, diz a tinta de antes: `INKS[before].owner`, o objeto partilhado de cada tinta (Flyweight, P4 pp.8–11; [`state.md`](state.md)). O chão limpo não tem dono (`None`). Assim o marcador desce para quem perde casas.
 
 ### `_snapshot`: a fotografia do tick
 
@@ -290,17 +273,18 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         if events & (PaintEvent.SPLAT | PaintEvent.DRIP):
             self._floor_bytes = bytes(self._floor)
         left, right = self._painters
-        balls = tuple(BallState(seat, ball.x, ball.y, ball.z) for ball, seat in self._flying.items())
+        balls = tuple(BallState(shot.seat, ball.x, ball.y, ball.z, shot.kind) for ball, shot in self._flying.items())
         d = self._drops
         drops = tuple(DropState(d.seat[i], round(d.x[i]), round(d.y[i]), round(d.z[i])) for i in range(d.count))
         return PaintState(
             tick, events, self._score, self._outcome,
-            (left.snapshot(), right.snapshot()), self._ticks_left, balls, drops, self._floor_bytes,
+            (left.snapshot(), right.snapshot()), self._ticks_left, balls, drops, self._floor_bytes, self._pickup,
         )
 ```
 
 - **O chão só se copia quando muda:** num tick sem `SPLAT` nem `DRIP`, o estado leva a mesma cópia do tick anterior. O `&` junta os bits dos dois eventos e vê se algum está no tick. Pode partilhá-la, porque `bytes` não se muda (imutável). É a ideia do Double Buffer (P4 p.23): quem lê nunca vê o chão a meio de uma mancha.
-- **As gotas saem dos arrays arredondadas:** o estado leva-as em inteiros, para caberem no datagrama ([`state.md`](state.md)). O `round` dá o inteiro mais próximo. É o único sítio onde cada gota vira um objeto: o estado é imutável, e é ele que vai pela rede e para o desenho. São no máximo 18 por tick.
+- **As gotas saem dos arrays arredondadas:** o estado leva-as em inteiros, para caberem no datagrama ([`state.md`](state.md)). O `round` dá o inteiro mais próximo. É o único sítio onde cada gota vira um objeto: o estado é imutável, e é ele que vai pela rede e para o desenho. São no máximo 16 por tick.
+- **As bolas levam o tipo** do seu disparo, para o desenho as fazer do tamanho certo, e o estado leva a marca no chão.
 - O marcador e o resultado vêm da base (`self._score`, `self._outcome`), como no hóquei.
 
 ## Números
@@ -324,15 +308,20 @@ Com as gotas (#25), medido lado a lado com a versão da #24, no mesmo PC, em tr�
 
 - O tick fica em 0,6% do frame. Do aumento, 6–7 µs são o estado maior: o `State` confere todos os números do corpo, e as 18 vagas das gotas são mais 72. Até 9 µs são os dois sistemas com 18 gotas no ar ([`measure_drops.md`](../../../tools/measure_drops.md)). O resto é passar as gotas para o estado e pintar onde caem.
 
+Com os tipos de disparo (#29), lado a lado com a versão da #28, em três corridas: a partida IA contra IA passou de 95–98 para 97–104 µs, e a simulação com os dois a disparar de 66–69 para 72–76 µs. O estado tem mais 3 bytes por tick para conferir e cada disparo faz um clone.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
 |---|---|---|
 | Subclass Sandbox | P4 pp.28–29 | `PaintSimulation._play`, só com as operações da base |
-| Update Method | P4 pp.25–26 | `Painter.update`, chamado em cada tick |
+| Update Method | P4 pp.25–26 | `Painter.update`, chamado em cada tick ([`player.md`](player.md)) |
+| Flyweight | P4 pp.8–11 | o dono de cada tinta, lido do `Ink` partilhado no `_splat` |
+| Component | P4 pp.32–33 | o `Painter`, feito de componentes ([`player.md`](player.md)) |
 | Double Buffer | P4 p.23 | o chão em `bytes` imutáveis no estado, copiado só quando muda |
 | Leis de Newton | P6 p.2 | a bola anda a direito de lado; os jogadores chocam |
-| Balística e gravidade | ficha da UC | `LAUNCH_SPEED`, `FLIGHT_SECONDS`, `_shoot`, as aterragens; `DROP_FLIGHT_SECONDS` e `DROP_SPEED` |
+| Balística e gravidade | ficha da UC | o tempo de voo de cada tipo, `_shoot`, as aterragens; `DROP_FLIGHT_SECONDS` e `DROP_SPEED` |
+| Prototype | P4 pp.15–17 | o `_shoot` pede um clone ao `Launcher`; o `_offer_pickup` troca o protótipo do jogador |
 | ECS e data oriented design | P9 pp.7–8 | as gotas em `Drops`, corridas pelo `fly` e pelo `land` no `_play` |
 
 Fora dos slides: a contagem incremental das casas, o corte ao quadrado à volta da mancha, comparar quadrados em vez de distâncias.
@@ -355,8 +344,9 @@ Fora dos slides: a contagem incremental das casas, o corte ao quadrado à volta 
 7. **Porque contam o tempo em ticks?** Porque o loop corre sempre a 60 ticks por segundo, e somar 3600 vezes o `dt` não dá exatamente 60 s. Com ticks, a partida acaba sempre no tick 3600.
 8. **Porque é que o chão vai em `bytes` e não no `bytearray`?** O estado é imutável. O `bytearray` muda a cada mancha; o estado leva uma cópia fixa, feita só quando o chão mudou.
 9. **Quantas bolas podem estar no ar?** Quatro por jogador: o voo dura 0,82 s e o intervalo entre disparos é 0,25 s. Um teste prende essa relação, para ninguém mudar uma constante sem dar por isso.
-10. **O que falta à Pinta?** A rede (#32), a broad phase (#26), o jogador feito de componentes (#27), o Flyweight no chão (#28), os tipos de disparo (#29), a arena por semente (#30) e a IA com A* (#31).
+10. **O que falta à Pinta?** A rede (#32), a broad phase (#26), a arena por semente (#30) e a IA com A* (#31).
 11. **Porque é que as gotas não são corpos da física, como as bolas?** Porque não chocam com nada e são todas iguais. Na física, cada uma era um `Body` e entrava no teste de pares (O(n²), P6 p.4). Como ECS, um sistema faz o voo de todas de seguida, sem objetos novos.
 12. **E se uma bola cair perto da borda?** As gotas que cairiam fora do chão não nascem. Um teste dispara do topo da arena e conta 4 gotas em vez de 6.
+13. **Como é que o jogador muda de tipo de disparo?** Passa por cima de uma marca no chão. O `_offer_pickup` dá ao `Launcher` dele o protótipo desse tipo durante 6 s; daí em diante, cada disparo é um clone desse protótipo.
 
 Testes: [`tests/test_paint_simulation.py`](../../../tests/test_paint_simulation.md).

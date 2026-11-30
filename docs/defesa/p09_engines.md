@@ -177,7 +177,7 @@ def fly(drops: Drops, gravity: float, dt: float) -> None:
 
 - O sistema não sabe o que é uma gota: corre os índices de 0 a `count` e mexe os arrays.
 - As fórmulas são as do voo em arco da física (ADR 0036), exatas para a gravidade constante.
-- **Sem objetos novos a cada tick:** os arrays fazem-se uma vez, com lugar para 18 gotas. Uma gota que sai troca com a última (`remove`), e as gotas vivas são sempre as primeiras `count`.
+- **Sem objetos novos a cada tick:** os arrays fazem-se uma vez, com lugar para 16 gotas (18 até à #29, que precisou de 12 bytes do estado para os tipos de disparo). Uma gota que sai troca com a última (`remove`), e as gotas vivas são sempre as primeiras `count`.
 - **`party/minigames/paint/simulation.py`:** quando uma bola cai, o `_splash` acrescenta 6 gotas; em cada tick, o `_play` chama os dois sistemas. As bolas continuam a ser `Body` da física, uma por objeto: são poucas e chocam com os jogadores ([`simulation.md`](codigo/party/minigames/paint/simulation.md)).
 - **Os testes:** o [`test_paint_drops.md`](codigo/tests/test_paint_drops.md) prova o voo, a aterragem e a troca com a última; o [`test_paint_simulation.md`](codigo/tests/test_paint_simulation.md), os salpicos no jogo.
 - **A comparação:** a ferramenta `tools/measure_drops.py` corre as mesmas gotas de três maneiras: o ECS do jogo, um `pygame.sprite.Sprite` por gota num `Group` (a maneira habitual no pygame), e um objeto Python simples por gota. Confirma que as três caem nos mesmos sítios ([`measure_drops.md`](codigo/tools/measure_drops.md)).
@@ -195,7 +195,7 @@ Medido com `python -m tools.measure_drops` a 2026-11-30, no PC do António: micr
 
 | Gotas no ar | ECS, arrays | `Sprite` + `Group` | objetos, lista |
 |---|---|---|---|
-| 18 (o máximo do jogo) | 9,2–9,6 | 8,2–13,4 | 5,0–8,6 |
+| 18 (o máximo do jogo na #25; 16 desde a #29) | 9,2–9,6 | 8,2–13,4 | 5,0–8,6 |
 | 100 | 49–51 | 46–48 | 26–27 |
 | 1 000 | 508–510 | 671–754 | 261–262 |
 | 10 000 | 5 150–5 180 | 41 000–41 800 | 2 790–2 860 |
@@ -207,7 +207,7 @@ Medido com `python -m tools.measure_drops` a 2026-11-30, no PC do António: micr
 - **Contra os sprites, o ECS ganha:** 8 vezes mais rápido a 10 000 gotas e 8 vezes menos memória. O `Group` guarda cada sprite num dicionário, e o `kill` tira-o de todos os grupos.
 - **Contra objetos simples, perde em tempo:** cerca de 2 vezes mais lento. Cada `x[index]` cria um `float` novo, e cada linha do sistema faz várias leituras dessas. Num objeto com `__slots__`, o `float` já existe.
 - **Em memória, ganha sempre:** 49 bytes por gota são 6 `double` e 1 byte, sem nada à volta. Um objeto tem o cabeçalho e um `float` de 24 bytes por campo.
-- **No jogo:** com no máximo 18 gotas, o tick da Pinta passou de 69–73 para 94–96 µs e o desenho de 88–92 para 108–113 µs, 0,6% de um frame a 60 FPS. Do aumento do tick, 6–7 µs são o estado maior (mais 72 números conferidos em cada tick) e até 9 µs os dois sistemas.
+- **No jogo** (medido na #25, com no máximo 18 gotas): o tick da Pinta passou de 69–73 para 94–96 µs e o desenho de 88–92 para 108–113 µs, 0,6% de um frame a 60 FPS. Do aumento do tick, 6–7 µs são o estado maior (mais 72 números conferidos em cada tick) e até 9 µs os dois sistemas.
 
 ### O que dizer na defesa
 
@@ -222,10 +222,10 @@ Medido com `python -m tools.measure_drops` a 2026-11-30, no PC do António: micr
 4. **Onde está a entidade?** Não há objeto: a gota 3 é o índice 3 de todos os arrays. Por isso, quando uma gota sai, a última passa para o lugar dela, para os índices vivos continuarem seguidos.
 5. **Porque é que as bolas não estão no ECS?** Porque são poucas (até 8) e são corpos da física: o mundo da física dá-lhes o voo e a aterragem, e podem chocar com os jogadores. As gotas não chocam com nada.
 6. **Como sabem que as três versões fazem o mesmo?** A ferramenta conta as gotas que caem e soma onde caíram, nas três. Se não forem iguais, escreve «NO» na tabela.
-7. **E se houver mais de 18 gotas?** Não cabem no estado, que tem de caber num datagrama (P8). Um salpico que não encontra lugar fica com menos gotas. Há um teste que dispara o mais depressa possível e confirma que nunca passam de 18.
+7. **E se houver mais de 16 gotas?** Não cabem no estado, que tem de caber num datagrama (P8). Um salpico que não encontra lugar fica com menos gotas. Há um teste que dispara o mais depressa possível e confirma que nunca passam de 16.
 
 ## Tópicos da P9 que ainda não estão no código
 
-- **Actor e componentes** (pp.4, 7–8): as entidades feitas de componentes entram com o jogador da Pinta.
+- **Actor feito de componentes** (p.7): o jogador da Pinta é uma entidade com componentes que têm código, a forma do padrão Component da P4 pp.32–33; está explicado em [`p04_padroes.md`](p04_padroes.md#component-pp3233) (ADR 0041).
 - **Singletons** (p.5): o projeto não os usa, por regra do `CLAUDE.md`. Os serviços (áudio, rede) chegam pelo Service Locator, que entra com a issue #16.
 - **Subsistemas** (pp.9–15): que módulo faz de rendering, física, som, IA e rede, no README.

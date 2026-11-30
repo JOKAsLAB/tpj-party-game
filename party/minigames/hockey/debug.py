@@ -2,7 +2,7 @@
 
 import pygame
 
-from party.minigames.hockey.data import Colour
+from party.core.data import Colour
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
 from party.minigames.hockey.simulation import PADDLE_SHAPE, POWERUP_RADIUS, PUCK_RADIUS, WALLS
 from party.minigames.hockey.state import HockeyState

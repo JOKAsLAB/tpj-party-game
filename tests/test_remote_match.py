@@ -20,6 +20,8 @@ HOST_IP: str = "192.168.1.50"
 GUEST_IP: str = "192.168.1.98"
 BURST_TICKS: int = 3  # one frame three ticks long, as after a slow frame
 HALF_TICK_NS: int = TICK_NS // 2  # a frame shorter than a tick, as at 120 frames per second
+QUARTER_TICK_NS: int = TICK_NS // 4  # what a frame a quarter longer than a tick leaves for the next one
+SLOW_FRAME_TICKS: int = 5  # a slow first frame, longer than the delay, so the drawn moment falls between two states
 SHORT_MATCH_FRAMES: int = 20  # a third of a second, one tick per frame
 LONG_MATCH_FRAMES: int = 90  # three seconds, two ticks per frame
 PAIR_TICKS: int = 2  # ticks per frame when each side must send a pair the wire can swap
@@ -198,6 +200,32 @@ class RemoteMatchTest(unittest.TestCase):
         self.guest_port.inbox.extend(self.host_port.sent)  # the host's state of tick 1
         guest.advance(TICK_NS)
         self.assertEqual(guest.current.tick, 1)
+
+    def test_after_its_first_states_the_guest_moves_on_in_the_next_frame_without_a_newer_one(self) -> None:
+        host, guest = self._host(), self._guest()
+        host.advance(PAIR_TICKS * TICK_NS)  # the host's first frame: the states of ticks 1 and 2
+        self.guest_port.inbox.extend(self.host_port.sent)
+        guest.advance(TICK_NS)  # it starts over, 3 ticks behind 2
+        for _ in range(PLAYOUT_DELAY_TICKS - 1):  # nothing more comes, yet each frame moves it a tick: to 1
+            guest.advance(TICK_NS)
+        self.assertEqual((guest.previous.tick, guest.current.tick), (1, 2))
+
+    def test_a_slow_first_frame_draws_the_delay_behind_the_newest_state(self) -> None:
+        host, guest = self._host(), self._guest()
+        host.advance(SLOW_FRAME_TICKS * TICK_NS)  # the states of ticks 1 to 5
+        self.guest_port.inbox.extend(self.host_port.sent)
+        guest.advance(SLOW_FRAME_TICKS * TICK_NS)  # the first tick starts it over, 3 behind 5; the others stand still
+        self.assertEqual((guest.previous.tick, guest.current.tick, guest.alpha), (2, 3, 0.0))
+
+    def test_alpha_moves_the_picture_from_the_frame_after_a_start_over_even_with_no_tick(self) -> None:
+        host, guest = self._host(), self._guest()
+        host.advance(SLOW_FRAME_TICKS * TICK_NS)  # the states of ticks 1 to 5
+        self.guest_port.inbox.extend(self.host_port.sent)
+        guest.advance(TICK_NS + QUARTER_TICK_NS)  # one tick, which starts it over at 2, and a quarter left over
+        self.assertEqual((guest.previous.tick, guest.current.tick, guest.alpha), (2, 3, 0.0))  # alpha does not move it
+        self.assertEqual(guest.advance(HALF_TICK_NS), 0)  # the next frame runs no tick...
+        self.assertEqual((guest.previous.tick, guest.current.tick), (2, 3))
+        self.assertAlmostEqual(guest.alpha, (QUARTER_TICK_NS + HALF_TICK_NS) / TICK_NS)  # ...but alpha moves it
 
     def test_a_late_datagram_of_the_match_before_moves_nothing(self) -> None:
         host = self._host()

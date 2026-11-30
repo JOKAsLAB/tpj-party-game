@@ -1,8 +1,10 @@
 import math
 import struct
 import unittest
+from dataclasses import replace
 
 from party.core.state import PERCENT_MAX, Outcome, ScoreKind
+from party.minigames.paint.shots import SHOTS
 from party.minigames.paint.state import (
     CELLS,
     MAX_BALLS,
@@ -10,14 +12,16 @@ from party.minigames.paint.state import (
     NO_PAINT,
     BallState,
     DropState,
+    INKS,
     PaintEvent,
     PaintState,
+    PickupState,
     PlayerState,
     paint_of,
 )
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
-PAINT_STATE_BYTES: int = 1460  # 10 of header and 1450 of body; changing the format changes this
+PAINT_STATE_BYTES: int = 1463  # 10 of header and 1453 of body; changing the format changes this
 FIRST_FLOAT_OFFSET: int = 10  # the first player's x, right after the header
 
 
@@ -30,15 +34,16 @@ def _floor() -> bytes:
 
 
 def _state(
-    balls: tuple[BallState, ...] = (BallState(1, 300.5, 200.25, 40.0),),
+    balls: tuple[BallState, ...] = (BallState(1, 300.5, 200.25, 40.0, 2),),
     floor: bytes | None = None,
     drops: tuple[DropState, ...] = (DropState(0, 412, 98, 7),),
+    pickup: PickupState | None = PickupState(1, 400, 120),
 ) -> PaintState:
     """Every number different, so that two swapped fields give a different state."""
     return PaintState(
         1234, PaintEvent.SHOT | PaintEvent.SPLAT | PaintEvent.DRIP, (12, 7), Outcome.PLAYING,
-        (PlayerState(100.0, 250.5, 0.5, 0.25), PlayerState(700.0, 350.75, -2.0, 0.0)),
-        3456, balls, drops, _floor() if floor is None else floor,
+        (PlayerState(100.0, 250.5, 0.5, 0.25, 1), PlayerState(700.0, 350.75, -2.0, 0.0, 2)),
+        3456, balls, drops, _floor() if floor is None else floor, pickup,
     )
 
 
@@ -61,6 +66,21 @@ class PaintStateTest(unittest.TestCase):
                 state = _state(drops=drops)
                 self.assertEqual(PaintState.unpack(state.pack()), state)
 
+    def test_survives_with_no_pick_up_on_the_floor(self) -> None:
+        state = _state(pickup=None)
+        self.assertEqual(PaintState.unpack(state.pack()), state)
+
+    def test_a_kind_of_shot_that_does_not_exist_is_rejected(self) -> None:
+        unknown = len(SHOTS.prototypes)
+        players = (PlayerState(0.0, 0.0, 0.0, 0.0, unknown), PlayerState(0.0, 0.0, 0.0, 0.0))
+        for name, make in (
+            ("ball", lambda: _state(balls=(BallState(0, 0.0, 0.0, 0.0, unknown),))),
+            ("pick-up", lambda: _state(pickup=PickupState(unknown, 0, 0))),
+            ("player", lambda: replace(_state(), players=players)),
+        ):
+            with self.subTest(name), self.assertRaises(ValueError):
+                make()
+
     def test_size_is_known_and_fits_one_datagram(self) -> None:
         packed = _state().pack()
         self.assertEqual(len(packed), PAINT_STATE_BYTES)
@@ -74,6 +94,14 @@ class PaintStateTest(unittest.TestCase):
                 0, PaintEvent(0), (PERCENT_MAX + 1, 0), Outcome.PLAYING,
                 (PlayerState(0.0, 0.0, 0.0, 0.0), PlayerState(0.0, 0.0, 0.0, 0.0)), 0, (), (), bytes(CELLS),
             )
+
+    def test_there_is_one_shared_ink_per_byte_of_the_floor(self) -> None:
+        self.assertEqual([ink.byte for ink in INKS], [NO_PAINT, paint_of(0), paint_of(1)])
+        self.assertEqual([ink.owner for ink in INKS], [None, 0, 1])
+        for seat in range(2):
+            with self.subTest(seat=seat):
+                self.assertIs(INKS[paint_of(seat)], INKS[paint_of(seat)])
+                self.assertEqual(INKS[paint_of(seat)].owner, seat)
 
     def test_each_seat_has_its_own_paint(self) -> None:
         self.assertEqual(len({NO_PAINT, paint_of(0), paint_of(1)}), 3)

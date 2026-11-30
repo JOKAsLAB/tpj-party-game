@@ -1,0 +1,10 @@
+{
+  "every_seconds": 8,
+  "lasts_seconds": 6,
+  "spots": [[400, 300], [400, 120], [400, 480]],
+  "types": {
+    "normal": {"colour": [245, 245, 245], "launch_speed": 400, "ball_radius": 6, "splat_radius": 40, "drops": 6},
+    "fast": {"colour": [255, 210, 60], "launch_speed": 260, "ball_radius": 5, "splat_radius": 30, "drops": 4},
+    "wide": {"colour": [120, 230, 140], "launch_speed": 400, "ball_radius": 9, "splat_radius": 56, "drops": 8}
+  }
+}

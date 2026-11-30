@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041), o Flyweight (a tinta do chão da Pinta, ADR 0042), o Prototype (os tipos de disparo da Pinta, ADR 0043) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
 
 ## Command (pp.3–7)
 
@@ -209,7 +209,7 @@ O `Paddle.update` transforma a intenção do jogador em velocidade; a física mo
 - O `update` do minijogo recebe o tick, as intenções e o dt, e devolve o `State`: os dados entram por argumento e saem pelo retorno (data coupling, P3 p.9), e o loop não precisa de saber como o minijogo guarda as coisas.
 - O taco muda a velocidade, não a posição. Mover corpos é trabalho da física, que vai precisar da velocidade do taco para os choques.
 - **Ficou de fora:** o `pygame.sprite.Group.update` que o `design.md` previa. Os objetos do jogo são Python puro, sem pygame, para se testarem sem janela (regra do `CLAUDE.md`).
-- Os componentes (P4 pp.32–33) ficaram para o jogador da Pinta (ADR 0021). No hóquei, o segundo nível continua a ser o `update` de cada taco.
+- Os componentes (P4 pp.32–33) ficaram para o jogador da Pinta (ADR 0021 e 0041; secção Component, abaixo). No hóquei, o segundo nível continua a ser o `update` de cada taco; na Pinta, o `update` do jogador chama o de cada componente.
 
 ### Perguntas que o júri pode fazer
 
@@ -656,6 +656,263 @@ Medido com o `measure_tick` a 2026-11-11, antes e depois da base, no mesmo PC: o
 6. **Porque é que a base não toca sons, como o `play_sound` do slide?** Porque o minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas tem de tocar os mesmos sons; por isso o som vai sair dos eventos do estado.
 7. **O que impede um minijogo de fugir ao sandbox, redefinindo o `update`?** O `@final`: o `update`, o `initial_state` e as oito operações estão marcados, e o Pyright recusa quem os redefina. O Python não o verifica a correr, por isso não custa nada.
 8. **Como é que a mesma base acaba o hóquei por pontos e a Pinta por tempo?** O hóquei dá à base os pontos para ganhar, e o `_award_point` acaba a partida no ponto da vitória. A Pinta não dá (`None`): conta os seus ticks e chama o `_end_match` no último, e a base decide pelo marcador, com empate se for igual (ADR 0037).
+
+## Component (pp.32–33)
+
+### O conceito
+
+- Uma entidade do jogo costuma tocar em várias áreas: anda (física), aponta, dispara, desenha-se. Se tudo isso estiver numa classe só, a classe cresce e as áreas ficam presas umas às outras.
+- A P4 p.32 diz o objetivo do **Component**: deixar uma entidade estender-se por vários domínios sem prender os domínios uns aos outros. Um domínio é uma área do jogo, como a física ou o desenho.
+- Uma imagem do dia a dia: um telemóvel não é uma peça só. Tem câmara, bateria e ecrã, cada uma feita por quem percebe dela. Trocar a câmara não mexe na bateria.
+- A p.33 mostra o código: um `GameObject` tem um `_input`, um `_physics` e um `_graphics`, cada um com o seu `update`. O `update` do objeto só chama o de cada componente, por ordem.
+- **Diferença para o ECS** (P9 pp.7–8, [`p09_engines.md`](p09_engines.md)): aqui cada componente é um objeto com dados e código, e a entidade continua a ser um objeto. No ECS, a entidade é só um número, os componentes são só dados, e o código está nos sistemas. A Pinta tem os dois: o jogador é feito de componentes, e as gotas são um ECS.
+
+Um exemplo pequeno, com duas entidades feitas de peças diferentes:
+
+```python
+class Walk:
+    def update(self, entity: "Entity") -> None:
+        entity.x += 1
+
+
+class Jump:
+    def update(self, entity: "Entity") -> None:
+        entity.y += 5
+
+
+class Entity:
+    def __init__(self, *components: Walk | Jump) -> None:
+        self.x, self.y = 0, 0
+        self.components = components
+
+    def update(self) -> None:
+        for component in self.components:
+            component.update(self)
+
+
+walker = Entity(Walk())
+jumper = Entity(Walk(), Jump())
+walker.update()
+jumper.update()
+print((walker.x, walker.y), (jumper.x, jumper.y))  # (1, 0) (1, 5)
+```
+
+- As duas entidades são da mesma classe. O que as faz diferentes são as peças que levam.
+- Com herança, seriam precisas classes `Walker` e `WalkerJumper`, e cada combinação nova era mais uma classe.
+- O `*components` junta num tuplo todos os argumentos que vierem ([bases: Funções](bases.md#funções)).
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/player.py`:** o jogador da Pinta, o `Painter`, é a entidade. Tem o corpo da física e três componentes, um por domínio. Explicação em [`codigo/party/minigames/paint/player.md`](codigo/party/minigames/paint/player.md).
+
+```python
+class Painter:
+    __slots__ = ("body", "movement", "aim", "launcher")
+
+    def __init__(self, x: float, y: float, aim: float, width: float, height: float) -> None:
+        self.body: Body = Body(Circle(PLAYER_RADIUS), x, y, mass=PLAYER_MASS, restitution=PLAYER_RESTITUTION)
+        self.movement: Movement = Movement(self.body, width, height)
+        self.aim: Aim = Aim(aim)
+        self.launcher: Launcher = Launcher()
+
+    def update(self, intent: PlayerIntent, dt: float) -> float | None:
+        self.movement.update(intent, dt)
+        self.aim.update(intent, dt)
+        return self.launcher.update(intent, dt)
+```
+
+- **`Movement`**, o domínio da física: põe a velocidade do corpo a partir do stick e mantém o corpo dentro da arena. É o único que mexe no corpo.
+- **`Aim`**, a pontaria: roda o ângulo.
+- **`Launcher`**, o disparo: a carga e o intervalo entre disparos. Diz com que carga se dispara; a bola é a simulação que a faz, porque vai para o mundo da física.
+- Os três não se conhecem. O `Launcher` não sabe onde o jogador está, e o `Movement` não sabe que há disparos.
+- O `update` do `Painter` é o da p.33: passa a intenção a cada componente, por ordem. A simulação chama-o uma vez por tick (Update Method, secção acima).
+- **Os testes:** o [`test_paint_player.md`](codigo/tests/test_paint_player.md) testa cada componente sozinho, sem a Pinta à volta. Os testes da simulação passaram sem mudar uma linha das regras: o jogador portou-se igual.
+
+### Porquê assim, e o que ficou de fora
+
+- **Antes (#24), o `Painter` fazia tudo num `update`.** Mover, apontar e carregar estavam misturados no mesmo método. Agora cada parte testa-se sozinha, e o disparo pode mudar (os tipos de disparo da #29) sem tocar no movimento.
+- **Não há componente de desenho**, ao contrário do `_graphics` da p.33. A simulação nunca desenha: o desenho lê o estado (ADR 0008), e assim a simulação corre sem pygame e o outro PC desenha o mesmo estado.
+- **Não há componente de input.** A intenção (`PlayerIntent`), que os comandos escrevem (Command, pp.3–7), já é o input. Venha do teclado, da IA ou da rede, os componentes recebem a mesma coisa.
+- **O hóquei não mudou** (ADR 0021): os tacos só se movem, e um taco com um componente só não ganhava nada.
+
+### Números
+
+O tick da Pinta, IA contra IA, medido lado a lado antes e depois, em três corridas alternadas: 92–93 µs antes e 93–95 µs depois. Fica dentro do ruído: uma chamada a mais por componente não se nota.
+
+### O que dizer na defesa
+
+- "O jogador da Pinta é feito de componentes, da P4 pp.32–33: o `Movement`, para a física, o `Aim`, para a pontaria, e o `Launcher`, para o disparo. O `update` do jogador passa a intenção a cada um, como o `GameObject` do slide."
+- "Não há componente de desenho, como no slide, porque a nossa simulação nunca desenha: o desenho lê o estado. E o input já chega como intenção, pelos comandos."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre isto e herança?** Com herança, um jogador que anda e dispara seria uma subclasse de um que anda. Aqui, o jogador tem as peças: cada uma faz uma coisa e muda-se sem tocar nas outras.
+2. **Qual é a diferença para o ECS das gotas?** Aqui, cada componente tem código e a entidade é um objeto. No ECS, a entidade é só um número, os componentes são só arrays de dados, e o código está nos sistemas.
+3. **Porque não há `Graphics`, como no slide?** Porque a simulação não desenha (ADR 0008): o renderer lê o estado. Assim a simulação corre sem janela, e o outro PC desenha o mesmo estado.
+4. **Os componentes falam uns com os outros?** Não. O `Movement` só conhece o corpo, o `Aim` só o ângulo, e o `Launcher` só a carga e o intervalo. Quem junta tudo é o `Painter`, no `snapshot`.
+
+## Flyweight (pp.8–11)
+
+### O conceito
+
+- A P4 p.8 cita o livro dos padrões: **usar a partilha para ter muitos objetos pequenos sem gastar demais**. O nome vem do boxe: peso-mosca, a categoria mais leve.
+- **O problema** (p.9, «Tree to Forest»): numa floresta, cada árvore guarda a malha, a casca e as folhas, que são iguais em todas. Mil árvores são mil cópias dos mesmos dados pesados.
+- **A solução** (p.10): separar o que é igual em todas (o **estado intrínseco**: a malha e as texturas, num `TreeModel`) do que muda de árvore para árvore (o **estado extrínseco**: a posição, a altura, a cor). Cada árvore guarda só o seu e uma referência ao modelo, que é um só.
+- **No chão** (p.11, «Where to place the roots»): um mapa de terreno guarda, em cada casa, uma referência a um de três objetos `Terrain` (relva, colina, rio), com o custo de andar, se é água e a textura. Milhares de casas, três objetos.
+- Uma imagem do dia a dia: numa sala de aula, cada aluno não tem o seu quadro. Há um quadro, e todos olham para ele.
+
+Um exemplo pequeno, como o do slide:
+
+```python
+class Terrain:
+    def __init__(self, name: str, cost: int) -> None:
+        self.name, self.cost = name, cost
+
+
+GRASS = Terrain("grass", 1)
+HILL = Terrain("hill", 3)
+
+grid = [GRASS, GRASS, HILL, GRASS]  # four cells, two Terrain objects
+print(sum(cell.cost for cell in grid))  # 6
+print(grid[0] is grid[1])               # True: the same object
+```
+
+- A lista tem quatro casas, mas só dois objetos `Terrain`. As casas guardam referências.
+- O `is` pergunta se é o mesmo objeto, e não só um objeto igual ([bases.md](bases.md)).
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/state.py`:** o `Ink` é o estado intrínseco de uma tinta: o byte que a representa e o lugar a que conta (`owner`, ou `None` no chão limpo). Há três, na tabela `INKS`, pela ordem do byte. Explicação em [`codigo/party/minigames/paint/state.md`](codigo/party/minigames/paint/state.md).
+
+```python
+@dataclass(frozen=True, slots=True)
+class Ink:
+    byte: int
+    owner: int | None
+
+
+INKS: tuple[Ink, ...] = (Ink(NO_PAINT, None), *(Ink(paint_of(seat), seat) for seat in range(PLAYERS)))  # by byte
+```
+
+- **A grelha guarda referências de 1 byte.** O chão continua a ser 1200 bytes, e cada byte é o índice do seu `Ink` na tabela. Em C seria um ponteiro de 8 bytes; um índice de 1 byte é uma referência mais pequena, e é o que vai pela rede.
+- **A simulação conta pelo dono:** quando uma mancha tapa uma casa, o `_splat` pergunta à tinta de antes a quem contava (`INKS[before].owner`) e tira-lhe uma casa ([`simulation.md`](codigo/party/minigames/paint/simulation.md)).
+- **`party/minigames/paint/renderer.py`:** cada tinta tem um ladrilho, uma imagem de 20 × 20 píxeis com a cor e uns salpicos mais escuros, desenhado por código uma vez (`ink_tile`). Todas as casas dessa tinta desenham-se com o mesmo ladrilho. É a textura partilhada da árvore da p.10 ([`renderer.md`](codigo/party/minigames/paint/renderer.md)).
+- **A medição:** a ferramenta `tools/measure_floor.py` compara a memória e o tempo de desenho com e sem partilha ([`measure_floor.md`](codigo/tools/measure_floor.md)).
+
+### Porquê assim, e o que ficou de fora
+
+- **A grelha ficou em bytes, e não numa lista de 1200 referências** a objetos `Ink`, como o `self.map` do slide. Uma lista de referências ocupa 9,7 KiB; os bytes ocupam 1,3 KiB. E o chão já tem de ir em bytes para a rede (ADR 0038).
+- **O intrínseco da simulação é pouco** (o dono). O que pesa é a imagem, por isso a partilha que mais poupa está no desenho, como na árvore do slide.
+- **Ficou de lado guardar a cor no `Ink`:** a cor é do desenho, e a simulação não sabe de pygame (regra do `CLAUDE.md`). O desenho tem a sua tabela, pelo mesmo byte.
+
+### Números
+
+Medido com `python -m tools.measure_floor` a 2026-11-30, no PC do António, em duas corridas:
+
+| A tinta das 1200 casas | Objetos Python | Píxeis |
+|---|---|---|
+| Um `Ink` e um ladrilho por casa | 314 KiB | 1875 KiB |
+| Uma lista de referências a 3 `Ink` | 9,7 KiB | 4,7 KiB |
+| Bytes, índices para 3 `Ink` (o jogo) | 1,3 KiB | 4,7 KiB |
+
+| Desenhar o chão inteiro uma vez | Tempo |
+|---|---|
+| Só a cor, sem salpicos (como na #24) | 2,4–2,6 ms |
+| Os salpicos desenhados em cada casa, sem partilha | 5,3–5,5 ms |
+| O ladrilho partilhado (o jogo) | 2,2 ms |
+
+- Sem partilha, cada casa teria o seu ladrilho: 1875 KiB de píxeis contra 4,7 KiB. Com 3 ladrilhos, o chão com salpicos desenha-se mais depressa do que a cor sozinha.
+- No jogo, o desenho só repinta as casas que mudaram. O frame da Pinta ficou igual, medido lado a lado (106–108 µs antes, 106–110 µs depois).
+
+### O que dizer na defesa
+
+- "O chão da Pinta é um Flyweight, da P4 pp.8–11, como o terreno da p.11: cada casa guarda só um byte, que é a referência a um de três objetos `Ink`, com o que todas as casas dessa tinta têm em comum."
+- "No desenho, cada tinta tem um ladrilho feito uma vez, partilhado por todas as casas, como a textura da árvore. Sem partilha, os píxeis seriam 1875 KiB; com partilha, 4,7 KiB."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é o estado intrínseco e o extrínseco?** O intrínseco é o que todas as casas de uma tinta têm igual: o dono, na simulação, e o ladrilho, no desenho. O extrínseco é a posição de cada casa, que vem do lugar dela na grelha.
+2. **Porque é que a grelha guarda bytes e não referências a objetos, como o slide?** Um byte é uma referência: o índice na tabela. Ocupa 1 byte por casa, contra os 8 de uma referência numa lista, e é o formato que vai pela rede.
+3. **O que se poupa?** Na memória, 1875 KiB de píxeis passam a 4,7 KiB, e 314 KiB de objetos passam a 1,3 KiB. No tempo, desenhar o chão inteiro com salpicos passa de 5,3 ms para 2,2 ms.
+4. **Os objetos `Ink` podem mudar?** Não: são `frozen`. Um Flyweight tem de ser imutável, porque é partilhado; mudar um mudava todas as casas que apontam para ele.
+
+## Prototype (pp.15–17)
+
+### O conceito
+
+- A P4 p.15 cita o livro dos padrões: **dizer que tipos de objetos se criam com uma instância que serve de modelo, e criar objetos novos copiando esse modelo**. O modelo chama-se **protótipo**.
+- **A versão ingénua** (p.16): para cada tipo de monstro, uma classe (`Ghost`, `Sorceror`) e uma classe que o cria (`Ghost_Spawner`, `Sorceror_Spawner`). Cada tipo novo são duas classes novas.
+- **Com o Prototype** (p.17): cada monstro sabe copiar-se (`clone`). Há um só `Spawner`, que recebe um protótipo e devolve `prototype.clone()`. Um tipo novo é só outro objeto-modelo, com outros valores.
+- Uma imagem do dia a dia: um carimbo. Fazes o desenho uma vez, e cada carimbadela é uma cópia. Para outro desenho, trocas de carimbo, e não de máquina.
+
+Um exemplo pequeno:
+
+```python
+import copy
+
+
+class Ghost:
+    def __init__(self, health: int, speed: float) -> None:
+        self.health, self.speed = health, speed
+
+    def clone(self) -> "Ghost":
+        return copy.copy(self)
+
+
+fast_ghost = Ghost(health=10, speed=3.0)  # the prototype
+spawned = [fast_ghost.clone() for _ in range(3)]
+spawned[0].health -= 4
+print([ghost.health for ghost in spawned], fast_ghost.health)  # [6, 10, 10] 10
+```
+
+- Os três fantasmas nascem iguais ao protótipo, e cada um é um objeto seu: tirar vida a um não mexe nos outros nem no modelo.
+- `copy.copy` faz uma cópia rasa (*shallow*): um objeto novo com os mesmos valores, e os objetos lá dentro partilhados, não copiados.
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/shots.py`:** o `Shot` é o protótipo de um tipo de disparo: normal, rápido e largo. Faz-se uma vez, a partir do `shots.json`, já com tudo calculado (o tempo de voo, as direções das gotas). Explicação em [`codigo/party/minigames/paint/shots.md`](codigo/party/minigames/paint/shots.md).
+
+```python
+    def clone(self, seat: int) -> "Shot":
+        shot = copy.copy(self)
+        shot.seat = seat
+        return shot
+```
+
+- **O clone** é a cópia do protótipo para uma bola de um jogador: os mesmos valores, mais o lugar de quem a atirou. Não volta a calcular nada; as direções das gotas são o mesmo tuplo.
+- **`party/minigames/paint/player.py`:** o `Launcher`, o componente do disparo do jogador (secção Component, acima), faz de `Spawner` da p.17. Guarda o protótipo que o jogador tem, e cada disparo é um clone dele (`shoot`). Explicação em [`codigo/party/minigames/paint/player.md`](codigo/party/minigames/paint/player.md).
+
+```python
+    def shoot(self, seat: int) -> Shot:
+        return self.prototype.clone(seat)
+```
+
+- **Como se troca de protótipo:** no chão aparecem apanhas. O jogador que passa por cima fica com esse tipo durante uns segundos (`load`), e depois volta ao normal. A simulação nunca pergunta que tipo é: pede um disparo ao `Launcher`, e o clone traz o raio da bola, a velocidade para cima, o raio da mancha e as gotas ([`simulation.md`](codigo/party/minigames/paint/simulation.md)).
+- **Os tipos são dados:** os três estão no `shots.json`. Um tipo novo é mais uma entrada no ficheiro, sem código novo (como o Type Object do hóquei, secção acima).
+
+### Porquê assim, e o que ficou de fora
+
+- **Ficou de lado uma classe por tipo** (`NormalShot`, `FastShot`, `WideShot`), que é a versão ingénua da p.16. Os três só diferem nos números.
+- **Ficou de lado uma tecla para trocar de tipo.** Era um comando novo, e o contrato dos comandos (`core/commands.py`) só muda num PR à parte, lido pelos dois. As apanhas no chão não precisam de input novo, e dão jogo.
+- **Porquê clonar, se um `Shot` frozen podia ser partilhado?** Porque cada bola leva coisas suas: o lugar de quem a atirou. O clone junta o que é do tipo, partilhado, e o que é da bola.
+- **A IA não vai buscar as apanhas:** procurar o caminho até elas é a #31 (A*). Usa o tipo que tiver.
+
+### Números
+
+- O estado passou de 1460 para 1463 bytes, abaixo dos 1472 de um datagrama. Entraram o tipo de cada jogador e de cada bola e a apanha (5 bytes); para caberem, as gotas no ar baixaram de 18 para 16.
+- O tick da Pinta, IA contra IA, lado a lado com a versão anterior em três corridas: 95–98 µs antes e 97–104 µs depois. O desenho ficou igual.
+
+### O que dizer na defesa
+
+- "Os tipos de disparo da Pinta são protótipos, da P4 pp.15–17: o normal, o rápido e o largo são três objetos `Shot`, lidos do JSON. Cada bola leva um clone do protótipo que o jogador tem, com o lugar de quem a atirou."
+- "O componente de disparo do jogador é o `Spawner` do slide: guarda o protótipo e devolve um clone em cada disparo. Para mudar de tipo, apanha-se uma marca no chão, e o `Launcher` passa a guardar outro protótipo."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre o Prototype e o Type Object?** No Type Object, os objetos apontam para o seu tipo, partilhado. No Prototype, cada objeto novo é uma cópia do modelo, e pode ter valores seus: a bola leva uma cópia do tipo com o lugar de quem a atirou.
+2. **O que ganharam com o clone?** O tempo de voo e as direções das gotas calculam-se uma vez, ao ler o ficheiro. Cada disparo só copia. E um tipo novo é uma entrada no JSON, não duas classes.
+3. **A cópia é rasa. Isso não é perigoso?** Seria, se alguém mudasse o que é partilhado. As direções são um tuplo, que não se pode mudar, e o clone só muda o lugar, que é dele. Um teste confirma que mudar um clone não mexe no protótipo.
+4. **Como sabem que um disparo largo pinta mais?** Um teste apanha o largo no chão, dispara, e compara as casas pintadas com as de um disparo normal.
 
 ## State (pp.20–22)
 
