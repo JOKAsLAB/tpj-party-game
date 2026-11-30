@@ -746,7 +746,7 @@ def _lead(puck: PuckState) -> tuple[float, float]:
 
 ### Issue #58: os casos que a #12 deixou de fora
 
-Medido a 2026-11-30 com `python -m tools.measure_own_goals` (antes: `--rev 8c1e38c`, a `main` antes desta issue), no mesmo portátil, uma corrida a seguir à outra. A ferramenta tem agora oito cenários: os três da #12 e cinco novos (`codigo/tools/measure_own_goals.md`). Este portátil é mais lento do que o da #12, por isso os custos não se comparam com os de baixo.
+Medido a 2026-11-30 com `python -m tools.measure_own_goals` (antes: `--rev c1b272a`, a `main` antes desta issue), no mesmo portátil, uma corrida a seguir à outra. A ferramenta tem agora oito cenários: os três da #12 e cinco novos (`codigo/tools/measure_own_goals.md`). Este portátil é mais lento do que o da #12, por isso os custos não se comparam com os de baixo.
 
 | Cenário (2400 jogadas cada, sementes 0 a 19) | Antes | Depois |
 |---|---|---|
@@ -772,7 +772,7 @@ Medido a 2026-11-30 com `python -m tools.measure_own_goals` (antes: `--rev 8c1e3
 
 ### Issue #12: os autogolos
 
-- **Autogolos e golos (issue #12)**, medidos com `python -m tools.measure_own_goals` (antes: `--rev 913b664`), a 2026-11-13, em jogadas de 3 s no jogo verdadeiro contra um jogador ao acaso, as mesmas para as duas versões: 20 sementes × 60 jogadas × 2 lados, 2400 jogadas por linha (`codigo/tools/measure_own_goals.md`). As sementes são as 0 a 19, as mesmas com que a IA foi afinada.
+- **Autogolos e golos (issue #12)**, medidos com `python -m tools.measure_own_goals` (antes: `--rev 9241f4b`), a 2026-11-13, em jogadas de 3 s no jogo verdadeiro contra um jogador ao acaso, as mesmas para as duas versões: 20 sementes × 60 jogadas × 2 lados, 2400 jogadas por linha (`codigo/tools/measure_own_goals.md`). As sementes são as 0 a 19, as mesmas com que a IA foi afinada.
 
 | Medida | Antes | Depois |
 |---|---|---|

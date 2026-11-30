@@ -1,7 +1,7 @@
 """Own goals, goals and cost of the hockey AI on the real match, against a random player.
 
 Run from the repository root: python -m tools.measure_own_goals
-The AI of an older commit, for the numbers before a change: python -m tools.measure_own_goals --rev 913b664
+The AI of an older commit, for the numbers before a change: python -m tools.measure_own_goals --rev 9241f4b
 """
 
 import argparse

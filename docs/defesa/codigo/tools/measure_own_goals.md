@@ -2,7 +2,7 @@
 
 **Em resumo:** este script põe a IA do hóquei a jogar o jogo verdadeiro contra um jogador que mexe o stick ao acaso, e conta quantas vezes ela marca na própria baliza, quantos golos marca e quanto custa cada decisão. Também mede a IA de um commit antigo, com as mesmas jogadas, para comparar o antes e o depois. Os números das issues #12 e #58 saem daqui.
 
-Corre-se na raiz do repositório, com o `.venv` ativo: `python -m tools.measure_own_goals` mede a IA do código atual, e `python -m tools.measure_own_goals --rev 913b664` a desse commit, o último antes da issue #12, com a IA de antes. Com `--first-seed 20`, usa as sementes 20 a 39 em vez das 0 a 19. Cada corrida demora cerca de 3,5 minutos. A regra do `CLAUDE.md` é medir antes e depois de mudar; os testes provam casos, e este script dá a dimensão.
+Corre-se na raiz do repositório, com o `.venv` ativo: `python -m tools.measure_own_goals` mede a IA do código atual, e `python -m tools.measure_own_goals --rev 9241f4b` a desse commit, o último antes da issue #12, com a IA de antes. Com `--first-seed 20`, usa as sementes 20 a 39 em vez das 0 a 19. Cada corrida demora cerca de 3,5 minutos. A regra do `CLAUDE.md` é medir antes e depois de mudar; os testes provam casos, e este script dá a dimensão.
 
 ## O código, bloco a bloco
 
@@ -380,7 +380,7 @@ def main() -> None:
 
 ### Issue #58
 
-Medido a 2026-11-30, noutro portátil, mais lento: primeiro `--rev 8c1e38c`, a `main` antes da issue, depois o código da issue. Sementes 0 a 19.
+Medido a 2026-11-30, noutro portátil, mais lento: primeiro `--rev c1b272a`, a `main` antes da issue, depois o código da issue. Sementes 0 a 19.
 
 | Cenário (2400 jogadas cada, sementes 0 a 19) | Antes | Depois |
 |---|---|---|
@@ -403,7 +403,7 @@ Medido a 2026-11-30, noutro portátil, mais lento: primeiro `--rev 8c1e38c`, a `
 
 ### Issue #12
 
-Medido a 2026-11-13, num portátil, uma corrida a seguir à outra, sem mais nada pesado a correr: primeiro o código da issue #12, depois `--rev 913b664`, a IA de antes. Sementes 0 a 19.
+Medido a 2026-11-13, num portátil, uma corrida a seguir à outra, sem mais nada pesado a correr: primeiro o código da issue #12, depois `--rev 9241f4b`, a IA de antes. Sementes 0 a 19.
 
 | Medida | Antes | Depois |
 |---|---|---|
