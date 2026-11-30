@@ -1,6 +1,6 @@
 # P10 IA, no nosso código
 
-**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019). A geração procedural e o A* são da Pinta; o MINIMAX, o MCTS e a rede neuronal são da petanca.
+**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019) e o NPC simples da petanca, que calcula a força do lançamento invertendo a física. A geração procedural e o A* são da Pinta; o MINIMAX, o MCTS e a rede neuronal são da petanca.
 
 Os slides são os da P10, "Artificial Intelligence in Games", de Diogo Gomes (15 páginas).
 
@@ -73,3 +73,41 @@ print(round(crossing(0, 10, 10, -10, 30, 0.1), 1))   # 20.0: desce 10, ressalta 
 4. **Isto é IA a sério?** É IA de jogo, no sentido da P10 p.5: um adversário credível que reage ao jogador. Não aprende; a petanca terá procura (MINIMAX, MCTS) e uma rede neuronal.
 5. **A IA marca autogolos?** Marcava: para se pôr atrás do disco, ia em linha reta através dele. Agora dá-lhe a volta, pelo lado onde o taco cabe. Em 2400 jogadas com o disco parado atrás dela, passou de 374 autogolos para 0. Com o disco já a deslizar para a baliza sobram 3 em 2400, e 7 noutras 2400 jogadas, com sementes que a afinação não viu. Na maior parte, o disco começa já a deslizar e quase a tocar no taco. Com o disco rápido junto à baliza ainda há muitos (42 a 132 em 2400 jogadas, conforme o caso); a ferramenta mede-os desde a issue #58, e são o próximo trabalho. Com um remate que já passou o taco, passaram de 157 para 14.
 6. **Porque não há níveis de dificuldade no hóquei?** Porque a dificuldade, como matéria, está na petanca (MINIMAX nos níveis fácil e médio, MCTS no difícil). Repeti-la no hóquei era mais código sem matéria nova.
+
+## NPC simples: a IA da petanca, que inverte a física (pp.4–5)
+
+### O conceito
+
+- É o mesmo NPC da secção de cima: percebe (o estado), decide e age (os comandos do teclado). A diferença está no que decide. O do hóquei reage a um disco em movimento; o da petanca joga por turnos e tem tempo para calcular o lançamento inteiro antes de começar.
+- É a base da petanca, antes da procura: ainda não escolhe entre jogadas, faz sempre a mesma (pôr a bola à frente do bolim).
+
+### Onde está no nosso código
+
+`party/minigames/petanque/ai.py`, explicado em [`codigo/party/minigames/petanque/ai.md`](codigo/party/minigames/petanque/ai.md).
+
+```python
+    reach = (math.sqrt(1.0 + 4.0 * a * max(distance, 0.0)) - 1.0) / (2.0 * a)
+    charge = (reach - MIN_RANGE) / (MAX_RANGE - MIN_RANGE)
+```
+
+- **Decidir é inverter a física:** a bola para a d = r + a·r² (alcance mais o que rola, P6 p.2). A IA resolve em r com a fórmula resolvente e passa o alcance a carga.
+- **Erra de propósito:** soma a cada lançamento um erro pequeno de uma lista que roda (`MISTAKES`). É o "tempo de reação e erro" que a pergunta 3 de cima diz que faltava ao hóquei, aqui num NPC por turnos. Não é ao acaso, para os testes e as medições se repetirem.
+- **Dá tempo ao jogador:** espera meio segundo quando chega a sua vez, para se perceber que a vez mudou.
+
+### Porquê assim, e o que ficou de fora
+
+- **Uma fórmula, e não uma procura:** para um só lançamento, a física tem solução exata. A procura (MINIMAX, MCTS, P10 pp.10–15) entra quando a IA tiver de escolher entre jogadas, por exemplo entre apontar e tirar uma bola do adversário.
+- **A rede neuronal (P10 p.14)** vai aprender a mesma relação entre carga e distância a partir de lançamentos simulados. Esta fórmula serve de referência para a medir.
+
+### Números
+
+Medido a 30 nov (`tests/test_petanque_ai.py`). A 1.ª bola para a 27,5 do bolim, com 28 planeado, e não lhe toca. Dois jogos IA contra IA acabam aos 105 s de jogo, 5–2, e correm iguais nas duas vezes.
+
+### O que dizer na defesa
+
+- "A IA da petanca é um NPC por turnos: quando é a sua vez, calcula a carga pela inversa da travagem, v²/2f, e erra um pouco de cada vez, de uma lista fixa."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque não usaram já o MINIMAX?** Com uma só jogada possível não há nada a escolher. A procura entra quando houver jogadas diferentes, cada uma avaliada pela pontuação que a ronda daria (P10 p.10).
+2. **Os erros são ao acaso?** Não: vêm de uma lista que roda, para o mesmo jogo correr igual nos testes.

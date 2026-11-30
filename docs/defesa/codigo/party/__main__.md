@@ -15,12 +15,14 @@ SMOKE_MIN_TICK_RATIO: float = 0.9  # the smoke test fails below 90% of the ticks
 SMOKE_RUNS: dict[str, tuple[int, ...]] = {  # each minigame, and the keys that go into its match from the menu
     "hockey": (pygame.K_RETURN,) * 3,  # Jogar, Hóquei, Contra a IA
     "paint": (pygame.K_RETURN, pygame.K_DOWN, pygame.K_RETURN, pygame.K_RETURN),  # Jogar, Pinta a arena, Contra a IA
+    # Jogar, Petanca, Contra a IA
+    "petanque": (pygame.K_RETURN, pygame.K_DOWN, pygame.K_DOWN, pygame.K_RETURN, pygame.K_RETURN),
 }
 ```
 
 - Em 5 s, o loop devia correr 300 ticks. O smoke test aceita a partir de 90% (270), para não falhar num PC ocupado com outra coisa. Abaixo disso, o loop não está a manter o tempo, e isso é um erro.
-- O `SMOKE_RUNS` diz, para cada minijogo, as teclas que o levam do menu à partida. Cada menu começa na primeira opção ([`screens.md`](screens.md)). O hóquei são três Enter: «Jogar» no menu principal, «Hóquei» na escolha do minijogo e «Contra a IA» na escolha do modo. A Pinta é a segunda opção da escolha do minijogo, por isso leva uma seta para baixo antes do segundo Enter. O `(x,) * 3` é um tuplo com o mesmo valor três vezes.
-- O `CLAUDE.md` pedia que o smoke test corresse cada minijogo quando houvesse mais do que um. A petanca entra aqui com uma linha nova.
+- O `SMOKE_RUNS` diz, para cada minijogo, as teclas que o levam do menu à partida. Cada menu começa na primeira opção ([`screens.md`](screens.md)). O hóquei são três Enter: «Jogar» no menu principal, «Hóquei» na escolha do minijogo e «Contra a IA» na escolha do modo. A Pinta é a segunda opção da escolha do minijogo, por isso leva uma seta para baixo antes do segundo Enter; a petanca é a terceira, e leva duas. O `(x,) * 3` é um tuplo com o mesmo valor três vezes.
+- O `CLAUDE.md` pedia que o smoke test corresse cada minijogo quando houvesse mais do que um. Na petanca, o teclado lança primeiro e o smoke test não carrega em nada, por isso a partida fica à espera do primeiro lançamento: o loop corre na mesma, e é isso que o smoke test mede. A IA joga nos testes dela.
 - São 5 s, e não os 3 s de antes, porque em 3 s não chega a haver um serviço: o disco parado só é servido de novo ao fim de 3 s (ADR 0022). O comando do smoke test no `CLAUDE.md` partilhado passou a `--smoke 5` no mesmo PR.
 
 ### Os argumentos
@@ -98,6 +100,7 @@ python -m party --tap-to-charge  # jogar, a carregar com dois toques em vez de s
 python -m party --smoke 5    # smoke test, uma linha por minijogo:
                              # "smoke test hockey passed: 300 ticks in 5 s (expected ~300, at most 316)"
                              # "smoke test paint passed: 300 ticks in 5 s (expected ~300, at most 312)"
+                             # "smoke test petanque passed: 300 ticks in 5 s (expected ~300, at most 306)"
 ```
 
 ## Matéria usada
