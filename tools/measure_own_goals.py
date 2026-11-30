@@ -1,10 +1,11 @@
 """Own goals, goals and cost of the hockey AI on the real match, against a random player.
 
 Run from the repository root: python -m tools.measure_own_goals
-The AI of an older commit, for the numbers before a change: python -m tools.measure_own_goals --rev 913b664
+The AI of an older commit, for the numbers before a change: python -m tools.measure_own_goals --rev 9241f4b
 """
 
 import argparse
+import math
 import random
 import subprocess
 import time
@@ -21,6 +22,7 @@ from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
     PADDLE_RADIUS,
+    PADDLE_REACH,
     PADDLE_START_INSET,
     PUCK_RADIUS,
     SERVE_INSET,
@@ -34,6 +36,10 @@ RALLIES: int = 60  # per seat and seed, as many as the test runs with its one se
 RALLY_TICKS: int = 3 * TICK_RATE  # long enough to clear the puck, or to put it in
 SLIDE_SPEED_X: tuple[float, float] = (20.0, 140.0)  # towards the AI's goal, slower than a shot
 SLIDE_SPEED_Y: tuple[float, float] = (-100.0, 100.0)
+FAST_SPEED: tuple[float, float] = (300.0, 700.0)  # a hard hit, well above the AI's shot speed
+SIDEWAYS_SPEED_X: tuple[float, float] = (-50.0, 50.0)  # along x, for a puck going up or down the arena
+SHOT_SPEED: tuple[float, float] = (160.0, 400.0)  # towards the AI's goal, above COMING_SPEED: a shot
+FAR_BEHIND: float = 150.0  # world units the paddle may be behind a shot that has gone past it
 MATCHES: int = 20
 MATCH_TICKS: int = 10_000  # of play: a new match starts whenever one ends
 COST_TICKS: int = 7_200  # the states recorded for the cost, two minutes of a match
@@ -52,7 +58,8 @@ class AI(Protocol):
 
 
 type MakeAI = Callable[[int], AI]  # builds the AI for a seat
-type Start = Callable[[int, random.Random], PuckState]  # where a rally puts the puck, for a seat
+type Paddle = tuple[float, float] | None  # where a rally puts the AI's paddle; None: on its spot
+type Start = Callable[[int, random.Random], tuple[PuckState, Paddle]]  # how a rally starts, for a seat
 
 
 def _ai_class(rev: str | None) -> MakeAI:
@@ -86,37 +93,110 @@ def _behind_the_guard_line(seat: int, rng: random.Random) -> tuple[float, float]
             return x, y
 
 
-def _at_rest_behind(seat: int, rng: random.Random) -> PuckState:
-    return PuckState(*_behind_the_guard_line(seat, rng), 0.0, 0.0)
+def _at_rest_behind(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
+    return PuckState(*_behind_the_guard_line(seat, rng), 0.0, 0.0), None
 
 
-def _at_rest_in_its_half(seat: int, rng: random.Random) -> PuckState:
+def _in_its_half(seat: int, rng: random.Random) -> tuple[float, float]:
+    """A spot anywhere in the AI's half, clear of its paddle waiting on its spot."""
     low, high = (PUCK_RADIUS, ARENA_WIDTH / 2) if seat == 0 else (ARENA_WIDTH / 2, ARENA_WIDTH - PUCK_RADIUS)
     while True:
         x, y = rng.uniform(low, high), rng.uniform(PUCK_RADIUS, ARENA_HEIGHT - PUCK_RADIUS)
         if _clear_of_paddle(seat, x, y):
-            return PuckState(x, y, 0.0, 0.0)
+            return x, y
 
 
-def _sliding_behind(seat: int, rng: random.Random) -> PuckState:
+def _at_rest_in_its_half(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
+    return PuckState(*_in_its_half(seat, rng), 0.0, 0.0), None
+
+
+def _towards_goal(seat: int) -> float:
+    """The sign of x towards `seat`'s own goal."""
+    return -1.0 if seat == 0 else 1.0
+
+
+def _sliding_behind(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
     """Behind the guard line, already sliding at the AI's goal, slower than a shot: the AI attacks
     it instead of waiting for it on the line."""
     x, y = _behind_the_guard_line(seat, rng)
-    towards_goal = -1.0 if seat == 0 else 1.0
-    return PuckState(x, y, towards_goal * rng.uniform(*SLIDE_SPEED_X), rng.uniform(*SLIDE_SPEED_Y))
+    vx = _towards_goal(seat) * rng.uniform(*SLIDE_SPEED_X)
+    return PuckState(x, y, vx, rng.uniform(*SLIDE_SPEED_Y)), None
+
+
+def _fast_up_or_down(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
+    """Anywhere in the AI's half, fast along y and slow along x: the AI tells a shot only by its
+    speed along x, so it attacks this one."""
+    x, y = _in_its_half(seat, rng)
+    vy = rng.choice((-1.0, 1.0)) * rng.uniform(*FAST_SPEED)
+    return PuckState(x, y, rng.uniform(*SIDEWAYS_SPEED_X), vy), None
+
+
+def _fleeing_from_behind(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
+    """Behind the guard line, going away fast, so it has to come past the AI's paddle."""
+    x, y = _behind_the_guard_line(seat, rng)
+    vx = -_towards_goal(seat) * rng.uniform(*FAST_SPEED)
+    return PuckState(x, y, vx, rng.uniform(*SLIDE_SPEED_Y)), None
+
+
+def _leaving_the_deep_strip(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
+    """Deeper than the paddle's centre reaches, going out of that strip fast, at any angle into
+    the arena."""
+    depth = rng.uniform(PUCK_RADIUS, PADDLE_REACH)
+    x = depth if seat == 0 else ARENA_WIDTH - depth
+    y = rng.uniform(PUCK_RADIUS, ARENA_HEIGHT - PUCK_RADIUS)
+    speed, angle = rng.uniform(*FAST_SPEED), rng.uniform(-math.pi / 3, math.pi / 3)
+    vx = -_towards_goal(seat) * speed * math.cos(angle)
+    return PuckState(x, y, vx, speed * math.sin(angle)), None
+
+
+def _shot_past_the_paddle(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
+    """A shot at the AI's goal that has already gone past its paddle: the puck between the
+    paddle and the goal line, the paddle anywhere nearer the centre line, at most FAR_BEHIND back."""
+    towards = _towards_goal(seat)
+    while True:
+        x, y = _in_its_half(seat, rng)
+        paddle_x = x - towards * rng.uniform(0.0, FAR_BEHIND)
+        paddle_y = rng.uniform(PADDLE_REACH, ARENA_HEIGHT - PADDLE_REACH)
+        in_its_half = PADDLE_REACH <= paddle_x <= ARENA_WIDTH - PADDLE_REACH and (
+            (paddle_x - ARENA_WIDTH / 2) * towards >= PADDLE_REACH
+        )
+        if in_its_half and math.hypot(x - paddle_x, y - paddle_y) > PUCK_RADIUS + PADDLE_RADIUS:
+            vx = towards * rng.uniform(*SHOT_SPEED)
+            return PuckState(x, y, vx, rng.uniform(*SLIDE_SPEED_Y)), (paddle_x, paddle_y)
+
+
+def _paddle_out_of_place(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
+    """The puck at rest anywhere in the AI's half, and the paddle anywhere in it too, where a
+    strike or a chase may leave it."""
+    towards = _towards_goal(seat)
+    x, y = _in_its_half(seat, rng)
+    while True:
+        paddle_x = ARENA_WIDTH / 2 + towards * rng.uniform(PADDLE_REACH, ARENA_WIDTH / 2 - PADDLE_REACH)
+        paddle_y = rng.uniform(PADDLE_REACH, ARENA_HEIGHT - PADDLE_REACH)
+        if math.hypot(x - paddle_x, y - paddle_y) > PUCK_RADIUS + PADDLE_RADIUS:
+            return PuckState(x, y, 0.0, 0.0), (paddle_x, paddle_y)
 
 
 STARTS: tuple[tuple[str, Start], ...] = (
     ("puck at rest between the guard line and the goal", _at_rest_behind),
     ("puck at rest anywhere in the AI's half", _at_rest_in_its_half),
     ("puck sliding at the goal, from behind the guard line", _sliding_behind),
+    ("puck fast up or down the AI's half", _fast_up_or_down),
+    ("puck going away fast, from behind the guard line", _fleeing_from_behind),
+    ("puck leaving the strip deeper than the paddle reaches, fast", _leaving_the_deep_strip),
+    ("shot that has gone past the paddle", _shot_past_the_paddle),
+    ("puck at rest, paddle anywhere in the AI's half", _paddle_out_of_place),
 )
 
 
-def _rally(make_ai: MakeAI, seat: int, puck: PuckState, rival: Rival) -> tuple[int | None, int | None]:
+def _rally(
+    make_ai: MakeAI, seat: int, puck: PuckState, rival: Rival, paddle: Paddle = None
+) -> tuple[int | None, int | None]:
     """One rally of RALLY_TICKS at most; the seat that scored, or None, and the last hitter."""
     game = RallySimulation()
     game.place_puck(puck)
+    if paddle is not None:
+        game.place_paddle(seat, *paddle)
     ai, intents = make_ai(seat), (PlayerIntent(), PlayerIntent())
     state = game.initial_state()
     for tick in range(1, RALLY_TICKS + 1):
@@ -139,8 +219,8 @@ def _own_goals(make_ai: MakeAI, start: Start, first_seed: int) -> int:
         rng = random.Random(seed)
         for seat in range(PLAYERS):
             for _ in range(RALLIES):
-                puck, rival = start(seat, rng), RandomPlayer(random.Random(rng.getrandbits(32)))
-                scored, last_hitter = _rally(make_ai, seat, puck, rival)
+                (puck, paddle), rival = start(seat, rng), RandomPlayer(random.Random(rng.getrandbits(32)))
+                scored, last_hitter = _rally(make_ai, seat, puck, rival, paddle)
                 if scored == 1 - seat and last_hitter == seat:
                     own_goals += 1
     return own_goals
@@ -160,14 +240,14 @@ def _serve_goals(make_ai: MakeAI) -> int:
     return goals
 
 
-def _matches(make_ai: MakeAI, first_seed: int) -> tuple[int, int, int, list[HockeyState]]:
-    """MATCHES runs of MATCH_TICKS ticks of play, the AI in the right seat, as in the game, against
-    a random player; a new match whenever one ends. The random player moves the same on every run,
-    whatever the AI does. The AI's goals, its own goals, the random player's other goals, and the
-    first COST_TICKS states, for the cost."""
+def _matches(make_ai: MakeAI, first_seed: int, matches: int) -> tuple[int, int, int, list[HockeyState]]:
+    """`matches` runs of MATCH_TICKS ticks of play, the AI in the right seat, as in the game,
+    against a random player; a new match whenever one ends. The random player moves the same on
+    every run, whatever the AI does. The AI's goals, its own goals, the random player's other
+    goals, and the first COST_TICKS states, for the cost."""
     seat, goals, own_goals, conceded = 1, 0, 0, 0
     recorded: list[HockeyState] = []
-    for seed in range(first_seed, first_seed + MATCHES):
+    for seed in range(first_seed, first_seed + matches):
         game, ai, rival = RallySimulation(), make_ai(seat), RandomPlayer(random.Random(seed))
         intents = (PlayerIntent(), PlayerIntent())
         state = game.initial_state()
@@ -196,7 +276,9 @@ def _matches(make_ai: MakeAI, first_seed: int) -> tuple[int, int, int, list[Hock
 def _cost_us(make_ai: MakeAI, states: list[HockeyState]) -> tuple[float, float]:
     """Microseconds per poll over the recorded states, on average and on the ticks spent
     attacking; the fastest of REPEATS runs, each with a new AI, so each sees the same states in
-    the same order. The timer's own cost, well under a microsecond, is included."""
+    the same order. The states are always the working tree AI's, from its first match, so an
+    older commit is timed on the very same ones. The timer's own cost, well under a microsecond,
+    is included."""
     best_all, best_attack = float("inf"), float("inf")
     for _ in range(REPEATS):
         ai = make_ai(1)
@@ -231,7 +313,9 @@ def main() -> None:
     for name, start in STARTS:
         print(f"  {name}: {_own_goals(make_ai, start, first_seed)} own goals")
     print(f"from the serve spot against a rival standing still: {_serve_goals(make_ai)} goals in {PLAYERS}")
-    goals, own_goals, conceded, states = _matches(make_ai, first_seed)
+    goals, own_goals, conceded, states = _matches(make_ai, first_seed, MATCHES)
+    if rev is not None:  # the working tree's states, so that both versions are timed on the same ones
+        states = _matches(HockeyAI, first_seed, 1)[3]
     print(f"{MATCHES} x {MATCH_TICKS} ticks of play against a random player: "
           f"AI {goals} goals, {own_goals} own goals; random player {conceded} goals")
     average, attacking = _cost_us(make_ai, states)

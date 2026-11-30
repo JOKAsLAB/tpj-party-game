@@ -95,6 +95,31 @@ CORNERED: tuple[tuple[int, float, float, float, float], ...] = (  # as in BY_A_W
     (0, 332.5, 513.4, 366.2, 552.4),
     (1, 466.7, 74.6, 441.7, 34.1),
 )
+# Stopped against a side wall, so close that the paddle's centre cannot get level with the puck's
+# (issue #58): the spot behind it, as seen from either post, is beyond the wall.
+AGAINST_A_SIDE_WALL: tuple[tuple[int, float, float], ...] = (  # seat, puck x and y
+    (0, 263.0, 584.0),
+    (0, 263.0, 16.0),
+    (1, 537.0, 584.0),
+    (1, 537.0, 16.0),
+)
+# A shot that has already gone past the AI's paddle, with the paddle behind it (issue #58).
+PAST_THE_PADDLE: tuple[tuple[int, PuckState, tuple[float, float]], ...] = (  # seat, puck, paddle
+    (1, PuckState(650.0, 300.0, 200.0, 0.0), (600.0, 300.0)),
+    (0, PuckState(150.0, 300.0, -200.0, 0.0), (200.0, 300.0)),
+)
+# A shot coming down at the goal at an angle, with the paddle still in front of it and a touch to
+# one side: the paddle stepped aside, as if the shot had gone past it, and let it in (issue #58,
+# found in a whole match, seed 17).
+IN_FRONT_OF_AN_ANGLED_SHOT: tuple[tuple[int, PuckState, tuple[float, float]], ...] = (  # as below
+    (1, PuckState(673.0, 145.0, 196.0, 199.0), (699.0, 187.0)),
+    (0, PuckState(127.0, 145.0, -196.0, 199.0), (101.0, 187.0)),
+)
+# The line from the puck to the free post crosses the foot of the L, and the shot came back into
+# the AI's own goal (issue #58).
+OBSTACLE_IN_THE_WAY: tuple[tuple[int, PuckState, tuple[float, float]], ...] = (  # as in PAST_THE_PADDLE
+    (1, PuckState(419.2, 92.9, -6.7, -226.8), (701.9, 443.2)),
+)
 
 
 def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
@@ -482,6 +507,21 @@ class HockeyAIAttackTest(unittest.TestCase):
                 assert push is not None
                 self.assertLess(push[1], 0.0)  # chosen again: now the high post
 
+    def test_a_serve_chooses_the_post_again(self) -> None:
+        """A serve puts the puck somewhere else in one jump, as a hit or a bounce sends it another
+        way: the post chosen before it no longer says where the free side is."""
+        above, below = CENTRE_Y - RIVAL_OFF_CENTRE, CENTRE_Y + RIVAL_OFF_CENTRE
+        for seat in range(PLAYERS):
+            with self.subTest(seat=seat):
+                ai = HockeyAI(seat)
+                ai.poll(1, _facing_rival(550.0, CENTRE_Y, SLOW, 0.0, above, seat=seat))
+                served = _facing_rival(550.0, CENTRE_Y, SLOW, 0.0, below, HockeyEvent.SERVE, seat)
+                ai.poll(2, served)
+                self.assertIs(ai.mode, Mode.ATTACK)  # the same mode: only the event says to look again
+                push = _first_push(served, seat, ai.target)
+                assert push is not None
+                self.assertLess(push[1], 0.0)  # the high post, away from the rival now below
+
     def test_a_puck_deeper_than_its_paddle_reaches_is_left_alone(self) -> None:
         """Past the deepest spot the paddle's centre reaches, a touch can only come from in front
         and push the puck into its own goal: the paddle goes back to its spot instead."""
@@ -594,6 +634,35 @@ class HockeyAIRallyTest(unittest.TestCase):
         for seat, x, y, vx, vy in SLIDING_OUT_OF_REACH:
             with self.subTest(seat=seat, puck=(x, y, vx, vy)):
                 scored, last_hitter = _rally(seat, PuckState(x, y, vx, vy), _stands_still)
+                self.assertFalse(_own_goal(seat, scored, last_hitter))
+
+    def test_a_puck_against_a_side_wall_is_played_along_it(self) -> None:
+        """The paddle cannot get behind the puck as seen from a post, so it plays the puck from as
+        far behind as it reaches, along the wall, instead of waiting beside it until the serve."""
+        for seat, x, y in AGAINST_A_SIDE_WALL:
+            with self.subTest(seat=seat, puck=(x, y)):
+                scored, last_hitter = _rally(seat, _at_rest(x, y), _stands_still)
+                self.assertEqual(last_hitter, seat)
+                self.assertFalse(_own_goal(seat, scored, last_hitter))
+
+    def test_a_shot_past_its_paddle_is_not_pushed_in(self) -> None:
+        """Chasing the shot to the guard line from behind, the paddle caught it up and pushed it in."""
+        for seat, puck, paddle in PAST_THE_PADDLE:
+            with self.subTest(seat=seat, puck=puck):
+                scored, last_hitter = _rally(seat, puck, _stands_still, paddle)
+                self.assertFalse(_own_goal(seat, scored, last_hitter))
+
+    def test_a_shot_it_is_still_in_front_of_is_met(self) -> None:
+        """Not yet past the paddle, the shot is met where it crosses the guard line, as before."""
+        for seat, puck, paddle in IN_FRONT_OF_AN_ANGLED_SHOT:
+            with self.subTest(seat=seat, puck=puck):
+                scored, _ = _rally(seat, puck, _stands_still, paddle)
+                self.assertNotEqual(scored, 1 - seat)
+
+    def test_it_does_not_shoot_into_an_obstacle(self) -> None:
+        for seat, puck, paddle in OBSTACLE_IN_THE_WAY:
+            with self.subTest(seat=seat, puck=puck):
+                scored, last_hitter = _rally(seat, puck, _stands_still, paddle)
                 self.assertFalse(_own_goal(seat, scored, last_hitter))
 
     def test_from_its_serve_spot_it_scores_past_a_rival_standing_still(self) -> None:
