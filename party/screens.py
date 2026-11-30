@@ -19,6 +19,8 @@ from party.net.lobby import Lobby, LobbyEvent
 from party.net.remote_match import GUEST_SEAT, HOST_SEAT
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder
 from party.net.session import Listener, RoomSession
+from party.ui.node import BoxNode, ImageNode
+from party.ui.panel import centred, column
 
 UP_KEYS: frozenset[int] = frozenset({pygame.K_UP, pygame.K_w})
 DOWN_KEYS: frozenset[int] = frozenset({pygame.K_DOWN, pygame.K_s})
@@ -91,44 +93,75 @@ class Screen:
         """Draw the screen on `surface`."""
 
 
-def render_panels(
-    title: str | None, lines: Sequence[str], choosable: bool = True, choices: int | None = None
-) -> tuple[pygame.Surface, ...]:
-    """The title and the lines on a dark backdrop: the look of every menu. With `choosable`, one
-    panel for each line that can be chosen, that line in another colour and with the marker on its
-    left; without, one panel with no line chosen. The lines that can be chosen are the first
-    `choices`, or all of them. pygame makes a new surface for every text it renders, so this runs
-    once per menu, or when a screen's lines change, never on every frame."""
-    pygame.font.init()  # safe to call again; the menu may be made before pygame.init()
-    title_font = pygame.font.Font(None, TITLE_SIZE)
-    item_font = pygame.font.Font(None, ITEM_SIZE)
-    heading = None if title is None else title_font.render(title, True, TEXT_COLOUR)
-    marker = item_font.render(MARKER, True, CHOSEN_COLOUR)
-    count = 0 if not choosable else len(lines) if choices is None else choices
-    plain = [item_font.render(line, True, TEXT_COLOUR) for line in lines]
-    lit = [item_font.render(line, True, CHOSEN_COLOUR) for line in lines[:count]]
-    lines_width = max(line.get_width() for line in plain) + 2 * (marker.get_width() + MARKER_GAP)
-    width = max(lines_width, 0 if heading is None else heading.get_width()) + 2 * PANEL_PADDING
-    heading_height = 0 if heading is None else heading.get_height() + LINE_GAP
-    lines_height = sum(line.get_height() for line in plain) + LINE_GAP * (len(plain) - 1)
-    height = heading_height + lines_height + 2 * PANEL_PADDING
-    panels: list[pygame.Surface] = []
-    for chosen in range(count) if count else (None,):
-        panel = pygame.Surface((width, height))
-        panel.fill(BACKDROP_COLOUR)
-        top = PANEL_PADDING
-        if heading is not None:
-            panel.blit(heading, ((width - heading.get_width()) / 2, top))
-            top += heading_height
-        for index, normal in enumerate(plain):
-            line = lit[index] if index == chosen else normal
-            left = (width - line.get_width()) / 2
-            panel.blit(line, (left, top))
-            if index == chosen:
-                panel.blit(marker, (left - MARKER_GAP - marker.get_width(), top))
-            top += line.get_height() + LINE_GAP
-        panels.append(panel)
-    return tuple(panels)
+class MenuPanel:
+    """The look of every menu, as a branch of the scene graph (P9 p.16): the title and the lines
+    stacked on a dark backdrop, which is the branch's root. The first `choices` lines can be
+    chosen: all of them with None, none with 0. Each of those has two images, rendered once, one
+    plain and one in the chosen colour. The chosen line shows the second and holds the marker as
+    its child, on its left, so choosing another line swaps two images and moves the marker to
+    another parent, and the tree places it: nothing is rendered. The backdrop leaves room for the
+    marker on both sides of the widest line, so the lines stay centred and the choice moves nothing
+    else. pygame makes a new surface for every text it renders, so a panel is made once per menu,
+    or when a screen's lines change, never on every frame."""
+
+    __slots__ = ("_node", "_lines", "_plain", "_lit", "_marker", "_chosen")
+
+    def __init__(self, title: str | None, lines: Sequence[str], choices: int | None = None) -> None:
+        count = len(lines) if choices is None else choices
+        if not lines or not 0 <= count <= len(lines):
+            raise ValueError(f"a panel needs a line, and 0 to {len(lines)} of them to choose; got {choices}")
+        pygame.font.init()  # safe to call again; the menu may be made before pygame.init()
+        title_font = pygame.font.Font(None, TITLE_SIZE)
+        item_font = pygame.font.Font(None, ITEM_SIZE)
+        self._plain: tuple[pygame.Surface, ...] = tuple(item_font.render(line, True, TEXT_COLOUR) for line in lines)
+        self._lit: tuple[pygame.Surface, ...] = tuple(
+            item_font.render(line, True, CHOSEN_COLOUR) for line in lines[:count]
+        )
+        self._lines: tuple[ImageNode, ...] = tuple(ImageNode(image) for image in self._plain)
+        marker = item_font.render(MARKER, True, CHOSEN_COLOUR)
+        self._marker: ImageNode = ImageNode(marker, (-MARKER_GAP - marker.get_width(), 0))  # left of its line
+        heading = () if title is None else (ImageNode(title_font.render(title, True, TEXT_COLOUR)),)
+        lines_width = max(image.get_width() for image in self._plain) + 2 * (marker.get_width() + MARKER_GAP)
+        self._node: BoxNode = column((*heading, *self._lines), LINE_GAP, PANEL_PADDING, BACKDROP_COLOUR, lines_width)
+        self._chosen: int | None = None  # None while no line is chosen
+        if count:
+            self.choose(0)
+
+    @property
+    def node(self) -> BoxNode:
+        """The branch's root, the backdrop: placing it places the whole panel."""
+        return self._node
+
+    @property
+    def lines(self) -> tuple[ImageNode, ...]:
+        """The nodes of the lines, top to bottom, without the title."""
+        return self._lines
+
+    @property
+    def marker(self) -> ImageNode:
+        return self._marker
+
+    def choose(self, index: int) -> None:
+        """Makes line `index` the chosen one. With no line to choose, there is none to make, and
+        this does nothing."""
+        if not self._lit or index == self._chosen:
+            return
+        if not 0 <= index < len(self._lit):
+            raise ValueError(f"only lines 0 to {len(self._lit) - 1} can be chosen; got {index}")
+        if self._chosen is not None:
+            self._lines[self._chosen].image = self._plain[self._chosen]
+        line = self._lines[index]
+        line.image = self._lit[index]
+        line.add(self._marker)  # leaves the line it was on
+        self._chosen = index
+
+
+def draw_panel(surface: pygame.Surface, panel: MenuPanel, top: int) -> None:
+    """Draws `panel` centred across `surface`, `top` pixels down: the screen places the panel's
+    root, and the tree places the rest."""
+    node = panel.node
+    node.offset = (centred(surface.get_width(), node.size[0]), top)
+    node.draw(surface)
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,10 +177,10 @@ class MenuItem:
 class MenuScreen(Screen):
     """A list of options: up and down move the choice, Enter or Space confirms it, and Esc goes
     back. The menus that differ only in their options are objects of this class; the screens that
-    behave differently are subclasses. A menu renders its panels once, the first time it is drawn,
-    one per chosen option, and every frame after that reuses them (as the HUD does)."""
+    behave differently are subclasses. A menu makes its panel once, the first time it is drawn,
+    and every frame after that draws the same tree; moving the choice renders nothing."""
 
-    __slots__ = ("_title", "_items", "_chosen", "_panels")
+    __slots__ = ("_title", "_items", "_chosen", "_panel")
 
     def __init__(self, title: str | None, items: Sequence[MenuItem]) -> None:
         if not items:
@@ -155,7 +188,7 @@ class MenuScreen(Screen):
         self._title: str | None = title
         self._items: tuple[MenuItem, ...] = tuple(items)
         self._chosen: int = 0
-        self._panels: tuple[pygame.Surface, ...] = ()  # one per option, rendered on the first draw
+        self._panel: MenuPanel | None = None  # made on the first draw
 
     @property
     def chosen(self) -> MenuItem:
@@ -190,19 +223,18 @@ class MenuScreen(Screen):
 
     def draw(self, surface: pygame.Surface) -> None:
         self._draw_under(surface)
-        if not self._panels:
-            self._panels = render_panels(self._title, [item.label for item in self._items])
-        panel = self._panels[self._chosen]
-        left = (surface.get_width() - panel.get_width()) / 2
-        surface.blit(panel, (left, self._panel_top(surface, panel)))
+        if self._panel is None:
+            self._panel = MenuPanel(self._title, [item.label for item in self._items])
+        self._panel.choose(self._chosen)
+        draw_panel(surface, self._panel, self._panel_top(surface, self._panel.node.size[1]))
 
     def _draw_under(self, surface: pygame.Surface) -> None:
         """What the menu goes over: a plain background, unless a subclass says otherwise."""
         surface.fill(MENU_BACKGROUND)
 
-    def _panel_top(self, surface: pygame.Surface, panel: pygame.Surface) -> float:
-        """Where the menu's panel starts: centred, unless a subclass says otherwise."""
-        return (surface.get_height() - panel.get_height()) / 2
+    def _panel_top(self, surface: pygame.Surface, height: int) -> int:
+        """Where the menu's panel, `height` pixels tall, starts: centred, unless a subclass says otherwise."""
+        return centred(surface.get_height(), height)
 
 
 class MainMenuScreen(MenuScreen):
@@ -230,20 +262,20 @@ class RoomNetwork(Protocol):
 class PanelScreen(Screen, ABC):
     """A screen with no menu: a title, a few lines, and a last one that says how to leave, on the
     menus' panel. Esc goes back. Each subclass says what the lines are (`_text`) and when they
-    changed (`_version`); the panels are rendered again only then. A subclass whose first lines can
-    be chosen says how many (`_choices`) and which one is (`_chosen_line`): one panel per choice is
-    rendered, so moving the choice renders nothing."""
+    changed (`_version`); the panel is made again only then. A subclass whose first lines can be
+    chosen says how many (`_choices`) and which one is (`_chosen_line`); the panel has those lines
+    in both colours, so moving the choice renders nothing."""
 
-    __slots__ = ("_title", "_hint", "_panels", "_shown")
+    __slots__ = ("_title", "_hint", "_panel", "_shown")
 
     def __init__(self, title: str, hint: str = BACK_HINT) -> None:
         self._title: str = title
         self._hint: str = hint
-        self._panels: tuple[pygame.Surface, ...] = ()  # rendered on the first draw, and on each change
-        self._shown: int = 0  # the `_version` the panels show
+        self._panel: MenuPanel | None = None  # made on the first draw, and on each change
+        self._shown: int = 0  # the `_version` the panel shows
 
     def enter(self) -> None:
-        self._panels = ()
+        self._panel = None
 
     def key_down(self, key: int) -> FlowEvent | None:
         return FlowEvent.BACK if key == BACK_KEY else None
@@ -251,14 +283,11 @@ class PanelScreen(Screen, ABC):
     def draw(self, surface: pygame.Surface) -> None:
         surface.fill(MENU_BACKGROUND)
         version = self._version()
-        if not self._panels or version != self._shown:
-            choices = self._choices()
-            self._panels = render_panels(self._title, (*self._text(), self._hint), choices > 0, choices)
+        if self._panel is None or version != self._shown:
+            self._panel = MenuPanel(self._title, (*self._text(), self._hint), self._choices())
             self._shown = version
-        panel = self._panels[self._chosen_line()]
-        left = (surface.get_width() - panel.get_width()) / 2
-        top = (surface.get_height() - panel.get_height()) / 2
-        surface.blit(panel, (left, top))
+        self._panel.choose(self._chosen_line())
+        draw_panel(surface, self._panel, centred(surface.get_height(), self._panel.node.size[1]))
 
     @abstractmethod
     def _text(self) -> Sequence[str]:
@@ -319,7 +348,7 @@ class RoomScreen[N: RoomNetwork](PanelScreen):
     def _fail(self) -> None:
         """The network failed: all this screen opened is closed, and the panel says so."""
         self.exit()
-        self._panels = ()
+        self._panel = None
 
     def _text(self) -> Sequence[str]:
         return NO_NETWORK if self._network is None else self._lines(self._network)
@@ -696,8 +725,8 @@ class MatchOverScreen(MenuScreen):
     def _draw_under(self, surface: pygame.Surface) -> None:
         self._under.draw(surface)
 
-    def _panel_top(self, surface: pygame.Surface, panel: pygame.Surface) -> float:
-        return surface.get_height() / 2 + END_MENU_OFFSET
+    def _panel_top(self, surface: pygame.Surface, height: int) -> int:
+        return surface.get_height() // 2 + END_MENU_OFFSET
 
 
 class RoomMatch[S](Protocol):
@@ -885,20 +914,20 @@ class RoomMatchOverScreen(Screen):
     match's frame goes on under it, through the match's screen: the host keeps sending the last
     state, so the end reaches the guest even if some states were lost (ADR 0031)."""
 
-    __slots__ = ("_under", "_session", "_shown_ns", "_chosen", "_panels", "_shown")
+    __slots__ = ("_under", "_session", "_shown_ns", "_chosen", "_panel", "_shown")
 
     def __init__(self, under: RoomMatchScreen[Any], session: RoomSession) -> None:
         self._under: RoomMatchScreen[Any] = under
         self._session: RoomSession = session
         self._shown_ns: int = 0
         self._chosen: int = REMATCH_OPTION
-        self._panels: tuple[pygame.Surface, ...] = ()  # rendered on the first draw, and on each change
-        self._shown: int = 0  # the `_version` the panels show
+        self._panel: MenuPanel | None = None  # made on the first draw, and on each change
+        self._shown: int = 0  # the `_version` the panel shows
 
     def enter(self) -> None:
         self._shown_ns = 0
         self._chosen = REMATCH_OPTION
-        self._panels = ()
+        self._panel = None
 
     def key_down(self, key: int) -> FlowEvent | None:
         if not self._ready() or self._under.start_pending():
@@ -929,19 +958,19 @@ class RoomMatchOverScreen(Screen):
         if not self._ready():
             return  # the result alone, until the options take keys
         version = self._version()
-        if not self._panels or version != self._shown:
-            self._panels = self._render()
+        if self._panel is None or version != self._shown:
+            self._panel = self._render()
             self._shown = version
-        panel = self._panels[0 if self._said_yes() else self._chosen]
-        top = min(surface.get_height() / 2 + END_MENU_OFFSET, surface.get_height() - panel.get_height())
-        surface.blit(panel, ((surface.get_width() - panel.get_width()) / 2, top))
+        self._panel.choose(self._chosen)  # nothing to choose once this player said yes
+        height = surface.get_height()
+        draw_panel(surface, self._panel, min(height // 2 + END_MENU_OFFSET, height - self._panel.node.size[1]))
 
-    def _render(self) -> tuple[pygame.Surface, ...]:
+    def _render(self) -> MenuPanel:
         lobby = self._session.lobby
         other = OTHER_READY if lobby is not None and lobby.remote_ready else OTHER_WAITING
         if self._said_yes():
-            return render_panels(None, (YOU_READY, other, LOBBY_HINT), choosable=False)
-        return render_panels(None, (*ROOM_END_OPTIONS, other), choices=len(ROOM_END_OPTIONS))
+            return MenuPanel(None, (YOU_READY, other, LOBBY_HINT), choices=0)
+        return MenuPanel(None, (*ROOM_END_OPTIONS, other), choices=len(ROOM_END_OPTIONS))
 
     def _said_yes(self) -> bool:
         lobby = self._session.lobby
