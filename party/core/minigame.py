@@ -15,8 +15,9 @@ PLAYERS: int = 2  # one seat each; a minigame takes one intent per seat, in seat
 
 class Minigame[S: State[Any], E: IntFlag](ABC):
     """Subclass Sandbox (P4 pp.28-29). Each minigame writes its rules in `_play`, the sandbox
-    method, with the operations this base gives it: `_add_body` and `_step_physics` for the
-    physics world, `_emit` for the tick's events, and `_award_point` or `_set_score` for the score.
+    method, with the operations this base gives it: `_add_body`, `_remove_body`, `_step_physics`
+    and `_landings` for the physics world, `_emit` for the tick's events, and `_award_point` or
+    `_set_score` for the score.
     A match ends in one of two ways: on points, when a seat reaches `points_to_win` (the hockey), or
     when the minigame calls `_end_match` (the Pinta, on time; ADR 0037). Only the base holds the
     world, the events, the score and the outcome, so changing one of them changes a method here,
@@ -68,10 +69,21 @@ class Minigame[S: State[Any], E: IntFlag](ABC):
         self._world.add(body)
 
     @final
+    def _remove_body(self, body: Body) -> None:
+        """Take a body out of the physics world, as the Pinta does with a ball once it has landed."""
+        self._world.remove(body)
+
+    @final
     def _step_physics(self, dt: float) -> Sequence[Contact]:
         """Move every body one step and resolve the hits (P6). Returns the step's contacts, in a
         list the next step reuses."""
         return self._world.step(dt)
+
+    @final
+    def _landings(self) -> Sequence[Body]:
+        """The bodies that reached the ground in the last `_step_physics` (ballistics, ficha; ADR
+        0036), in a list the next step reuses. The minigame decides what a landing does."""
+        return self._world.landings
 
     @final
     def _emit(self, events: E) -> None:

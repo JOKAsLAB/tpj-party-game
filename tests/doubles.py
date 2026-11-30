@@ -16,7 +16,7 @@ from party.core.events import GameEvents
 from party.core.keyboard import KeyboardController
 from party.core.loop import FixedStep, GameLoop
 from party.core.services import Audio, Sound
-from party.core.state import Header, MinigameId, Outcome, ScoreKind, State
+from party.core.state import BodyValue, Header, MinigameId, Outcome, ScoreKind, State
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
@@ -42,11 +42,11 @@ class ShareState(State[ShareEvent]):
     BODY = struct.Struct("!")
     SCORE_KIND = ScoreKind.PERCENT
 
-    def _body_values(self) -> tuple[float | int, ...]:
+    def _body_values(self) -> tuple[BodyValue, ...]:
         return ()
 
     @classmethod
-    def _from_body(cls, header: Header, values: tuple[float | int, ...]) -> Self:
+    def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
         return cls(header.tick, ShareEvent(header.events), header.score, header.outcome)
 
 

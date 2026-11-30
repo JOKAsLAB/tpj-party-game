@@ -43,6 +43,8 @@ NO_TICK: int = -1  # "none yet": before the first tick, since every real tick is
 SCORE_MAX: int = 255  # each player's score travels as one unsigned byte
 PERCENT_MAX: int = 100  # a score that is a share of something goes up to all of it
 
+BodyValue = float | int | bytes  # one field of a state's body: a number, or bytes of a fixed length (`Ns`)
+
 # minigame id, tick, event bits, the two scores and the outcome; network byte order
 _HEADER: struct.Struct = struct.Struct("!BIHBBB")
 
@@ -71,6 +73,7 @@ class MinigameId(IntEnum):
   - total: 10 bytes, na ordem da rede (`!`), como nos comandos e no protótipo.
 - **O marcador e o resultado estão no cabeçalho** porque os três minijogos os têm (ADR 0021). Assim, o fluxo de ecrãs e o marcador no ecrã leem-nos da mesma maneira em qualquer minijogo, e o outro PC sabe que a partida acabou só pelo estado que recebe.
 - **O id do minijogo** apanha enganos: se o PC espera uma fotografia do hóquei e chega outra, dá erro em vez de ler lixo. A Pinta tem o 2 desde o PR de contrato da #24; a petanca ganha o seu quando entrar.
+- **`BodyValue`** é o tipo de um campo do corpo de um estado: um número, ou uma fila de bytes de tamanho fixo. A fila de bytes entrou com a Pinta, cuja grelha do chão são 1200 casas de 1 byte cada; no `struct` escreve-se `1200s` ([bases: Bytes e struct](../../../bases.md#bytes-e-struct)). Um nome para um tipo (`X = A | B`) chama-se *alias*, e só serve para não repetir a união (ADR 0038).
 - **`PERCENT_MAX`** é o teto de um marcador que é uma parte de alguma coisa: 100%. Cabe no mesmo byte do marcador (explicado no `ScoreKind`, a seguir).
 
 ### `Outcome`, `WON_BY` e `Header`: como está a partida, e o que se lê primeiro
@@ -170,7 +173,7 @@ class State[E: IntFlag](ABC):
         top = PERCENT_MAX if self.SCORE_KIND is ScoreKind.PERCENT else SCORE_MAX
         if not all(0 <= points <= top for points in self.score):
             raise ValueError(f"scores must be in [0, {top}], got {self.score}")
-        if not all(math.isfinite(value) for value in self._body_values()):
+        if not all(math.isfinite(value) for value in self._body_values() if isinstance(value, float)):
             raise ValueError(f"{type(self).__name__} holds a NaN or an infinite number")
         self._validate()
 
@@ -183,7 +186,7 @@ class State[E: IntFlag](ABC):
   1. **O tick** cabe nos 4 bytes.
   2. **Os eventos** são só os que existem. `~EVENT_BITS` são todos os bits que nenhum evento usa; o `&` com `events` deixa só os que estão ligados sem deverem. Se sobrar algum, o estado é rejeitado: veio de uma versão diferente do jogo ou de um pacote estragado.
   3. **O marcador** cabe num byte por jogador, de 0 a 255. Antes estava no `_validate` do hóquei; passou para aqui com o marcador (ADR 0021). Se o marcador é uma percentagem, o teto é 100 (`top`): 120% não existe, e chegar pela rede quer dizer um pacote estragado.
-  4. **Os números** são todos finitos. Um `float32` pode trazer NaN ou infinito, e o `struct` lê-os sem reclamar; o desenho rebentava depois com `int(nan)`, longe da causa. O `math.isfinite` apanha os dois logo à entrada. A verificação usa o `_body_values`, que o `pack` já usa, por isso serve qualquer minijogo sem código novo.
+  4. **Os números** são todos finitos. Um `float32` pode trazer NaN ou infinito, e o `struct` lê-os sem reclamar; o desenho rebentava depois com `int(nan)`, longe da causa. O `math.isfinite` apanha os dois logo à entrada. A verificação usa o `_body_values`, que o `pack` já usa, por isso serve qualquer minijogo sem código novo. Só olha para os `float`: um inteiro nunca é NaN, e uma fila de bytes nem é número (o `isfinite` dava erro com ela).
   5. **As regras do minijogo**, no `_validate` (no hóquei, o tipo do power-up tem de caber num byte).
 - O resultado não precisa de verificação aqui: no anfitrião é sempre um `Outcome`, e do outro lado o `unpack` converte o byte com `Outcome(...)`, que recusa um valor que não existe.
 - **O erro que os testes apanharam:** o `int()` antes do `~` não estava lá ao início. No hóquei, `EVENT_BITS` é um `IntFlag`, e desde o Python 3.11 o `~` de um `IntFlag` inverte só os bits que a lista define: `~HockeyEvent(7)` dá 0, e não "todos os outros bits". Sem o `int()`, a verificação nunca disparava. O teste `test_unknown_event_bit_is_rejected` falhou e mostrou-o. Não vem dos slides.
@@ -196,17 +199,17 @@ class State[E: IntFlag](ABC):
 
 ```python
     @abstractmethod
-    def _body_values(self) -> tuple[float | int, ...]:
+    def _body_values(self) -> tuple[BodyValue, ...]:
         """The fields after the header, in `BODY` order."""
 
     @classmethod
     @abstractmethod
-    def _from_body(cls, header: Header, values: tuple[float | int, ...]) -> Self:
+    def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
         """Rebuild the state from its header and the unpacked `BODY`."""
 ```
 
-- `_body_values`: cada minijogo diz como os seus campos viram uma fila de números.
-- `_from_body`: e como o cabeçalho já lido (`Header`) e uma fila de números voltam a ser um estado.
+- `_body_values`: cada minijogo diz como os seus campos viram uma fila de valores: números e, na Pinta, a grelha em bytes.
+- `_from_body`: e como o cabeçalho já lido (`Header`) e essa fila voltam a ser um estado.
 - **O arranjo:** o `pack` e o `unpack` da base (a seguir) chamam estes dois. A base tem o algoritmo; as subclasses preenchem os passos. Chama-se **Template Method** (do livro Gang of Four) e não vem dos slides. Parece-se com o **Subclass Sandbox** da P4 pp.28–29, que está no `Minigame` ([`minigame.md`](minigame.md)), mas ao contrário: no Sandbox é a subclasse que chama ferramentas da base; aqui é a base que chama a subclasse.
 
 ### `packed_size`, `pack` e `unpack`: para a rede e de volta

@@ -6,7 +6,7 @@
 
 Pensa num pavilhão onde se jogam vários desportos. O pavilhão dá a todos o mesmo campo, o mesmo marcador e o mesmo locutor. Cada desporto tem as suas regras, mas para somar um ponto pede-o ao marcador: nunca sobe à mesa para mexer nos números. Se o marcador mudar, muda-se uma vez, e nenhum desporto dá por isso.
 
-Aqui, o pavilhão é a classe `Minigame`. O campo é a física (`_add_body`, `_step_physics`), o locutor são os eventos (`_emit`) e o marcador é o marcador (`_award_point`, `_set_score`). O apito final também é do pavilhão (`_end_match`): no hóquei, a partida acaba quando alguém chega aos 5 golos; na Pinta, quando o relógio chega aos 60 s. Cada desporto é um minijogo: o hóquei escreve as suas regras no método `_play`.
+Aqui, o pavilhão é a classe `Minigame`. O campo é a física (`_add_body`, `_remove_body`, `_step_physics`, `_landings`), o locutor são os eventos (`_emit`) e o marcador é o marcador (`_award_point`, `_set_score`). O apito final também é do pavilhão (`_end_match`): no hóquei, a partida acaba quando alguém chega aos 5 golos; na Pinta, quando o relógio chega aos 60 s. Cada desporto é um minijogo: o hóquei escreve as suas regras no método `_play`.
 
 Na matéria, é o **Subclass Sandbox** (P4 pp.28–29). Uma classe base dá operações *protegidas* (só para as filhas) e um método abstrato, o *sandbox*, a "caixa de areia" onde a filha brinca. Cada filha escreve o sandbox só com essas operações. A decisão está no [ADR 0021](../../../../decisoes/adr_0021_base_dos_minijogos.md).
 
@@ -44,9 +44,9 @@ PLAYERS: int = 2  # one seat each; a minigame takes one intent per seat, in seat
 ```python
 class Minigame[S: State[Any], E: IntFlag](ABC):
     """Subclass Sandbox (P4 pp.28-29). Each minigame writes its rules in `_play`, the sandbox
-    method, with the operations this base gives it: `_add_body` and `_step_physics` for the
-    physics world, `_emit` for the tick's events, and `_award_point` or `_set_score` for the score.
-    A match ends in one of two ways: on points, when a seat reaches `points_to_win` (the hockey), or
+    method, with the operations this base gives it: `_add_body`, `_remove_body`, `_step_physics`
+    and `_landings` for the physics world, `_emit` for the tick's events, and `_award_point` or
+    `_set_score` for the score. A match ends in one of two ways: on points, when a seat reaches `points_to_win` (the hockey), or
     when the minigame calls `_end_match` (the Pinta, on time; ADR 0037). Only the base holds the
     world, the events, the score and the outcome, so changing one of them changes a method here,
     not every minigame; the bodies stay the minigame's own (ADR 0008).
@@ -57,11 +57,11 @@ class Minigame[S: State[Any], E: IntFlag](ABC):
     __slots__ = ("_world", "_no_events", "_events", "_score", "_outcome", "_points_to_win")
 ```
 
-- **Subclass Sandbox (P4 p.28):** no slide (p.29), a base é `Superpower`, o método sandbox é `activate()` e as operações são `move()` e `play_sound()`. Aqui, a base é `Minigame`, o sandbox é `_play()` e as operações são `_add_body`, `_step_physics`, `_emit`, `_award_point`, `_set_score` e `_end_match`.
+- **Subclass Sandbox (P4 p.28):** no slide (p.29), a base é `Superpower`, o método sandbox é `activate()` e as operações são `move()` e `play_sound()`. Aqui, a base é `Minigame`, o sandbox é `_play()` e as operações são `_add_body`, `_remove_body`, `_step_physics`, `_landings`, `_emit`, `_award_point`, `_set_score` e `_end_match`.
 - **Protegido:** em Python, escreve-se com `_` no início do nome. É um aviso a quem lê ("isto é para as filhas"), não uma proibição do Python ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
 - **`[S: State[Any], E: IntFlag]`**: a classe é genérica em duas coisas ([bases: Genéricos](../../../bases.md#genéricos)), o estado que o minijogo publica (`S`) e a sua lista de eventos (`E`). O hóquei declara-se `HockeySimulation(Minigame[HockeyState, HockeyEvent])`. Assim, o `_emit` do hóquei só aceita eventos do hóquei, e o Pyright apanha um engano antes de o programa correr.
 - **`__slots__`** é a lista fechada dos atributos do objeto. Gasta menos memória do que o dicionário que o Python usaria, e um nome mal escrito (`self._scroe = ...`) dá erro em vez de criar um atributo novo. Não vem dos slides.
-- **`@final`** (do módulo `typing`) está no `initial_state`, no `update` e nas seis operações. Um minijogo chama-os, mas não os pode redefinir: se o fizer, o Pyright recusa antes de o programa correr ("cannot override final method"). É o que segura o sandbox. Sem ele, um minijogo podia reescrever o `update` e saltar a regra do fim da partida. A correr não custa nada, porque o Python não o verifica. Não vem dos slides.
+- **`@final`** (do módulo `typing`) está no `initial_state`, no `update` e nas oito operações. Um minijogo chama-os, mas não os pode redefinir: se o fizer, o Pyright recusa antes de o programa correr ("cannot override final method"). É o que segura o sandbox. Sem ele, um minijogo podia reescrever o `update` e saltar a regra do fim da partida. A correr não custa nada, porque o Python não o verifica. Não vem dos slides.
 
 ### `__init__`: o que a base guarda
 
@@ -173,6 +173,7 @@ class Minigame[S: State[Any], E: IntFlag](ABC):
 ```
 
 - **`_add_body` e `_step_physics`** são a física, sem o minijogo ver o `PhysicsWorld`. O hóquei põe o disco, os tacos, as paredes e os obstáculos com `_add_body` e avança um passo com `_step_physics` (P6). O passo devolve os contactos, que o hóquei usa para saber em que bateu o disco.
+- As outras duas operações da física, `_remove_body` e `_landings`, vêm na secção seguinte: entraram com a Pinta.
 - **`_emit`** liga eventos no estado deste tick. O `|` é o "ou" dos bits: junta os eventos novos aos que já lá estavam ([bases: Enum](../../../bases.md#enum-intenum-e-intflag)). Quem reage é quem lê o estado: o desenho, a IA e, mais tarde, o som. Medido: juntar eventos não cria objetos, porque o Python guarda as combinações já feitas.
 - **`_award_point`** dá um ponto a um lugar. Um lugar que não existe dá `ValueError`. O marcador é um tuplo, que não se muda: faz-se um novo ([bases: Variáveis e type hints](../../../bases.md#variáveis-e-type-hints)).
 - **O primeiro a chegar a `points_to_win` ganha, e a partida acaba nesse ponto.** Os pontos que vierem depois, mesmo no mesmo tick, já não contam. Assim, o vencedor é sempre o do primeiro ponto da vitória, e o marcador nunca passa de `points_to_win`, que cabe num byte.
@@ -180,6 +181,28 @@ class Minigame[S: State[Any], E: IntFlag](ABC):
 - **Sem `points_to_win`** (`None`), os pontos contam, mas nenhum acaba a partida.
 - **Dois pontos de vitória no mesmo tick:** ganha o que o minijogo marcou primeiro, e a ordem é do minijogo. No hóquei não acontece, porque há um disco e no máximo um golo por tick. Um minijogo que percorresse os lugares sempre pela mesma ordem dava esses empates sempre ao lugar 0. Quando um minijogo puder ter pontos ao mesmo tempo, decide-os pelas suas regras.
 - **Porque é que o `_award_point` entrou na base um PR antes das balizas?** Porque é contrato, e um contrato muda num PR à parte, lido pelos dois (ADR 0011, regra que o ADR 0023 mantém). A regra do ADR 0021 é que uma operação só entra na base quando um minijogo a usa: o primeiro uso é o `_score_goal` do hóquei, que veio no PR das balizas (`simulation.md`).
+
+### `_remove_body` e `_landings`: bolas que caem e saem do mundo
+
+**Problema:** na Pinta, cada disparo é uma bola que voa em arco e rebenta onde cai. O minijogo tem de saber que bolas chegaram ao chão neste passo, e de as tirar do mundo depois, sem ver o `PhysicsWorld`.
+
+```python
+    @final
+    def _remove_body(self, body: Body) -> None:
+        """Take a body out of the physics world, as the Pinta does with a ball once it has landed."""
+        self._world.remove(body)
+
+    @final
+    def _landings(self) -> Sequence[Body]:
+        """The bodies that reached the ground in the last `_step_physics` (ballistics, ficha; ADR
+        0036), in a list the next step reuses. The minigame decides what a landing does."""
+        return self._world.landings
+```
+
+- **`_landings`** dá as bolas que aterraram no último passo. O voo é da física: a altura muda com z'' = −g, e a bola aterra no instante certo ([`world.md`](../physics/world.md), ADR 0036). O que a aterragem faz é do minijogo: a Pinta pinta o chão, a petanca vai deixar a bola rolar.
+- A lista é a do mundo, e o passo seguinte reutiliza-a: quem a quiser guardar copia-a. É a mesma regra dos contactos.
+- **`_remove_body`** tira um corpo do mundo. Uma bola da Pinta que já pintou não serve para mais nada; se ficasse no mundo, chocava com os jogadores e pesava no teste de pares, que é O(n²) (P6 p.4).
+- Sem estas duas, a Pinta tinha de ler o `_world` da base, que é privado, e o sandbox deixava de o ser. Entraram no mesmo PR de contrato que as do fim por tempo (ADR 0038).
 
 ### `_set_score` e `_end_match`: um marcador que desce e um fim por tempo
 
@@ -236,10 +259,11 @@ Medido com o `measure_tick` a 2026-11-11, lado a lado com a versão anterior, no
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Subclass Sandbox | P4 pp.28–29 | `Minigame`, o sandbox `_play` e as seis operações |
+| Subclass Sandbox | P4 pp.28–29 | `Minigame`, o sandbox `_play` e as oito operações |
 | Update Method | P4 pp.25–26 | `update`, chamado pelo game loop uma vez por tick |
 | Herança contra componentes | P9 pp.7–8 | herança numa só camada; os componentes ficam para a Pinta |
 | Física: passo e contactos | P6 | `_add_body` e `_step_physics` |
+| Balística: aterragens | ficha da UC; ADR 0036 | `_landings` e `_remove_body` |
 
 Fora dos slides: Template Method (comparado), genéricos (PEP 695), `__slots__`, `@final`.
 
@@ -251,10 +275,10 @@ Fora dos slides: Template Method (comparado), genéricos (PEP 695), `__slots__`,
 
 ## Perguntas que o docente pode fazer
 
-1. **Onde está o Subclass Sandbox?** No `Minigame`. O método sandbox é o `_play`, e as operações protegidas são `_add_body`, `_step_physics`, `_emit`, `_award_point`, `_set_score` e `_end_match`. O `HockeySimulation` escreve as regras do hóquei no `_play` só com elas.
+1. **Onde está o Subclass Sandbox?** No `Minigame`. O método sandbox é o `_play`, e as operações protegidas são `_add_body`, `_remove_body`, `_step_physics`, `_landings`, `_emit`, `_award_point`, `_set_score` e `_end_match`. O `HockeySimulation` escreve as regras do hóquei no `_play` só com elas.
 2. **Qual é a diferença para o Template Method?** No Template Method, a base tem o algoritmo e a filha preenche passos. No Sandbox, é a filha que escreve o algoritmo, com as peças que a base lhe dá. O nosso `update` chama o `_play` como um Template Method, mas o que importa é que, dentro do `_play`, o minijogo só usa as operações da base.
 3. **Porquê herança e não composição?** As duas resolvem o problema. Com composição, cada minijogo teria um objeto de partida (marcador, eventos) e um mundo da física, e falaria com os dois. Com a base, é o `update` da base que decide se o `_play` corre, por isso a regra do fim da partida está num só sítio; com composição, cada minijogo teria de a verificar. Além disso, é o padrão da matéria. O custo é cada minijogo ficar preso à base, por isso a herança fica numa só camada (ADR 0021).
-4. **A base não vai crescer demais?** É o risco do padrão (fora dos slides: a P4 só dá a definição e o código). A regra é que uma operação só entra quando um minijogo a usa. Hoje há seis: quatro servem o hóquei, e o `_set_score` e o `_end_match` entraram para a Pinta.
+4. **A base não vai crescer demais?** É o risco do padrão (fora dos slides: a P4 só dá a definição e o código). A regra é que uma operação só entra quando um minijogo a usa. Hoje há oito: quatro servem o hóquei, e o `_remove_body`, o `_landings`, o `_set_score` e o `_end_match` entraram para a Pinta.
 5. **Porque é que a base não desenha nem toca sons, como o `play_sound` do slide?** Porque o minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas tem de desenhar e tocar os mesmos sons. Por isso o desenho e o som saem do estado: o desenho lê-o, e o som vai reagir aos eventos.
 6. **O que acontece depois de alguém ganhar?** O `_play` deixa de ser chamado e o mundo fica parado. Os estados continuam a sair, com o resultado, até o fluxo de ecrãs mudar para o fim. A revanche cria um minijogo novo.
 7. **E se os dois chegarem à vitória no mesmo tick?** Ganha o primeiro ponto da vitória, pela ordem em que o minijogo os marca, e o outro já não conta. O teste `test_two_wins_in_one_tick_go_to_the_seat_that_scored_first` confirma-o nas duas ordens. No hóquei não acontece: há um disco, e no máximo um golo por tick.

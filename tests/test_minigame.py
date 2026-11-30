@@ -8,13 +8,15 @@ from typing import Self
 from party.core.commands import PlayerIntent
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS, Minigame
-from party.core.state import SCORE_MAX, WON_BY, Header, MinigameId, Outcome, State
+from party.core.state import SCORE_MAX, WON_BY, BodyValue, Header, MinigameId, Outcome, State
 from party.physics.body import Body, Circle
 
 DT: float = 1 / TICK_RATE
 POINTS_TO_WIN: int = 2
 BALL_RADIUS: float = 1.0
 BALL_SPEED: float = 60.0  # world units per second, along x
+LOB_SPEED: float = 94.0  # world units per second, upwards: with g = 980 it lands 0.19 s later, in tick 12
+LOB_TICKS: int = 12
 SEATS: tuple[int, ...] = tuple(range(PLAYERS))
 
 
@@ -31,13 +33,13 @@ class TallyState(State[TallyEvent]):
     EVENT_BITS = TallyEvent.POINT
     BODY = struct.Struct("!If")
 
-    def _body_values(self) -> tuple[float | int, ...]:
+    def _body_values(self) -> tuple[BodyValue, ...]:
         return self.plays, self.ball_x
 
     @classmethod
-    def _from_body(cls, header: Header, values: tuple[float | int, ...]) -> Self:
+    def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
         plays, ball_x = values
-        return cls(header.tick, TallyEvent(header.events), header.score, header.outcome, int(plays), ball_x)
+        return cls(header.tick, TallyEvent(header.events), header.score, header.outcome, int(plays), float(ball_x))
 
 
 class Tally(Minigame[TallyState, TallyEvent]):
@@ -88,6 +90,22 @@ class MinigameTest(unittest.TestCase):
     def test_the_physics_moves_the_bodies_it_was_given(self) -> None:
         state = Tally().update(1, _intents(), DT)
         self.assertAlmostEqual(state.ball_x, BALL_SPEED * DT)
+
+    def test_a_removed_body_no_longer_moves(self) -> None:
+        tally = Tally()
+        tally._remove_body(tally._ball)
+        self.assertEqual(tally.update(1, _intents(), DT).ball_x, 0.0)
+
+    def test_the_landings_are_the_bodies_that_reached_the_ground_in_the_last_step(self) -> None:
+        tally = Tally()
+        lob = Body(Circle(BALL_RADIUS), 0.0, 0.0, vz=LOB_SPEED)
+        tally._add_body(lob)
+        landed_on: list[int] = []
+        for tick in range(1, LOB_TICKS + 2):
+            tally._step_physics(DT)
+            if lob in tally._landings():
+                landed_on.append(tick)
+        self.assertEqual(landed_on, [LOB_TICKS])
 
     def test_a_point_goes_to_its_seat_and_raises_the_event(self) -> None:
         state = Tally().update(1, _intents(1), DT)

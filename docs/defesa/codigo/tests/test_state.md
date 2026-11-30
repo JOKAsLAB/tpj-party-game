@@ -187,6 +187,24 @@ class ScoreKindTest(unittest.TestCase):
 - **Uma percentagem vai até 100:** 100 passa, 101 dá erro em cada lugar. O `ShareState` é o estado mais pequeno com percentagem: só o cabeçalho. Está nos duplos de teste partilhados ([`doubles.md`](doubles.md)), porque os testes do HUD e dos eventos também o usam.
 - **O empate vai e volta pela rede** igual: o byte 3 do resultado volta a ser `Outcome.DRAW`.
 
+### Um campo de bytes
+
+**Problema:** a grelha da Pinta vai no estado como uma fila de bytes. Tem de ir e voltar pela rede igual, e os números ao lado continuam a ser verificados.
+
+```python
+    def test_a_field_of_bytes_survives_pack_and_unpack(self) -> None:
+        state = TagState(5, TagEvent(0), (0, 0), Outcome.PLAYING, b"\x00\x01\x02\x01", 2.5)
+        self.assertEqual(TagState.unpack(state.pack()), state)
+
+    def test_the_numbers_next_to_the_bytes_are_still_checked(self) -> None:
+        with self.assertRaises(ValueError):
+            TagState(5, TagEvent(0), (0, 0), Outcome.PLAYING, b"\x00\x00\x00\x00", math.nan)
+```
+
+- O `TagState` é um estado pequeno, feito só para isto: 4 bytes (`4s`) e um número (`f`).
+- **Ida e volta:** os bytes voltam iguais.
+- **O NaN ao lado dos bytes continua a dar erro.** A verificação de números passou a saltar os bytes; o teste prova que não saltou mais do que isso.
+
 ### O tick que ainda não existe
 
 **Problema:** a rede guarda "o último tick que vi" e começa com o `NO_TICK`, por isso o `NO_TICK` tem de ficar antes de todos os ticks verdadeiros, e nunca pode passar por um.

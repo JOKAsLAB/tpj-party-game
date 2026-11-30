@@ -2,7 +2,7 @@
 
 **Em resumo:** para testar a base sem depender do hóquei, os testes fazem o minijogo mais pequeno possível, o `Tally`. Uma bola rola na física e um jogador marca um ponto no tick em que solta a tecla. Com isso, cada operação da base e as duas maneiras de acabar a partida (por pontos e pelo apito final da Pinta) ficam testadas sozinhas.
 
-Os testes da base dos minijogos (`party/core/minigame.py`). Comando: `python -m unittest tests.test_minigame`, na raiz e com o `.venv` ativo. São 19 testes.
+Os testes da base dos minijogos (`party/core/minigame.py`). Comando: `python -m unittest tests.test_minigame`, na raiz e com o `.venv` ativo. São 21 testes.
 
 ## O código, bloco a bloco
 
@@ -106,6 +106,31 @@ def _intents(*releasing: int) -> tuple[PlayerIntent, ...]:
 - **O arranque:** o estado do tick 0 não tem eventos, tem o marcador a zero e a partida a decorrer, e ainda não se jogou nenhum tick.
 - **Um tick por `update`:** cada chamada joga exatamente um tick. Se o `update` chamasse o `_play` duas vezes, ou nenhuma, o `plays` não batia com o tick.
 - **A física:** a bola posta com `_add_body` anda depois de um `_step_physics`. Prova que as duas operações chegam ao mesmo mundo. O `assertAlmostEqual` aceita o erro de arredondamento das contas com `float`.
+
+### Tirar corpos e as aterragens
+
+**Problema:** a Pinta tira do mundo as bolas que caíram e precisa de saber quais caíram em cada passo. As duas operações têm de fazer isso, e só isso.
+
+```python
+    def test_a_removed_body_no_longer_moves(self) -> None:
+        tally = Tally()
+        tally._remove_body(tally._ball)
+        self.assertEqual(tally.update(1, _intents(), DT).ball_x, 0.0)
+
+    def test_the_landings_are_the_bodies_that_reached_the_ground_in_the_last_step(self) -> None:
+        tally = Tally()
+        lob = Body(Circle(BALL_RADIUS), 0.0, 0.0, vz=LOB_SPEED)
+        tally._add_body(lob)
+        landed_on: list[int] = []
+        for tick in range(1, LOB_TICKS + 2):
+            tally._step_physics(DT)
+            if lob in tally._landings():
+                landed_on.append(tick)
+        self.assertEqual(landed_on, [LOB_TICKS])
+```
+
+- **Um corpo tirado já não anda:** a bola do `Tally` rola a 60 por segundo; depois de tirada, o tick seguinte deixa-a onde estava.
+- **As aterragens:** uma bola lançada para cima a 94 por segundo, com g = 980, demora 2 × 94 / 980 ≈ 0,19 s a cair, ou seja, 11,5 ticks: cai a meio do tick 12. Aparece nas aterragens desse passo, e só desse. A velocidade foi escolhida para a aterragem não calhar na fronteira entre dois ticks, onde um arredondamento decidiria o tick.
 
 ### Pontos e eventos
 
@@ -273,12 +298,12 @@ Fora dos slides: um minijogo só para testes (test double), `subTest`, `assertRa
 
 ## O que dizer na defesa
 
-- "A base testa-se com um minijogo de teste, o `Tally`, que usa as quatro operações e mais nada. Quando um teste falha, o erro é da base, e não das regras de um minijogo."
+- "A base testa-se com um minijogo de teste, o `Tally`, que usa no `_play` as quatro operações do hóquei e mais nada; as quatro da Pinta, os testes chamam-nas diretamente. Quando um teste falha, o erro é da base, e não das regras de um minijogo."
 - "Os testes fixam as regras do fim da partida: ganha o primeiro ponto da vitória, nas duas ordens; os pontos seguintes não contam; e depois da vitória nada se mexe, mas os estados continuam a sair."
 
 ## Perguntas que o docente pode fazer
 
-1. **Porque é que os testes não usam o hóquei?** Porque um erro na base ficava escondido atrás das regras do hóquei. O `Tally` usa as quatro operações e mais nada, por isso, quando um teste falha, o erro é da base. O hóquei tem o seu teste do marcador e do resultado (`test_hockey_simulation.md`).
+1. **Porque é que os testes não usam o hóquei?** Porque um erro na base ficava escondido atrás das regras do hóquei. O `Tally` usa no `_play` as quatro operações do hóquei e mais nada, e os testes chamam as outras quatro diretamente, por isso, quando um teste falha, o erro é da base. O hóquei tem o seu teste do marcador e do resultado (`test_hockey_simulation.md`).
 2. **Como sabem que o `_play` deixa de correr depois da vitória?** O `Tally` conta os ticks jogados e mexe uma bola. Depois da vitória, nem a contagem nem a bola mudam, mas o tick continua a avançar.
 3. **E se dois jogadores chegarem à vitória no mesmo tick?** Ganha o ponto contado primeiro, e o outro já não conta. O teste `test_two_wins_in_one_tick_go_to_the_seat_that_scored_first` corre as duas ordens: se a base desse sempre a vitória ao lugar 0, a segunda ordem falhava. No hóquei não acontece, porque só há um disco.
 4. **Porque é que o teste dos pontos depois da vitória usa 255?** Porque é o maior marcador que cabe num byte. Com a regra antiga, em que os pontos depois da vitória contavam, o marcador chegava a 256 e dava erro. O teste falhou com a regra antiga e passa com a nova.

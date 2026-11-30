@@ -12,6 +12,8 @@ NO_TICK: int = -1  # "none yet": before the first tick, since every real tick is
 SCORE_MAX: int = 255  # each player's score travels as one unsigned byte
 PERCENT_MAX: int = 100  # a score that is a share of something goes up to all of it
 
+BodyValue = float | int | bytes  # one field of a state's body: a number, or bytes of a fixed length (`Ns`)
+
 # minigame id, tick, event bits, the two scores and the outcome; network byte order
 _HEADER: struct.Struct = struct.Struct("!BIHBBB")
 
@@ -85,7 +87,7 @@ class State[E: IntFlag](ABC):
         top = PERCENT_MAX if self.SCORE_KIND is ScoreKind.PERCENT else SCORE_MAX
         if not all(0 <= points <= top for points in self.score):
             raise ValueError(f"scores must be in [0, {top}], got {self.score}")
-        if not all(math.isfinite(value) for value in self._body_values()):
+        if not all(math.isfinite(value) for value in self._body_values() if isinstance(value, float)):
             raise ValueError(f"{type(self).__name__} holds a NaN or an infinite number")
         self._validate()
 
@@ -93,12 +95,12 @@ class State[E: IntFlag](ABC):
         """Checks of one minigame; the tick, the events, the score and the numbers are already checked."""
 
     @abstractmethod
-    def _body_values(self) -> tuple[float | int, ...]:
+    def _body_values(self) -> tuple[BodyValue, ...]:
         """The fields after the header, in `BODY` order."""
 
     @classmethod
     @abstractmethod
-    def _from_body(cls, header: Header, values: tuple[float | int, ...]) -> Self:
+    def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
         """Rebuild the state from its header and the unpacked `BODY`."""
 
     @classmethod
