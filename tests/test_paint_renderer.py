@@ -14,7 +14,7 @@ from party.minigames.paint.renderer import (
     PaintRenderer,
 )
 from party.minigames.paint.simulation import ARENA_HEIGHT, ARENA_WIDTH, CELL_SIZE, START, PaintSimulation
-from party.minigames.paint.state import CELLS, COLUMNS, NO_PAINT, BallState, PaintState, paint_of
+from party.minigames.paint.state import CELLS, COLUMNS, NO_PAINT, BallState, DropState, PaintState, paint_of
 
 WIDTH: int = int(ARENA_WIDTH)
 HEIGHT: int = int(ARENA_HEIGHT)
@@ -72,6 +72,13 @@ class PaintRendererTest(unittest.TestCase):
         frame = _frame(PaintRenderer(), state)
         self.assertEqual(frame.get_at((int(x), int(y)))[:3], SHADOW_COLOUR)
         self.assertEqual(frame.get_at((int(x), int(y - z * BALL_LIFT)))[:3], PLAYER_COLOURS[0])
+
+    def test_a_drop_in_the_air_casts_its_shadow_below_it_too(self) -> None:
+        x, y, z = 420, 130, 12
+        state = replace(START_STATE, drops=(DropState(1, x, y, z),))
+        frame = _frame(PaintRenderer(), state)
+        self.assertEqual(frame.get_at((x, y))[:3], SHADOW_COLOUR)
+        self.assertEqual(frame.get_at((x, int(y - z * BALL_LIFT)))[:3], PLAYER_COLOURS[1])
 
     def test_the_clock_shows_at_the_bottom(self) -> None:
         frame = _frame(PaintRenderer(), START_STATE)

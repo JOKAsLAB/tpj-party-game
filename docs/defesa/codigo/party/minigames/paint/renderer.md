@@ -18,12 +18,14 @@ PAINT_COLOURS: tuple[Colour, Colour, Colour] = (FLOOR_COLOUR, (150, 55, 55), (50
 ...
 SHADOW_COLOUR: Colour = (15, 15, 18)
 BALL_LIFT: float = 0.5  # pixels up the screen per unit of height: a view from above, tilted a little
+DROP_RADIUS: int = 3  # pixels: a drop has no size in the rules, only a dot on the screen
 CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 ```
 
 - **As cores dos jogadores** são as do hóquei: a cor de cada um em tudo o que é dele (`design.md`, Aspeto).
 - **`PAINT_COLOURS`** está pela ordem do byte da casa: 0 é o chão, 1 a tinta do lugar 0, 2 a do lugar 1. A tinta é mais escura do que o jogador, para ele se ver por cima da sua cor.
 - **`BALL_LIFT`:** visto de cima, a altura não se vê. A bola desenha-se acima da sombra, meio píxel por unidade de altura, como se a câmara estivesse um pouco inclinada (ADR 0036).
+- **`DROP_RADIUS`:** a gota não tem tamanho nas regras (não choca com nada), por isso o raio é só do desenho: um ponto de 3 píxeis.
 
 ### `__init__`: o chão guardado
 
@@ -52,13 +54,17 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
         for ball in current.balls:
             pygame.draw.circle(surface, SHADOW_COLOUR, (ball.x, ball.y), BALL_RADIUS)
             pygame.draw.circle(surface, PLAYER_COLOURS[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), BALL_RADIUS)
+        for drop in current.drops:
+            pygame.draw.circle(surface, SHADOW_COLOUR, (drop.x, drop.y), DROP_RADIUS)
+            pygame.draw.circle(surface, PLAYER_COLOURS[drop.seat], (drop.x, drop.y - drop.z * BALL_LIFT), DROP_RADIUS)
         for colour, before, after in zip(PLAYER_COLOURS, previous.players, current.players):
             self._draw_player(surface, colour, before, after, alpha)
         self._draw_clock(surface, current.ticks_left)
 ```
 
-- **Por camadas, de baixo para cima:** o chão, a grelha (só em debug), as bolas, os jogadores, o relógio. O HUD, com a percentagem de cada um, vem depois, por cima, desenhado pelo ecrã da partida ([`hud.md`](../../core/hud.md)).
+- **Por camadas, de baixo para cima:** o chão, a grelha (só em debug), as bolas, as gotas, os jogadores, o relógio. O HUD, com a percentagem de cada um, vem depois, por cima, desenhado pelo ecrã da partida ([`hud.md`](../../core/hud.md)).
 - **As bolas:** a sombra no x e y do estado, e a bola acima dela. Não se interpolam: as bolas aparecem e desaparecem, e o mesmo lugar do estado pode ter outra bola no tick seguinte. A 60 ticks por segundo não se nota.
+- **As gotas** desenham-se como as bolas, mais pequenas: a sombra no x e y e a gota acima, pelo z. Também não se interpolam, pela mesma razão. Vêm em inteiros no estado, e um ponto de 3 píxeis não precisa de mais ([`state.md`](state.md)).
 - **Os jogadores** desenham-se entre os dois últimos ticks, com o `alpha` (Double Buffer e interpolação, P4 p.23; ADR 0009).
 
 ### `_paint_floor`: só o que mudou
@@ -105,12 +111,14 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 
 Medido a 2026-11-30, a meio de uma partida IA contra IA, com o chão por mudar, numa superfície fora do ecrã: 89 a 91 µs por frame (o mais rápido de 5 × 2000 frames, em três corridas), 0,5% de um frame a 60 FPS.
 
+Com as gotas (#25), lado a lado com a versão da #24, em três corridas alternadas: de 88–92 para 108–113 µs, 0,7% do frame. São dois círculos por gota, até 36 círculos a mais. Também com `python -m tools.measure_drops` ([`measure_drops.md`](../../../tools/measure_drops.md)).
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
 |---|---|---|
 | Double Buffer e interpolação | P4 p.23 | os jogadores entre `previous` e `current`; só lê estados |
-| Balística: a sombra | ficha da UC | a sombra no x e y, a bola acima pelo z |
+| Balística: a sombra | ficha da UC | a sombra no x e y, a bola e a gota acima pelo z |
 | Desenhar com pygame | PyGame 101 | `fill`, `blit`, `draw.circle`, `draw.line`, `font` |
 
 Fora dos slides: a cache do chão e do relógio.
@@ -125,5 +133,6 @@ Fora dos slides: a cache do chão e do relógio.
 1. **Porque não desenham as 1200 casas em cada frame?** Seriam 1200 chamadas de desenho por frame, para um chão que muda no máximo uma mancha por tick. Com a imagem guardada, a maior parte dos frames só compara duas filas de bytes.
 2. **Porque é que as bolas não se interpolam?** O mesmo lugar do estado pode ter outra bola no tick seguinte, quando uma cai e outra sai. Interpolar misturava duas bolas.
 3. **Como vê o jogador onde a bola vai cair?** Pelo anel do alvo, enquanto carrega: o ponto do `landing_point` com a carga desse momento.
+4. **As gotas são um ECS na simulação. E no desenho?** O desenho lê as gotas do estado, como objetos `DropState`, porque é isso que vem pela rede ao outro PC. O ECS fica na simulação, onde as gotas nascem, voam e caem.
 
 Testes: [`tests/test_paint_renderer.py`](../../../tests/test_paint_renderer.md).

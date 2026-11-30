@@ -14,9 +14,11 @@ CELLS: int = COLUMNS * ROWS  # each one byte in the state: who painted it last
 NO_PAINT: int = 0  # a bare cell; seat s paints with `paint_of(s)`
 MAX_BALLS_PER_SEAT: int = 4  # balls of one seat in the air at once
 MAX_BALLS: int = MAX_BALLS_PER_SEAT * PLAYERS  # the state has a slot for each
+MAX_DROPS: int = 18  # drops in the air at once: three splashes; with them the state still fits one datagram
 
 _PLAYER: str = "4f"  # x, y, aim, charge
 _BALL: str = "B3f"  # seat, x, y, z
+_DROP: str = "B2HB"  # seat, x, y, z, in whole world units: 6 bytes, where floats would take 13
 
 
 def paint_of(seat: int) -> int:
@@ -29,6 +31,7 @@ class PaintEvent(IntFlag):
 
     SHOT = 1  # a ball left a player
     SPLAT = 2  # a ball landed and painted the floor
+    DRIP = 4  # a drop of a splash landed and painted the floor
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,21 +59,37 @@ EMPTY_BALL: BallState = BallState(0, 0.0, 0.0, 0.0)  # fills the slots of the ba
 
 
 @dataclass(frozen=True, slots=True)
+class DropState:
+    """A drop of a splash in the air, as a ball is, but in whole world units: a drop is a dot on
+    the screen, and whole numbers take a third of the room in the datagram."""
+
+    seat: int
+    x: int
+    y: int
+    z: int
+
+
+EMPTY_DROP: DropState = DropState(0, 0, 0, 0)  # fills the slots of the drops that are not in the air
+
+
+@dataclass(frozen=True, slots=True)
 class PaintState(State[PaintEvent]):
-    """The players, the time left, the balls in the air and the floor. The score is each seat's
-    share of the floor, in percent (ADR 0037). The floor travels whole, one byte a cell (ADR 0038);
-    sending only the cells that changed is issue #32. The balls take a slot each, MAX_BALLS in all,
-    so the state has the same size every tick; a count says how many are real."""
+    """The players, the time left, the balls and the drops in the air and the floor. The score is
+    each seat's share of the floor, in percent (ADR 0037). The floor travels whole, one byte a cell
+    (ADR 0038); sending only the cells that changed is issue #32. The balls take a slot each,
+    MAX_BALLS in all, and the drops MAX_DROPS, so the state has the same size every tick; a count
+    says how many are real (ADR 0040)."""
 
     players: tuple[PlayerState, PlayerState]
     ticks_left: int
     balls: tuple[BallState, ...]
+    drops: tuple[DropState, ...]
     floor: bytes
 
     MINIGAME = MinigameId.PAINT
-    EVENT_BITS = PaintEvent.SHOT | PaintEvent.SPLAT
-    # two players, the ticks left, the count of balls, every ball's slot, then the floor
-    BODY = struct.Struct(f"!{_PLAYER * PLAYERS}IB{_BALL * MAX_BALLS}{CELLS}s")
+    EVENT_BITS = PaintEvent.SHOT | PaintEvent.SPLAT | PaintEvent.DRIP
+    # two players, the ticks left, the count of balls and every ball's slot, the same for the drops, then the floor
+    BODY = struct.Struct(f"!{_PLAYER * PLAYERS}IB{_BALL * MAX_BALLS}B{_DROP * MAX_DROPS}{CELLS}s")
     SCORE_KIND = ScoreKind.PERCENT
 
     def _validate(self) -> None:
@@ -80,6 +99,10 @@ class PaintState(State[PaintEvent]):
             raise ValueError(f"at most {MAX_BALLS} balls fly at once, got {len(self.balls)}")
         if not all(0 <= ball.seat < PLAYERS for ball in self.balls):
             raise ValueError(f"every ball needs a seat in [0, {PLAYERS - 1}]")
+        if len(self.drops) > MAX_DROPS:
+            raise ValueError(f"at most {MAX_DROPS} drops fly at once, got {len(self.drops)}")
+        if not all(0 <= drop.seat < PLAYERS for drop in self.drops):
+            raise ValueError(f"every drop needs a seat in [0, {PLAYERS - 1}]")
         if len(self.floor) != CELLS:
             raise ValueError(f"the floor has {CELLS} cells, got {len(self.floor)}")
         if max(self.floor) > paint_of(PLAYERS - 1):
@@ -93,6 +116,10 @@ class PaintState(State[PaintEvent]):
         for slot in range(MAX_BALLS):
             ball = self.balls[slot] if slot < len(self.balls) else EMPTY_BALL
             values += (ball.seat, ball.x, ball.y, ball.z)
+        values.append(len(self.drops))
+        for slot in range(MAX_DROPS):
+            drop = self.drops[slot] if slot < len(self.drops) else EMPTY_DROP
+            values += (drop.seat, drop.x, drop.y, drop.z)
         values.append(self.floor)
         return tuple(values)
 
@@ -114,7 +141,15 @@ class PaintState(State[PaintEvent]):
             seat, x, y, z = numbers[at:at + 4]
             balls.append(BallState(int(seat), x, y, z))
             at += 4
+        at += 4 * (MAX_BALLS - count)  # past the empty slots
+        count = int(numbers[at])
+        at += 1
+        drops: list[DropState] = []
+        for _ in range(count):
+            seat, x, y, z = numbers[at:at + 4]
+            drops.append(DropState(int(seat), int(x), int(y), int(z)))
+            at += 4
         return cls(
             header.tick, PaintEvent(header.events), header.score, header.outcome,
-            (players[0], players[1]), ticks_left, tuple(balls), floor,
+            (players[0], players[1]), ticks_left, tuple(balls), tuple(drops), floor,
         )

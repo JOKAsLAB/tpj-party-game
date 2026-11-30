@@ -1,8 +1,8 @@
 # `tests/test_paint_simulation.py`
 
-**Em resumo:** joga a Pinta tick a tick, sem janela, e confirma as regras: os jogadores andam e apontam, um toque dispara uma bola que cai onde devia e pinta à volta, carregar mais leva mais longe, a tinta de um tapa a do outro, o marcador é a percentagem do chão, e aos 60 s ganha quem tem mais, ou é empate.
+**Em resumo:** joga a Pinta tick a tick, sem janela, e confirma as regras: os jogadores andam e apontam, um toque dispara uma bola que cai onde devia, pinta à volta e rebenta em gotas que pintam mais longe, carregar mais leva mais longe, a tinta de um tapa a do outro, o marcador é a percentagem do chão, e aos 60 s ganha quem tem mais, ou é empate.
 
-Os testes das regras da Pinta (`party/minigames/paint/simulation.py`, [explicação](../party/minigames/paint/simulation.md)). Comando: `python -m unittest tests.test_paint_simulation`, na raiz e com o `.venv` ativo. São 22 testes.
+Os testes das regras da Pinta (`party/minigames/paint/simulation.py`, [explicação](../party/minigames/paint/simulation.md)). Comando: `python -m unittest tests.test_paint_simulation`, na raiz e com o `.venv` ativo. São 26 testes.
 
 ## O código, bloco a bloco
 
@@ -11,7 +11,9 @@ Os testes das regras da Pinta (`party/minigames/paint/simulation.py`, [explicaç
 ```python
 DT: float = 1 / TICK_RATE
 FLIGHT_TICKS: int = math.ceil(FLIGHT_SECONDS * TICK_RATE)  # a ball shot in tick 1 lands in this tick
+DROP_FLIGHT_TICKS: int = math.ceil(DROP_FLIGHT_SECONDS * TICK_RATE)  # drops made in a tick land this many ticks later
 COOLDOWN_TICKS: int = math.ceil(SHOT_COOLDOWN * TICK_RATE)
+TO_THE_TOP_TICKS: int = 2 * TICK_RATE  # walking up this long takes a player from the middle to the top edge
 THREE_QUARTERS_TICKS: int = TICK_RATE * 3 // 4  # a charge of 0.75: seat 1 then reaches MIN_RANGE in front of seat 0
 
 
@@ -26,6 +28,8 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 ```
 
 - **`FLIGHT_TICKS`:** 0,82 s de voo são 48,98 ticks, por isso uma bola atirada no tick 1 cai no tick 49.
+- **`DROP_FLIGHT_TICKS`:** 0,33 s de voo das gotas são 19,6 ticks: gotas feitas num tick caem 20 ticks depois.
+- **`TO_THE_TOP_TICKS`:** 2 s a subir levam o jogador do meio (y = 300) até à borda de cima, a 220 por segundo.
 - **`TAP`:** um toque é premir e largar no mesmo tick. A intenção fica com `released` ligado e `charging` desligado.
 - **`Match`** é um ajudante que guarda a simulação e o último estado, para um teste se ler como o que os jogadores fazem (`match.play(TAP)`, `match.charge(TICK_RATE)`).
 
@@ -61,17 +65,47 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 - **A carga cresce** com o tempo (meio segundo dá 0,5) e para em 1.
 - **`landing_point`** fica à distância do `shot_range` da carga.
 - **O intervalo:** um segundo toque logo a seguir perde-se; depois do intervalo, sai outra bola.
+### Os salpicos (#25)
+
+```python
+    def test_the_drops_land_round_the_splat_and_paint_there(self) -> None:
+        match = Match()
+        match.play(TAP)
+        match.play(IDLE, FLIGHT_TICKS - 1)
+        x, y = START[0][0] + MIN_RANGE, START[0][1]
+        drop_cell = cell_at(x + DROP_REACH, y)  # the drop that flies along the aim
+        flying = match.play(IDLE, DROP_FLIGHT_TICKS - 1)
+        self.assertEqual(len(flying.drops), DROPS_PER_SPLASH)
+        self.assertEqual(flying.floor[drop_cell], NO_PAINT)
+        dripped = match.play(IDLE)
+        self.assertIn(PaintEvent.DRIP, dripped.events)
+        self.assertEqual(dripped.drops, ())
+        self.assertEqual(dripped.floor[drop_cell], paint_of(0))
+```
+
+- **A bola rebenta:** no tick em que cai, o estado tem 6 gotas do lugar 0, no ponto de queda, no chão. No tick seguinte estão todas no ar e cada uma num sítio diferente: vão em direções diferentes.
+- **As gotas caem e pintam:** um tick antes de caírem, ainda estão as 6 no ar, e a casa 70 à frente da mancha está limpa. No tick seguinte, há `DRIP`, já não há gotas, essa casa é do lugar 0, e uma casa para lá do alcance da gota continua limpa. O marcador conta as casas das gotas.
+- **Na borda, menos gotas:** o jogador sobe 2 s até à borda de cima e dispara. As 2 gotas que iam para cima cairiam fora do chão e não nascem: ficam 4.
+- **Nunca mais de 18:** os dois jogadores disparam o mais depressa que podem durante 3 s. As gotas chegam às 18 e nunca passam: as que não têm lugar não nascem.
+- Escritos antes do código, os quatro falhavam (as constantes das gotas ainda não existiam).
 - **Os lugares das bolas:** o voo (0,82 s) é mais curto do que 4 intervalos (1 s), e a disparar sempre que pode, um jogador nunca tem mais de 4 bolas no ar. Assim os 8 lugares do estado chegam sempre, e a simulação não precisa de contar.
 
 ### O marcador
 
 ```python
     def test_paint_over_the_other_seats_takes_its_cells(self) -> None:
-        """Seat 1 charges three quarters (320 world units) and lands where a tap of seat 0 lands next."""
+        """Seat 1 charges three quarters (320 world units) and lands where a tap of seat 0 lands next.
+        Seat 0's splat takes every cell it covers; seat 1 keeps the cells its drops painted, which
+        are past the splat's edge. Seat 0's own drops are still in the air."""
+        ...
+        for cell, (before, after) in enumerate(zip(right_painted.floor, left_painted.floor)):
+            row, column = divmod(cell, COLUMNS)
+            covered = math.hypot((column + 0.5) * CELL_SIZE - x, (row + 0.5) * CELL_SIZE - y) <= SPLAT_RADIUS
+            self.assertEqual(after, paint_of(0) if covered else before, cell)
 ```
 
 - **A percentagem:** depois de uma mancha, o marcador do lugar 0 é as casas da sua cor × 100 ÷ 1200, arredondado para baixo.
-- **Tinta por cima:** o lugar 1, a 600, carrega 3/4 (alcance 320) e cai em 280, onde a seguir cai um toque do lugar 0 (200 + 80). As casas passam a ser do lugar 0, e o marcador troca: o que o lugar 1 tinha passa todo para o 0.
+- **Tinta por cima:** o lugar 1, a 600, carrega 3/4 (alcance 320) e cai em 280, onde a seguir cai um toque do lugar 0 (200 + 80). Antes das gotas, o teste via o marcador do lugar 1 passar todo para o 0. Com as gotas, o lugar 1 fica com as casas que as suas gotas pintaram, a 70 do centro, fora da mancha do lugar 0. Por isso o teste passou a comparar o chão casa a casa: cada casa dentro da mancha do lugar 0 é dele, e cada casa fora fica como estava. É mais forte do que antes, porque prova também que a mancha não pinta fora do raio. O marcador tem de bater com as casas de cada um.
 
 ### O fim
 
@@ -86,7 +120,8 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 |---|---|---|
 | Subclass Sandbox e fim por tempo | P4 pp.28–29 | o fim aos 3600 ticks, vitória e empate |
 | Update Method | P4 pp.25–26 | o jogador anda, roda e carrega em cada tick |
-| Balística | ficha da UC | a bola cai no tick e no sítio previstos |
+| Balística | ficha da UC | a bola e as gotas caem no tick e no sítio previstos |
+| ECS | P9 pp.7–8 | as gotas dos salpicos, vistas pelo estado |
 
 ## O que dizer na defesa
 
@@ -97,3 +132,5 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 1. **Como sabem em que tick a bola cai?** 2 × 400 ÷ 980 ≈ 0,816 s, que são 48,98 ticks: cai no tick 49. O teste deixa passar os ticks e procura o `SPLAT`.
 2. **Como testam a tinta por cima?** Põem as duas bolas a cair no mesmo sítio, uma de cada lugar, e veem as casas e o marcador trocarem de dono.
 3. **Porque é que o teste das bolas no ar compara as constantes?** Porque é o intervalo que garante o limite; o teste falha se alguém mudar o voo ou o intervalo sem mudar os lugares do estado.
+4. **O teste da tinta por cima mudou. Porquê, se as regras da tinta não mudaram?** Porque as gotas do lugar 1 pintam casas fora da mancha do lugar 0, e essas ficam do lugar 1. A afirmação antiga («passa tudo para o 0») deixou de ser verdade. O teste novo compara o chão casa a casa e é mais forte: confirma também as casas que não deviam mudar.
+5. **Como testam o máximo de 18 gotas?** Os dois jogadores disparam sempre que podem durante 3 s. Os salpicos chegam mais depressa do que as gotas caem, e o teste vê o número chegar a 18 e nunca passar.

@@ -9,6 +9,10 @@ from party.minigames.paint.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
     CELL_SIZE,
+    DROP_FLIGHT_SECONDS,
+    DROP_REACH,
+    DROP_SPLAT_RADIUS,
+    DROPS_PER_SPLASH,
     FLIGHT_SECONDS,
     MATCH_TICKS,
     MAX_RANGE,
@@ -23,11 +27,22 @@ from party.minigames.paint.simulation import (
     landing_point,
     shot_range,
 )
-from party.minigames.paint.state import CELLS, COLUMNS, MAX_BALLS_PER_SEAT, NO_PAINT, PaintEvent, PaintState, paint_of
+from party.minigames.paint.state import (
+    CELLS,
+    COLUMNS,
+    MAX_BALLS_PER_SEAT,
+    MAX_DROPS,
+    NO_PAINT,
+    PaintEvent,
+    PaintState,
+    paint_of,
+)
 
 DT: float = 1 / TICK_RATE
 FLIGHT_TICKS: int = math.ceil(FLIGHT_SECONDS * TICK_RATE)  # a ball shot in tick 1 lands in this tick
+DROP_FLIGHT_TICKS: int = math.ceil(DROP_FLIGHT_SECONDS * TICK_RATE)  # drops made in a tick land this many ticks later
 COOLDOWN_TICKS: int = math.ceil(SHOT_COOLDOWN * TICK_RATE)
+TO_THE_TOP_TICKS: int = 2 * TICK_RATE  # walking up this long takes a player from the middle to the top edge
 THREE_QUARTERS_TICKS: int = TICK_RATE * 3 // 4  # a charge of 0.75: seat 1 then reaches MIN_RANGE in front of seat 0
 
 
@@ -64,8 +79,8 @@ class StartTest(unittest.TestCase):
     def test_the_match_starts_bare_level_and_with_all_its_time(self) -> None:
         state = PaintSimulation().initial_state()
         self.assertEqual(
-            (state.tick, state.score, state.outcome, state.ticks_left, state.balls, state.floor),
-            (0, (0, 0), Outcome.PLAYING, MATCH_TICKS, (), bytes(CELLS)),
+            (state.tick, state.score, state.outcome, state.ticks_left, state.balls, state.drops, state.floor),
+            (0, (0, 0), Outcome.PLAYING, MATCH_TICKS, (), (), bytes(CELLS)),
         )
 
     def test_the_players_start_apart_facing_each_other(self) -> None:
@@ -123,6 +138,53 @@ class ShotTest(unittest.TestCase):
         self.assertEqual(landed.floor[cell_at(x + SPLAT_RADIUS + CELL_SIZE, y)], NO_PAINT)
         self.assertEqual(landed.floor[cell_at(START[0][0], START[0][1])], NO_PAINT)  # not where it left
 
+    def test_a_ball_that_lands_splashes_drops_round_the_spot(self) -> None:
+        match = Match()
+        match.play(TAP)
+        landed = match.play(IDLE, FLIGHT_TICKS - 1)
+        x, y = START[0][0] + MIN_RANGE, START[0][1]
+        self.assertEqual(len(landed.drops), DROPS_PER_SPLASH)
+        for drop in landed.drops:
+            self.assertEqual((drop.seat, drop.x, drop.y, drop.z), (0, x, y, 0))
+        flying = match.play(IDLE)
+        self.assertTrue(all(drop.z > 0 for drop in flying.drops))
+        self.assertEqual(len({(drop.x, drop.y) for drop in flying.drops}), DROPS_PER_SPLASH)  # each its own way
+
+    def test_the_drops_land_round_the_splat_and_paint_there(self) -> None:
+        match = Match()
+        match.play(TAP)
+        match.play(IDLE, FLIGHT_TICKS - 1)
+        x, y = START[0][0] + MIN_RANGE, START[0][1]
+        drop_cell = cell_at(x + DROP_REACH, y)  # the drop that flies along the aim
+        flying = match.play(IDLE, DROP_FLIGHT_TICKS - 1)
+        self.assertEqual(len(flying.drops), DROPS_PER_SPLASH)
+        self.assertEqual(flying.floor[drop_cell], NO_PAINT)
+        dripped = match.play(IDLE)
+        self.assertIn(PaintEvent.DRIP, dripped.events)
+        self.assertEqual(dripped.drops, ())
+        self.assertEqual(dripped.floor[drop_cell], paint_of(0))
+        self.assertEqual(dripped.floor[cell_at(x + DROP_REACH + DROP_SPLAT_RADIUS + CELL_SIZE, y)], NO_PAINT)
+        self.assertEqual(dripped.score, (dripped.floor.count(paint_of(0)) * PERCENT_MAX // CELLS, 0))
+
+    def test_a_drop_that_would_land_outside_the_arena_is_not_made(self) -> None:
+        """At the top edge, the two drops that fly up and away would land off the floor."""
+        match = Match()
+        match.play(_intents(move_y=-1.0), TO_THE_TOP_TICKS)
+        self.assertEqual(match.state.players[0].y, PLAYER_RADIUS)
+        match.play(TAP)
+        landed = match.play(IDLE, FLIGHT_TICKS - 1)
+        self.assertEqual(len(landed.drops), DROPS_PER_SPLASH - 2)
+
+    def test_the_drops_in_the_air_never_pass_their_slots(self) -> None:
+        """Both seats shoot as fast as they can: the splashes come faster than their drops land,
+        and the drops that find no room are not made."""
+        match = Match()
+        both = (PlayerIntent(released=True), PlayerIntent(released=True))
+        most = 0
+        for _ in range(3 * TICK_RATE):
+            most = max(most, len(match.play(both).drops))
+        self.assertEqual(most, MAX_DROPS)
+
     def test_a_longer_charge_shoots_farther(self) -> None:
         self.assertEqual(shot_range(0.0), MIN_RANGE)
         self.assertEqual(shot_range(1.0), MAX_RANGE)
@@ -174,19 +236,27 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(landed.score, (painted * PERCENT_MAX // CELLS, 0))
 
     def test_paint_over_the_other_seats_takes_its_cells(self) -> None:
-        """Seat 1 charges three quarters (320 world units) and lands where a tap of seat 0 lands next."""
+        """Seat 1 charges three quarters (320 world units) and lands where a tap of seat 0 lands next.
+        Seat 0's splat takes every cell it covers; seat 1 keeps the cells its drops painted, which
+        are past the splat's edge. Seat 0's own drops are still in the air."""
         match = Match()
-        target = cell_at(START[0][0] + MIN_RANGE, START[0][1])
+        x, y = START[0][0] + MIN_RANGE, START[0][1]
         match.play((PlayerIntent(), PlayerIntent(charging=True)), THREE_QUARTERS_TICKS)
         match.play((PlayerIntent(), PlayerIntent(released=True)))
-        right_painted = match.play(IDLE, FLIGHT_TICKS - 1)
-        self.assertEqual(right_painted.floor[target], paint_of(1))
-        share = right_painted.score[1]
-        self.assertGreater(share, 0)
+        match.play(IDLE, FLIGHT_TICKS - 1)
+        right_painted = match.play(IDLE, DROP_FLIGHT_TICKS)  # the splat and its drops
+        self.assertEqual(right_painted.floor[cell_at(x, y)], paint_of(1))
         match.play(TAP)
         left_painted = match.play(IDLE, FLIGHT_TICKS - 1)
-        self.assertEqual(left_painted.floor[target], paint_of(0))
-        self.assertEqual(left_painted.score, (share, 0))  # the same cells, now seat 0's
+        for cell, (before, after) in enumerate(zip(right_painted.floor, left_painted.floor)):
+            row, column = divmod(cell, COLUMNS)
+            covered = math.hypot((column + 0.5) * CELL_SIZE - x, (row + 0.5) * CELL_SIZE - y) <= SPLAT_RADIUS
+            self.assertEqual(after, paint_of(0) if covered else before, cell)
+        kept = left_painted.floor.count(paint_of(1))
+        self.assertGreater(kept, 0)
+        self.assertEqual(
+            left_painted.score, (left_painted.floor.count(paint_of(0)) * PERCENT_MAX // CELLS, kept * PERCENT_MAX // CELLS)
+        )
 
 
 class EndTest(unittest.TestCase):

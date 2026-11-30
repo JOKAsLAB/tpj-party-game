@@ -6,8 +6,10 @@ from party.core.state import PERCENT_MAX, Outcome, ScoreKind
 from party.minigames.paint.state import (
     CELLS,
     MAX_BALLS,
+    MAX_DROPS,
     NO_PAINT,
     BallState,
+    DropState,
     PaintEvent,
     PaintState,
     PlayerState,
@@ -15,7 +17,7 @@ from party.minigames.paint.state import (
 )
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
-PAINT_STATE_BYTES: int = 1351  # 10 of header and 1341 of body; changing the format changes this
+PAINT_STATE_BYTES: int = 1460  # 10 of header and 1450 of body; changing the format changes this
 FIRST_FLOAT_OFFSET: int = 10  # the first player's x, right after the header
 
 
@@ -28,13 +30,15 @@ def _floor() -> bytes:
 
 
 def _state(
-    balls: tuple[BallState, ...] = (BallState(1, 300.5, 200.25, 40.0),), floor: bytes | None = None
+    balls: tuple[BallState, ...] = (BallState(1, 300.5, 200.25, 40.0),),
+    floor: bytes | None = None,
+    drops: tuple[DropState, ...] = (DropState(0, 412, 98, 7),),
 ) -> PaintState:
     """Every number different, so that two swapped fields give a different state."""
     return PaintState(
-        1234, PaintEvent.SHOT | PaintEvent.SPLAT, (12, 7), Outcome.PLAYING,
+        1234, PaintEvent.SHOT | PaintEvent.SPLAT | PaintEvent.DRIP, (12, 7), Outcome.PLAYING,
         (PlayerState(100.0, 250.5, 0.5, 0.25), PlayerState(700.0, 350.75, -2.0, 0.0)),
-        3456, balls, _floor() if floor is None else floor,
+        3456, balls, drops, _floor() if floor is None else floor,
     )
 
 
@@ -50,6 +54,13 @@ class PaintStateTest(unittest.TestCase):
                 state = _state(balls)
                 self.assertEqual(PaintState.unpack(state.pack()), state)
 
+    def test_survives_with_no_drop_and_with_every_drop(self) -> None:
+        full = tuple(DropState(slot % 2, 800 - slot, 600 - slot, slot) for slot in range(MAX_DROPS))
+        for drops in ((), full):
+            with self.subTest(drops=len(drops)):
+                state = _state(drops=drops)
+                self.assertEqual(PaintState.unpack(state.pack()), state)
+
     def test_size_is_known_and_fits_one_datagram(self) -> None:
         packed = _state().pack()
         self.assertEqual(len(packed), PAINT_STATE_BYTES)
@@ -61,7 +72,7 @@ class PaintStateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             PaintState(
                 0, PaintEvent(0), (PERCENT_MAX + 1, 0), Outcome.PLAYING,
-                (PlayerState(0.0, 0.0, 0.0, 0.0), PlayerState(0.0, 0.0, 0.0, 0.0)), 0, (), bytes(CELLS),
+                (PlayerState(0.0, 0.0, 0.0, 0.0), PlayerState(0.0, 0.0, 0.0, 0.0)), 0, (), (), bytes(CELLS),
             )
 
     def test_each_seat_has_its_own_paint(self) -> None:
@@ -75,6 +86,15 @@ class PaintStateTest(unittest.TestCase):
         for seat in (-1, 2):
             with self.subTest(seat=seat), self.assertRaises(ValueError):
                 _state((BallState(seat, 0.0, 0.0, 0.0),))
+
+    def test_too_many_drops_are_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            _state(drops=tuple(DropState(0, 0, 0, 0) for _ in range(MAX_DROPS + 1)))
+
+    def test_a_drop_of_a_seat_that_does_not_exist_is_rejected(self) -> None:
+        for seat in (-1, 2):
+            with self.subTest(seat=seat), self.assertRaises(ValueError):
+                _state(drops=(DropState(seat, 0, 0, 0),))
 
     def test_a_floor_of_the_wrong_size_or_with_unknown_paint_is_rejected(self) -> None:
         unknown = bytearray(CELLS)

@@ -7,11 +7,14 @@ from party.core.commands import PlayerIntent
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS, Minigame
 from party.core.state import PERCENT_MAX
+from party.minigames.paint.drops import Drops, Paint, fly, land
 from party.minigames.paint.state import (
     CELLS,
     COLUMNS,
+    MAX_DROPS,
     ROWS,
     BallState,
+    DropState,
     PaintEvent,
     PaintState,
     PlayerState,
@@ -39,6 +42,17 @@ SHOT_COOLDOWN: float = 0.25  # seconds between two shots: so at most MAX_BALLS_P
 BALL_RADIUS: float = 6.0
 BALL_MASS: float = 0.1  # a ball that lands on a player barely nudges it, in the step it lands
 SPLAT_RADIUS: float = 40.0  # world units round the landing point that the paint covers: about 13 cells
+DROPS_PER_SPLASH: int = 6  # drops a landing ball throws, evenly round it
+DROP_REACH: float = 70.0  # world units from the splat's centre where a drop lands: past the splat's edge
+DROP_LAUNCH_SPEED: float = 160.0  # world units per second upwards: a short hop, under a ball's height
+DROP_FLIGHT_SECONDS: float = time_to_land(0.0, DROP_LAUNCH_SPEED, GRAVITY)  # 0.33 s
+DROP_SPEED: float = DROP_REACH / DROP_FLIGHT_SECONDS  # along the floor, to land DROP_REACH away
+DROP_SPLAT_RADIUS: float = 15.0  # a drop paints the 1 to 4 cells whose centre is this close
+# The directions of a splash's drops along the floor, as (cos, sin): one every 360° / DROPS_PER_SPLASH.
+DROP_DIRECTIONS: tuple[tuple[float, float], ...] = tuple(
+    (math.cos(math.tau * k / DROPS_PER_SPLASH), math.sin(math.tau * k / DROPS_PER_SPLASH))
+    for k in range(DROPS_PER_SPLASH)
+)
 # Where each seat starts, and where it aims: x, y and the angle (radians, clockwise on screen from the right).
 START: tuple[tuple[float, float, float], tuple[float, float, float]] = (
     (ARENA_WIDTH / 4, ARENA_HEIGHT / 2, 0.0),
@@ -62,6 +76,11 @@ def landing_point(player: PlayerState) -> tuple[float, float]:
     player charges, and the AI aims with it."""
     reach = shot_range(player.charge)
     return player.x + reach * math.cos(player.aim), player.y + reach * math.sin(player.aim)
+
+
+def _inside(x: float, y: float) -> bool:
+    """Whether (x, y) is on the arena's floor, its edges included."""
+    return 0.0 <= x <= ARENA_WIDTH and 0.0 <= y <= ARENA_HEIGHT
 
 
 def _wrap(angle: float) -> float:
@@ -136,16 +155,21 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
     """The Pinta a arena. Its rules are in `_play`, the sandbox method of `Minigame` (Subclass
     Sandbox, P4 pp.28-29). The players move, aim and charge; a shot is a ball that flies in an arc
     in the physics world (ballistics, ficha; ADR 0036) and paints the floor round the spot where it
-    lands, over any paint already there. The score is each seat's share of the floor in percent,
-    and after MATCH_SECONDS the match ends: the larger share wins, and level shares draw (ADR 0037).
-    Each ball is an object of its own, a Body; issue #25 turns them into arrays."""
+    lands, over any paint already there, and splashes drops that fly a short arc each and paint
+    where they land. The score is each seat's share of the floor in percent, and after
+    MATCH_SECONDS the match ends: the larger share wins, and level shares draw (ADR 0037). Each ball
+    is an object of its own, a Body of the physics world; the drops, many more and all alike, are an
+    Entity Component System of arrays, `Drops`, run by its systems `fly` and `land` (P9 pp.7-8,
+    ADR 0040)."""
 
-    __slots__ = ("_painters", "_flying", "_floor", "_painted", "_floor_bytes", "_ticks_left")
+    __slots__ = ("_painters", "_flying", "_drops", "_drip", "_floor", "_painted", "_floor_bytes", "_ticks_left")
 
     def __init__(self) -> None:
         super().__init__(PaintEvent(0))
         self._painters: tuple[Painter, Painter] = (Painter(*START[0]), Painter(*START[1]))
         self._flying: dict[Body, int] = {}  # each ball in the air and its seat, oldest first
+        self._drops: Drops = Drops(MAX_DROPS)  # the state has a slot for each
+        self._drip: Paint = self._drop_paints  # made once: `land` calls it for every drop that lands
         self._floor: bytearray = bytearray(CELLS)  # who painted each cell last; NO_PAINT if nobody
         self._painted: list[int] = [0] * PLAYERS  # cells of each seat's paint, kept as they change
         self._floor_bytes: bytes = bytes(self._floor)  # the floor the last state showed
@@ -155,15 +179,21 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 
     def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
         """One tick of the Pinta: the players follow their intents and may shoot, the physics moves
-        everything, every ball that landed paints and leaves the world, the players go back inside
-        the arena, the score follows the floor, and the clock runs down to the end."""
+        everything, the drops fly and those that landed paint, every ball that landed paints, splashes
+        and leaves the world, the players go back inside the arena, the score follows the floor, and
+        the clock runs down to the end. A splash's drops start to fly on the next tick."""
         for seat, (painter, intent) in enumerate(zip(self._painters, intents)):
             charge = painter.update(intent, dt)
             if charge is not None:
                 self._shoot(seat, painter, charge)
         self._step_physics(dt)
+        fly(self._drops, GRAVITY, dt)
+        if land(self._drops, self._drip):
+            self._emit(PaintEvent.DRIP)
         for ball in self._landings():
-            self._splat(ball.x, ball.y, self._flying.pop(ball))
+            seat = self._flying.pop(ball)
+            self._splat(ball.x, ball.y, seat, SPLAT_RADIUS)
+            self._splash(ball.x, ball.y, seat)
             self._remove_body(ball)
             self._emit(PaintEvent.SPLAT)
         for painter in self._painters:
@@ -188,17 +218,33 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         self._add_body(ball)
         self._emit(PaintEvent.SHOT)
 
-    def _splat(self, x: float, y: float, seat: int) -> None:
-        """Paint with `seat`'s colour every cell of the arena whose centre is within SPLAT_RADIUS of
+    def _splash(self, x: float, y: float, seat: int) -> None:
+        """A drop for each of DROP_DIRECTIONS leaves (x, y), the spot where a ball landed, to land
+        DROP_REACH away. A drop that would land off the floor is not made, and neither is one that
+        finds the arrays full: that splash has fewer drops."""
+        if not _inside(x, y):
+            return
+        for cos, sin in DROP_DIRECTIONS:
+            if not _inside(x + DROP_REACH * cos, y + DROP_REACH * sin):
+                continue
+            if not self._drops.add(seat, x, y, DROP_SPEED * cos, DROP_SPEED * sin, DROP_LAUNCH_SPEED):
+                return
+
+    def _drop_paints(self, x: float, y: float, seat: int) -> None:
+        """What a drop does when it lands: a small splat."""
+        self._splat(x, y, seat, DROP_SPLAT_RADIUS)
+
+    def _splat(self, x: float, y: float, seat: int, radius: float) -> None:
+        """Paint with `seat`'s colour every cell of the arena whose centre is within `radius` of
         (x, y), and keep each seat's count of cells right: a cell taken from the other seat is one
         less for it. Only the cells in the square round the circle are looked at."""
         paint = paint_of(seat)
         floor, painted = self._floor, self._painted
-        radius_squared = SPLAT_RADIUS * SPLAT_RADIUS
-        first_column = max(0, int((x - SPLAT_RADIUS) // CELL_SIZE))
-        last_column = min(COLUMNS - 1, int((x + SPLAT_RADIUS) // CELL_SIZE))
-        first_row = max(0, int((y - SPLAT_RADIUS) // CELL_SIZE))
-        last_row = min(ROWS - 1, int((y + SPLAT_RADIUS) // CELL_SIZE))
+        radius_squared = radius * radius
+        first_column = max(0, int((x - radius) // CELL_SIZE))
+        last_column = min(COLUMNS - 1, int((x + radius) // CELL_SIZE))
+        first_row = max(0, int((y - radius) // CELL_SIZE))
+        last_row = min(ROWS - 1, int((y + radius) // CELL_SIZE))
         for row in range(first_row, last_row + 1):
             dy = (row + 0.5) * CELL_SIZE - y
             for column in range(first_column, last_column + 1):
@@ -216,12 +262,15 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 
     def _snapshot(self, tick: int, events: PaintEvent) -> PaintState:
         """The tick's state. The floor's bytes are copied only on a tick that painted something;
-        the other ticks share the last copy, which nobody can change."""
-        if PaintEvent.SPLAT in events:
+        the other ticks share the last copy, which nobody can change. The drops leave their arrays
+        rounded to whole world units, as the state carries them."""
+        if events & (PaintEvent.SPLAT | PaintEvent.DRIP):
             self._floor_bytes = bytes(self._floor)
         left, right = self._painters
         balls = tuple(BallState(seat, ball.x, ball.y, ball.z) for ball, seat in self._flying.items())
+        d = self._drops
+        drops = tuple(DropState(d.seat[i], round(d.x[i]), round(d.y[i]), round(d.z[i])) for i in range(d.count))
         return PaintState(
             tick, events, self._score, self._outcome,
-            (left.snapshot(), right.snapshot()), self._ticks_left, balls, self._floor_bytes,
+            (left.snapshot(), right.snapshot()), self._ticks_left, balls, drops, self._floor_bytes,
         )
