@@ -19,7 +19,7 @@ REPEAT: float = 0.01  # one in a hundred of those sent comes twice
 SHORT_DELAYS: tuple[int, ...] = (0, 0, 0, 1, 2, 3)  # half arrive late, so they swap places; 3 ticks is too late
 VERY_LATE: float = 0.002  # one copy in five hundred is held back by the network...
 VERY_LATE_TICKS: tuple[int, int] = (10, 30)  # ...for 10 to 30 ticks, up to half a second
-FIRST_ON_TIME: int = 2  # the first states come on time: one starts the drawing and the next moves it, 3 ticks behind
+FIRST_ON_TIME: int = 1  # the first state comes on time: it starts the drawing, 3 ticks behind, and the next frame moves it
 
 # This PC's own trouble, on a perfect network.
 SLOW_FRAME: float = 0.01  # one frame in a hundred is slow, and its ticks run with the next frame's
@@ -28,7 +28,7 @@ DRIFT_EVERY: int = 1000  # this PC's clock gains or loses a tick every 1000 tick
 
 - `MATCH` é o número da partida dos testes. Qualquer um serve; no jogo, os dois PCs combinam-no no lobby.
 - O primeiro grupo descreve a rede má do primeiro teste longo. Nas perdas é pior do que o hotspot, que perdeu 0 a 2% (ADR 0007). Nos atrasos, metade dos datagramas chega até 3 ticks tarde, por isso trocam de lugar, e de vez em quando um fica preso meio segundo, como num pico do hotspot. Um atraso de 3 ticks já chega tarde, porque o desenho vai 3 ticks atrás.
-- `FIRST_ON_TIME` faz chegar a tempo os dois primeiros estados da rede má. O primeiro põe o desenho 3 ticks atrás dele, e o segundo fá-lo andar. Assim a reserva começa nos 3 ticks exatos, que é o que a conta do fim do teste usa (explica-se nesse teste).
+- `FIRST_ON_TIME` faz chegar a tempo o primeiro estado da rede má. Ele põe o desenho 3 ticks atrás dele, e o frame seguinte fá-lo andar, chegue ou não o segundo. Assim a reserva começa nos 3 ticks exatos, que é o que a conta do fim do teste usa (explica-se nesse teste). Antes do `begin_frame` eram precisos os dois primeiros a tempo, porque o desenho só andava quando chegasse o segundo.
 - O segundo grupo descreve os problemas do próprio PC, no segundo teste longo: um frame em cada cem é lento, e o relógio ganha ou perde um tick em cada mil. É muito mais do que um relógio a sério, de propósito, para o acerto da reserva trabalhar muitas vezes em cinco minutos.
 - A **semente** (`SEED`) fixa a sequência de números ao acaso. Cada corrida vê as mesmas perdas, por isso o teste dá sempre o mesmo resultado, e uma falha repete-se para se poder estudar.
 
@@ -51,18 +51,20 @@ def _state(tick: int, events: HockeyEvent = HockeyEvent(0)) -> HockeyState:
 
 ```python
 def _run(guest: RemoteStates[HockeyState], ticks: range, lost: Iterable[int] = ()) -> list[int]:
-    """One host tick per guest tick: each state is sent and taken in its own tick, except the lost
-    ones. Returns the ticks the playout passed."""
+    """One host tick per guest tick, each in a frame of its own: each state is sent and taken in its
+    own tick, except the lost ones. Returns the ticks the playout passed."""
     missing = set(lost)
     passed: list[int] = []
     for tick in ticks:
         if tick not in missing:
             _send(guest, [tick])
+        guest.begin_frame()
         passed.extend(state.tick for state in guest.advance())
     return passed
 ```
 
 - Simula a rede a funcionar: em cada tick, o anfitrião manda o estado desse tick, e o convidado recebe-o e avança. Os ticks em `lost` não se mandam.
+- Cada tick é um frame: chama o `begin_frame` antes do `advance`, como o `GuestMatch`. Um teste que chama o `advance` várias vezes seguidas, sem `begin_frame` pelo meio, faz uma rajada: os ticks de um frame lento.
 - Devolve os ticks por onde o desenho passou, para os testes verem que cada um passa uma vez e por ordem.
 - `_send` manda uma lista de estados de uma vez, e `_guest` cria um convidado novo. `_drawn_x` devolve o `x` do disco que o convidado desenharia, com o `lerp` do desenho ([explicação](../party/core/interpolation.md)), e `_frame_ticks` devolve os ticks dos dois estados que o `frame` entrega e onde desenhar entre eles.
 
@@ -81,17 +83,19 @@ def _run(guest: RemoteStates[HockeyState], ticks: range, lost: Iterable[int] = (
 - `test_three_lost_in_a_row_hold_the_picture_for_one_tick`: com três perdidos, a imagem para um tick no último estado (o mesmo estado duas vezes, com 0) e conta um `hold`. No tick seguinte, volta aos 3 ticks de atraso, a interpolar por cima do buraco.
 - `test_the_frame_gives_the_two_states_around_the_drawn_moment`: o `frame` entrega os dois estados à volta do momento desenhado, também por cima de um buraco: entre o 27 e o 29, o momento 27,5 fica a um quarto do caminho.
 - `test_the_first_states_set_the_delay_from_the_newest_of_them`: quando os primeiros estados chegam juntos, o atraso conta-se a partir do mais recente, e o mais antigo fica parado no ecrã até o desenho lá chegar.
-- `test_the_first_states_in_a_slow_frame_wait_for_a_newer_state`: o primeiro frame é lento e corre 5 ticks seguidos, e o primeiro apanha os estados todos. O desenho fica 3 ticks atrás do mais recente, parado, sem o `alpha` o mexer, até chegar um estado mais novo. Depois anda nos 3 ticks, sem atrasados nem esperas.
+- `test_the_first_states_in_a_slow_frame_stand_still_until_the_next_frame`: o primeiro frame é lento e corre 5 ticks seguidos, e o primeiro apanha os estados todos. O desenho fica 3 ticks atrás do mais recente, parado, sem o `alpha` o mexer, até ao fim desse frame. Depois anda nos 3 ticks, sem atrasados nem esperas.
+- `test_after_a_start_over_a_lost_state_does_not_add_to_the_delay`: o primeiro estado põe o desenho 3 ticks atrás do 0. Há três `subTest`, conforme o que acontece ao estado 1. Perde-se; chega 2 ticks atrasado, no tick 3, um tick antes de o desenho lá chegar; ou chega 3 ticks atrasado, no tick 4, quando o desenho já está nele. Nos três, o frame seguinte ao recomeço anda na mesma, e no tick 9 o desenho está no 6, sem paragens. Com 3 ticks, o estado 1 conta como atrasado (`late`), e o desenho passa por cima dele, como por um perdido: é a fronteira da reserva. Com o buffer antigo, que esperava por um estado mais novo, ficava no 5 nos três casos: a reserva subia para 4. O primeiro falhou assim antes da correção, e os outros dois falham assim com o buffer antigo posto em memória, sem mudar o código do repositório.
+- `test_a_slower_network_right_after_the_start_holds_the_picture_until_a_check`: o preço de ficar parado só até ao frame seguinte. O estado 0 chega a tempo, e a partir do 1 a rede fica 3, 6 ou 21 ticks mais lenta; 21 é o máximo antes de o convidado recomeçar. Cada estado chega quando o seu tick já foi desenhado, por isso conta como atrasado, e a imagem fica no 0 até a verificação esperar. O teste conta os ticks em que a imagem não andou um tick, desde que devia andar, com o buraco sem estados incluído: 33 com +3 (0,55 s), 39 com +6 (0,65 s) e 69 com +21 (1,15 s), com as contas à mão no comentário do teste. Esses números são um teto e não o valor exato, e o `hold` é no máximo um: uma melhoria encurta a paragem sem partir o teste, e uma piora, como uma janela mais comprida, parte-o. No fim, o desenho volta aos 3 ticks atrás do mais recente. Nestes casos as contas dão números inteiros exatos. O `round` protege a contagem de um erro de arredondamento da vírgula flutuante, porque o desenho por cima de um buraco sai de uma divisão.
 - `test_after_a_stall_the_late_states_are_dropped_and_the_picture_goes_on_at_once`: a rede segura 5 estados e depois entrega-os todos juntos. A imagem para enquanto não chega nada. Quando chegam, os que já passaram vão fora como atrasados, e o desenho segue logo no sítio certo, sem esperas nem saltos.
 - `test_a_burst_of_ticks_in_one_frame_keeps_the_delay`: depois de um frame lento de 2, 4, 8 ou 15 ticks, que corre os ticks seguidos e apanha os estados todos no primeiro, a reserva fica nos 3 ticks e aguenta dois perdidos logo a seguir.
-- `test_a_lower_frame_rate_keeps_the_delay`: um PC que desenha a 30 ou a 20 frames por segundo corre 2 ou 3 ticks por frame. No início, o desenho fica parado nos outros ticks do primeiro frame, por isso a reserva fica nos 3 ticks desde o princípio, sem esperas, paragens nem saltos.
-- `test_when_this_pc_stands_still_the_picture_jumps_and_passes_no_old_state`: este PC parou enquanto chegavam estados, um deles com um golo. O desenho recomeça 3 ticks atrás do mais recente, conta um `skip` e não devolve nenhum estado velho, nem o do golo, que soaria atrasado. Até chegar um estado mais novo, o `alpha` não mexe na imagem. No tick seguinte, devolve só o estado desse tick.
-- `test_after_this_pc_stood_still_the_rest_of_its_burst_waits_for_a_newer_state`: depois de parar, o loop deste PC corre 15 ticks seguidos, e só o primeiro apanha estados. O desenho fica 3 ticks atrás do mais recente durante a rajada toda, em vez de ir parar 11 ticks à frente dele, e segue nos 3 ticks quando chegam os estados seguintes.
-- `test_after_a_start_over_a_repeat_does_not_move_the_picture`: logo a seguir a um recomeço, a rede repete o estado mais novo. Uma repetição não diz que o tempo passou: o desenho continua parado 3 ticks atrás, e a repetição conta como `late`.
+- `test_a_lower_frame_rate_keeps_the_delay`: um PC que desenha a 30 ou a 20 frames por segundo corre 2 ou 3 ticks por frame, com um `begin_frame` antes de cada frame. No início, o desenho fica parado nos outros ticks do primeiro frame, por isso a reserva fica nos 3 ticks desde o princípio, sem esperas, paragens nem saltos.
+- `test_when_this_pc_stands_still_the_picture_jumps_and_passes_no_old_state`: este PC parou enquanto chegavam estados, um deles com um golo. O desenho recomeça 3 ticks atrás do mais recente, conta um `skip` e não devolve nenhum estado velho, nem o do golo, que soaria atrasado. Até ao frame seguinte, o `alpha` não mexe na imagem. No tick seguinte, devolve só o estado desse tick.
+- `test_after_this_pc_stood_still_the_rest_of_its_burst_stands_still_until_the_next_frame`: depois de parar, o loop deste PC corre 15 ticks seguidos, e só o primeiro apanha estados. O desenho fica 3 ticks atrás do mais recente durante a rajada toda, em vez de ir parar 11 ticks à frente dele, e segue nos 3 ticks nos frames seguintes.
+- `test_a_state_in_the_middle_of_a_burst_does_not_stop_the_picture`: o primeiro tick da rajada recomeça a partir do mais novo, e chega mais um estado antes dos outros 14. Esses ticks não trazem tempo, por isso o desenho fica parado até ao frame seguinte, e depois não há paragens nem atrasados. Com o buffer antigo, o estado novo soltava o desenho, e o resto da rajada levava o momento desenhado ao 54, para lá do mais novo: a imagem parava no 44. O teste falhou assim antes da correção. No jogo, o `GuestMatch` lê a porta antes dos ticks, e este caso não chega a acontecer; o teste guarda o contrato da classe.
 - `test_after_a_long_pause_only_the_newest_datagrams_are_read`: durante uma pausa de 10 s juntam-se 600 datagramas na fila, estragados de propósito: ler um deles conta no `dropped`. Depois vêm mais um estragado e 35 estados. Só se leem os 36 mais novos, e o único estragado entre eles é esse, por isso o `dropped` fica em 1. Isto prova que se leem exatamente 36. O desenho recomeça a partir do estado mais novo.
 - `test_a_jump_needs_more_states_than_the_longest_frame_brings`: 15 e 16 estados de uma vez são um frame lento e não fazem saltar; 17 já fazem. Os números estão escritos à mão.
 - `test_a_jump_in_the_middle_of_a_wait_starts_over`: a rede fica 2 ticks mais lenta, e a verificação manda esperar 2 ticks. A meio da espera, este PC para. O recomeço cancela a espera, e o desenho fica logo nos 3 ticks. As contas à mão estão no comentário do teste.
-- `test_a_start_over_starts_the_check_over`: há 29 amostras a tempo na janela, e o recomeço chega no tick da 30.ª. Depois, perdem-se os dois estados seguintes, por isso a reserva fica em 5, e a 30.ª amostra depois do recomeço salta 2 ticks. Com as amostras velhas na janela, a primeira depois do recomeço fechava-a, e o salto só vinha meio segundo depois.
+- `test_a_start_over_starts_the_check_over`: há 29 amostras a tempo na janela, e o recomeço chega no tick da 30.ª. Depois, a rede fica 2 ticks mais rápida: cada estado chega 5 ticks à frente, e a 30.ª amostra depois do recomeço salta 2 ticks. Até ao `begin_frame`, o teste fazia a reserva de 5 com dois estados perdidos, porque o desenho esperava por um estado mais novo; agora anda na mesma, e é preciso a rede mais rápida. Um mutante que guarda as amostras velhas no recomeço faz o teste falhar. Com as amostras velhas na janela, a primeira depois do recomeço fechava-a, e o salto só vinha meio segundo depois.
 - `test_after_the_host_stood_still_the_picture_goes_on_at_once`: o anfitrião parou 100 ticks, e os estados voltam com os ticks onde ficaram, dois deles trocados pela rede. O convidado recomeça a partir do mais novo, o último estado mostrado não sai duas vezes, e a imagem segue nos 3 ticks. Só o 20 conta como `late`; o 21 é de onde recomeçou. Logo a seguir ao recomeço, o momento desenhado volta ao 18, e o 19 fica parado no ecrã até o desenho o alcançar: a imagem não anda para trás.
 - `test_after_the_host_stood_still_it_starts_over_from_the_newest_of_its_burst`: o anfitrião parou 30 ticks e voltou com os ticks 20 a 34 de seguida, todos atrasados. O convidado recomeça a partir do 34 e desenha o 31, conta do 20 ao 33 como `late`, e o primeiro estado que devolve é o 34.
 - `test_the_host_starts_it_over_after_standing_still_22_ticks`: com o anfitrião parado 21 ticks, o convidado não recomeça; com 22, recomeça. É a fronteira da zona morta, com as contas à mão no comentário do teste.
@@ -110,7 +114,7 @@ def _run(guest: RemoteStates[HockeyState], ticks: range, lost: Iterable[int] = (
 
 ### Os testes longos: `LongRunTest`
 
-O primeiro é a rede má. Começa com os primeiros estados a tempo:
+O primeiro é a rede má. Começa com o primeiro estado a tempo, e cada tick é um frame, com o `begin_frame` antes do `advance`:
 
 ```python
         for tick in range(NETWORK_TICKS):
@@ -144,9 +148,9 @@ Depois verifica, tick a tick e no fim:
   - a posição entre os dois estados (`between`) fica entre 0 e 1: o desenho nunca extrapola;
   - o momento desenhado nunca anda para trás;
   - o desenho nunca fica mais atrás do jogo do que o limite do salto (18 ticks) mais o maior atraso da rede (30).
-- No fim, cada tick passou uma vez só e por ordem. E passaram exatamente os estados que chegaram a tempo: os que tiveram a primeira cópia com menos de 3 ticks de atraso. Nenhum atrasado passou, nenhum a tempo ficou de fora. A conta vale desde o tick 0, porque os dois primeiros estados chegam a tempo e a reserva começa nos 3 ticks exatos. Ficam de fora só os últimos 3 ticks, que ainda não foram desenhados.
-- A reserva do código é de 3 ticks ou mais: se o estado a seguir ao arranque se atrasar, o desenho fica parado esse tempo, e a reserva fica maior ([explicação](../party/net/remote_state.md)). Com uma reserva de 4, passavam também os estados com 3 ticks de atraso, e a conta do fim não batia. É por isso que o teste começa com os dois primeiros a tempo.
-- Além da semente fixa, o teste correu fora do repositório com as sementes 0 a 119 e passa em todas. Só com o primeiro estado a tempo, passava em 67: nas outras 53, o segundo atrasou-se, e a reserva ficou acima dos 3 ticks até ao fim: 31 corridas acabaram com 4, 19 com 5 e 3 com 6.
+- No fim, cada tick passou uma vez só e por ordem. E passaram exatamente os estados que chegaram a tempo: os que tiveram a primeira cópia com menos de 3 ticks de atraso. Nenhum atrasado passou, nenhum a tempo ficou de fora. A conta vale desde o tick 0, porque o primeiro estado chega a tempo e a reserva começa nos 3 ticks exatos. Ficam de fora só os últimos 3 ticks, que ainda não foram desenhados.
+- Com uma reserva de 4, passavam também os estados com 3 ticks de atraso, e a conta do fim não batia. Mas, com a semente 20, o buffer antigo, posto em memória, também passa neste teste, por isso ele sozinho não guarda a correção do `begin_frame`. Quem apanha esse erro é o `test_after_a_start_over_a_lost_state_does_not_add_to_the_delay`, com o estado 1 perdido ou 2 ticks atrasado ([explicação](../party/net/remote_state.md), no `_start_over`).
+- Além da semente fixa, os dois testes longos correram fora do repositório com as sementes 0 a 119, e passam em todas. Com o buffer antigo, que esperava por um estado mais novo depois do recomeço, e só o primeiro estado a tempo, este teste passava em 67: nas outras 53, o segundo atrasou-se, e a reserva ficou acima dos 3 ticks até ao fim (31 corridas com 4, 19 com 5 e 3 com 6). Era por isso que o teste começava com os dois primeiros a tempo.
 
 O segundo é o próprio PC com problemas, numa rede perfeita:
 
@@ -158,6 +162,7 @@ O segundo é o próprio PC com problemas, numa rede perfeita:
                         owed += drift
                     if rng.random() < SLOW_FRAME:
                         continue
+                    guest.begin_frame()
                     for _ in range(owed):
                         guest.advance()
                     owed = 0

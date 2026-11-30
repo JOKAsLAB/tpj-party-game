@@ -157,11 +157,12 @@ class GuestMatch[S: State[Any]]:
         return self._silence.fell
 
     def advance(self, frame_ns: int) -> int:
-        """Read the host's datagrams, then, in each of the frame's ticks, send the commands and
-        move the drawn moment on; returns how many ticks ran."""
+        """Read the host's datagrams and tell the states a frame began, then, in each of the frame's
+        ticks, send the commands and move the drawn moment on; returns how many ticks ran."""
         received = self._port.receive()
         for datagram in received:
             self._states.receive(datagram)
+        self._states.begin_frame()
         self._silence.update(bool(received), frame_ns)
         ticks = self._step.advance(frame_ns)
         frame_states = self._frame_states

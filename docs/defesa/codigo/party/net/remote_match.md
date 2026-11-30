@@ -238,11 +238,12 @@ class GuestMatch[S: State[Any]]:
 
 ```python
     def advance(self, frame_ns: int) -> int:
-        """Read the host's datagrams, then, in each of the frame's ticks, send the commands and
-        move the drawn moment on; returns how many ticks ran."""
+        """Read the host's datagrams and tell the states a frame began, then, in each of the frame's
+        ticks, send the commands and move the drawn moment on; returns how many ticks ran."""
         received = self._port.receive()
         for datagram in received:
             self._states.receive(datagram)
+        self._states.begin_frame()
         self._silence.update(bool(received), frame_ns)
         ticks = self._step.advance(frame_ns)
         frame_states = self._frame_states
@@ -259,6 +260,7 @@ class GuestMatch[S: State[Any]]:
 ```
 
 - A mesma ordem do anfitrião: ler, avançar, mandar. Os estados lidos vão para a fila do buffer (Event Queue, P4 pp.34–35), que os tira no primeiro tick.
+- **`begin_frame`.** Diz ao buffer que começou um frame, uma vez por frame, mesmo sem ticks. Depois de um frame lento, o passo fixo corre de seguida os ticks em atraso, e eles não trazem tempo. É o acumulador, que não está nos slides: vem de Nystrom e de Fiedler ([explicação do loop](../core/loop.md)). A seguir a um recomeço, o desenho fica parado no resto desse frame e anda no seguinte, chegue ou não um estado novo ([`remote_state.md`](remote_state.md), no `begin_frame` e no `_start_over`). Sem esta chamada, o desenho ficava parado depois dos primeiros estados, e só andava aos saltos, com um recomeço a cada ~16 ticks.
 - Em cada tick: o teclado dá os comandos desse tick (Command, P4 pp.3–7; [`keyboard.md`](../core/keyboard.md)), o `CommandSender` faz o datagrama, e a porta manda-o.
 - **`... or self._alive`.** O `CommandSender` devolve bytes vazios quando não há nada para dizer: o jogador ainda não carregou em nada. Bytes vazios contam como falso, como a lista vazia, e `a or b` dá `a` se `a` contar como verdadeiro, e `b` se não. O convidado manda, por isso, o número da partida sozinho. Sem isto, um jogador que ficasse 3 s parado no início parecia ao anfitrião um PC que saiu. O anfitrião lê o datagrama sem comandos e não faz nada com ele ([`remote_commands.md`](remote_commands.md)), mas o relógio do silêncio fica a zero.
 - `extend` junta à lista do frame os estados que o momento desenhado passou neste tick. O buffer reutiliza a lista dele no tick seguinte, por isso copia-se para a nossa.
