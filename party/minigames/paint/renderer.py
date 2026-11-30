@@ -28,6 +28,7 @@ TARGET_RADIUS: int = 10  # the ring where a charged shot would land
 TARGET_WIDTH: int = 2
 SHADOW_COLOUR: Colour = (15, 15, 18)
 BALL_LIFT: float = 0.5  # pixels up the screen per unit of height: a view from above, tilted a little
+DROP_RADIUS: int = 3  # pixels: a drop has no size in the rules, only a dot on the screen
 CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 CLOCK_BOTTOM: int = 8  # pixels from the bottom of the screen
 CLOCK_COLOUR: Colour = (245, 245, 245)
@@ -38,7 +39,8 @@ class PaintRenderer:
     """Draws between the last two states (the Double Buffer of the game loop, P4 p.23): the players
     slide from the previous tick to the current one. The balls are drawn where the current tick has
     them: they come and go, so the same slot may hold another ball a tick later. A ball's shadow is
-    where it is over the floor, the ball itself higher up the screen the higher it flies (ADR 0036).
+    where it is over the floor, the ball itself higher up the screen the higher it flies (ADR 0036);
+    the drops of a splash are drawn the same way, smaller.
     The floor is a surface kept from frame to frame: only the cells whose paint changed are filled
     again, at most a splat's worth per tick, instead of 1200 every frame. While a player charges, a
     ring marks where the shot would land. The clock shows the whole seconds left. With `debug` on,
@@ -65,6 +67,9 @@ class PaintRenderer:
         for ball in current.balls:
             pygame.draw.circle(surface, SHADOW_COLOUR, (ball.x, ball.y), BALL_RADIUS)
             pygame.draw.circle(surface, PLAYER_COLOURS[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), BALL_RADIUS)
+        for drop in current.drops:
+            pygame.draw.circle(surface, SHADOW_COLOUR, (drop.x, drop.y), DROP_RADIUS)
+            pygame.draw.circle(surface, PLAYER_COLOURS[drop.seat], (drop.x, drop.y - drop.z * BALL_LIFT), DROP_RADIUS)
         for colour, before, after in zip(PLAYER_COLOURS, previous.players, current.players):
             self._draw_player(surface, colour, before, after, alpha)
         self._draw_clock(surface, current.ticks_left)

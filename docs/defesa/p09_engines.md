@@ -1,6 +1,6 @@
 # P9 Game engines, no nosso código
 
-**Em resumo:** um engine arruma o que aparece no ecrã numa árvore: um grupo tem peças, e mexer no grupo leva as peças com ele. No nosso jogo, os menus e o marcador já funcionam assim. Cada painel é um fundo com as linhas penduradas, e a seta da escolha está pendurada na linha escolhida. Este ficheiro explica a matéria da P9 tal como está no código. Cada tópico entra quando o código entra; por agora há o scene graph (ADR 0035).
+**Em resumo:** um engine arruma o que aparece no ecrã numa árvore: um grupo tem peças, e mexer no grupo leva as peças com ele. No nosso jogo, os menus e o marcador já funcionam assim. Cada painel é um fundo com as linhas penduradas, e a seta da escolha está pendurada na linha escolhida. As gotas de tinta da Pinta guardam-se de outra maneira: em vez de uma ficha por gota, uma lista por característica (todas as posições juntas, todas as velocidades juntas). Este ficheiro explica a matéria da P9 tal como está no código. Cada tópico entra quando o código entra; por agora há o scene graph (ADR 0035) e o ECS (ADR 0040).
 
 Os slides são os da P9, «Game Engines», de Diogo Gomes (16 páginas).
 
@@ -117,9 +117,115 @@ raiz
 7. **Um nó pode ter dois pais?** Não. Pô-lo debaixo de outro tira-o do primeiro, e pô-lo debaixo de si próprio, ou de um nó que está debaixo dele, dá erro, porque a árvore dava a volta a si própria e o desenho nunca acabava ([`node.md`](codigo/party/ui/node.md)).
 8. **Rejeitaram o Dirty Flag por ser otimizar sem medir, mas o HUD guarda o texto e as posições até mudarem. Não é o mesmo?** É a mesma ideia, com outro custo e outra razão. Guardar o texto é obrigatório: o `render` do pygame cria uma imagem nova em cada chamada, e as regras do projeto não deixam criar objetos a cada frame nos caminhos quentes. Guardar as posições custa uma comparação por frame. A opção B guardava os píxeis já compostos de cada ramo, e cada mudança num nó tinha de avisar os pais acima dele para refazerem a imagem: mais código e mais memória, para poupar um custo que a medição diz ser menos de 1% do frame.
 
+## ECS e data oriented design: as gotas da Pinta (pp.7–8)
+
+### O conceito
+
+- Num jogo, cada coisa que existe (um jogador, uma bola, uma gota de tinta) chama-se uma **entidade**. A P9 p.7 chama-lhe *actor* e diz que há duas maneiras de a construir.
+- **Hierarquia de classes** (p.7 e p.8): cada entidade é um objeto de uma classe, e as classes herdam umas das outras. É fácil partilhar comportamento, mas a herança traz problemas: o *diamond problem* (uma classe que herda de duas que herdam da mesma) e cadeias de herança sem fim.
+- **Entity Component System, ECS** (p.7 e p.8): a entidade não tem código. Tem **componentes**, que são só dados (a posição, a velocidade, a cor). O trabalho é feito por **sistemas**, que correm sobre os componentes de todas as entidades: um sistema de física, um de desenho, um de colisões.
+- Uma imagem do dia a dia: numa escola, a hierarquia é uma ficha por aluno, com tudo lá dentro. O ECS é uma pauta por disciplina: uma folha com as notas de Matemática de todos, outra com as de Física. Para fazer a média de Matemática, basta uma folha.
+- **Data oriented design, DOD** (p.8): o slide diz que o ECS encaixa bem nesta ideia. Convém juntar os dados parecidos uns ao lado dos outros na memória, para o processador falhar menos vezes a **cache** (a memória pequena e rápida que tem ao lado). Se as posições de todas as gotas estão seguidas, o processador lê-as de enfiada.
+- **O que não vem do slide:** em C ou C++, o DOD é o que dá velocidade ao ECS. Em Python (CPython), cada número que se lê de um array passa a ser um objeto `float` novo, e esse trabalho do interpretador pesa mais do que a cache. Por isso, em Python, os arrays poupam memória mas não ganham tempo a um objeto simples por gota. Medimo-lo (Números, a seguir).
+
+Um exemplo pequeno: as mesmas duas gotas como objetos e como componentes.
+
+```python
+from array import array
+
+# One object per drop: each drop keeps its own fields.
+class Drop:
+    def __init__(self, x: float, vx: float) -> None:
+        self.x, self.vx = x, vx
+
+objects = [Drop(0.0, 10.0), Drop(5.0, -2.0)]
+for drop in objects:
+    drop.x += drop.vx * 0.5
+
+# The same drops as components: one array per field; drop i is index i.
+x = array("d", [0.0, 5.0])
+vx = array("d", [10.0, -2.0])
+for i in range(len(x)):  # the "move" system
+    x[i] += vx[i] * 0.5
+
+print([drop.x for drop in objects], list(x))  # [5.0, 4.0] [5.0, 4.0]
+print(x.itemsize, len(x.tobytes()))           # 8 16
+```
+
+- Nos objetos, cada gota guarda os seus campos. Nos componentes, há um array por campo, e a gota 1 é o índice 1 de todos os arrays.
+- O ciclo de baixo é um **sistema**: mexe o componente `x` de todas as gotas, com o componente `vx`.
+- O `array("d", ...)` da biblioteca padrão guarda números `double` (8 bytes cada) seguidos, e não objetos. Duas gotas ocupam 16 bytes no array `x` ([bases: Números especiais](bases.md#números-especiais-nan-infinito-e-float32), sobre o `float`).
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/drops.py`:** a `Drops` guarda os componentes de todas as gotas no ar: `seat`, `x`, `y`, `z`, `vx`, `vy` e `vz`, um `array` cada. Os sistemas são duas funções: `fly` (o voo em arco) e `land` (a gota que chegou ao chão pinta e sai). Explicação em [`codigo/party/minigames/paint/drops.md`](codigo/party/minigames/paint/drops.md).
+
+```python
+def fly(drops: Drops, gravity: float, dt: float) -> None:
+    x, y, z, vx, vy, vz = drops.x, drops.y, drops.z, drops.vx, drops.vy, drops.vz
+    fall = gravity * dt
+    for index in range(drops.count):
+        height = z[index] + (vz[index] - fall / 2.0) * dt
+        if height > 0.0:
+            x[index] += vx[index] * dt
+            y[index] += vy[index] * dt
+            z[index] = height
+            vz[index] -= fall
+        else:
+            ...  # lands: moves only up to the moment it touches the floor
+```
+
+- O sistema não sabe o que é uma gota: corre os índices de 0 a `count` e mexe os arrays.
+- As fórmulas são as do voo em arco da física (ADR 0036), exatas para a gravidade constante.
+- **Sem objetos novos a cada tick:** os arrays fazem-se uma vez, com lugar para 18 gotas. Uma gota que sai troca com a última (`remove`), e as gotas vivas são sempre as primeiras `count`.
+- **`party/minigames/paint/simulation.py`:** quando uma bola cai, o `_splash` acrescenta 6 gotas; em cada tick, o `_play` chama os dois sistemas. As bolas continuam a ser `Body` da física, uma por objeto: são poucas e chocam com os jogadores ([`simulation.md`](codigo/party/minigames/paint/simulation.md)).
+- **Os testes:** o [`test_paint_drops.md`](codigo/tests/test_paint_drops.md) prova o voo, a aterragem e a troca com a última; o [`test_paint_simulation.md`](codigo/tests/test_paint_simulation.md), os salpicos no jogo.
+- **A comparação:** a ferramenta `tools/measure_drops.py` corre as mesmas gotas de três maneiras: o ECS do jogo, um `pygame.sprite.Sprite` por gota num `Group` (a maneira habitual no pygame), e um objeto Python simples por gota. Confirma que as três caem nos mesmos sítios ([`measure_drops.md`](codigo/tools/measure_drops.md)).
+
+### Porquê assim, e o que ficou de fora
+
+- **As gotas são salpicos.** Na #24 só havia bolas, no máximo 8: poucas para o ECS fazer sentido. Agora cada bola que cai atira 6 gotas (ADR 0040).
+- **Ficou de lado o NumPy:** com ele, um sistema era uma conta sobre o array inteiro, feita em C, e o ECS ganhava de longe. Era uma dependência nova, e o grupo preferiu Python puro.
+- **Ficou de lado o ECS em todas as entidades** (ADR 0008): o hóquei tem uns dez corpos, e os jogadores e as bolas da Pinta chocam uns com os outros na física. O ECS fica onde há muitas entidades iguais.
+- **Ficou de lado tratar o array inteiro com `map`** (os operadores do módulo `operator`, que correm em C): mediu-se à parte, e a 10 000 gotas baixava de 7,0 para 4,6 ms, mais lento ainda do que os objetos (3,6 ms) e mais difícil de ler.
+
+### Números
+
+Medido com `python -m tools.measure_drops` a 2026-11-30, no PC do António: microssegundos por tick, o mais rápido de 3, com as gotas sempre no ar (uma nova por cada uma que cai).
+
+| Gotas no ar | ECS, arrays | `Sprite` + `Group` | objetos, lista |
+|---|---|---|---|
+| 18 (o máximo do jogo) | 9,2–9,6 | 8,2–13,4 | 5,0–8,6 |
+| 100 | 49–51 | 46–48 | 26–27 |
+| 1 000 | 508–510 | 671–754 | 261–262 |
+| 10 000 | 5 150–5 180 | 41 000–41 800 | 2 790–2 860 |
+
+| Memória por gota, 10 000 gotas | ECS, arrays | `Sprite` + `Group` | objetos, lista |
+|---|---|---|---|
+| bytes | 49 | 414 | 97 |
+
+- **Contra os sprites, o ECS ganha:** 8 vezes mais rápido a 10 000 gotas e 8 vezes menos memória. O `Group` guarda cada sprite num dicionário, e o `kill` tira-o de todos os grupos.
+- **Contra objetos simples, perde em tempo:** cerca de 2 vezes mais lento. Cada `x[index]` cria um `float` novo, e cada linha do sistema faz várias leituras dessas. Num objeto com `__slots__`, o `float` já existe.
+- **Em memória, ganha sempre:** 49 bytes por gota são 6 `double` e 1 byte, sem nada à volta. Um objeto tem o cabeçalho e um `float` de 24 bytes por campo.
+- **No jogo:** com no máximo 18 gotas, o tick da Pinta passou de 69–73 para 94–96 µs e o desenho de 88–92 para 108–113 µs, 0,6% de um frame a 60 FPS. Do aumento do tick, 6–7 µs são o estado maior (mais 72 números conferidos em cada tick) e até 9 µs os dois sistemas.
+
+### O que dizer na defesa
+
+- "As gotas da Pinta são um ECS, da P9 pp.7–8: uma gota é só um índice, os componentes são arrays, um por campo, e os sistemas `fly` e `land` correm sobre os arrays de todas as gotas. Os arrays fazem-se uma vez, e uma gota que sai troca com a última, por isso nenhum tick cria objetos."
+- "Medimos contra um `Sprite` do pygame por gota e contra um objeto simples por gota. O ECS é 8 vezes mais rápido do que os sprites e gasta metade da memória dos objetos, mas em Python é 2 vezes mais lento do que os objetos: cada leitura de um array cria um `float`. O data oriented design ganha em C; em Python, ganha em memória."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre ECS e uma hierarquia de classes?** Na hierarquia, cada entidade é um objeto com dados e código, e as classes herdam umas das outras. No ECS, a entidade é só um identificador, os componentes são só dados, e o código está nos sistemas, que correm sobre os componentes de todas as entidades (P9 p.7).
+2. **O que é o data oriented design?** Arrumar os dados pela forma como o código os lê: os campos iguais de todas as entidades seguidos na memória, para o processador os ler de enfiada e falhar menos a cache (P9 p.8).
+3. **Se é mais lento do que objetos, porque o usam?** Porque é a matéria, porque não cria objetos em cada tick e porque gasta metade da memória. Com 18 gotas, a diferença é de 4 µs por tick, 0,03% do frame. Medimos e dizemos o resultado: em Python, o ganho de velocidade do DOD perde-se no interpretador.
+4. **Onde está a entidade?** Não há objeto: a gota 3 é o índice 3 de todos os arrays. Por isso, quando uma gota sai, a última passa para o lugar dela, para os índices vivos continuarem seguidos.
+5. **Porque é que as bolas não estão no ECS?** Porque são poucas (até 8) e são corpos da física: o mundo da física dá-lhes o voo e a aterragem, e podem chocar com os jogadores. As gotas não chocam com nada.
+6. **Como sabem que as três versões fazem o mesmo?** A ferramenta conta as gotas que caem e soma onde caíram, nas três. Se não forem iguais, escreve «NO» na tabela.
+7. **E se houver mais de 18 gotas?** Não cabem no estado, que tem de caber num datagrama (P8). Um salpico que não encontra lugar fica com menos gotas. Há um teste que dispara o mais depressa possível e confirma que nunca passam de 18.
+
 ## Tópicos da P9 que ainda não estão no código
 
 - **Actor e componentes** (pp.4, 7–8): as entidades feitas de componentes entram com o jogador da Pinta.
-- **ECS e data oriented design** (p.8): as gotas da Pinta, em arrays, comparadas com sprites.
 - **Singletons** (p.5): o projeto não os usa, por regra do `CLAUDE.md`. Os serviços (áudio, rede) chegam pelo Service Locator, que entra com a issue #16.
 - **Subsistemas** (pp.9–15): que módulo faz de rendering, física, som, IA e rede, no README.
