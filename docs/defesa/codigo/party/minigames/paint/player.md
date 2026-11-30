@@ -1,0 +1,168 @@
+# `party/minigames/paint/player.py`
+
+**Em resumo:** o jogador da Pinta, feito de três peças. Uma mexe o corpo, outra roda a pontaria, e a terceira carrega e dispara. Cada peça trata da sua parte e não sabe das outras; o jogador só lhes passa, em cada tick, o que o jogador quer fazer.
+
+## A ideia, sem código
+
+Pensa num carro telecomandado com três módulos encaixados: as rodas, a torre que roda e o canhão. O comando manda o mesmo sinal para os três, e cada um lê a parte que lhe interessa. Trocar o canhão por outro não mexe nas rodas.
+
+No código, o carro é o `Painter`, os módulos são o `Movement`, o `Aim` e o `Launcher`, e o sinal é a intenção do jogador (`PlayerIntent`). É o padrão **Component** da P4 pp.32–33 ([`p04_padroes.md`](../../../../p04_padroes.md#component-pp3233)).
+
+## O código, bloco a bloco
+
+### Constantes
+
+**Problema:** o jogador precisa de números com nome: o tamanho, a velocidade, quanto roda e quanto tempo leva a carregar.
+
+```python
+PLAYER_RADIUS: float = 18.0  # world units
+PLAYER_MASS: float = 1.0
+PLAYER_SPEED: float = 220.0  # world units per second at full stick
+PLAYER_RESTITUTION: float = 0.0  # two players that meet stop against each other instead of bouncing
+AIM_SPEED: float = 3.0  # radians per second at full turn: half a turn in about a second
+CHARGE_SECONDS: float = 1.0  # holding the charge this long reaches the full range
+SHOT_COOLDOWN: float = 0.25  # seconds between two shots: so at most MAX_BALLS_PER_SEAT balls of a seat fly at once
+```
+
+- Vieram do `simulation.py` com o jogador. Ficam aqui porque são do jogador, e porque o `simulation.py` importa este ficheiro: se este importasse o `simulation.py`, os dois ficavam à espera um do outro (uma importação circular).
+- A IA lê o `SHOT_COOLDOWN` daqui, e o desenho lê o `PLAYER_RADIUS`.
+
+### `_wrap` e `_stop_at_edge`
+
+```python
+def _wrap(angle: float) -> float:
+    return math.remainder(angle, math.tau)
+
+
+def _stop_at_edge(velocity: float, position: float, low: float, high: float, dt: float) -> float:
+    return min(max(velocity, (low - position) / dt), (high - position) / dt)
+```
+
+- **`_wrap`:** o mesmo ângulo, entre −π e π. `math.remainder` é o resto da divisão por uma volta inteira (`math.tau`, 2π), escolhido o mais perto de zero. Assim o ângulo não cresce sem fim depois de muitas voltas.
+- **`_stop_at_edge`:** a velocidade num eixo, cortada para o passo acabar, no máximo, na borda. `(high - position) / dt` é a velocidade que leva exatamente à borda num passo.
+
+### `Movement`: o componente da física
+
+**Problema:** o stick tem de virar velocidade do corpo, sem passar a borda da arena, e o jogador empurrado pelo outro tem de voltar para dentro.
+
+```python
+class Movement:
+    __slots__ = ("body", "_width", "_height")
+
+    def __init__(self, body: Body, width: float, height: float) -> None:
+        self.body: Body = body
+        self._width: float = width  # the arena the body stays in
+        self._height: float = height
+
+    def update(self, intent: PlayerIntent, dt: float) -> None:
+        body = self.body
+        stick = math.hypot(intent.move_x, intent.move_y)
+        speed = PLAYER_SPEED / stick if stick > 1.0 else PLAYER_SPEED  # a diagonal is no faster
+        reach = PLAYER_RADIUS
+        body.vx = _stop_at_edge(intent.move_x * speed, body.x, reach, self._width - reach, dt)
+        body.vy = _stop_at_edge(intent.move_y * speed, body.y, reach, self._height - reach, dt)
+```
+
+- **É o componente do domínio da física** (P4 p.33, o `Physics` do slide). É o único que mexe no corpo.
+- **Recebe a arena** (largura e altura), em vez de a ir buscar ao `simulation.py`: assim não há importação circular, e o teste dá-lhe a arena que quiser.
+- **Muda a velocidade, não a posição:** quem move o corpo é o mundo da física, no passo seguinte (Update Method, P4 pp.25–26).
+- **Na diagonal não anda mais depressa:** com o stick a (1, 1), o comprimento é √2, e a velocidade divide-se por ele.
+- O `confine`, a seguir ao passo da física, traz para dentro o jogador que o outro empurrou para fora, e para-o nesse eixo.
+
+### `Aim`: o componente da pontaria
+
+```python
+class Aim:
+    __slots__ = ("angle",)
+
+    def update(self, intent: PlayerIntent, dt: float) -> None:
+        self.angle = _wrap(self.angle + intent.turn * AIM_SPEED * dt)
+```
+
+- Roda o ângulo 3 radianos por segundo com Q ou E (`turn` a −1 ou 1). O ângulo cresce no sentido dos ponteiros do relógio, porque no ecrã o y cresce para baixo.
+
+### `Launcher`: o componente do disparo
+
+**Problema:** carregar enquanto a tecla está premida, disparar quando se larga, e não disparar outra vez antes do intervalo.
+
+```python
+    def update(self, intent: PlayerIntent, dt: float) -> float | None:
+        self._cooldown = max(self._cooldown - dt, 0.0)
+        if intent.charging:
+            self._charged = min(self._charged + dt, CHARGE_SECONDS)
+        if not intent.released:
+            return None
+        charge = self.charge
+        self._charged = 0.0
+        if self._cooldown > 0.0:
+            return None
+        self._cooldown = SHOT_COOLDOWN
+        return charge
+```
+
+- **Carregar:** enquanto `charging`, a carga sobe até 1 s. A propriedade `charge` dá-a de 0 a 1.
+- **Largar:** no tick do `released`, devolve a carga e volta a zero. Um toque (premir e largar no mesmo tick) dispara com carga 0, o alcance mínimo.
+- **O intervalo:** um disparo durante o intervalo perde-se, e a carga com ele: o jogador largou a tecla e não saiu nada.
+- **Não cria a bola.** Devolve a carga, e a simulação faz a bola, porque a bola vai para o mundo da física, a que só a simulação chega (Subclass Sandbox).
+- `float | None` quer dizer "um número, ou nada": `None` é "neste tick não se dispara".
+
+### `Painter`: a entidade
+
+**Problema:** juntar as três peças num jogador, com uma só chamada por tick, e tirar a fotografia dele para o estado.
+
+```python
+class Painter:
+    __slots__ = ("body", "movement", "aim", "launcher")
+
+    def __init__(self, x: float, y: float, aim: float, width: float, height: float) -> None:
+        self.body: Body = Body(Circle(PLAYER_RADIUS), x, y, mass=PLAYER_MASS, restitution=PLAYER_RESTITUTION)
+        self.movement: Movement = Movement(self.body, width, height)
+        self.aim: Aim = Aim(aim)
+        self.launcher: Launcher = Launcher()
+
+    def update(self, intent: PlayerIntent, dt: float) -> float | None:
+        self.movement.update(intent, dt)
+        self.aim.update(intent, dt)
+        return self.launcher.update(intent, dt)
+
+    def confine(self) -> None:
+        self.movement.confine()
+
+    def snapshot(self) -> PlayerState:
+        body = self.body
+        return PlayerState(body.x, body.y, self.aim.angle, self.launcher.charge)
+```
+
+- É o `GameObject` da P4 p.33: guarda os componentes e, no `update`, chama o de cada um por ordem.
+- **O corpo** é um círculo da física, com massa 1 e restituição 0: dois jogadores que se encontram param um contra o outro, sem ressaltar. O `Movement` recebe o mesmo corpo.
+- **O `snapshot`** junta o que cada componente sabe numa fotografia, o `PlayerState` do estado ([`state.md`](state.md)).
+- **Sem `Graphics` e sem `Input`**, ao contrário do slide: a simulação nunca desenha (ADR 0008), e a intenção já é o input, escrito pelos comandos (ADR 0041).
+
+## Números
+
+O tick da Pinta, IA contra IA, lado a lado antes e depois da divisão, em três corridas alternadas: 92–93 µs antes e 93–95 µs depois, dentro do ruído.
+
+## Matéria usada
+
+| Tópico | Slides | No código |
+|---|---|---|
+| Component: uma entidade em vários domínios, sem os prender | P4 pp.32–33 | `Painter` com `Movement`, `Aim` e `Launcher` |
+| Actor feito de componentes | P9 p.7 | o `Painter` |
+| Update Method | P4 pp.25–26 | o `update` do `Painter` chama o de cada componente |
+| Command: a intenção que os comandos escrevem | P4 pp.3–7 | o `PlayerIntent` que os três recebem |
+
+Fora dos slides: `math.remainder`, a velocidade cortada à borda, a importação circular que fez as constantes mudarem para aqui.
+
+## O que dizer na defesa
+
+- "O jogador da Pinta é o `GameObject` da P4 p.33: tem três componentes, o `Movement`, o `Aim` e o `Launcher`, e o `update` dele chama o de cada um. Os componentes não se conhecem."
+- "Não há `Graphics` porque a simulação não desenha, e não há `Input` porque a intenção já chega pelos comandos."
+
+## Perguntas que o docente pode fazer
+
+1. **O que ganharam com os componentes?** Cada parte testa-se sozinha, e o disparo pode mudar (os tipos de disparo da #29) sem tocar no movimento nem na pontaria.
+2. **Porque é que o `Launcher` não cria a bola?** Porque a bola vai para o mundo da física, e só a simulação lhe chega, pelas operações da base (Subclass Sandbox). O componente só diz com que carga se dispara.
+3. **Porque é que o `Movement` recebe a arena?** Para não importar o `simulation.py`, que já o importa a ele, e para os testes lhe darem a arena que quiserem.
+4. **Ficou mais lento?** Não se nota: medido lado a lado, o tick ficou dentro do ruído.
+
+Testes: [`tests/test_paint_player.py`](../../../tests/test_paint_player.md).

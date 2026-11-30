@@ -11,9 +11,9 @@ from party.minigames.paint.simulation import (
     ARENA_WIDTH,
     BALL_RADIUS,
     CELL_SIZE,
-    PLAYER_RADIUS,
     landing_point,
 )
+from party.minigames.paint.player import PLAYER_RADIUS
 from party.minigames.paint.state import CELLS, COLUMNS, ROWS, PaintState, PlayerState
 
 Colour = tuple[int, int, int]
