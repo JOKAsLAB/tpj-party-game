@@ -10,6 +10,27 @@ Em testes, chama-se *duplo de teste* (*test double*) a um objeto que toma o luga
 
 ## O código, bloco a bloco
 
+### Um estado com percentagem: `ShareState`
+
+**Problema:** o HUD, os eventos e o formato do estado têm de ser testados com um marcador em percentagem, como o da Pinta, sem depender da Pinta inteira.
+
+```python
+@dataclass(frozen=True, slots=True)
+class ShareState(State[ShareEvent]):
+    """The smallest state whose score is a share in percent, as the Pinta's area painted: a header
+    and nothing else."""
+
+    MINIGAME = MinigameId.PAINT  # any id will do: the tests send it only to themselves
+    EVENT_BITS = 0
+    BODY = struct.Struct("!")
+    SCORE_KIND = ScoreKind.PERCENT
+```
+
+- Só tem o cabeçalho: o tick, os eventos, o marcador e o resultado. O corpo é vazio (`struct.Struct("!")`, 0 bytes).
+- `SCORE_KIND = ScoreKind.PERCENT` é a única coisa que o distingue: o marcador é uma percentagem, de 0 a 100 ([`state.md`](../party/core/state.md)).
+- `SHARE_START` é o seu tick 0, a 0%–0%, a jogar. Os testes partem dele com `replace`, como partem do `START` do hóquei.
+- Usam-no o `test_state.py`, o `test_events.py` e o `test_hud.py`.
+
 ### A partida ganha logo: `WonAtOnce`
 
 **Problema:** um teste precisa de uma partida que acabe já, sem jogar cinco golos, e que no resto seja o hóquei de verdade.

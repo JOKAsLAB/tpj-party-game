@@ -5,7 +5,7 @@ from typing import Any
 
 import pygame
 
-from party.core.state import Outcome, State
+from party.core.state import Outcome, ScoreKind, State
 
 # Event types of our own (P7 pp.16-17), reserved once, as the module loads: pygame hands them out
 # from its user range, so they never clash with the window's events nor with each other.
@@ -74,9 +74,10 @@ class MatchEvents:
     last one and publishes what changed, once. The facts come from the score and the outcome, which
     every state carries, and not from the GOAL bit, which only the goal's tick carries: the guest
     gets the states by UDP and may lose that one (ADR 0027), but the next state has the new score.
-    For the same reason, one look per frame is enough: a score that went up stays up. In the
-    hockey a point is a goal; the Pinta, whose score is the area painted, will need a rule of its
-    own (M3)."""
+    For the same reason, one look per frame is enough: a score that went up stays up. A point
+    that goes up is a goal only where the score counts points (`ScoreKind.POINTS`, the hockey); the
+    Pinta's score is its share of the area painted, which goes up and down all match, so it has no
+    goals, only the end (ADR 0037)."""
 
     __slots__ = ("_events", "_last")
 
@@ -94,7 +95,8 @@ class MatchEvents:
         last = self._last
         if last is None:
             raise RuntimeError("no match: start must come before watch")
-        if state.score != last.score:  # most frames have no goal, and make nothing to find that out
+        # most frames have no goal, and make nothing to find that out
+        if state.SCORE_KIND is ScoreKind.POINTS and state.score != last.score:
             for seat, (before, after) in enumerate(zip(last.score, state.score)):
                 if after > before:
                     self._events.publish(

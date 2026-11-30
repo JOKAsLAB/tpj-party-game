@@ -6,7 +6,7 @@ from typing import Any
 
 import pygame
 
-from party.core.state import WON_BY, Outcome, State
+from party.core.state import WON_BY, Outcome, ScoreKind, State
 from party.ui.node import BoxNode, ImageNode, Node
 from party.ui.panel import centred, column
 
@@ -26,7 +26,10 @@ RESULT_PADDING: int = 24  # pixels of backdrop around the result's lines
 RESULT_LINE_GAP: int = 0  # pixels between the result's two lines: the font's own spacing is enough
 TEXT_COLOUR: Colour = (245, 245, 245)
 BACKDROP_COLOUR: Colour = (10, 12, 16)  # behind the result, so it reads over anything on the ice
-WINNER_TEXT: dict[Outcome, str] = {Outcome.SEAT_0_WON: "GANHA A ESQUERDA", Outcome.SEAT_1_WON: "GANHA A DIREITA"}
+DRAW_TEXT: str = "EMPATE"  # the same words on both PCs: nobody won
+WINNER_TEXT: dict[Outcome, str] = {
+    Outcome.SEAT_0_WON: "GANHA A ESQUERDA", Outcome.SEAT_1_WON: "GANHA A DIREITA", Outcome.DRAW: DRAW_TEXT,
+}
 YOU_TEXT: str = "TU"  # in a room, under this PC's player's number
 YOU_WON: str = "GANHASTE"
 YOU_LOST: str = "PERDESTE"
@@ -43,11 +46,17 @@ def pulse_scale(progress: float) -> float:
 
 
 def result_text(outcome: Outcome, local_seat: int | None) -> str:
-    """The result's first line, once a seat has won: against the AI, the winning side; in a room,
-    whether this PC's player won, since "left" and "right" make the guest work out which is theirs."""
-    if local_seat is None:
+    """The result's first line, once the match is over: against the AI, the winning side; in a
+    room, whether this PC's player won, since "left" and "right" make the guest work out which is
+    theirs. A draw reads the same everywhere."""
+    if local_seat is None or outcome is Outcome.DRAW:
         return WINNER_TEXT[outcome]
     return YOU_WON if outcome is WON_BY[local_seat] else YOU_LOST
+
+
+def score_text(points: int, kind: ScoreKind) -> str:
+    """How a score reads: a share with its percent sign, so "37%" is not taken for 37 goals."""
+    return f"{points}%" if kind is ScoreKind.PERCENT else str(points)
 
 
 def side_of(seat: int) -> int:
@@ -63,8 +72,8 @@ class Hud:
     is theirs, as nothing else tells the guest that it plays on the right (ADR 0032). pygame makes
     a new surface each time it renders text, so the HUD renders only when the score or the outcome
     changes, and the frames in between reuse the surfaces (a cache; not in the slides). The words
-    name the hockey's sides: a minigame whose seats have none, or the draw that ADR 0021 plans for
-    the Pinta, will need words of its own. The score is state, so the HUD reads it from the state;
+    name the seats' sides, and a draw has its own (ADR 0037); a score that is a share reads with
+    its percent sign (`score_text`). The score is state, so the HUD reads it from the state;
     a goal is something that happens, so the HUD hears it as an event (`goal`, P7 p.4). `now`
     gives the time in nanoseconds; a test gives a clock it moves by hand.
 
@@ -78,7 +87,7 @@ class Hud:
     __slots__ = (
         "_score_font", "_result_font", "_pulse_font", "_local_seat", "_now", "_score", "_outcome",
         "_root", "_centre", "_sides", "_numbers", "_glows", "_you", "_result", "_placed_for",
-        "_pulse", "_pulse_seat", "_pulse_started",
+        "_pulse", "_pulse_seat", "_pulse_started", "_score_kind",
     )
 
     def __init__(self, local_seat: int | None = None, now: Callable[[], int] = time.perf_counter_ns) -> None:
@@ -92,6 +101,7 @@ class Hud:
         self._local_seat: int | None = local_seat  # None against the AI
         self._score: tuple[int, int] = (0, 0)  # what the nodes below show
         self._outcome: Outcome = Outcome.PLAYING
+        self._score_kind: ScoreKind = ScoreKind.POINTS  # how the numbers read; the state says
         self._root: Node = Node()
         self._centre: Node = self._root.add(Node())  # on the centre line, at the top of the screen
         left_side, right_side = self._centre.add(Node()), self._centre.add(Node((SCORE_GAP, 0)))
@@ -150,8 +160,9 @@ class Hud:
 
     def draw(self, surface: pygame.Surface, state: State[Any]) -> None:
         """Draw over `surface`, which already holds the minigame's frame."""
-        if state.score != self._score or state.outcome is not self._outcome:
-            self._score, self._outcome = state.score, state.outcome
+        kind = state.SCORE_KIND
+        if state.score != self._score or state.outcome is not self._outcome or kind is not self._score_kind:
+            self._score, self._outcome, self._score_kind = state.score, state.outcome, kind
             for number, image in zip(self._numbers, self._render_numbers(state.score), strict=True):
                 number.image = image
             self._show_result(state)
@@ -200,7 +211,9 @@ class Hud:
         return self._pulse[elapsed * PULSE_STEPS // PULSE_NS]
 
     def _render_numbers(self, score: tuple[int, int]) -> tuple[pygame.Surface, pygame.Surface]:
-        left, right = (self._score_font.render(str(points), True, TEXT_COLOUR) for points in score)
+        left, right = (
+            self._score_font.render(score_text(points, self._score_kind), True, TEXT_COLOUR) for points in score
+        )
         left.set_alpha(SCORE_ALPHA)
         right.set_alpha(SCORE_ALPHA)
         return left, right
@@ -214,6 +227,7 @@ class Hud:
         if state.outcome is Outcome.PLAYING:
             return
         first, second = state.score
-        texts = (result_text(state.outcome, self._local_seat), f"{first}-{second}")
+        kind = self._score_kind
+        texts = (result_text(state.outcome, self._local_seat), f"{score_text(first, kind)}-{score_text(second, kind)}")
         lines = [ImageNode(self._result_font.render(text, True, TEXT_COLOUR)) for text in texts]
         self._result = self._root.add(column(lines, RESULT_LINE_GAP, RESULT_PADDING, BACKDROP_COLOUR))

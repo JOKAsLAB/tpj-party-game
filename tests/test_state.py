@@ -2,7 +2,7 @@ import math
 import struct
 import unittest
 
-from party.core.state import NO_TICK, SCORE_MAX, Outcome, check_tick
+from party.core.state import NO_TICK, PERCENT_MAX, SCORE_MAX, Outcome, ScoreKind, check_tick
 from party.minigames.hockey.state import (
     POWERUP_KIND_MAX,
     HockeyEvent,
@@ -11,6 +11,7 @@ from party.minigames.hockey.state import (
     PowerUpState,
     PuckState,
 )
+from tests.doubles import ShareEvent, ShareState
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
 HOCKEY_STATE_BYTES: int = 51  # 10 of header and 41 of body; changing the format changes this
@@ -103,6 +104,21 @@ class HockeyStateTest(unittest.TestCase):
         for event in HockeyEvent:
             with self.subTest(event=event):
                 self.assertTrue(HockeyState.EVENT_BITS & event)
+
+
+class ScoreKindTest(unittest.TestCase):
+    def test_the_hockey_counts_points(self) -> None:
+        self.assertIs(HockeyState.SCORE_KIND, ScoreKind.POINTS)
+
+    def test_a_share_goes_up_to_a_hundred_percent(self) -> None:
+        self.assertEqual(ShareState(1, ShareEvent(0), (PERCENT_MAX, 0), Outcome.PLAYING).score, (PERCENT_MAX, 0))
+        for score in ((PERCENT_MAX + 1, 0), (0, PERCENT_MAX + 1)):
+            with self.subTest(score=score), self.assertRaises(ValueError):
+                ShareState(1, ShareEvent(0), score, Outcome.PLAYING)
+
+    def test_a_draw_survives_pack_and_unpack(self) -> None:
+        state = ShareState(60, ShareEvent(0), (40, 40), Outcome.DRAW)
+        self.assertEqual(ShareState.unpack(state.pack()), state)
 
 
 class NoTickTest(unittest.TestCase):

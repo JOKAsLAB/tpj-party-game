@@ -32,7 +32,7 @@ DIM_ALPHA: int = 150  # of 255: how much the pause darkens the stopped match und
 END_MENU_OFFSET: int = 110  # pixels below the centre: the end's options go under the HUD's result
 END_INPUT_DELAY_NS: int = NANOSECONDS_PER_SECOND // 2  # how long the end of a match ignores keys
 GAME_TITLE: str = "PARTY GAME"
-MINIGAME_NAMES: dict[MinigameId, str] = {MinigameId.HOCKEY: "Hóquei"}
+MINIGAME_NAMES: dict[MinigameId, str] = {MinigameId.HOCKEY: "Hóquei", MinigameId.PAINT: "Pinta a arena"}
 HOST_TITLE: str = "CRIAR SALA"
 FIND_TITLE: str = "PROCURAR SALA"
 WAITING: str = "À espera de outro jogador…"
@@ -64,7 +64,7 @@ MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line
 - **Os tamanhos de letra** são grandes por defeito, em constantes. Um tamanho ajustável fica para as Opções, quando existirem.
 - **O `END_INPUT_DELAY_NS`:** meio segundo, em nanossegundos, como o resto do tempo do jogo ([bases: Tempo em nanossegundos](../../bases.md#tempo-em-nanossegundos)). Explica-se no ecrã do fim.
 - A cor do texto e a do fundo dos painéis vêm do HUD (`TEXT_COLOUR`, `BACKDROP_COLOUR`), para os menus e o marcador terem o mesmo aspeto ([`hud.md`](core/hud.md)).
-- **O nome de cada minijogo** vive num só sítio, o `MINIGAME_NAMES`: o menu da escolha e as salas mostram o mesmo. Hoje só tem o hóquei; cada minijogo novo acrescenta uma linha.
+- **O nome de cada minijogo** vive num só sítio, o `MINIGAME_NAMES`: o menu da escolha e as salas mostram o mesmo. Tem o hóquei e a Pinta, que ganhou o seu nome com o seu id (`MinigameId.PAINT`, ADR 0037); cada minijogo novo acrescenta uma linha, e o teste `test_every_minigame_has_a_name_to_show` falha se faltar.
 - **Os textos das salas:** os dois títulos, a espera, a procura e o «Sem rede», que diz também o que fazer. O `BACK_HINT` só aparece nos ecrãs das salas: não têm opções, e sem ele nada dizia como sair. Nos menus, o Esc volta atrás por convenção.
 - **Os textos do lobby (#19).** Cada falha diz o que aconteceu e, quando há alguma coisa a fazer, o quê: «Este PC já tem uma sala. Fecha o outro jogo e volta.» O «sim» de cada jogador lê-se nas palavras («a postos», «a decidir»), e não numa cor. No lobby, a dica do Esc é outra, «Esc: sair da sala», porque aí o Esc acaba a sala para os dois.
 - **Os textos da partida em rede (passo 3b da #19, ADR 0032).** O título do menu por cima da partida é «A PARTIDA CONTINUA», e não «PAUSA», porque a partida não para: o título diz o que acontece. «Sair da sala» substitui «Menu principal» no fim, porque sair do fim em rede acaba a sala para os dois. A revanche é a primeira opção (`REMATCH_OPTION`), como contra a IA.

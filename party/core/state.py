@@ -4,12 +4,13 @@ import math
 import struct
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from enum import IntEnum, IntFlag
+from enum import Enum, IntEnum, IntFlag
 from typing import ClassVar, Self
 
 MAX_TICK: int = 2**32 - 1  # the tick travels as an unsigned 32-bit integer
 NO_TICK: int = -1  # "none yet": before the first tick, since every real tick is 0 or more
 SCORE_MAX: int = 255  # each player's score travels as one unsigned byte
+PERCENT_MAX: int = 100  # a score that is a share of something goes up to all of it
 
 # minigame id, tick, event bits, the two scores and the outcome; network byte order
 _HEADER: struct.Struct = struct.Struct("!BIHBBB")
@@ -23,15 +24,24 @@ def check_tick(tick: int) -> None:
 
 class MinigameId(IntEnum):
     HOCKEY = 1
+    PAINT = 2
 
 
 class Outcome(IntEnum):
-    """Whether the match is still being played, or which seat won it. It travels in the header,
-    so the other PC learns that the match is over from the state alone."""
+    """Whether the match is still being played, which seat won it, or that it ended level. It
+    travels in the header, so the other PC learns that the match is over from the state alone."""
 
     PLAYING = 0
     SEAT_0_WON = 1
     SEAT_1_WON = 2
+    DRAW = 3  # a match that ends on time with the scores level (ADR 0037)
+
+
+class ScoreKind(Enum):
+    """What a minigame's score counts. It never travels: each side knows it from the state's class."""
+
+    POINTS = 1  # points scored one at a time, never taken back: the hockey's goals
+    PERCENT = 2  # a share that goes up and down, from 0 to PERCENT_MAX: the Pinta's area painted
 
 
 WON_BY: tuple[Outcome, Outcome] = (Outcome.SEAT_0_WON, Outcome.SEAT_1_WON)  # each seat's win
@@ -52,8 +62,9 @@ class State[E: IntFlag](ABC):
     """One finished tick, never changed after it is made (the idea of Double Buffer, P4):
     the renderer, the AI and the network never see a world halfway through an update.
     `E` is the minigame's event flags, so `GOAL in state.events` is checked by the type checker.
-    `score` and `outcome` are the same in every minigame. The fields come in the order they
-    travel: the header's first, then the minigame's own."""
+    `score` and `outcome` are the same in every minigame; `SCORE_KIND` says what the score
+    counts, so the events and the HUD know whether a score that goes up is a goal. The fields come
+    in the order they travel: the header's first, then the minigame's own."""
 
     tick: int
     events: E
@@ -63,6 +74,7 @@ class State[E: IntFlag](ABC):
     MINIGAME: ClassVar[MinigameId]
     EVENT_BITS: ClassVar[int]
     BODY: ClassVar[struct.Struct]
+    SCORE_KIND: ClassVar[ScoreKind] = ScoreKind.POINTS
 
     def __post_init__(self) -> None:
         check_tick(self.tick)
@@ -70,8 +82,9 @@ class State[E: IntFlag](ABC):
         unknown = int(self.events) & ~int(self.EVENT_BITS)
         if unknown:
             raise ValueError(f"unknown event bits {unknown:#x}")
-        if not all(0 <= points <= SCORE_MAX for points in self.score):
-            raise ValueError(f"scores must be in [0, {SCORE_MAX}], got {self.score}")
+        top = PERCENT_MAX if self.SCORE_KIND is ScoreKind.PERCENT else SCORE_MAX
+        if not all(0 <= points <= top for points in self.score):
+            raise ValueError(f"scores must be in [0, {top}], got {self.score}")
         if not all(math.isfinite(value) for value in self._body_values()):
             raise ValueError(f"{type(self).__name__} holds a NaN or an infinite number")
         self._validate()

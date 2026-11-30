@@ -21,7 +21,7 @@ import math
 import struct
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from enum import IntEnum, IntFlag
+from enum import Enum, IntEnum, IntFlag
 from typing import ClassVar, Self
 ```
 
@@ -29,6 +29,7 @@ from typing import ClassVar, Self
 - `struct`, para passar a fotografia a bytes (P8 p.20) ([bases: Bytes e struct](../../../bases.md#bytes-e-struct)).
 - `ABC` e `abstractmethod`: o `State` é um molde incompleto; só os estados dos minijogos se criam ([bases: Herança e classes abstratas](../../../bases.md#herança-e-classes-abstratas)).
 - `IntEnum`: uma lista fechada de valores com nome, que são inteiros. Serve para o id do minijogo caber num byte ([bases: Enum](../../../bases.md#enum-intenum-e-intflag)).
+- `Enum`: a mesma lista fechada, mas sem ser número. Serve para o tipo de marcador (`ScoreKind`), que nunca viaja.
 - `IntFlag`: uma lista de interruptores (bits) que se juntam com `|`. Aqui só serve de limite ao tipo dos eventos; cada minijogo define os seus.
 - `Self` quer dizer "a classe em que o método está a ser chamado": `HockeyState.unpack` devolve um `HockeyState`, e não um `State` qualquer ([bases: Self](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Não vem dos slides.
 
@@ -40,6 +41,7 @@ from typing import ClassVar, Self
 MAX_TICK: int = 2**32 - 1  # the tick travels as an unsigned 32-bit integer
 NO_TICK: int = -1  # "none yet": before the first tick, since every real tick is 0 or more
 SCORE_MAX: int = 255  # each player's score travels as one unsigned byte
+PERCENT_MAX: int = 100  # a score that is a share of something goes up to all of it
 
 # minigame id, tick, event bits, the two scores and the outcome; network byte order
 _HEADER: struct.Struct = struct.Struct("!BIHBBB")
@@ -53,6 +55,7 @@ def check_tick(tick: int) -> None:
 
 class MinigameId(IntEnum):
     HOCKEY = 1
+    PAINT = 2
 ```
 
 - **O tick** conta os passos da simulação desde o início do minijogo. Viaja em 4 bytes sem sinal, por isso vai de 0 a 2³² − 1 (cerca de 4,3 mil milhões). A 60 ticks por segundo, dá para mais de dois anos de jogo seguido.
@@ -67,7 +70,8 @@ class MinigameId(IntEnum):
   - `B`, 1 byte: o resultado (`Outcome`, a seguir);
   - total: 10 bytes, na ordem da rede (`!`), como nos comandos e no protótipo.
 - **O marcador e o resultado estão no cabeçalho** porque os três minijogos os têm (ADR 0021). Assim, o fluxo de ecrãs e o marcador no ecrã leem-nos da mesma maneira em qualquer minijogo, e o outro PC sabe que a partida acabou só pelo estado que recebe.
-- **O id do minijogo** apanha enganos: se o PC espera uma fotografia do hóquei e chega outra, dá erro em vez de ler lixo. A Pinta e a petanca ganham o seu id quando entrarem.
+- **O id do minijogo** apanha enganos: se o PC espera uma fotografia do hóquei e chega outra, dá erro em vez de ler lixo. A Pinta tem o 2 desde o PR de contrato da #24; a petanca ganha o seu quando entrar.
+- **`PERCENT_MAX`** é o teto de um marcador que é uma parte de alguma coisa: 100%. Cabe no mesmo byte do marcador (explicado no `ScoreKind`, a seguir).
 
 ### `Outcome`, `WON_BY` e `Header`: como está a partida, e o que se lê primeiro
 
@@ -75,12 +79,20 @@ class MinigameId(IntEnum):
 
 ```python
 class Outcome(IntEnum):
-    """Whether the match is still being played, or which seat won it. It travels in the header,
-    so the other PC learns that the match is over from the state alone."""
+    """Whether the match is still being played, which seat won it, or that it ended level. It
+    travels in the header, so the other PC learns that the match is over from the state alone."""
 
     PLAYING = 0
     SEAT_0_WON = 1
     SEAT_1_WON = 2
+    DRAW = 3  # a match that ends on time with the scores level (ADR 0037)
+
+
+class ScoreKind(Enum):
+    """What a minigame's score counts. It never travels: each side knows it from the state's class."""
+
+    POINTS = 1  # points scored one at a time, never taken back: the hockey's goals
+    PERCENT = 2  # a share that goes up and down, from 0 to PERCENT_MAX: the Pinta's area painted
 
 
 WON_BY: tuple[Outcome, Outcome] = (Outcome.SEAT_0_WON, Outcome.SEAT_1_WON)  # each seat's win
@@ -96,8 +108,13 @@ class Header:
     outcome: Outcome
 ```
 
-- **`Outcome`** é uma lista fechada de três valores com nome ([bases: Enum](../../../bases.md#enum-intenum-e-intflag)): a partida está a decorrer, ganhou o lugar 0, ou ganhou o lugar 1. Como é um `IntEnum`, cada valor é um número e cabe num byte.
-- **Porquê uma lista e não um "vencedor" que pode ser nada?** Porque um empate, quando a Pinta o pedir, é só mais um valor da lista, no mesmo byte. Com "vencedor ou nada", o empate não tinha onde caber.
+- **`Outcome`** é uma lista fechada de quatro valores com nome ([bases: Enum](../../../bases.md#enum-intenum-e-intflag)): a partida está a decorrer, ganhou o lugar 0, ganhou o lugar 1, ou acabou empatada. Como é um `IntEnum`, cada valor é um número e cabe num byte.
+- **Porquê uma lista e não um "vencedor" que pode ser nada?** Porque o empate é só mais um valor da lista, no mesmo byte. Com "vencedor ou nada", o empate não tinha onde caber. Foi o que aconteceu: o `DRAW` entrou com a Pinta, que acaba por tempo e pode acabar com o marcador igual (ADR 0037). O cabeçalho ficou com o mesmo tamanho.
+- **`ScoreKind`** diz o que o marcador conta. Pensa num marcador de futebol e num de "percentagem de posse de bola": os dois são números, mas só no primeiro um número que sobe é um golo.
+  - `POINTS`: pontos marcados um a um, que nunca se tiram. É o hóquei: um ponto a mais é um golo.
+  - `PERCENT`: uma parte de alguma coisa, de 0 a 100, que sobe e desce. É a Pinta: a percentagem da arena pintada por cada um, que desce quando o outro pinta por cima.
+  - Quem precisa de saber: os eventos de jogo (só há golo onde o marcador conta pontos, [`events.md`](events.md)) e o HUD (a percentagem mostra-se com "%", [`hud.md`](hud.md)).
+  - **Nunca viaja.** Cada lado sabe-o pela classe do estado (`HockeyState`, `PaintState`), que os dois PCs têm. Por isso é um `Enum` simples, e não um `IntEnum` que caiba num byte.
 - **`WON_BY`** liga cada lugar à sua vitória: `WON_BY[1]` é `SEAT_1_WON`. Quem marca o ponto da vitória só tem de saber o lugar (é o que o `Minigame._award_point` faz).
 - **`Header`** junta os quatro campos que o `unpack` lê antes do corpo. Assim, o `_from_body` de cada minijogo recebe um só objeto, em vez de quatro números soltos, e o cabeçalho pode crescer sem mudar a assinatura de todos.
 
@@ -111,8 +128,9 @@ class State[E: IntFlag](ABC):
     """One finished tick, never changed after it is made (the idea of Double Buffer, P4):
     the renderer, the AI and the network never see a world halfway through an update.
     `E` is the minigame's event flags, so `GOAL in state.events` is checked by the type checker.
-    `score` and `outcome` are the same in every minigame. The fields come in the order they
-    travel: the header's first, then the minigame's own."""
+    `score` and `outcome` are the same in every minigame; `SCORE_KIND` says what the score
+    counts, so the events and the HUD know whether a score that goes up is a goal. The fields come
+    in the order they travel: the header's first, then the minigame's own."""
 
     tick: int
     events: E
@@ -122,6 +140,7 @@ class State[E: IntFlag](ABC):
     MINIGAME: ClassVar[MinigameId]
     EVENT_BITS: ClassVar[int]
     BODY: ClassVar[struct.Struct]
+    SCORE_KIND: ClassVar[ScoreKind] = ScoreKind.POINTS
 ```
 
 - **Double Buffer (P4 p.23):** no slide há dois buffers (duas "folhas"): desenha-se na de trás e, quando está pronta, troca-se com a da frente. Aqui, o minijogo atualiza o seu mundo (a folha de trás) e, no fim do tick, faz um `State` novo e imutável (a folha da frente). **É uma cópia, não uma troca.** Se perguntarem, é isto que se diz: a intenção do padrão mantém-se, a mecânica é outra.
@@ -134,7 +153,8 @@ class State[E: IntFlag](ABC):
   - Vantagem: `HockeyEvent.GOAL in state.events` é verificado pelo Pyright no som e no desenho, e um evento de outro minijogo dá erro antes de o programa correr.
   - Limite: quando o programa corre, o `E` desaparece (o Python não verifica tipos). Por isso o `_from_body` continua a converter o número que chega num `HockeyEvent`.
   - É a sintaxe do Python 3.12 (PEP 695), fora dos slides; a decisão está no ADR 0009.
-- **As três `ClassVar`** são o que cada minijogo tem de preencher: o seu id (`MINIGAME`), os bits de evento que existem (`EVENT_BITS`) e o formato dos seus campos em bytes (`BODY`).
+- **As três primeiras `ClassVar`** são o que cada minijogo tem de preencher: o seu id (`MINIGAME`), os bits de evento que existem (`EVENT_BITS`) e o formato dos seus campos em bytes (`BODY`).
+- **A quarta, `SCORE_KIND`, já vem preenchida** com `POINTS`, o caso do hóquei, que assim não muda. A Pinta escreve `SCORE_KIND = ScoreKind.PERCENT`.
 
 ### `__post_init__` e `_validate`: validar a fotografia
 
@@ -147,8 +167,9 @@ class State[E: IntFlag](ABC):
         unknown = int(self.events) & ~int(self.EVENT_BITS)
         if unknown:
             raise ValueError(f"unknown event bits {unknown:#x}")
-        if not all(0 <= points <= SCORE_MAX for points in self.score):
-            raise ValueError(f"scores must be in [0, {SCORE_MAX}], got {self.score}")
+        top = PERCENT_MAX if self.SCORE_KIND is ScoreKind.PERCENT else SCORE_MAX
+        if not all(0 <= points <= top for points in self.score):
+            raise ValueError(f"scores must be in [0, {top}], got {self.score}")
         if not all(math.isfinite(value) for value in self._body_values()):
             raise ValueError(f"{type(self).__name__} holds a NaN or an infinite number")
         self._validate()
@@ -161,7 +182,7 @@ class State[E: IntFlag](ABC):
 - **Cinco verificações:**
   1. **O tick** cabe nos 4 bytes.
   2. **Os eventos** são só os que existem. `~EVENT_BITS` são todos os bits que nenhum evento usa; o `&` com `events` deixa só os que estão ligados sem deverem. Se sobrar algum, o estado é rejeitado: veio de uma versão diferente do jogo ou de um pacote estragado.
-  3. **O marcador** cabe num byte por jogador, de 0 a 255. Antes estava no `_validate` do hóquei; passou para aqui com o marcador (ADR 0021).
+  3. **O marcador** cabe num byte por jogador, de 0 a 255. Antes estava no `_validate` do hóquei; passou para aqui com o marcador (ADR 0021). Se o marcador é uma percentagem, o teto é 100 (`top`): 120% não existe, e chegar pela rede quer dizer um pacote estragado.
   4. **Os números** são todos finitos. Um `float32` pode trazer NaN ou infinito, e o `struct` lê-os sem reclamar; o desenho rebentava depois com `int(nan)`, longe da causa. O `math.isfinite` apanha os dois logo à entrada. A verificação usa o `_body_values`, que o `pack` já usa, por isso serve qualquer minijogo sem código novo.
   5. **As regras do minijogo**, no `_validate` (no hóquei, o tipo do power-up tem de caber num byte).
 - O resultado não precisa de verificação aqui: no anfitrião é sempre um `Outcome`, e do outro lado o `unpack` converte o byte com `Outcome(...)`, que recusa um valor que não existe.
@@ -218,7 +239,7 @@ class State[E: IntFlag](ABC):
 - **Tamanho fixo por minijogo:** o cabeçalho mais o corpo (51 bytes no hóquei). Não é preciso um campo com o tamanho, e um pacote com o tamanho errado rejeita-se logo, antes de ler um byte.
 - **`*self.score`** espalha os dois números do marcador pelos dois `B` do cabeçalho ([bases: Funções](../../../bases.md#funções)).
 - **Binário e não texto:** a P8 p.20 recomenda protocolos binários, por serem menores e se fragmentarem menos. Em JSON, o mesmo estado do hóquei tem 199 bytes, contra 51 (medido a 2026-11-27 com o estado de exemplo dos testes; `../../../p08_rede.md`), e teria de ser interpretado a cada pacote.
-- **`Outcome(outcome)`** converte o byte no valor com nome. Um byte que não corresponde a nenhum (3, por exemplo) dá `ValueError`, como um bit de evento desconhecido.
+- **`Outcome(outcome)`** converte o byte no valor com nome. Um byte que não corresponde a nenhum (4, por exemplo) dá `ValueError`, como um bit de evento desconhecido.
 - **`unpack` é um `classmethod`:** chama-se na classe (`HockeyState.unpack(dados)`), porque ainda não há objeto: é ele que o vai criar ([bases: classmethod](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Quem chama já sabe que minijogo se está a jogar (escolheu-se no lobby), e o id no cabeçalho confirma-o.
 - `unpack_from(data, _HEADER.size)` lê o corpo a partir do byte 10, sem copiar os bytes.
 - O `_from_body` cria o estado, e o `__post_init__` valida-o. **Um estado que chega pela rede passa pela mesma validação que um feito no anfitrião.**
@@ -232,7 +253,7 @@ class State[E: IntFlag](ABC):
 | Protocolo binário | P8 p.20 | `_HEADER`, `pack`, `unpack` |
 | MTU | P8 p.7 | tamanho fixo e pequeno (ver o `HockeyState`) |
 
-Fora dos slides: Template Method, `Self`, `IntEnum`, o `~` dos `IntFlag` no Python 3.11+, a ordem dos bytes (`!`), os genéricos (`State[E]`, PEP 695). O Python está em `bases.md`.
+Fora dos slides: Template Method, `Self`, `Enum` e `IntEnum`, o `~` dos `IntFlag` no Python 3.11+, a ordem dos bytes (`!`), os genéricos (`State[E]`, PEP 695). O Python está em `bases.md`.
 
 ## O que dizer na defesa
 
@@ -254,3 +275,5 @@ Fora dos slides: Template Method, `Self`, `IntEnum`, o `~` dos `IntFlag` no Pyth
 10. **Porque é que o marcador e o resultado estão no cabeçalho, e não no corpo de cada minijogo?** Porque os três minijogos os têm, e o outro PC tem de saber que a partida acabou só pelo estado que recebe. Assim, o fluxo de ecrãs e o marcador leem-nos da mesma maneira em qualquer minijogo (ADR 0021). O cabeçalho cresceu 3 bytes, de 7 para 10, mas o estado do hóquei só cresceu 1, de 58 para 59, porque os 2 bytes do marcador saíram do corpo.
 11. **Porque é que os campos comuns se passam por posição?** Porque seguem a ordem do formato na rede, e porque custou menos: medimos a 2026-11-11 680 bytes de memória temporária por tick por posição, contra 736 na primeira versão, com o marcador e o resultado só por nome (`kw_only`).
 12. **Porque é que o `NO_TICK` está neste ficheiro, se nunca vai pela rede?** Porque é uma regra do tick, como o `MAX_TICK`: os ticks verdadeiros vão de 0 a `MAX_TICK`, e o `NO_TICK` fica antes de todos. Os dois módulos da rede que guardam "o último tick visto" importam-no daqui, e assim o "ainda nenhum" está escrito num sítio só.
+13. **Como é que o mesmo cabeçalho serve golos e percentagens?** O byte é o mesmo; o que muda é o que o número quer dizer, e isso está na classe do estado (`SCORE_KIND`), que os dois PCs conhecem. No hóquei, um número a subir é um golo; na Pinta é só tinta, e não toca o som do golo (ADR 0037).
+14. **Porque é que o empate não precisou de mais um byte?** Porque o resultado já era uma lista de valores num byte, e não "vencedor ou nada". O empate é o valor 3. Foi a razão de o ADR 0021 escolher uma lista.

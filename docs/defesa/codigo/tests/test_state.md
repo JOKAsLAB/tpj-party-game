@@ -98,7 +98,7 @@ def _state(
 ```
 
 - **O primeiro** pede o próprio valor da lista (`assertIs`), e não só um número igual. Um `IntEnum` é igual ao seu número (`Outcome.SEAT_0_WON == 1` é verdade), por isso o teste de ida e volta não notava um `unpack` que deixasse o byte como número solto. Com `is`, nota.
-- **O segundo** escreve no byte do resultado o primeiro valor que não existe (`max(Outcome) + 1`, hoje 3), como faria uma versão mais nova do jogo ou um pacote estragado. O `unpack` tem de dar `ValueError`, e a mensagem tem de falar do `Outcome` (`assertRaisesRegex`). Sem isso, o teste também passava se o byte escrito fosse o errado, por exemplo um dos eventos, que dá outro `ValueError`.
+- **O segundo** escreve no byte do resultado o primeiro valor que não existe (`max(Outcome) + 1`), como faria uma versão mais nova do jogo ou um pacote estragado. Era 3 até o empate (`DRAW`) entrar; hoje é 4, e o teste acompanhou sozinho, porque não tem o número escrito. O `unpack` tem de dar `ValueError`, e a mensagem tem de falar do `Outcome` (`assertRaisesRegex`). Sem isso, o teste também passava se o byte escrito fosse o errado, por exemplo um dos eventos, que dá outro `ValueError`.
 
 ### Tamanho
 
@@ -162,6 +162,30 @@ def _state(
 - **Marcador fora de um byte**: -1 e 256, criados no anfitrião. Dão `ValueError` logo, e não só no `pack`. A verificação está agora no `State` comum, que vale para todos os minijogos.
 - **Bit desconhecido**: `EVENT_BITS` é 31 (os bits 1, 2, 4, 8 e 16), e 31 + 1 = 32 é o primeiro bit que nenhum evento usa. `HockeyEvent(32)` não dá erro, porque um `IntFlag` guarda os bits que não conhece (o comportamento `KEEP`, por omissão desde o Python 3.11); é o `State` que o rejeita, e é isso que se testa. **Este teste apanhou um erro**: o `~` de um `IntFlag` só inverte os bits definidos, por isso a verificação nunca disparava (ver `party/core/state.md`).
 - **Todos os eventos conhecidos**: se alguém acrescentar um `HockeyEvent` e se esquecer do `EVENT_BITS`, este teste falha.
+
+### O tipo de marcador e o empate
+
+**Problema:** o marcador da Pinta é uma percentagem e a partida pode acabar empatada. O estado tem de saber que tipo de marcador tem, recusar uma percentagem acima de 100, e levar o empate pela rede.
+
+```python
+class ScoreKindTest(unittest.TestCase):
+    def test_the_hockey_counts_points(self) -> None:
+        self.assertIs(HockeyState.SCORE_KIND, ScoreKind.POINTS)
+
+    def test_a_share_goes_up_to_a_hundred_percent(self) -> None:
+        self.assertEqual(ShareState(1, ShareEvent(0), (PERCENT_MAX, 0), Outcome.PLAYING).score, (PERCENT_MAX, 0))
+        for score in ((PERCENT_MAX + 1, 0), (0, PERCENT_MAX + 1)):
+            with self.subTest(score=score), self.assertRaises(ValueError):
+                ShareState(1, ShareEvent(0), score, Outcome.PLAYING)
+
+    def test_a_draw_survives_pack_and_unpack(self) -> None:
+        state = ShareState(60, ShareEvent(0), (40, 40), Outcome.DRAW)
+        self.assertEqual(ShareState.unpack(state.pack()), state)
+```
+
+- **O hóquei conta pontos**, o valor por omissão. O teste garante que o hóquei não mudou com o contrato novo.
+- **Uma percentagem vai até 100:** 100 passa, 101 dá erro em cada lugar. O `ShareState` é o estado mais pequeno com percentagem: só o cabeçalho. Está nos duplos de teste partilhados ([`doubles.md`](doubles.md)), porque os testes do HUD e dos eventos também o usam.
+- **O empate vai e volta pela rede** igual: o byte 3 do resultado volta a ser `Outcome.DRAW`.
 
 ### O tick que ainda não existe
 

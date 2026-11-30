@@ -1,8 +1,8 @@
 # `tests/test_minigame.py`
 
-**Em resumo:** para testar a base sem depender do hóquei, os testes fazem o minijogo mais pequeno possível, o `Tally`. Uma bola rola na física e um jogador marca um ponto no tick em que solta a tecla. Com isso, cada operação da base e cada regra do fim da partida ficam testadas sozinhas.
+**Em resumo:** para testar a base sem depender do hóquei, os testes fazem o minijogo mais pequeno possível, o `Tally`. Uma bola rola na física e um jogador marca um ponto no tick em que solta a tecla. Com isso, cada operação da base e as duas maneiras de acabar a partida (por pontos e pelo apito final da Pinta) ficam testadas sozinhas.
 
-Os testes da base dos minijogos (`party/core/minigame.py`). Comando: `python -m unittest tests.test_minigame`, na raiz e com o `.venv` ativo. São 12 testes.
+Os testes da base dos minijogos (`party/core/minigame.py`). Comando: `python -m unittest tests.test_minigame`, na raiz e com o `.venv` ativo. São 19 testes.
 
 ## O código, bloco a bloco
 
@@ -168,6 +168,64 @@ def _intents(*releasing: int) -> tuple[PlayerIntent, ...]:
 - **Os pontos depois da vitória não contam:** com 255 pontos para ganhar, o lugar 0 recebe 256 pontos seguidos. O marcador para nos 255 e o resultado é a vitória dele. O teste chama a operação diretamente, porque o `Tally` só marca um ponto por lugar em cada tick. Prova também que o maior valor aceite passa: 255 pontos para ganhar, e um estado com 255 no marcador.
 - Este teste reproduz um erro da primeira versão, em que os pontos depois da vitória contavam: o marcador chegava a 256, que não cabe no byte, e o `ValueError` só saía ao fazer o estado.
 
+### O fim por tempo: `_set_score` e `_end_match`
+
+**Problema:** a Pinta não acaba por pontos. O marcador é a área pintada, que desce, e a partida acaba quando o tempo acaba, com vitória de quem tem mais ou empate. A base tem de o permitir sem estragar o fim por pontos do hóquei.
+
+```python
+    def test_without_points_to_win_points_never_end_the_match(self) -> None:
+        tally = Tally(points_to_win=None)
+        for tick in range(1, SCORE_MAX + 1):
+            state = tally.update(tick, _intents(0), DT)
+        self.assertEqual((state.score, state.outcome), ((SCORE_MAX, 0), Outcome.PLAYING))
+
+    def test_a_set_score_replaces_the_score_and_may_go_down(self) -> None:
+        tally = Tally(points_to_win=None)
+        tally._set_score(30, 20)
+        tally._set_score(25, 40)
+        self.assertEqual(tally.update(1, _intents(), DT).score, (25, 40))
+
+    def test_ending_the_match_gives_it_to_the_higher_score(self) -> None:
+        for score, outcome in (((30, 20), Outcome.SEAT_0_WON), ((20, 30), Outcome.SEAT_1_WON)):
+            with self.subTest(score=score):
+                tally = Tally(points_to_win=None)
+                tally._set_score(*score)
+                tally._end_match()
+                self.assertEqual(tally.update(1, _intents(), DT).outcome, outcome)
+
+    def test_ending_the_match_with_the_scores_level_is_a_draw(self) -> None:
+        tally = Tally(points_to_win=None)
+        tally._set_score(25, 25)
+        tally._end_match()
+        self.assertIs(tally.update(1, _intents(), DT).outcome, Outcome.DRAW)
+
+    def test_after_the_end_nothing_is_played_nor_counted(self) -> None:
+        tally = Tally(points_to_win=None)
+        ended = tally.update(1, _intents(), DT)
+        tally._end_match()
+        tally._set_score(10, 0)
+        tally._award_point(1)
+        later = tally.update(2, _intents(0), DT)
+        self.assertEqual(
+            (later.plays, later.ball_x, later.score, later.outcome),
+            (ended.plays, ended.ball_x, (0, 0), Outcome.DRAW),
+        )
+
+    def test_ending_a_won_match_keeps_the_win(self) -> None:
+        tally = Tally(points_to_win=1)
+        tally.update(1, _intents(1), DT)
+        tally._end_match()
+        self.assertIs(tally.update(2, _intents(), DT).outcome, Outcome.SEAT_1_WON)
+```
+
+- **Sem pontos para ganhar** (`None`), o lugar 0 marca 255 pontos, um por tick, e a partida continua. Os pontos contam, mas nenhum acaba a partida.
+- **`_set_score` substitui:** 30–20 e depois 25–40. O marcador do lugar 0 desceu, como desce na Pinta quando o outro pinta por cima.
+- **O apito final dá a vitória ao maior**, nas duas ordens (30–20 e 20–30), pela mesma razão do teste dos dois pontos no mesmo tick: com uma só ordem, passava uma base que desse sempre a vitória ao lugar 0.
+- **Marcador igual é empate:** 25–25 dá `Outcome.DRAW`.
+- **Depois do fim, nada se joga nem conta:** a partida acaba 0–0, empatada. A seguir, o teste tenta mudar o marcador das duas maneiras (`_set_score` e `_award_point`) e joga mais um tick. A bola não andou, o `plays` não subiu, e o marcador e o empate ficaram como estavam.
+- **Uma vitória fica vitória:** chamar o `_end_match` depois de uma vitória por pontos não a troca por outro resultado.
+- Os testes chamam as operações protegidas de fora, como o dos 256 pontos: o `Tally` não tem relógio, e o que se testa é a base.
+
 ### Erros
 
 **Problema:** valores impossíveis têm de dar erro logo, e não a meio de uma partida.
@@ -177,6 +235,12 @@ def _intents(*releasing: int) -> tuple[PlayerIntent, ...]:
         for points in (0, SCORE_MAX + 1):
             with self.subTest(points=points), self.assertRaises(ValueError):
                 Tally(points_to_win=points)
+
+    def test_a_set_score_must_fit_in_the_score(self) -> None:
+        tally = Tally(points_to_win=None)
+        for score in ((-1, 0), (0, SCORE_MAX + 1)):
+            with self.subTest(score=score), self.assertRaises(ValueError):
+                tally._set_score(*score)
 
     def test_a_point_needs_a_real_seat(self) -> None:
         tally = Tally()
@@ -192,6 +256,7 @@ def _intents(*releasing: int) -> tuple[PlayerIntent, ...]:
 ```
 
 - **Pontos para ganhar:** 0 não faz sentido (a partida acabava antes de começar), e 256 não cabe no byte do marcador. Os dois dão erro ao criar o minijogo.
+- **Um marcador que não cabe no byte:** −1 e 256 dão erro logo no `_set_score`, e não mais tarde, ao fazer o estado.
 - **Lugar que não existe:** −1 e 2. Este teste chama a operação protegida diretamente, de fora, porque nenhuma regra do `Tally` a chamaria com um lugar errado. Em Python pode fazer-se; o `_` é só um aviso.
 - **Intenções a mais ou a menos:** um minijogo de dois recebe sempre duas. Com uma ou três, `ValueError`, em vez de um jogador ficar sem comandos sem ninguém dar por isso.
 - O `subTest` corre cada valor como um caso à parte: se um falhar, os outros continuam e o relatório diz qual foi ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).

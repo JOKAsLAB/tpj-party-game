@@ -47,7 +47,7 @@ class Tally(Minigame[TallyState, TallyEvent]):
 
     __slots__ = ("_ball", "_plays", "_order")
 
-    def __init__(self, points_to_win: int = POINTS_TO_WIN, order: tuple[int, ...] = SEATS) -> None:
+    def __init__(self, points_to_win: int | None = POINTS_TO_WIN, order: tuple[int, ...] = SEATS) -> None:
         super().__init__(TallyEvent(0), points_to_win)
         self._ball: Body = Body(Circle(BALL_RADIUS), 0.0, 0.0, vx=BALL_SPEED)
         self._plays: int = 0
@@ -139,6 +139,56 @@ class MinigameTest(unittest.TestCase):
         for seat in (-1, PLAYERS):
             with self.subTest(seat=seat), self.assertRaises(ValueError):
                 tally._award_point(seat)
+
+    def test_without_points_to_win_points_never_end_the_match(self) -> None:
+        tally = Tally(points_to_win=None)
+        for tick in range(1, SCORE_MAX + 1):
+            state = tally.update(tick, _intents(0), DT)
+        self.assertEqual((state.score, state.outcome), ((SCORE_MAX, 0), Outcome.PLAYING))
+
+    def test_a_set_score_replaces_the_score_and_may_go_down(self) -> None:
+        tally = Tally(points_to_win=None)
+        tally._set_score(30, 20)
+        tally._set_score(25, 40)
+        self.assertEqual(tally.update(1, _intents(), DT).score, (25, 40))
+
+    def test_a_set_score_must_fit_in_the_score(self) -> None:
+        tally = Tally(points_to_win=None)
+        for score in ((-1, 0), (0, SCORE_MAX + 1)):
+            with self.subTest(score=score), self.assertRaises(ValueError):
+                tally._set_score(*score)
+
+    def test_ending_the_match_gives_it_to_the_higher_score(self) -> None:
+        for score, outcome in (((30, 20), Outcome.SEAT_0_WON), ((20, 30), Outcome.SEAT_1_WON)):
+            with self.subTest(score=score):
+                tally = Tally(points_to_win=None)
+                tally._set_score(*score)
+                tally._end_match()
+                self.assertEqual(tally.update(1, _intents(), DT).outcome, outcome)
+
+    def test_ending_the_match_with_the_scores_level_is_a_draw(self) -> None:
+        tally = Tally(points_to_win=None)
+        tally._set_score(25, 25)
+        tally._end_match()
+        self.assertIs(tally.update(1, _intents(), DT).outcome, Outcome.DRAW)
+
+    def test_after_the_end_nothing_is_played_nor_counted(self) -> None:
+        tally = Tally(points_to_win=None)
+        ended = tally.update(1, _intents(), DT)
+        tally._end_match()
+        tally._set_score(10, 0)
+        tally._award_point(1)
+        later = tally.update(2, _intents(0), DT)
+        self.assertEqual(
+            (later.plays, later.ball_x, later.score, later.outcome),
+            (ended.plays, ended.ball_x, (0, 0), Outcome.DRAW),
+        )
+
+    def test_ending_a_won_match_keeps_the_win(self) -> None:
+        tally = Tally(points_to_win=1)
+        tally.update(1, _intents(1), DT)
+        tally._end_match()
+        self.assertIs(tally.update(2, _intents(), DT).outcome, Outcome.SEAT_1_WON)
 
     def test_one_intent_per_seat(self) -> None:
         tally = Tally()

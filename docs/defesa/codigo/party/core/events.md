@@ -145,9 +145,10 @@ class MatchEvents:
     last one and publishes what changed, once. The facts come from the score and the outcome, which
     every state carries, and not from the GOAL bit, which only the goal's tick carries: the guest
     gets the states by UDP and may lose that one (ADR 0027), but the next state has the new score.
-    For the same reason, one look per frame is enough: a score that went up stays up. In the
-    hockey a point is a goal; the Pinta, whose score is the area painted, will need a rule of its
-    own (M3)."""
+    For the same reason, one look per frame is enough: a score that went up stays up. A point
+    that goes up is a goal only where the score counts points (`ScoreKind.POINTS`, the hockey); the
+    Pinta's score is its share of the area painted, which goes up and down all match, so it has no
+    goals, only the end (ADR 0037)."""
 
     __slots__ = ("_events", "_last")
 
@@ -160,6 +161,7 @@ class MatchEvents:
 - **Porque não fica na simulação:** a simulação é pura e corre só no anfitrião (ADR 0008 e 0031). O convidado não tem simulação, só os estados que chegam por UDP. Um produtor que olha para os estados funciona igual nos dois PCs e contra a IA.
 - **Porque o marcador e não o bit `GOAL`:** o bit `GOAL` só está no estado do tick do golo. O convidado pode perder esse datagrama (ADR 0027), mas o estado seguinte já tem o marcador novo. Um marcador que subiu fica subido, por isso olhar uma vez por frame chega, mesmo que o frame tenha vários ticks.
 - `_last` é o último estado visto. Antes de uma partida é `None`.
+- **Na Pinta não há golos.** O marcador é a percentagem da arena pintada, que sobe e desce quase em cada tick. Se cada subida fosse um golo, o som do golo tocava sem parar. Por isso o produtor só procura golos quando o estado diz que o marcador conta pontos (`SCORE_KIND`, [`state.md`](state.md)). O fim publica-se nos dois.
 
 ### `start` e `watch`: comparar e publicar
 
@@ -176,7 +178,8 @@ class MatchEvents:
         last = self._last
         if last is None:
             raise RuntimeError("no match: start must come before watch")
-        if state.score != last.score:  # most frames have no goal, and make nothing to find that out
+        # most frames have no goal, and make nothing to find that out
+        if state.SCORE_KIND is ScoreKind.POINTS and state.score != last.score:
             for seat, (before, after) in enumerate(zip(last.score, state.score)):
                 if after > before:
                     self._events.publish(
@@ -191,7 +194,7 @@ class MatchEvents:
 
 - `start` recebe o primeiro estado de uma partida nova. Na revanche, isto apaga o estado final da partida anterior; sem ele, o produtor compararia a revanche com o fim da outra e nunca publicaria o fim seguinte.
 - `watch` sem `start` é um erro do programador, e dá `RuntimeError`.
-- **Primeiro, se o marcador mudou.** Comparar dois tuplos não cria nenhum objeto, e na maior parte dos frames não há golo: o ciclo nem chega a correr.
+- **Primeiro, se o marcador conta pontos e mudou.** `SCORE_KIND` é uma constante da classe, por isso perguntar não custa nada. Comparar dois tuplos não cria nenhum objeto, e na maior parte dos frames não há golo: o ciclo nem chega a correr.
 - **Os golos:** `zip` junta o marcador antigo e o novo, lugar a lugar, e `enumerate` dá o número do lugar. Os dois criam pequenos objetos, por isso só correm quando o marcador mudou. Se o marcador de um lugar subiu, publica um golo desse lugar.
 - **O fim:** publica-se só na passagem de «a jogar» para «acabou». Nos frames seguintes, o estado continua «acabou», mas o anterior também, por isso não se publica outra vez (P7 p.11: o evento sai uma vez, quando a vida cruza o zero pela primeira vez).
 - **A ordem:** o golo que ganha a partida sai antes do fim, como aconteceu.
@@ -231,5 +234,5 @@ O `watch` compara dois tuplos de dois números e dois `Outcome` por frame e não
 4. **E se o jogador carregar no Esc no mesmo frame em que a partida acaba?** É a pergunta da P7 p.15. O pygame lê as teclas e o foco do sistema quando o loop pede a lista, no início do frame. O fim publicado no frame 10 entra na fila antes das teclas do frame 11, por isso o fim é entregue primeiro. Um Esc que chegou antes do frame 10 é tratado no frame 10, antes do `update`: a partida já está em pausa e não avança, e o fim só acontece depois de voltar. Se algum evento do sistema passasse à frente do fim e abrisse a pausa, o par (`PAUSED`, `MATCH_ENDED`) do fluxo levava-o na mesma ao ecrã de fim ([`flow.md`](flow.md)).
 5. **Porque é que o marcador sobe no ecrã antes do pulso?** O estado com o golo desenha-se no frame em que chega; o evento do golo é ouvido no início do seguinte. O número novo aparece um frame antes de pulsar.
 6. **Como se testa sem janela?** O `GameEvents` recebe a função que mete o evento na fila. Os testes passam o `append` de uma lista e entregam os eventos no início de cada frame pelo mesmo `deliver_events` do `run` (P7 p.28). Um teste da `app.py` usa a fila verdadeira do pygame, com o driver de vídeo `dummy`, que não abre janela.
-7. **E na Pinta, onde o marcador é a área pintada?** Lá, o marcador sobe quase em cada tick, e um ponto não é um golo. O `MatchEvents` vai precisar de uma regra da Pinta no M3.
+7. **E na Pinta, onde o marcador é a área pintada?** Lá, o marcador sobe e desce quase em cada tick, e um ponto não é um golo. O estado da Pinta diz que o seu marcador é uma percentagem (`ScoreKind.PERCENT`), e o `MatchEvents` não procura golos nele: só publica o fim, que na Pinta é aos 60 s e pode ser empate (ADR 0037). A regra não fala da Pinta pelo nome, por isso a petanca, que conta pontos, tem golos sem mudar nada aqui.
 8. **Os dois tipos estão escritos dentro do `GameEvents`. Um tipo novo obriga a mexer nesta classe?** Sim, e é uma troca consciente. Com os tipos fixos, publicar ou inscrever um tipo com gralha dá erro logo. O preço é o O do SOLID (aberto a extensão, fechado a modificação): o som do M4 não precisa de tipo novo, mas a Pinta pode precisar. Quando precisar, o construtor passa a receber os tipos, e os erros de gralha continuam. Fazê-lo já era desenhar para um uso que ainda não existe.

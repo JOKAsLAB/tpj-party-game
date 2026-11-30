@@ -590,7 +590,7 @@ print(power.height, power.sounds)   # 5 ['sprong']
 
 ### Onde está no nosso código
 
-- `party/core/minigame.py`: a base `Minigame`. O método sandbox é o `_play`, e as operações dadas são quatro: `_add_body` e `_step_physics` para a física, `_emit` para os eventos do tick e `_award_point` para o marcador. Explicação linha a linha em [`codigo/party/core/minigame.md`](codigo/party/core/minigame.md).
+- `party/core/minigame.py`: a base `Minigame`. O método sandbox é o `_play`, e as operações dadas são seis: `_add_body` e `_step_physics` para a física, `_emit` para os eventos do tick, `_award_point` e `_set_score` para o marcador, e `_end_match` para acabar a partida. Explicação linha a linha em [`codigo/party/core/minigame.md`](codigo/party/core/minigame.md).
 - `party/minigames/hockey/simulation.py`: o `HockeySimulation`, a primeira subclasse. O seu `_play` são as regras de um tick de hóquei. Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
 
 O sandbox do hóquei:
@@ -623,16 +623,16 @@ O sandbox do hóquei:
 - O resto é só do hóquei: os tacos, o disco, os power-ups, a pausa depois do golo e o serviço. Os corpos são seus, e muda-lhes a velocidade e a posição pela API dos corpos (ADR 0008).
 - A pausa e o serviço ficaram no hóquei e não na base, porque só ele os usa. Sobem para a base quando a petanca precisar de uma pausa entre rondas, que é o segundo uso (ADR 0022).
 
-O `update` da base, que o loop chama, só corre o `_play` enquanto ninguém ganhou (excerto no Update Method, acima). Quando um lugar chega a `points_to_win` pontos, o `_award_point` muda o resultado, os pontos seguintes deixam de contar, e a partir do tick seguinte o `_play` deixa de correr. O `update` e as operações são `@final`: um minijogo usa-os, mas o Pyright recusa que os redefina.
+O `update` da base, que o loop chama, só corre o `_play` enquanto a partida não acabou (excerto no Update Method, acima). Acaba de duas maneiras. No hóquei, quando um lugar chega a `points_to_win` pontos: o `_award_point` muda o resultado e os pontos seguintes deixam de contar. Na Pinta, que acaba aos 60 s, quando o minijogo chama o `_end_match`: ganha o maior marcador, e com o marcador igual é empate (ADR 0037). Nos dois casos, a partir do tick seguinte o `_play` deixa de correr. O `update` e as operações são `@final`: um minijogo usa-os, mas o Pyright recusa que os redefina.
 
 ### Porquê assim, e o que ficou de fora
 
 - **Só a base guarda o mundo da física, os eventos e o marcador.** Se a forma de tratar um deles mudar, muda um método da base, e não os três minijogos.
 - **A regra do fim da partida está num só sítio:** é o `update` da base que decide se o `_play` corre. Com composição, cada minijogo teria de a verificar.
 - **Herança numa só camada** (`Minigame` → minijogo), longe das cadeias de herança de que a P9 p.8 fala.
-- **Uma operação só entra na base quando um minijogo a usa** (fora dos slides). O risco deste padrão é a base crescer, porque junta as operações de todas as subclasses. Hoje são quatro. O `_award_point` entrou um PR antes do primeiro uso, porque é contrato; o primeiro uso são as balizas do hóquei (`_score_goal`).
+- **Uma operação só entra na base quando um minijogo a usa** (fora dos slides). O risco deste padrão é a base crescer, porque junta as operações de todas as subclasses. Hoje são seis. O `_award_point` entrou um PR antes do primeiro uso, porque é contrato; o primeiro uso são as balizas do hóquei (`_score_goal`). O `_set_score` e o `_end_match` entraram da mesma maneira, num PR de contrato antes da Pinta, que é o seu primeiro uso (ADR 0037).
 - **Diferença para o slide: a base não desenha nem toca sons.** O minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas desenha e toca o mesmo. O desenho lê o estado, e o som vai reagir aos eventos (Observer, semana do M2).
-- **O marcador e o resultado ficam na base e vão no estado** (`party/core/state.py`, ver [`codigo/party/core/state.md`](codigo/party/core/state.md)): os três minijogos têm marcador, e o outro PC fica a saber pelo estado que a partida acabou. Hoje a base só acaba a partida por pontos, como o hóquei e a petanca. A Pinta acaba aos 60 s, por área, e vai precisar de mais uma operação, no M3 (ADR 0021).
+- **O marcador e o resultado ficam na base e vão no estado** (`party/core/state.py`, ver [`codigo/party/core/state.md`](codigo/party/core/state.md)): os três minijogos têm marcador, e o outro PC fica a saber pelo estado que a partida acabou. A base acaba a partida por pontos, como o hóquei e a petanca, ou quando o minijogo apita o fim (`_end_match`), como a Pinta aos 60 s, por área. Quem conta o tempo é a Pinta: a base só sabe acabar a partida pelo marcador, e não ganha um relógio que só um minijogo usa (ADR 0037).
 - **Ficaram de fora** (ADR 0021): a composição, com um objeto de partida dentro de cada minijogo e sem base, que deixava o Subclass Sandbox sem casa no projeto; e o taco e o disco já feitos de componentes, que mexia muito no hóquei a quatro dias do M1, para dois tipos de entidade. Os componentes ficam para o jogador da Pinta (P4 pp.32–33).
 - **Sandbox ou Template Method?** (Gang of Four, fora dos slides) O `update` da base chama o `_play` da filha, e isso, sozinho, seria um Template Method: a base tem o algoritmo e a filha preenche um passo. O que faz disto um Sandbox é que, dentro do `_play`, o minijogo só chega aos sistemas pelas operações da base.
 
@@ -642,19 +642,20 @@ Medido com o `measure_tick` a 2026-11-11, antes e depois da base, no mesmo PC: o
 
 ### O que dizer na defesa
 
-- "A base dos minijogos é um Subclass Sandbox (P4 p.28): o `Minigame` dá as operações protegidas `_add_body`, `_step_physics`, `_emit` e `_award_point`, e cada minijogo escreve as suas regras no `_play`, o método sandbox, só com elas."
+- "A base dos minijogos é um Subclass Sandbox (P4 p.28): o `Minigame` dá as operações protegidas `_add_body`, `_step_physics`, `_emit`, `_award_point`, `_set_score` e `_end_match`, e cada minijogo escreve as suas regras no `_play`, o método sandbox, só com elas."
 - "Só a base guarda o mundo da física, os eventos e o marcador. Se a forma de tratar um deles mudar, muda um método da base, e não cada minijogo."
-- "A base também acaba a partida: quando alguém chega aos pontos para ganhar, os pontos seguintes não contam e o `update` deixa de chamar o `_play`."
+- "A base também acaba a partida: quando alguém chega aos pontos para ganhar, como no hóquei, ou quando o minijogo apita o fim, como a Pinta aos 60 s, com vitória do maior marcador ou empate. Depois disso o `update` deixa de chamar o `_play`."
 
 ### Perguntas que o júri pode fazer
 
 1. **O que é o Subclass Sandbox?** Uma classe base com um método abstrato, o sandbox, e operações protegidas; cada subclasse escreve o sandbox só com essas operações (P4 p.28).
-2. **Qual é o método sandbox e quais são as operações?** O `_play`; e `_add_body`, `_step_physics`, `_emit` e `_award_point`.
+2. **Qual é o método sandbox e quais são as operações?** O `_play`; e `_add_body`, `_step_physics`, `_emit`, `_award_point`, `_set_score` e `_end_match`.
 3. **Qual é a diferença para o Template Method?** No Template Method, a base tem o algoritmo e a filha preenche passos. No Sandbox, é a filha que escreve o algoritmo, com as peças que a base lhe dá.
 4. **A P9 aponta os problemas da herança. Porque é que usaram herança?** Porque é numa só camada, sem netos nem herança múltipla, e é a forma do padrão no slide. Os componentes ficaram para o jogador da Pinta (ADR 0021).
-5. **A base não acaba enorme?** É o risco do padrão. Por isso só entra uma operação quando um minijogo a usa; hoje são quatro.
+5. **A base não acaba enorme?** É o risco do padrão. Por isso só entra uma operação quando um minijogo a usa; hoje são seis, e as duas últimas entraram com a Pinta.
 6. **Porque é que a base não toca sons, como o `play_sound` do slide?** Porque o minijogo é uma simulação pura (ADR 0008). Em rede, o outro PC não corre a simulação, mas tem de tocar os mesmos sons; por isso o som vai sair dos eventos do estado.
-7. **O que impede um minijogo de fugir ao sandbox, redefinindo o `update`?** O `@final`: o `update`, o `initial_state` e as quatro operações estão marcados, e o Pyright recusa quem os redefina. O Python não o verifica a correr, por isso não custa nada.
+7. **O que impede um minijogo de fugir ao sandbox, redefinindo o `update`?** O `@final`: o `update`, o `initial_state` e as seis operações estão marcados, e o Pyright recusa quem os redefina. O Python não o verifica a correr, por isso não custa nada.
+8. **Como é que a mesma base acaba o hóquei por pontos e a Pinta por tempo?** O hóquei dá à base os pontos para ganhar, e o `_award_point` acaba a partida no ponto da vitória. A Pinta não dá (`None`): conta os seus ticks e chama o `_end_match` no último, e a base decide pelo marcador, com empate se for igual (ADR 0037).
 
 ## State (pp.20–22)
 
