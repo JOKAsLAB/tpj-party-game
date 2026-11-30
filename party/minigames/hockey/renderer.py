@@ -77,6 +77,7 @@ class HockeyRenderer:
         for colour, outline in self._obstacles:
             pygame.draw.polygon(surface, colour, outline)
         if self.debug:
+            self._debug_view.draw_broad_phase(surface, current)
             self._debug_view.draw_static(surface)
         powerup = current.powerup
         if powerup.kind != NO_POWERUP:

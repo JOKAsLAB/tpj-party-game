@@ -5,10 +5,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from party.physics.body import Body, Circle, Point
+from party.physics.broadphase import UniformGrid
 from party.physics.collision import collide, time_of_impact
 
 CONTINUOUS_TRAVEL: float = 0.5  # radii a circle may move in a step before it is checked for tunneling
 GRAVITY: float = 980.0  # world units per second squared: the Earth's g if a world unit were a centimetre
+CELL_SIZE: float = 64.0  # world units: a little over a paddle across; measured in tools/measure_broadphase.py
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +28,7 @@ class PhysicsWorld:
     """The game loop calls `step` with a fixed dt (Game Loop, P4), so the result does not
     depend on the frame rate."""
 
-    __slots__ = ("_bodies", "_contacts", "_gravity", "_landings", "_travel")
+    __slots__ = ("_bodies", "_contacts", "_gravity", "_grid", "_grounded", "_landings", "_travel")
 
     def __init__(self, gravity: float = GRAVITY) -> None:
         if not (math.isfinite(gravity) and gravity > 0):
@@ -34,6 +36,8 @@ class PhysicsWorld:
         self._bodies: list[Body] = []
         self._contacts: list[Contact] = []
         self._gravity: float = gravity
+        self._grid: UniformGrid = UniformGrid(CELL_SIZE)  # broad phase (P6 pp.4-8)
+        self._grounded: list[int] = []  # the index of each body in the grid, for the grid's pairs
         self._landings: list[Body] = []
         self._travel: list[float] = []  # how long each body moves this step; reused
 
@@ -79,11 +83,8 @@ class PhysicsWorld:
         for body in bodies:
             if not (body.is_static or body.is_airborne):
                 _apply_friction(body, dt)
-        travel = self._travel
-        travel.clear()
-        for body in bodies:
-            travel.append(self._first_impact(body, dt))
-        for body, time in zip(bodies, travel):
+        self._find_impacts(dt)
+        for body, time in zip(bodies, self._travel):
             if body.is_static:
                 continue
             if body.is_airborne:
@@ -116,45 +117,70 @@ class PhysicsWorld:
         self._landings.append(body)
         return time
 
-    def _first_impact(self, body: Body, dt: float) -> float:
-        """How long `body` moves this step: all of dt, or only up to its first time of impact if
-        it is a circle that moves fast enough, against something, to pass through it (continuous
-        collision detection, P6 pp.17-18). Slower bodies are left to the discrete test, and bodies
-        in the air touch nothing."""
+    def _find_impacts(self, dt: float) -> None:
+        """How long each body moves this step, into `_travel`: all of dt, or only up to its first
+        time of impact if it is a circle that moves fast enough, against something, to pass
+        through it (continuous collision detection, P6 pp.17-18). Slower bodies are left to the
+        discrete test, and bodies in the air touch nothing. The broad phase gives the candidates:
+        each body's box is grown by how far it can go in this step, so two bodies that can meet
+        in it have boxes that overlap."""
+        bodies = self._bodies
+        travel = self._travel
+        travel.clear()
+        for _ in bodies:
+            travel.append(dt)
+        count = self._fill_grid(dt)
+        grid, grounded = self._grid, self._grounded
+        first, second = grid.first, grid.second
+        for k in range(count):
+            i, j = grounded[first[k]], grounded[second[k]]
+            a, b = bodies[i], bodies[j]
+            self._impact(a, i, b, dt)
+            self._impact(b, j, a, dt)
+
+    def _impact(self, body: Body, index: int, other: Body, dt: float) -> None:
+        """If `body` is a circle fast enough against `other` to pass through it, and it hits it
+        sooner than anything else seen so far, it moves only up to that moment."""
         shape = body.shape
-        if body.is_static or body.is_airborne or not isinstance(shape, Circle):
-            return dt
-        reach = shape.radius * CONTINUOUS_TRAVEL
-        earliest = dt
-        for other in self._bodies:
-            if other is body or other.is_airborne:
-                continue
-            if math.hypot(body.vx - other.vx, body.vy - other.vy) * dt <= reach:
-                continue
-            impact = time_of_impact(body, shape.radius, other, dt)
-            if impact is not None and impact < earliest:
-                earliest = impact
-        return earliest
+        if body.is_static or not isinstance(shape, Circle):
+            return
+        if math.hypot(body.vx - other.vx, body.vy - other.vy) * dt <= shape.radius * CONTINUOUS_TRAVEL:
+            return
+        impact = time_of_impact(body, shape.radius, other, dt)
+        if impact is not None and impact < self._travel[index]:
+            self._travel[index] = impact
 
     def _find_contacts(self) -> None:
-        """Test every pair once: O(n²) (P6 p.4). Hockey and petanca have about ten bodies, so no
-        broad phase yet; the narrow phase (`collide`) checks each pair. A body in the air flies
-        over the others (ADR 0036)."""
+        """The broad phase (P6 pp.4-8) gives the pairs whose boxes overlap, in the order of a
+        double loop, so the contacts come in the same order as testing every pair, O(n²), and
+        are resolved in that order. The narrow phase (`collide`) checks each of them. Two static
+        bodies never collide, and a body in the air flies over the others (ADR 0036)."""
         contacts = self._contacts
         contacts.clear()
         bodies = self._bodies
-        count = len(bodies)
-        for i in range(count):
-            a = bodies[i]
-            if a.is_airborne:
+        count = self._fill_grid(0.0)
+        grid, grounded = self._grid, self._grounded
+        first, second = grid.first, grid.second
+        for k in range(count):
+            a, b = bodies[grounded[first[k]]], bodies[grounded[second[k]]]
+            if a.is_static and b.is_static:
                 continue
-            for j in range(i + 1, count):
-                b = bodies[j]
-                if (a.is_static and b.is_static) or b.is_airborne:
-                    continue
-                hit = collide(a, b)
-                if hit is not None:
-                    contacts.append(Contact(a, b, *hit))
+            hit = collide(a, b)
+            if hit is not None:
+                contacts.append(Contact(a, b, *hit))
+
+    def _fill_grid(self, dt: float) -> int:
+        """Puts the box of every body on the ground in the grid, grown by how far it goes in `dt`,
+        and returns how many pairs of boxes overlap. `_grounded` says which body each box is."""
+        grid, grounded = self._grid, self._grounded
+        grid.clear()
+        grounded.clear()
+        for index, body in enumerate(self._bodies):
+            if body.is_airborne:
+                continue
+            grounded.append(index)
+            grid.add_shape(body.shape, body.x, body.y, body.angle, math.hypot(body.vx, body.vy) * dt)
+        return grid.find_pairs()
 
 
 def time_to_land(z: float, vz: float, gravity: float) -> float:
