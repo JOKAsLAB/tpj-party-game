@@ -52,7 +52,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`state`, `drops`, `player`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals` e `tools/measure_drops`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`state`, `drops`, `player`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops` e `tools/measure_floor`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -127,6 +127,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 | `tools/measure_draw.py` | tempo de desenhar os menus, o fim e o HUD, antes e depois de uma mudança na interface | Game Loop (P4): orçamento do frame; scene graph (P9) |
+| `tools/measure_floor.py` | a tinta do chão com e sem partilha: a memória de um objeto e um ladrilho por casa contra 3 partilhados, e o tempo de desenhar o chão inteiro | Flyweight (P4) |
 | `tools/measure_drops.py` | as gotas em ECS contra um `Sprite` e contra um objeto por gota, de 18 a 10 000 gotas, em tempo e memória; o tick e o frame da Pinta | ECS e data oriented design (P9) |
 | `tools/measure_own_goals.py` | autogolos, golos e custo da IA do hóquei contra um jogador ao acaso, antes e depois de uma mudança | NPC (P10): medir o comportamento |
 
@@ -154,7 +155,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Singleton: não se usa, e o ficheiro explica porquê
 - [X] Type Object: obstáculos e power-ups do hóquei em JSON
 - [X] Bytecode: power-ups do hóquei numa VM de pilha
-- [ ] Flyweight: grelha do chão da Pinta
+- [X] Flyweight: a tinta do chão da Pinta, um objeto por cor na simulação e um ladrilho por cor no desenho (ADR 0042)
 - [ ] Prototype: tipos de disparo da Pinta
 
 ## P5 Máquinas de estados: `p05_fsm.md`

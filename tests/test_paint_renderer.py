@@ -27,6 +27,10 @@ def _centre(cell: int) -> tuple[int, int]:
     return int((cell % COLUMNS + 0.5) * CELL_SIZE), int((cell // COLUMNS + 0.5) * CELL_SIZE)
 
 
+def _corner(cell: int) -> tuple[int, int]:
+    return int(cell % COLUMNS * CELL_SIZE), int(cell // COLUMNS * CELL_SIZE)
+
+
 def _floor(cell: int, paint: int) -> bytes:
     floor = bytearray(CELLS)
     floor[cell] = paint
@@ -45,6 +49,18 @@ class PaintRendererTest(unittest.TestCase):
         frame = _frame(PaintRenderer(), state)
         self.assertEqual(frame.get_at(_centre(PAINTED_CELL))[:3], PAINT_COLOURS[paint_of(1)])
         self.assertEqual(frame.get_at(_centre(PAINTED_CELL + 1))[:3], FLOOR_COLOUR)
+
+    def test_cells_of_one_ink_share_one_tile_with_its_speckles(self) -> None:
+        floor = bytearray(_floor(PAINTED_CELL, paint_of(0)))
+        floor[PAINTED_CELL + 2] = paint_of(0)
+        frame = _frame(PaintRenderer(), replace(START_STATE, floor=bytes(floor)))
+        size = int(CELL_SIZE)
+        first, second = (
+            frame.subsurface(pygame.Rect(_corner(cell), (size, size))) for cell in (PAINTED_CELL, PAINTED_CELL + 2)
+        )
+        self.assertEqual(pygame.image.tobytes(first, "RGB"), pygame.image.tobytes(second, "RGB"))
+        colours = {first.get_at((x, y))[:3] for x in range(size) for y in range(size)}
+        self.assertGreater(len(colours), 1)  # the ink's colour and its speckles
 
     def test_the_floor_follows_the_state_when_paint_changes_or_goes(self) -> None:
         renderer = PaintRenderer()
