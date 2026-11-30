@@ -1,6 +1,6 @@
 # `party/physics/world.py`
 
-**Em resumo:** o mundo da física guarda todas as peças (os corpos) e faz o tempo andar, um bocadinho de cada vez. Em cada passo, trava as peças que deslizam, move-as, vê quais se estão a tocar e fá-las ressaltar umas nas outras, como bolas de bilhar. Quem diz se dois corpos se tocam é a narrow phase, em `collision.py`; o mundo decide a ordem das coisas e responde aos choques. Um disco muito rápido anda só até ao instante em que vai bater, para não atravessar uma parede fina entre duas imagens.
+**Em resumo:** o mundo da física guarda todas as peças (os corpos) e faz o tempo andar, um bocadinho de cada vez. Em cada passo, trava as peças que deslizam, move-as, vê quais se estão a tocar e fá-las ressaltar umas nas outras, como bolas de bilhar. Quem diz se dois corpos se tocam é a narrow phase, em `collision.py`; o mundo decide a ordem das coisas e responde aos choques. Um disco muito rápido anda só até ao instante em que vai bater, para não atravessar uma parede fina entre duas imagens. Uma bola atirada ao ar sobe e desce com a gravidade, passa por cima de tudo e cai exatamente onde o mundo disse que ia cair.
 
 ## A ideia, sem código
 
@@ -13,17 +13,21 @@ Pensa numa mesa de bilhar filmada a 60 imagens por segundo. Entre uma imagem e a
 
 O `step` faz exatamente estes quatro pontos. Na matéria, o ponto 1 e o 4 vêm das leis de Newton (P6 p.2), o "só até lhe tocar" do 2 é a deteção contínua (P6 pp.17–18), o 3 é a narrow phase (P6 p.9), e a ideia de testar todos os pares, com o seu custo, é a da P6 p.4.
 
+Agora imagina que alguém atira uma bola por cima da mesa. Enquanto está no ar, o pano não a trava e ela passa por cima das outras bolas; só a gravidade a puxa para baixo. Quando chega ao pano, para de cair, e daí em diante é uma bola como as outras. É a balística da ficha da cadeira.
+
 ## O caminho de um passo
 
 ```text
  step(dt)
-   │ 1. atrito: a velocidade de cada corpo desce friction × dt     _apply_friction
+   │ 1. atrito, só no chão: a velocidade desce friction × dt       _apply_friction
    │ 2. movimento: posição += velocidade × tempo                    (Euler semi-implícito)
    │    o tempo é dt, ou o time of impact de um círculo rápido     _first_impact → time_of_impact
-   │ 3. procura de choques: todos os pares, pela narrow phase        _find_contacts → collide
+   │    no ar: a altura segue a parábola; ao chegar ao chão, aterra _fly → time_to_land
+   │ 3. procura de choques: os pares no chão, pela narrow phase      _find_contacts → collide
    │ 4. resposta: impulso nas velocidades, e separar as posições    _resolve
    ▼
- devolve a lista de contactos deste passo (o hóquei tira dela os eventos de choque)
+ devolve a lista de contactos deste passo (o hóquei tira dela os eventos de choque);
+ os que aterraram ficam em landings, para o minijogo decidir o que fazem
 ```
 
 ## O código, bloco a bloco
@@ -37,10 +41,11 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from party.physics.body import Body, Circle
+from party.physics.body import Body, Circle, Point
 from party.physics.collision import collide, time_of_impact
 
 CONTINUOUS_TRAVEL: float = 0.5  # radii a circle may move in a step before it is checked for tunneling
+GRAVITY: float = 980.0  # world units per second squared: the Earth's g if a world unit were a centimetre
 ```
 
 - `math`, para o `isfinite` e o `hypot` (comprimento de um vetor).
@@ -48,6 +53,8 @@ CONTINUOUS_TRAVEL: float = 0.5  # radii a circle may move in a step before it is
 - `collide` é a narrow phase (`collision.md`): recebe dois corpos e diz se se tocam, com a normal e a profundidade.
 - `time_of_impact` é a deteção contínua (`collision.md`): diz em que instante do passo um círculo rápido vai tocar noutro corpo. `Circle` entra porque só os círculos a usam.
 - `CONTINUOUS_TRAVEL`: um círculo que, em relação a outro corpo, anda mais de meio raio num passo é procurado com a deteção contínua. Abaixo disso, a fase discreta chega: o círculo entra pouco no outro corpo e sai pelo lado certo.
+- `Point` é um par (x, y), o tipo do ponto onde uma bola vai cair (`landing`, abaixo).
+- `GRAVITY` é a **gravidade**, a aceleração que puxa para o chão tudo o que está no ar. Na Terra, *g* é 9,8 m/s², ou 980 cm/s². No jogo, uma unidade do mundo é um píxel; com 980, um píxel porta-se como um centímetro. Uma bola atirada a 45° a 626 por segundo cai a 400 píxeis, meia arena, depois de 0,9 s no ar. É um valor de partida: a Pinta e a petanca afinam-no ao jogar (o mundo recebe-o no construtor, abaixo).
 
 ### `Contact`: dois corpos a tocar
 
@@ -80,11 +87,15 @@ class PhysicsWorld:
     """The game loop calls `step` with a fixed dt (Game Loop, P4), so the result does not
     depend on the frame rate."""
 
-    __slots__ = ("_bodies", "_contacts", "_travel")
+    __slots__ = ("_bodies", "_contacts", "_gravity", "_landings", "_travel")
 
-    def __init__(self) -> None:
+    def __init__(self, gravity: float = GRAVITY) -> None:
+        if not (math.isfinite(gravity) and gravity > 0):
+            raise ValueError(f"gravity must be positive and finite, got {gravity}")
         self._bodies: list[Body] = []
         self._contacts: list[Contact] = []
+        self._gravity: float = gravity
+        self._landings: list[Body] = []
         self._travel: list[float] = []  # how long each body moves this step; reused
 
     @property
@@ -93,8 +104,37 @@ class PhysicsWorld:
 ```
 
 - O mundo é dono da lista de corpos. Quem está de fora lê-a por `bodies`, que devolve a mesma lista sem copiar (ler a cada tick não cria objetos). Como o tipo é `Sequence`, o verificador de tipos não deixa chamar `append` nela. Para pôr e tirar corpos há o `add` e o `remove`.
-- `__slots__` escrito à mão, porque esta classe não é uma dataclass: só pode ter estes três atributos ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
-- `_contacts` é criada uma vez e reutilizada em todos os passos, para não fazer uma lista nova a cada passo. O `_travel`, também: guarda quanto tempo cada corpo anda no passo (abaixo).
+- `__slots__` escrito à mão, porque esta classe não é uma dataclass: só pode ter estes cinco atributos ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
+- A gravidade chega pelo construtor, com o `GRAVITY` por omissão: o hóquei faz `PhysicsWorld()` e não muda nada, e um minijogo que precise de outra passa-a ali. Tem de ser positiva e finita: com 0, uma bola atirada ao ar nunca mais descia; negativa, caía para cima.
+- `_contacts` é criada uma vez e reutilizada em todos os passos, para não fazer uma lista nova a cada passo. O `_travel` e o `_landings`, também: um guarda quanto tempo cada corpo anda no passo, o outro os corpos que aterraram (abaixo).
+
+### `landings` e `landing`: quem aterrou, e onde vai cair
+
+**Problema:** o minijogo tem de saber que bolas chegaram ao chão neste passo, e onde uma bola no ar vai cair, para a IA apontar e o desenho o mostrar.
+
+```python
+    @property
+    def landings(self) -> Sequence[Body]:
+        """The bodies that reached the ground in the last step, in a list that is reused on the
+        next step. The minigame decides what a landing does: the Pinta splashes, the petanca
+        rolls (ADR 0036)."""
+        return self._landings
+
+    def landing(self, body: Body) -> Point:
+        """Where `body` will touch the ground if nothing changes its course: where its shadow
+        will be when it lands (ballistics, ficha). In the air nothing slows it down sideways, so
+        it is the position plus the velocity times the time to land. A body on the ground is
+        already there."""
+        time = time_to_land(body.z, body.vz, self._gravity)
+        return body.x + body.vx * time, body.y + body.vy * time
+```
+
+- `landings` é como a lista de contactos: a mesma lista em todos os passos, esvaziada no início de cada um. Lê-se depois do `step`.
+- A física só diz "aterrou". O que isso faz é regra do minijogo: na Pinta, a bola rebenta e pinta o chão; na petanca, continua a rolar com o atrito. Assim o mundo serve os dois sem saber de nenhum (ADR 0036).
+- `landing` é a **previsão**. No ar não há atrito, por isso, de lado, a bola anda em linha reta, a velocidade constante (1.ª lei de Newton, P6 p.2). Basta saber quanto tempo vai estar no ar (`time_to_land`, abaixo) e andar esse tempo à velocidade dela.
+- Num jogo visto de cima, o `x` e o `y` do corpo são a sombra no chão. O ponto que o `landing` devolve é onde a sombra vai estar quando a bola lhe chegar. É o que a issue pedia: a bola cai onde a sombra dizia.
+- Para um corpo no chão, o tempo no ar é 0 e o ponto é onde ele já está.
+- A previsão só vale se nada mudar o voo. Como no ar nada toca na bola, só o código do minijogo a pode mudar (um power-up que a desvie, por exemplo).
 
 ### `add` e `remove`
 
@@ -124,22 +164,27 @@ class PhysicsWorld:
     def step(self, dt: float) -> Sequence[Contact]:
         """One step: friction changes the velocity, then the velocity moves the body (semi-implicit
         Euler), then the hits are found and resolved. A fast circle moves only up to its time of
-        impact, so it cannot pass through anything. Returns this step's contacts in a list that is
-        reused on the next step: copy it to keep it."""
+        impact, so it cannot pass through anything. A body in the air has no friction and touches
+        nothing: gravity changes its height, and it moves only up to the moment it lands. Returns
+        this step's contacts in a list that is reused on the next step: copy it to keep it."""
         if not (math.isfinite(dt) and dt > 0):
             raise ValueError(f"dt must be positive and finite, got {dt}")
         bodies = self._bodies
+        self._landings.clear()
         for body in bodies:
-            if not body.is_static:
+            if not (body.is_static or body.is_airborne):
                 _apply_friction(body, dt)
         travel = self._travel
         travel.clear()
         for body in bodies:
             travel.append(self._first_impact(body, dt))
         for body, time in zip(bodies, travel):
-            if not body.is_static:
-                body.x += body.vx * time
-                body.y += body.vy * time
+            if body.is_static:
+                continue
+            if body.is_airborne:
+                time = self._fly(body, dt)
+            body.x += body.vx * time
+            body.y += body.vy * time
         self._find_contacts()
         for contact in self._contacts:
             _resolve(contact)
@@ -149,12 +194,50 @@ class PhysicsWorld:
 - `dt` é a duração do passo, em segundos. O ciclo de jogo chama sempre com o mesmo valor (1/60 s), com um acumulador: é o Game Loop (P4 p.24) em passo fixo, técnica que o slide não traz e que o `loop.md` explica. Assim, o jogo dá o mesmo resultado a 30 ou a 144 FPS, e a deteção contínua (P6 pp.17–18) trabalha sempre com o mesmo intervalo.
 - `dt` 0, negativo, infinito ou NaN é erro. Andar para trás no tempo é sempre engano, e com `dt` infinito um corpo parado ficava com 0 × ∞ = NaN na posição.
 - Os corpos estáticos (paredes) saltam-se: não travam nem andam.
-- O passo tem agora três voltas aos corpos. Primeiro o atrito, em todos. Depois, para cada corpo, quanto tempo anda neste passo (`_first_impact`, abaixo): dt, ou menos, se for um círculo rápido que vai bater. Só no fim se move cada um pelo seu tempo.
+- A lista dos que aterraram esvazia-se logo no início: o `landings` diz só o que aconteceu neste passo.
+- Os corpos no ar não levam atrito: o atrito é o do chão, e no ar não há chão. A resistência do ar fica de fora; com bolas pesadas e voos de um segundo, não se nota.
+- O passo tem agora três voltas aos corpos. Primeiro o atrito, nos que estão no chão. Depois, para cada corpo, quanto tempo anda neste passo (`_first_impact`, abaixo): dt, ou menos, se for um círculo rápido que vai bater. Só no fim se move cada um pelo seu tempo. Um corpo no ar tem o tempo dado pelo `_fly` (abaixo): dt, ou o instante em que aterra, se for neste passo.
 - Porque não mover logo cada corpo? Porque o time of impact de um corpo calcula-se com os outros nas posições do início do passo. Se um já se tivesse movido, o seguinte media-se contra ele no sítio errado.
-- Para os outros, primeiro muda a velocidade (atrito) e só depois a posição, com a velocidade já nova. Chama-se **Euler semi-implícito**. A versão simples (Euler explícito) usa a velocidade antiga para andar e só depois a muda. Com forças que puxam para um ponto (uma mola, uma órbita), o explícito ganha energia aos poucos e fica instável; o semi-implícito não. Com o atrito, a diferença quase não se vê, mas o método fica certo para quando entrar a gravidade do voo em arco. Os dois métodos estão fora dos slides. O teste `test_friction_slows_the_body_before_it_moves` verifica a ordem.
+- Para os outros, primeiro muda a velocidade (atrito) e só depois a posição, com a velocidade já nova. Chama-se **Euler semi-implícito**. A versão simples (Euler explícito) usa a velocidade antiga para andar e só depois a muda. Com forças que puxam para um ponto (uma mola, uma órbita), o explícito ganha energia aos poucos e fica instável; o semi-implícito não. Com o atrito, a diferença quase não se vê. Na altura do voo em arco não se usa nenhum dos dois: a gravidade é constante, e para uma aceleração constante há uma fórmula exata (`_fly`, abaixo). Os dois métodos estão fora dos slides. O teste `test_friction_slows_the_body_before_it_moves` verifica a ordem.
 - Sem atrito e sem choque à frente, o corpo anda velocidade × dt e a velocidade não muda: é a primeira lei de Newton, a **inércia** (P6 p.2). Um disco no gelo continua a deslizar até alguma coisa o parar.
 - Depois de todos se moverem, procuram-se os choques e resolvem-se um a um.
 - Devolve-se a lista de contactos. Por ser a mesma lista em todos os passos, quem a quiser guardar para lá do passo tem de a copiar, e a docstring diz isso.
+
+### `_fly`: um passo no ar
+
+**Problema:** fazer subir e descer uma bola com a gravidade, de modo que caia exatamente onde o `landing` disse, e pará-la quando chega ao chão.
+
+```python
+    def _fly(self, body: Body, dt: float) -> float:
+        """Ballistics (ficha): z'' = -g. The formulas for a constant acceleration, z + vz·t - g·t²/2
+        and vz - g·t, are exact, so after any number of steps the height is the parabola's,
+        whatever dt is, and the body lands where `landing` said (ADR 0036). A body that reaches the
+        ground in this step lands at that moment, with no vertical speed, joins `landings` and
+        stops for the rest of the step, like a fast circle at its time of impact (P6 pp.17-18).
+        Returns how long it moved."""
+        gravity = self._gravity
+        time = time_to_land(body.z, body.vz, gravity)
+        if time > dt:
+            z = body.z + (body.vz - gravity * dt / 2) * dt
+            if z > 0.0:
+                body.z = z
+                body.vz -= gravity * dt
+                return dt
+            time = dt  # rounding put the ground a hair before the end of the step
+        body.z = 0.0
+        body.vz = 0.0
+        self._landings.append(body)
+        return time
+```
+
+- **z'' = −g** quer dizer "a velocidade vertical desce *g* por segundo". É a gravidade da ficha: quem está no ar acelera para baixo, sempre ao mesmo ritmo, seja qual for a altura ou a velocidade.
+- Com uma aceleração constante, a física do secundário dá a altura em qualquer instante: z(t) = z₀ + v·t − g·t²/2, e a velocidade: v(t) = v − g·t. O gráfico da altura é uma **parábola**: é o arco.
+- O `_fly` aplica estas duas fórmulas a um passo, com t = dt. O `(body.vz - gravity * dt / 2) * dt` é o v·dt − g·dt²/2, escrito com uma multiplicação a menos.
+- Porque não o Euler semi-implícito do resto do mundo? Porque o Euler só acerta na parábola quando dt tende para 0. Com o Euler, a altura perde g·dt²/2 em cada passo, e a bola chega ao chão um tick inteiro antes do tempo: lançada a 300 por segundo para cima e 300 de lado, cai 5 píxeis antes do sítio que a fórmula prevê (medido a 2026-11-30). A fórmula exata, aplicada passo a passo, dá a parábola certa em cada tick, com qualquer dt (o teste `test_the_height_follows_the_parabola_at_every_step` compara com 9 casas decimais). Assim, a previsão do `landing` e o voo de verdade batem certo.
+- Antes de andar, pergunta-se quanto falta para chegar ao chão (`time_to_land`). Se for mais do que o passo, a bola continua no ar: muda a altura e a velocidade e anda o passo todo.
+- Se for no máximo o passo, a bola **aterra** nesse instante: altura 0, velocidade vertical 0, entra em `landings`, e anda de lado só até lá (o `step` usa o tempo que o `_fly` devolve). É a mesma ideia do time of impact da deteção contínua (P6 pp.17–18): parar no instante do toque, aqui com o chão. O resto do passo perde-se, como no círculo rápido (no máximo 1/60 s), e a bola cai no ponto exato.
+- O caso do `z > 0.0`: com números reais, se o tempo até ao chão é maior do que o passo, a altura no fim do passo é positiva. Com números do computador, que arredondam, pode dar um zero ou um negativo minúsculo quando as duas coisas quase coincidem. Aí, a bola aterra no fim do passo. Sem isto, ficava com altura 0 e velocidade para baixo: deixava de contar como no ar, sem nunca ter aterrado.
+- Ao aterrar, a velocidade de lado fica como estava. A petanca pode travá-la no impacto, se ao jogar fizer falta; a física não decide isso (ADR 0036).
 
 ### `_first_impact`: quanto tempo anda cada corpo
 
@@ -164,14 +247,17 @@ class PhysicsWorld:
     def _first_impact(self, body: Body, dt: float) -> float:
         """How long `body` moves this step: all of dt, or only up to its first time of impact if
         it is a circle that moves fast enough, against something, to pass through it (continuous
-        collision detection, P6 pp.17-18). Slower bodies are left to the discrete test."""
+        collision detection, P6 pp.17-18). Slower bodies are left to the discrete test, and bodies
+        in the air touch nothing."""
         shape = body.shape
-        if body.is_static or not isinstance(shape, Circle):
+        if body.is_static or body.is_airborne or not isinstance(shape, Circle):
             return dt
         reach = shape.radius * CONTINUOUS_TRAVEL
         earliest = dt
         for other in self._bodies:
-            if other is body or math.hypot(body.vx - other.vx, body.vy - other.vy) * dt <= reach:
+            if other is body or other.is_airborne:
+                continue
+            if math.hypot(body.vx - other.vx, body.vy - other.vy) * dt <= reach:
                 continue
             impact = time_of_impact(body, shape.radius, other, dt)
             if impact is not None and impact < earliest:
@@ -180,6 +266,7 @@ class PhysicsWorld:
 ```
 
 - Só os círculos se procuram: o disco e as bolas da petanca são as peças rápidas. Os tacos andam 6,7 por tick e têm 16 de espessura, por isso nunca atravessam nada. Os corpos estáticos não andam.
+- Os corpos no ar ficam de fora dos dois lados: uma bola no ar não para em nada, e um disco no chão não para numa bola que lhe passa por cima (teste `test_a_fast_ball_on_the_ground_passes_under_a_ball_in_the_air`). O tempo de uma bola no ar decide-o o `_fly`.
 - Para cada outro corpo, a distância que o círculo anda **em relação a ele** neste passo é a velocidade relativa × dt. Se for menos de meio raio (`reach`), salta-se: a fase discreta trata disso. Esta conta barata deixa de fora quase todos os pares quando o disco vai devagar.
 - Para os outros, pede-se o time of impact (`collision.md`). Fica o mais cedo de todos: o disco para no primeiro corpo em que bate.
 - O resto do passo, depois do choque, perde-se para esse círculo: fica parado, encostado (uma pele, 0,01, dentro do outro corpo). A fase discreta vê o contacto e o impulso vira-lhe a velocidade, e no passo seguinte já anda para o outro lado. Perder parte de um passo (no máximo 1/60 s) não se nota. Os motores como o Box2D dividem o passo em pedaços para não perder esse tempo; aqui não fez falta (ADR 0015).
@@ -191,16 +278,19 @@ class PhysicsWorld:
 ```python
     def _find_contacts(self) -> None:
         """Test every pair once: O(n²) (P6 p.4). Hockey and petanca have about ten bodies, so no
-        broad phase yet; the narrow phase (`collide`) checks each pair."""
+        broad phase yet; the narrow phase (`collide`) checks each pair. A body in the air flies
+        over the others (ADR 0036)."""
         contacts = self._contacts
         contacts.clear()
         bodies = self._bodies
         count = len(bodies)
         for i in range(count):
             a = bodies[i]
+            if a.is_airborne:
+                continue
             for j in range(i + 1, count):
                 b = bodies[j]
-                if a.is_static and b.is_static:
+                if (a.is_static and b.is_static) or b.is_airborne:
                     continue
                 hit = collide(a, b)
                 if hit is not None:
@@ -211,7 +301,26 @@ class PhysicsWorld:
 - Com n corpos são n × (n − 1) ÷ 2 pares: 10 corpos dão 45 pares, 1000 dão quase meio milhão. Este crescimento é o **O(n²)** da P6 p.4. Com os cerca de dez corpos do hóquei e da petanca, chega. A **broad phase** (P6 pp.5–8), que corta os pares que não podem tocar-se antes de os testar, faz falta na Pinta, com centenas de gotas (M3).
 - Usa-se `range` e índices, e não `bodies[i + 1:]`, porque a fatia criava uma lista nova em cada volta do ciclo.
 - Dois corpos estáticos nunca colidem: duas paredes encostadas não se empurram. Isto também garante que o `_resolve` nunca divide por zero (abaixo).
+- Um corpo no ar passa por cima de tudo, paredes incluídas: não entra em nenhum par. Uma bola que aterra em cima de outra já está no chão quando os pares se procuram, por isso o choque apanha-a e separa-as nesse passo (teste `test_a_ball_that_lands_on_another_pushes_it`). Obstáculos com altura, que travem uma bola no ar, ficam para a Pinta, se fizerem falta (ADR 0036).
 - O `collide` escolhe o teste pelo par de formas (círculo-círculo, círculo-polígono ou SAT) e devolve a normal e a profundidade, ou `None`. O mundo junta-lhes os dois corpos e faz o `Contact`. O `*hit` desempacota os três números como argumentos ([bases: Funções](../../../bases.md#funções)).
+
+### `time_to_land`: quanto tempo falta para chegar ao chão
+
+**Problema:** saber quanto tempo uma bola ainda vai estar no ar, para prever onde cai e para a parar no instante certo.
+
+```python
+def time_to_land(z: float, vz: float, gravity: float) -> float:
+    """How long a body at height `z`, going up at `vz`, takes to reach the ground: the positive
+    root of z + vz·t - g·t²/2 = 0 (ballistics, ficha). Launched from the ground, it is 2·vz / g.
+    A body on the ground that is not leaving it gives 0."""
+    return (vz + math.sqrt(vz * vz + 2.0 * gravity * z)) / gravity
+```
+
+- A bola chega ao chão quando a altura z(t) = z + v·t − g·t²/2 dá 0. É uma equação do 2.º grau em t, e a **fórmula resolvente** dá as duas soluções: t = (v ± √(v² + 2·g·z)) ÷ g.
+- Fica a solução com o **+**. Com a altura positiva, a raiz é maior do que |v|, e a solução com o − dá um tempo negativo: o instante, no passado, em que a bola teria saído do chão.
+- Atirada do chão (z = 0), dá (v + v) ÷ g = **2·v ÷ g**: o tempo de subida (v ÷ g, até a velocidade chegar a 0) mais o de descida, igual. A 500 por segundo, com g = 980, são 1,02 s no ar. O topo do arco fica a v² ÷ (2·g), 128 píxeis.
+- Um corpo no chão parado, ou a ser empurrado para baixo, dá (v + |v|) ÷ g = 0: já lá está.
+- É uma função solta, fora da classe, porque só precisa de três números. A IA da petanca, que vai procurar lançamentos, pode usá-la sem um mundo.
 
 ### `_apply_friction`: o atrito
 
@@ -297,6 +406,8 @@ Medido com `python -m tools.measure_tick` a 2026-11-02, no PC do António (Pytho
 
 Os 4,4 µs do README foram medidos noutro PC; comparam-se só números do mesmo PC.
 
+Com o voo em arco (ADR 0036), medido a 2026-11-30 num PC diferente do da tabela, três corridas antes e três depois, as seis nesse PC: o tick do hóquei passou de 83,6–84,0 para 86,7–87,1 µs, o mais rápido de 5 × 10 000. São mais 3 µs, das perguntas "está no ar?" a cada corpo e a cada par, e o tick continua a ser 0,5% do frame. A memória temporária ficou nos 664 bytes. Não se otimiza.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -307,9 +418,10 @@ Os 4,4 µs do README foram medidos noutro PC; comparam-se só números do mesmo 
 | 3.ª lei de Newton, ação e reação | P6 p.2 | o mesmo impulso, com sinais opostos |
 | Todos os pares, O(n²) | P6 p.4 | `_find_contacts` |
 | Narrow phase (o teste está em `collision.md`) | P6 p.9 | `collide` em `_find_contacts`, `Contact` |
-| Deteção contínua e time of impact | P6 pp.17–18 | `_first_impact`, que para o círculo rápido no time of impact |
+| Deteção contínua e time of impact | P6 pp.17–18 | `_first_impact`, que para o círculo rápido no time of impact; o `_fly` para a bola no instante em que toca no chão |
+| Balística e gravidade | ficha | `GRAVITY`, `_fly` (z'' = −g, fórmula exata), `time_to_land`, `landing`, `landings` |
 
-Fora dos slides: o limiar de meio raio para a deteção contínua, perder o resto do passo depois do choque, o Euler semi-implícito, o atrito de Coulomb, a fórmula do impulso com restituição, a separação pela profundidade, `Sequence`, `__slots__`.
+Fora dos slides: o limiar de meio raio para a deteção contínua, perder o resto do passo depois do choque, o Euler semi-implícito, o atrito de Coulomb, a fórmula do impulso com restituição, a separação pela profundidade, `Sequence`, `__slots__`, a fórmula exata para a aceleração constante em vez do Euler, passar por cima de tudo no ar e a física só dizer que aterrou (ADR 0036).
 
 ## O que dizer na defesa
 
@@ -317,6 +429,7 @@ Fora dos slides: o limiar de meio raio para a deteção contínua, perder o rest
 - "O impulso aplica a 2.ª e a 3.ª leis de Newton: os dois corpos levam o mesmo impulso em sentidos opostos, por isso o momento linear conserva-se, e cada um muda de velocidade na proporção de 1 ÷ massa. As paredes têm massa inversa 0."
 - "Testamos todos os pares, que é O(n²); com dez corpos chega. A broad phase entra na Pinta, onde há centenas de gotas."
 - "Um círculo rápido anda só até ao seu time of impact, para não atravessar paredes finas: é a deteção contínua da P6. Os mais lentos ficam com a fase discreta."
+- "No ar, a altura segue z'' = −g com a fórmula exata da aceleração constante, e não com Euler; por isso a bola cai exatamente onde o `landing` previu, e os testes comparam com 9 casas decimais. No ar não há atrito nem choques, e ao tocar no chão a bola para nesse instante, como no time of impact."
 
 ## Perguntas que o docente pode fazer
 
@@ -330,3 +443,7 @@ Fora dos slides: o limiar de meio raio para a deteção contínua, perder o rest
 8. **O que acontece com 1000 corpos?** Quase meio milhão de pares por passo. Aí faz falta uma broad phase, com AABB e uma grelha (P6 pp.5–8), como vai ter a Pinta.
 9. **Como evitam que o disco atravesse uma parede fina?** Com deteção contínua: um círculo que anda mais de meio raio num passo, em relação a outro corpo, só anda até ao time of impact. Há um teste com uma bola a 100 por passo contra uma parede de 0,5: sem isto atravessava, com isto ressalta.
 10. **O que acontece ao resto do passo, depois do choque?** Perde-se para esse círculo, que fica encostado até ao passo seguinte. No máximo é 1/60 s e não se nota; os motores grandes dividem o passo em pedaços para o aproveitar.
+11. **Porque não usam o Euler semi-implícito também na altura?** Porque o Euler perde g·dt²/2 de altura em cada passo, e a bola chegava ao chão um tick antes do previsto (5 píxeis ao lado, a 300 por segundo). Com a gravidade constante, a fórmula z + v·t − g·t²/2 é exata, e aplicada passo a passo dá a parábola certa em cada tick.
+12. **Como sabem onde a bola vai cair?** Pelo tempo no ar, a raiz positiva de z + v·t − g·t²/2 = 0, vezes a velocidade de lado, que no ar não muda. Há um teste com cinco lançamentos (para cima, a cair, para baixo, com passos maiores, a aterrar no primeiro passo) que compara a previsão com o sítio onde a bola aterra.
+13. **Uma bola no ar choca com o quê?** Com nada: passa por cima das outras bolas e das paredes. Choca ao aterrar, se cair em cima de outra. Obstáculos com altura ficaram para a Pinta, se ela precisar (ADR 0036).
+14. **Porque é que a física não faz a bola rebentar ou rolar ao aterrar?** Porque isso é regra do minijogo. A física põe-na em `landings`; a Pinta rebenta-a, a petanca deixa-a rolar. O mesmo mundo serve os dois.

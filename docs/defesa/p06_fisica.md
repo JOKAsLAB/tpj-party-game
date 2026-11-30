@@ -102,7 +102,7 @@ Medido com `python -m tools.measure_tick` a 2026-11-02, no mesmo PC antes e depo
 2. **O que é a restituição?** Quanto o choque devolve da velocidade de aproximação: 1 numa bola ideal, 0 no barro. Num choque vale a menor das duas.
 3. **Porque é que uma parede não se mexe?** Tem massa inversa 0, como se fosse infinitamente pesada. O impulso vezes 0 dá 0.
 4. **Como provam que o choque está certo?** Com testes que verificam o momento linear para várias massas e restituições, a energia num choque elástico, e que duas bolas iguais trocam de velocidade num choque de frente.
-5. **Porque é que o corpo trava antes de andar?** É o Euler semi-implícito: anda com a velocidade já atualizada. É mais estável do que o Euler explícito e fica certo para a gravidade do voo em arco.
+5. **Porque é que o corpo trava antes de andar?** É o Euler semi-implícito: anda com a velocidade já atualizada. É mais estável do que o Euler explícito. Na altura do voo em arco usa-se outra coisa, a fórmula exata da aceleração constante (secção da balística, abaixo).
 6. **E com mil corpos?** Testar todos os pares é O(n²), quase meio milhão de pares. Aí entra a broad phase, com AABB e uma grelha (P6 pp.5–8), como na Pinta.
 
 ## Narrow phase: os pares que se tocam mesmo (p.9)
@@ -366,10 +366,15 @@ O círculo rápido anda só até ao seu time of impact:
         for body in bodies:
             travel.append(self._first_impact(body, dt))
         for body, time in zip(bodies, travel):
-            if not body.is_static:
-                body.x += body.vx * time
-                body.y += body.vy * time
+            if body.is_static:
+                continue
+            if body.is_airborne:
+                time = self._fly(body, dt)
+            body.x += body.vx * time
+            body.y += body.vy * time
 ```
+
+- Um corpo no ar não usa o time of impact: usa o tempo que o `_fly` devolve, o passo inteiro ou o instante em que aterra (secção da balística, abaixo).
 
 - Primeiro calcula-se, para cada corpo, quanto tempo anda; só depois se movem todos. Assim todos os time of impact se medem com os corpos nas posições do início do passo.
 - No instante do choque, o círculo fica 0,01 (a pele) dentro do outro corpo, e a fase discreta de sempre vê o contacto e faz o impulso.
@@ -406,3 +411,59 @@ O círculo rápido anda só até ao seu time of impact:
 4. **Porque só os círculos?** São as peças rápidas (o disco e as bolas). Os tacos, também círculos, andam num passo menos do que meio raio e ficam na fase discreta.
 5. **Como provam que funciona?** Um teste atira uma bola a 100 por passo contra uma parede de 0,5. Antes da tarefa, o teste falhava: a bola atravessava. Agora ressalta.
 6. **E o golo, precisa de deteção contínua?** Não. É uma deteção discreta: no fim de cada passo, vê-se se o disco inteiro passou a linha. Atrás da linha não há nada que o disco possa atravessar ou que o mande para trás, por isso um golo nunca escapa entre dois passos.
+
+## Balística e gravidade: o voo em arco (ficha)
+
+### O conceito
+
+- Uma bola atirada ao ar sobe cada vez mais devagar, para lá em cima e desce cada vez mais depressa. Quem a puxa é a **gravidade**: uma aceleração para baixo, sempre igual, *g*. Na Terra, 9,8 m/s².
+- Em fórmula, **z'' = −g**: a altura z tem uma aceleração constante para baixo. Com aceleração constante, a altura em cada instante é z(t) = z₀ + v·t − g·t²/2, e a velocidade vertical é v(t) = v − g·t. O desenho da altura ao longo do tempo é uma **parábola**: o arco. É a **balística**, que a ficha da UC junta à física.
+- Visto de cima, a altura não se vê. Vê-se a **sombra**, no chão, por baixo da bola, e a bola desenhada acima dela, mais alto quanto maior o z. A bola cai onde a sombra estiver quando z chega a 0.
+- Quanto tempo fica no ar? Até z(t) = 0: pela fórmula resolvente, t = (v + √(v² + 2·g·z₀)) ÷ g. Atirada do chão, 2·v ÷ g. De lado, no ar, nada a trava, por isso anda em linha reta (1.ª lei de Newton, p.2), e o ponto de queda é a posição mais a velocidade vezes esse tempo.
+
+```python
+g = 980.0  # píxeis por segundo ao quadrado
+v, vx = 500.0, 120.0  # para cima e de lado
+t = (v + (v * v) ** 0.5) / g  # do chão: 2·v / g
+print(round(t, 3), round(vx * t, 1), round(v * v / (2 * g), 1))
+# 1.02 122.4 127.6   -> 1,02 s no ar, cai 122,4 à frente, sobe 127,6
+```
+
+### Onde está no nosso código
+
+- `party/physics/body.py`: o `Body` tem a altura `z`, a velocidade vertical `vz` e o `is_airborne`. O `x` e o `y` são a sombra ([`body.md`](codigo/party/physics/body.md)).
+- `party/physics/world.py`: o `_fly` faz um passo no ar com as fórmulas exatas; o `time_to_land` dá o tempo até ao chão; o `landing` dá o ponto de queda; o `landings` diz quem aterrou no passo ([`world.md`](codigo/party/physics/world.md)).
+
+```python
+        if time > dt:
+            z = body.z + (body.vz - gravity * dt / 2) * dt
+            if z > 0.0:
+                body.z = z
+                body.vz -= gravity * dt
+                return dt
+```
+
+- É o z₀ + v·t − g·t²/2 e o v − g·t com t = dt, passo a passo. Como as fórmulas são exatas para a aceleração constante, depois de n passos a altura é a da parábola no instante n·dt, com qualquer dt.
+- No ar não há atrito nem choques; ao chegar ao chão, a bola para nesse instante, como o círculo rápido no time of impact (pp.17–18), e entra em `landings`. A Pinta rebenta-a, a petanca deixa-a rolar.
+
+### Porquê assim, e o que ficou de fora
+
+- **Fórmula exata e não Euler.** O resto do mundo usa Euler semi-implícito. Na altura, o Euler perde g·dt²/2 por passo, e a bola cai um tick antes do previsto: 5 píxeis ao lado, lançada a 300 para cima e 300 de lado. Com a fórmula exata, a previsão e o voo batem certo, e a IA e o jogador podem confiar na sombra (ADR 0036).
+- **No contrato da física, e não num módulo à parte.** A Pinta e a petanca usam o mesmo mundo; com um módulo à parte, cada uma colava a altura ao corpo e tirava-o do mundo durante o voo (ADR 0036).
+- **Fora:** a resistência do ar (com voos de um segundo não se nota), obstáculos com altura (no ar passa-se por cima de tudo), o ressalto ao aterrar e o desenho da sombra, que entra com a Pinta.
+
+### Números
+
+- O voo custa ao hóquei, que não voa, 3 µs por tick: de 83,6–84,0 para 86,7–87,1 µs, medido a 2026-11-30, três corridas antes e três depois, no mesmo PC. O tick continua nos 0,5% do frame.
+
+### O que dizer na defesa
+
+- "O voo em arco é z'' = −g. Aplicamos a fórmula exata da aceleração constante, z + v·t − g·t²/2, passo a passo, por isso a altura em cada tick é a da parábola e a bola cai exatamente onde a sombra previa. O Euler cairia um tick antes."
+- "Visto de cima, o x e o y são a sombra e o z é a altura. O ponto de queda é a posição mais a velocidade vezes o tempo no ar, a raiz positiva da parábola."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque não usam Euler na altura, como no resto?** Porque perde g·dt²/2 por passo e a bola cai um tick antes do previsto. Com gravidade constante há fórmula exata.
+2. **Como calculam o ponto de queda?** Tempo no ar pela fórmula resolvente, (v + √(v² + 2·g·z)) ÷ g, vezes a velocidade de lado, que no ar não muda.
+3. **Uma bola no ar choca com o quê?** Com nada; choca ao aterrar, se cair em cima de outra.
+4. **Como provam que cai onde a sombra dizia?** Um teste com cinco lançamentos compara a previsão com o sítio onde a bola aterra, com 9 casas decimais ([`test_physics_flight.md`](codigo/tests/test_physics_flight.md)).

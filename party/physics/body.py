@@ -108,7 +108,9 @@ class Body:
     """A rigid body. Mutable on purpose: the physics changes it in place every step instead of
     making a new one. eq=False makes two bodies with the same values still two bodies.
     `restitution` is how bouncy a hit is, from 0 to 1 (ADR 0012). `friction` is the speed the
-    body loses each second while it slides, in world units per second per second."""
+    body loses each second while it slides, in world units per second per second. `z` is the
+    height above the ground and `vz` the speed upwards (ballistics, ficha; ADR 0036): x and y are
+    where the body's shadow is."""
 
     shape: Shape
     x: float
@@ -120,6 +122,8 @@ class Body:
     is_static: bool = False
     restitution: float = MAX_RESTITUTION
     friction: float = 0.0
+    z: float = 0.0
+    vz: float = 0.0
 
     def __post_init__(self) -> None:
         if not self.mass > 0:
@@ -130,6 +134,20 @@ class Body:
             )
         if not (math.isfinite(self.friction) and self.friction >= 0):
             raise ValueError(f"friction must be finite and not negative, got {self.friction}")
+        if not (math.isfinite(self.z) and self.z >= 0):
+            raise ValueError(f"z must be finite and not negative, got {self.z}")
+        if not math.isfinite(self.vz):
+            raise ValueError(f"vz must be finite, got {self.vz}")
+        if self.z == 0.0 and self.vz < 0.0:
+            raise ValueError(f"a body on the ground cannot move down, got vz {self.vz}")
+        if self.is_static and self.is_airborne:
+            raise ValueError("a static body must stay on the ground")
+
+    @property
+    def is_airborne(self) -> bool:
+        """Above the ground, or leaving it. In the air gravity pulls the body, nothing touches
+        it and the ground's friction does not slow it down (ADR 0036)."""
+        return self.z > 0.0 or self.vz > 0.0
 
     @property
     def inverse_mass(self) -> float:

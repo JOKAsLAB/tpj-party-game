@@ -196,7 +196,9 @@ class Body:
     """A rigid body. Mutable on purpose: the physics changes it in place every step instead of
     making a new one. eq=False makes two bodies with the same values still two bodies.
     `restitution` is how bouncy a hit is, from 0 to 1 (ADR 0012). `friction` is the speed the
-    body loses each second while it slides, in world units per second per second."""
+    body loses each second while it slides, in world units per second per second. `z` is the
+    height above the ground and `vz` the speed upwards (ballistics, ficha; ADR 0036): x and y are
+    where the body's shadow is."""
 
     shape: Shape
     x: float
@@ -208,6 +210,8 @@ class Body:
     is_static: bool = False
     restitution: float = MAX_RESTITUTION
     friction: float = 0.0
+    z: float = 0.0
+    vz: float = 0.0
 ```
 
 - Ao contrário das formas e do estado, o corpo é **mutável**. A física muda-o a cada passo; criar um corpo novo por passo seria criar objetos em cada frame, que a regra do `CLAUDE.md` proíbe nos caminhos quentes. O `State` imutável faz-se a partir dos corpos, uma vez por tick.
@@ -218,7 +222,8 @@ class Body:
 - `is_static` marca as paredes e as barras, que não se mexem.
 - `restitution` é a **restituição**: quanto o choque "devolve". Com uma bola de borracha que bate numa parede a 10, sai a quase 10 (restituição perto de 1). Com uma bola de barro, fica colada (restituição 0). Num choque entre dois corpos vale a menor das duas (ADR 0012). Fora dos slides.
 - `friction` é o **atrito**: quanto o corpo trava enquanto desliza, em velocidade perdida por segundo. Com 50, um disco a 200 para em 4 segundos. No gelo é perto de 0; na terra da petanca é grande. É o atrito de Coulomb dos livros de física, uma travagem constante; os slides não o trazem (ADR 0012).
-- Os dois campos novos estão no fim, com valores por omissão que não mudam nada (choques perfeitos, sem atrito). Assim, o `Body(forma, x, y)` que o hóquei já usa continua a funcionar.
+- `z` é a **altura** acima do chão e `vz` a **velocidade para cima**, para o voo em arco da Pinta e da petanca (balística, ficha; ADR 0036). O jogo é visto de cima, por isso o `x` e o `y` dizem onde está a **sombra**, o ponto do chão por baixo do corpo; o `z` diz a que altura o corpo vai sobre ela. Um corpo no chão tem `z` e `vz` a 0.
+- A restituição, o atrito e a altura entraram depois dos outros campos e estão no fim, com valores por omissão que não mudam nada (choques perfeitos, sem atrito, no chão). Assim, o `Body(forma, x, y)` que o hóquei já usa continua a funcionar.
 
 **Problema:** um corpo com massa 0 ou restituição 3 faria a física dar números absurdos; é melhor recusá-lo ao criar.
 
@@ -232,11 +237,38 @@ class Body:
             )
         if not (math.isfinite(self.friction) and self.friction >= 0):
             raise ValueError(f"friction must be finite and not negative, got {self.friction}")
+        if not (math.isfinite(self.z) and self.z >= 0):
+            raise ValueError(f"z must be finite and not negative, got {self.z}")
+        if not math.isfinite(self.vz):
+            raise ValueError(f"vz must be finite, got {self.vz}")
+        if self.z == 0.0 and self.vz < 0.0:
+            raise ValueError(f"a body on the ground cannot move down, got vz {self.vz}")
+        if self.is_static and self.is_airborne:
+            raise ValueError("a static body must stay on the ground")
 ```
 
 - A massa tem de ser positiva: com 0, dividir por ela dava infinito.
 - A restituição fica entre 0 e 1. Acima de 1, cada choque criava energia do nada e o disco acelerava sozinho. A comparação dupla também rejeita NaN.
 - O atrito não pode ser negativo (empurrava em vez de travar) nem infinito. O `math.isfinite` rejeita infinito e NaN.
+- A altura não pode ser negativa: o corpo estaria debaixo do chão. A velocidade vertical pode ter qualquer sinal (para cima ou para baixo), mas tem de ser finita.
+- No chão, a velocidade vertical não pode ser para baixo: o corpo estaria a entrar no chão. Não contava como no ar e ficava com essa velocidade para sempre, sem nunca aterrar.
+- Um corpo estático não voa. Uma parede no ar deixava de tocar nos outros (ver `is_airborne`), e o mundo nunca a move nem a deixa cair.
+
+### `is_airborne`: está no ar?
+
+**Problema:** o mundo tem de saber, em cada passo, que corpos estão no ar: a gravidade puxa-os, o chão não os trava e não tocam em nada.
+
+```python
+    @property
+    def is_airborne(self) -> bool:
+        """Above the ground, or leaving it. In the air gravity pulls the body, nothing touches
+        it and the ground's friction does not slow it down (ADR 0036)."""
+        return self.z > 0.0 or self.vz > 0.0
+```
+
+- Está no ar quem está acima do chão (`z > 0`) ou quem está a sair dele (`z` 0, mas `vz` para cima). É o caso da bola no instante do lançamento, ainda no chão, mas já a subir.
+- Um corpo com `z` 0 e `vz` 0 está no chão: o hóquei inteiro, sempre.
+- É uma `property`, como o `inverse_mass`: calcula-se dos dois campos em vez de se guardar num terceiro, que podia ficar a dizer outra coisa ([bases: ClassVar, classmethod, property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)).
 
 ### `inverse_mass`: 1 a dividir pela massa
 
@@ -263,8 +295,9 @@ class Body:
 | Convex hull | P6 p.11 | `Compound.hull`, o teste rápido |
 | Decomposição convexa | P6 p.12 | `Compound.parts`, os `Polygon` convexos do L |
 | SAT só em convexos | P6 p.13 | `Polygon` rejeita côncavos |
+| Balística e gravidade | ficha | `Body.z`, `Body.vz`, `is_airborne` (o voo está no `world.md`) |
 
-Fora dos slides: restituição e atrito de Coulomb (ADR 0012), o ponto dentro de um convexo pelos lados das arestas, dataclasses com `slots` e `eq=False`, o `atan2` e a soma das viragens, o caso do NaN.
+Fora dos slides: restituição e atrito de Coulomb (ADR 0012), o ponto dentro de um convexo pelos lados das arestas, dataclasses com `slots` e `eq=False`, o `atan2` e a soma das viragens, o caso do NaN, a sombra como posição no chão (ADR 0036).
 
 ## O que dizer na defesa
 
@@ -284,3 +317,5 @@ Fora dos slides: restituição e atrito de Coulomb (ADR 0012), o ponto dentro de
 8. **Porque atrito constante e não um fator que multiplica a velocidade?** Com a travagem constante, o corpo para mesmo, num tempo finito; com o fator, a velocidade nunca chega a 0, e a petanca precisa de saber quando todas as bolas pararam (ADR 0012).
 9. **O que é o `Compound`, e porque tem o hull?** Uma forma côncava guardada como partes convexas, porque o SAT só serve para convexos, mais o hull, a menor forma convexa à volta. O hull testa-se primeiro: o que não lhe toca não toca nenhuma parte.
 10. **Porque é que o `Compound` recusa uma parte fora do hull?** Porque o teste rápido pelo hull deixaria escapar os choques com essa parte.
+11. **Num jogo visto de cima, onde está a altura?** No `z`, à parte. O `x` e o `y` são a sombra no chão; o desenho põe a bola acima da sombra, conforme o `z`. Por isso a bola cai onde a sombra estiver quando o `z` chega a 0.
+12. **Porque é que um corpo com `z` 0 e `vz` positivo conta como no ar?** Porque é a bola no instante do lançamento: ainda está no chão, mas já está a subir. Se contasse como no chão, o atrito travava-a e os choques apanhavam-na antes de sair.
