@@ -58,6 +58,11 @@ def _spare(seat: int, index: int) -> tuple[float, float]:
     return CIRCLE_X + side * (CIRCLE_RADIUS + SPARE_GAP + BALL_RADIUS + index * SPARE_STEP), CIRCLE_Y
 
 
+def _centre(seat: int) -> tuple[int, int, int]:
+    """The colour at the centre of a ball of `seat`: the dot on MARKED_SEAT's."""
+    return DOT_COLOUR if seat == MARKED_SEAT else PLAYER_COLOURS[seat]
+
+
 def _rolling(balls: tuple[BallState, ...], jack: JackState = JackState(*JACK)) -> PetanqueState:
     return replace(START_STATE, phase=Phase.MOVING, balls=balls, jack=jack, balls_left=NO_BALLS_LEFT)
 
@@ -93,11 +98,24 @@ class PetanqueRendererTest(unittest.TestCase):
                 self.assertEqual(_colour(frame, ball.x + BALL_RADIUS - 2, ball.y), PLAYER_COLOURS[ball.seat])
 
     def test_each_seats_balls_still_to_throw_wait_on_its_side_of_the_circle(self) -> None:
-        frame = _frame(PetanqueRenderer(), replace(START_STATE, balls_left=(BALLS_PER_SEAT, 1)))
+        frame = _frame(PetanqueRenderer(), replace(START_STATE, phase=Phase.MOVING, balls_left=(BALLS_PER_SEAT, 1)))
         for index in range(BALLS_PER_SEAT):
             self.assertEqual(_colour(frame, *_spare(0, index)), PLAYER_COLOURS[0], f"left, ball {index}")
         self.assertEqual(_colour(frame, *_spare(1, 0)), DOT_COLOUR)
         self.assertEqual(_colour(frame, *_spare(1, 1)), FIELD_COLOUR)
+
+    def test_the_thrower_holds_its_next_ball_in_the_circle_and_not_in_its_row(self) -> None:
+        last = BALLS_PER_SEAT - 1
+        for seat in range(len(PLAYER_COLOURS)):
+            with self.subTest(seat=seat):
+                aiming = replace(START_STATE, thrower=seat, balls_left=(BALLS_PER_SEAT, BALLS_PER_SEAT))
+                frame = _frame(PetanqueRenderer(), aiming)
+                self.assertEqual(_colour(frame, CIRCLE_X, CIRCLE_Y), _centre(seat))
+                self.assertEqual(_colour(frame, CIRCLE_X + BALL_RADIUS - 2, CIRCLE_Y), PLAYER_COLOURS[seat])
+                self.assertEqual(_colour(frame, *_spare(seat, last)), FIELD_COLOUR)  # it left the row
+                self.assertEqual(_colour(frame, *_spare(1 - seat, last)), _centre(1 - seat))
+        moving = replace(START_STATE, phase=Phase.MOVING)
+        self.assertEqual(_colour(_frame(PetanqueRenderer(), moving), CIRCLE_X, CIRCLE_Y), FIELD_COLOUR)  # thrown
 
     def test_the_aim_shows_in_the_throwers_colour(self) -> None:
         on_the_line = (CIRCLE_X, CIRCLE_Y - (CIRCLE_RADIUS + AIM_LENGTH) / 2)  # straight ahead, past the ring

@@ -30,10 +30,12 @@ MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more t
 ```python
         surface.fill(FIELD_COLOUR)
         pygame.draw.circle(surface, CIRCLE_COLOUR, (CIRCLE_X, CIRCLE_Y), CIRCLE_RADIUS, CIRCLE_WIDTH)
-        self._draw_spares(surface, current.balls_left)
+        aiming = current.phase is Phase.AIMING
+        self._draw_spares(surface, current.balls_left, current.thrower if aiming else None)
 ```
 
 - Primeiro o campo, depois o círculo (só o contorno: o último argumento é a espessura) e as bolas que faltam. O que se desenha depois fica por cima.
+- Enquanto se aponta, a próxima bola de quem lança está na mão, no círculo, e não na fila (`_draw_aim`). O `None` diz que, nas outras fases, ninguém tem bola na mão.
 
 **Problema:** o bolim e as bolas desenham-se entre os dois últimos ticks só quando estão a rolar. Numa ronda nova, ou com uma bola acabada de lançar, não há caminho entre os dois ticks.
 
@@ -55,7 +57,7 @@ MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more t
 **Problema:** cada fase mostra coisas diferentes: a mira na vez de lançar, o anel dos pontos no fim da ronda.
 
 ```python
-        if current.phase is Phase.AIMING:
+        if aiming:
             self._draw_aim(surface, current)
         elif current.phase is Phase.ROUND_OVER:
             self._draw_point_ring(surface, jack, current.balls)
@@ -69,12 +71,13 @@ MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more t
 
 ```python
         for seat, (left, side) in enumerate(zip(balls_left, SPARE_SIDES)):
-            for index in range(left):
+            for index in range(left - 1 if seat == in_hand else left):
                 x = CIRCLE_X + side * (CIRCLE_RADIUS + SPARE_GAP + BALL_RADIUS + index * SPARE_STEP)
                 self._draw_body(surface, seat, x, CIRCLE_Y)
 ```
 
 - `side` é −1 para o lugar 0 e +1 para o lugar 1: a mesma conta põe as bolas à esquerda ou à direita do círculo.
+- Quem tem a bola na mão (`in_hand`) mostra uma a menos na fila: a bola passou para o círculo. Assim, as bolas no ecrã são sempre as que cada um tem, e quem as conta não vê uma a mais.
 - A primeira fica a 20 px do círculo; as outras seguem para fora.
 
 ### `_draw_ball` e `_draw_body`: uma bola com sombra
@@ -109,11 +112,13 @@ MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more t
         colour = PLAYER_COLOURS[state.thrower]
         tip = (CIRCLE_X + AIM_LENGTH * math.cos(state.aim), CIRCLE_Y + AIM_LENGTH * math.sin(state.aim))
         pygame.draw.line(surface, colour, (CIRCLE_X, CIRCLE_Y), tip, AIM_WIDTH)
+        self._draw_body(surface, state.thrower, CIRCLE_X, CIRCLE_Y)  # the ball in hand, the aim coming out of it
         if state.charge > 0.0 or self.debug:
             pygame.draw.circle(surface, colour, landing_point(state.aim, state.charge), TARGET_RADIUS, TARGET_WIDTH)
 ```
 
-- Uma linha de 60 px na cor de quem lança: diz para onde aponta e de quem é a vez.
+- Uma linha de 60 px na cor de quem lança: diz para onde aponta.
+- **A bola na mão**, no centro do círculo, desenhada por cima do início da linha, que parece sair dela. Lisa no lugar 0 e com o ponto no lugar 1: a vez lê-se pela forma e pelo lado da fila que tem uma bola a menos, e não só pela cor (acessibilidade: a cor nunca é o único sinal, Game Accessibility Guidelines, nível básico, https://gameaccessibilityguidelines.com/ensure-no-essential-information-is-conveyed-by-a-fixed-colour-alone/).
 - O anel cai onde o `landing_point` da simulação diz: o desenho usa a mesma conta das regras, por isso nunca mente. No modo de debug (F3), o anel aparece sempre, mesmo sem carga.
 
 ### `_draw_point_ring`: o anel dos pontos

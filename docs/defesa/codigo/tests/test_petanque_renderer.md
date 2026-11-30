@@ -2,7 +2,7 @@
 
 **Em resumo:** desenha estados da petanca numa superfície sem janela e lê a cor de píxeis escolhidos: o campo, o círculo, o bolim, a sombra das bolas no ar, o ponto nas bolas do lugar 1, as bolas que faltam, a mira, o anel de onde cai, a interpolação e o anel dos pontos.
 
-Os testes do desenho da petanca (`party/minigames/petanque/renderer.py`, [explicação](../party/minigames/petanque/renderer.md)). Comando: `python -m unittest tests.test_petanque_renderer`, na raiz e com o `.venv` ativo. São 13 testes.
+Os testes do desenho da petanca (`party/minigames/petanque/renderer.py`, [explicação](../party/minigames/petanque/renderer.md)). Comando: `python -m unittest tests.test_petanque_renderer`, na raiz e com o `.venv` ativo. São 14 testes.
 
 ## O código, bloco a bloco
 
@@ -33,6 +33,7 @@ def _frame(renderer: PetanqueRenderer, state: PetanqueState, previous: PetanqueS
 - **Sombra:** uma bola a 60 de altura tem a sombra no chão e a bola 30 px acima.
 - **O ponto:** a bola do lugar 1 tem o centro escuro e a borda azul; a do lugar 0 é lisa.
 - **Bolas que faltam:** com (3, 1), três vermelhas à esquerda, uma com ponto à direita e terra no 2.º lugar da direita.
+- **Bola na mão:** com cada lugar a apontar, o centro do círculo tem a bola dele (com o ponto no lugar 1) e a sua fila perde a última bola; a do outro fica. Na MOVING, o círculo está vazio. O teste das bolas que faltam usa a MOVING, para a bola na mão não se misturar com a fila.
 - **Mira:** a linha tem a cor de quem lança, para os dois lugares.
 - **Anel de onde cai:** com meia carga, o anel está no `landing_point`; sem carga, não está.
 - **Interpolação:** a meio de dois ticks de MOVING, a bola e o bolim aparecem a meio caminho, e não onde o tick atual os tem. Logo depois de um lançamento, a bola nova aparece onde o tick atual a tem. Numa ronda nova, o bolim aparece logo no sítio novo, e não a meio caminho do sítio onde a ronda anterior o deixou.

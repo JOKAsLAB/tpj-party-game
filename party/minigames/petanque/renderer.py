@@ -49,7 +49,8 @@ class PetanqueRenderer:
     higher it flies (ADR 0036). The seats' balls differ by colour and by a dot on MARKED_SEAT's.
     While a seat aims, a line from the circle shows the aim, in its colour, and while it charges a
     ring marks where the throw would land. The balls each seat has still to throw wait beside the
-    circle, the left seat's on the left. When a round is over, a ring round the jack passes
+    circle, the left seat's on the left; the thrower's next one is in its hand, in the circle, so
+    whose turn it is shows by place and by the dot, not by colour alone. When a round is over, a ring round the jack passes
     through the best ball of the seat without the point: the balls inside it are the points."""
 
     __slots__ = ("debug",)
@@ -60,7 +61,8 @@ class PetanqueRenderer:
     def draw(self, surface: pygame.Surface, previous: PetanqueState, current: PetanqueState, alpha: float) -> None:
         surface.fill(FIELD_COLOUR)
         pygame.draw.circle(surface, CIRCLE_COLOUR, (CIRCLE_X, CIRCLE_Y), CIRCLE_RADIUS, CIRCLE_WIDTH)
-        self._draw_spares(surface, current.balls_left)
+        aiming = current.phase is Phase.AIMING
+        self._draw_spares(surface, current.balls_left, current.thrower if aiming else None)
         rolling = previous.phase is Phase.MOVING
         jack = current.jack
         if jack.in_play:
@@ -68,14 +70,15 @@ class PetanqueRenderer:
         same_balls = rolling and len(previous.balls) == len(current.balls)
         for before, after in zip(previous.balls if same_balls else current.balls, current.balls):
             self._draw_ball(surface, before, after, alpha)
-        if current.phase is Phase.AIMING:
+        if aiming:
             self._draw_aim(surface, current)
         elif current.phase is Phase.ROUND_OVER:
             self._draw_point_ring(surface, jack, current.balls)
 
-    def _draw_spares(self, surface: pygame.Surface, balls_left: tuple[int, int]) -> None:
+    def _draw_spares(self, surface: pygame.Surface, balls_left: tuple[int, int], in_hand: int | None) -> None:
+        """The balls each seat has still to throw, beside the circle; `in_hand`'s next one is in the circle."""
         for seat, (left, side) in enumerate(zip(balls_left, SPARE_SIDES)):
-            for index in range(left):
+            for index in range(left - 1 if seat == in_hand else left):
                 x = CIRCLE_X + side * (CIRCLE_RADIUS + SPARE_GAP + BALL_RADIUS + index * SPARE_STEP)
                 self._draw_body(surface, seat, x, CIRCLE_Y)
 
@@ -100,6 +103,7 @@ class PetanqueRenderer:
         colour = PLAYER_COLOURS[state.thrower]
         tip = (CIRCLE_X + AIM_LENGTH * math.cos(state.aim), CIRCLE_Y + AIM_LENGTH * math.sin(state.aim))
         pygame.draw.line(surface, colour, (CIRCLE_X, CIRCLE_Y), tip, AIM_WIDTH)
+        self._draw_body(surface, state.thrower, CIRCLE_X, CIRCLE_Y)  # the ball in hand, the aim coming out of it
         if state.charge > 0.0 or self.debug:
             pygame.draw.circle(surface, colour, landing_point(state.aim, state.charge), TARGET_RADIUS, TARGET_WIDTH)
 
