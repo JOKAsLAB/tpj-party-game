@@ -26,7 +26,7 @@ REPEAT: float = 0.01  # one in a hundred of those sent comes twice
 SHORT_DELAYS: tuple[int, ...] = (0, 0, 0, 1, 2, 3)  # half arrive late, so they swap places; 3 ticks is too late
 VERY_LATE: float = 0.002  # one copy in five hundred is held back by the network...
 VERY_LATE_TICKS: tuple[int, int] = (10, 30)  # ...for 10 to 30 ticks, up to half a second
-FIRST_ON_TIME: int = 2  # the first states come on time: one starts the drawing and the next moves it, 3 ticks behind
+FIRST_ON_TIME: int = 1  # the first state comes on time: it starts the drawing, 3 ticks behind, and the next frame moves it
 
 # This PC's own trouble, on a perfect network.
 SLOW_FRAME: float = 0.01  # one frame in a hundred is slow, and its ticks run with the next frame's
@@ -53,13 +53,14 @@ def _send(guest: RemoteStates[HockeyState], ticks: Iterable[int], match: int = M
 
 
 def _run(guest: RemoteStates[HockeyState], ticks: range, lost: Iterable[int] = ()) -> list[int]:
-    """One host tick per guest tick: each state is sent and taken in its own tick, except the lost
-    ones. Returns the ticks the playout passed."""
+    """One host tick per guest tick, each in a frame of its own: each state is sent and taken in its
+    own tick, except the lost ones. Returns the ticks the playout passed."""
     missing = set(lost)
     passed: list[int] = []
     for tick in ticks:
         if tick not in missing:
             _send(guest, [tick])
+        guest.begin_frame()
         passed.extend(state.tick for state in guest.advance())
     return passed
 
@@ -157,7 +158,7 @@ class PlayoutTest(unittest.TestCase):
         _run(guest, range(2, 4))
         self.assertEqual(_frame_ticks(guest, 0.5), (0, 1, 0.5))
 
-    def test_the_first_states_in_a_slow_frame_wait_for_a_newer_state(self) -> None:
+    def test_the_first_states_in_a_slow_frame_stand_still_until_the_next_frame(self) -> None:
         guest = _guest()
         _send(guest, range(0, 5))  # the first frame was slow: it runs its 5 ticks in a row, and the first takes all
         for _ in range(5):
@@ -166,6 +167,55 @@ class PlayoutTest(unittest.TestCase):
         _run(guest, range(5, 7))
         self.assertAlmostEqual(_drawn_x(guest, 0.5), 6 - PLAYOUT_DELAY_TICKS + 0.5)
         self.assertEqual((guest.late, guest.holds, guest.waits), (0, 0, 0))
+
+    def test_after_a_start_over_a_lost_state_does_not_add_to_the_delay(self) -> None:
+        # By hand: the first state starts it over, 3 ticks behind 0, and from the next frame on the drawn moment
+        # moves, a state or not. Standing still until a newer one came would keep it 4 behind, until a check,
+        # whether state 1 is lost or comes 2 ticks late, in tick 3, a tick before the drawn moment reaches it.
+        # 3 ticks late, in tick 4, the drawn moment is already at 1: state 1 is late, and the picture goes over
+        # it as over a lost one, with no hold
+        last = 9
+        for comes_in, expected_late in ((None, 0), (3, 0), (4, 1)):
+            with self.subTest(comes_in=comes_in):
+                guest = _guest()
+                for tick in range(last + 1):
+                    if tick == comes_in:
+                        _send(guest, [1])
+                    _run(guest, range(tick, tick + 1), lost=[1])
+                self.assertAlmostEqual(_drawn_x(guest, 0.0), last - PLAYOUT_DELAY_TICKS)
+                self.assertEqual((guest.holds, guest.late), (0, expected_late))
+
+    def test_a_slower_network_right_after_the_start_holds_the_picture_until_a_check(self) -> None:
+        # The price of standing still only until the next frame (ADR 0027): state 0 comes on time, and the network is
+        # `change` ticks slower from state 1 on. By hand, with +3: the drawn moment reaches 0 in tick 3, as on time,
+        # and holds there; each state after it comes when its tick is drawn, so it is late and gives a sample 0
+        # ahead, from tick 4. The 30th, in tick 33, makes it wait 3 ticks. State 31 comes 1 ahead in tick 34, and
+        # the picture jumps to 30 and stands there until the wait ends: it moves one tick on per tick again from
+        # tick 37, after 33 ticks (0.55 s) off that pace. With +6, the samples are 3 behind, from tick 7 to 36, the
+        # wait is 6 ticks, and 39 ticks (0.65 s). In general CHECK_SAMPLES - PLAYOUT_DELAY_TICKS + 2 * change ticks,
+        # up to 69 (1.15 s) with +21: with +22, the gap passes JUMP_LAG_TICKS, and it starts over. A ceiling, not
+        # the exact count: a fix may make it shorter
+        last = 4 * CHECK_SAMPLES - 1  # two seconds: one check mends it, and the next ones leave it
+        for change, ceiling in ((3, 33), (6, 39), (21, 69)):
+            with self.subTest(change=change):
+                guest = _guest()
+                _send(guest, [0])  # on time, in tick 0
+                coming = 1  # the next state to send
+                off_pace = 0  # ticks the picture did not move one tick on, once the drawn moment reached state 0
+                previous = 0.0
+                for tick in range(last + 1):
+                    while coming <= tick - change:
+                        _send(guest, [coming])
+                        coming += 1
+                    guest.begin_frame()
+                    guest.advance()
+                    drawn = _drawn_x(guest, 0.0)
+                    if tick > PLAYOUT_DELAY_TICKS and round(drawn - previous) != 1:
+                        off_pace += 1
+                    previous = drawn
+                self.assertLessEqual(guest.holds, 1)
+                self.assertLessEqual(off_pace, ceiling)
+                self.assertAlmostEqual(_drawn_x(guest, 0.0), last - change - PLAYOUT_DELAY_TICKS)
 
     def test_after_a_stall_the_late_states_are_dropped_and_the_picture_goes_on_at_once(self) -> None:
         guest = _guest()
@@ -193,13 +243,14 @@ class PlayoutTest(unittest.TestCase):
     def test_a_lower_frame_rate_keeps_the_delay(self) -> None:
         # this PC draws every 2 or 3 ticks: each frame takes the states of its ticks together, then runs them.
         # By hand: the first frame sets the delay from its newest state, and its other ticks stand still until
-        # the next frame brings a newer one; from then on, each frame's oldest state comes 3 ticks ahead
+        # the next frame; from then on, each frame's oldest state comes 3 ticks ahead
         for per_frame in (2, 3):
             with self.subTest(per_frame=per_frame):
                 guest = _guest()
                 ticks = (2 * CHECK_SAMPLES + 1) * per_frame
                 for first in range(0, ticks, per_frame):
                     _send(guest, range(first, first + per_frame))
+                    guest.begin_frame()
                     for _ in range(per_frame):
                         guest.advance()
                 self.assertAlmostEqual(_drawn_x(guest, 0.0), ticks - 1 - PLAYOUT_DELAY_TICKS)
@@ -215,11 +266,11 @@ class PlayoutTest(unittest.TestCase):
             guest.receive(sender.datagram(_state(tick, events)))
         self.assertEqual(list(guest.advance()), [])  # not even the old goal: it would sound late
         self.assertEqual(guest.skips, 1)
-        self.assertAlmostEqual(_drawn_x(guest, 0.5), newest - PLAYOUT_DELAY_TICKS)  # still until a newer state comes
+        self.assertAlmostEqual(_drawn_x(guest, 0.5), newest - PLAYOUT_DELAY_TICKS)  # still until the next frame
         # then only the next tick's state, none from before the jump
         self.assertEqual(_run(guest, range(newest + 1, newest + 2)), [newest + 1 - PLAYOUT_DELAY_TICKS])
 
-    def test_after_this_pc_stood_still_the_rest_of_its_burst_waits_for_a_newer_state(self) -> None:
+    def test_after_this_pc_stood_still_the_rest_of_its_burst_stands_still_until_the_next_frame(self) -> None:
         guest = _guest()
         _run(guest, range(0, 20))
         newest = 20 + JUMP_LAG_TICKS + 5
@@ -232,16 +283,21 @@ class PlayoutTest(unittest.TestCase):
         self.assertAlmostEqual(_drawn_x(guest, 0.5), newest + 2 - PLAYOUT_DELAY_TICKS + 0.5)
         self.assertEqual((guest.late, guest.holds, guest.waits), (0, 0, 0))
 
-    def test_after_a_start_over_a_repeat_does_not_move_the_picture(self) -> None:
+    def test_a_state_in_the_middle_of_a_burst_does_not_stop_the_picture(self) -> None:
+        # By hand: the first tick of the burst starts it over from the newest. One more state comes before the
+        # other ticks run, but they bring no time, so the drawn moment stands still until the next frame. Moving
+        # on there would run it 11 ticks past the newest, and the picture would stop until a check waited
         guest = _guest()
         _run(guest, range(0, 20))
         newest = 20 + JUMP_LAG_TICKS + 5
         _send(guest, range(20, newest + 1))  # they came while this PC stood still
-        guest.advance()
-        _send(guest, [newest])  # the network repeats the newest: that says nothing about time moving on
-        guest.advance()
-        self.assertAlmostEqual(_drawn_x(guest, 0.5), newest - PLAYOUT_DELAY_TICKS)
-        self.assertEqual(guest.late, 1)
+        guest.advance()  # the first of the 15 ticks it owes, in a row
+        _send(guest, [newest + 1])  # in the middle of the burst
+        for _ in range(14):
+            guest.advance()
+        self.assertAlmostEqual(_drawn_x(guest, 0.0), newest - PLAYOUT_DELAY_TICKS)
+        _run(guest, range(newest + 2, newest + 2 + CHECK_SAMPLES))
+        self.assertEqual((guest.holds, guest.late), (0, 0))
 
     def test_after_a_long_pause_only_the_newest_datagrams_are_read(self) -> None:
         guest = _guest()
@@ -281,8 +337,8 @@ class PlayoutTest(unittest.TestCase):
         self.assertAlmostEqual(_drawn_x(guest, 0.0), newest + 2 - PLAYOUT_DELAY_TICKS)  # no wait left over
 
     def test_a_start_over_starts_the_check_over(self) -> None:
-        # By hand: 29 samples on time, then this PC stood still, and the jump came in the tick of the 30th. The
-        # next two states are lost, so from the third on each comes 5 ticks ahead, and the 30th of them skips 2.
+        # By hand: 29 samples on time, then this PC stood still, and the jump came in the tick of the 30th. After
+        # it, the network is 2 ticks faster: each state comes 5 ticks ahead, and the 30th of them skips 2.
         # With the old samples kept, the first after the jump would end their window, and nothing would skip yet
         guest = _guest()
         _run(guest, range(0, CHECK_SAMPLES))
@@ -290,7 +346,7 @@ class PlayoutTest(unittest.TestCase):
         _send(guest, range(CHECK_SAMPLES, newest + 1))  # they came while this PC stood still
         guest.advance()
         self.assertEqual(guest.skips, 1)
-        _run(guest, range(newest + 1, newest + 3 + CHECK_SAMPLES), lost=[newest + 1, newest + 2])
+        _run(guest, range(newest + 3, newest + 3 + CHECK_SAMPLES))  # in its next frame, the state of newest + 3
         self.assertEqual(guest.skips, 2)
         self.assertAlmostEqual(_drawn_x(guest, 0.0), newest + 2 + CHECK_SAMPLES - PLAYOUT_DELAY_TICKS)
 
@@ -465,6 +521,7 @@ class LongRunTest(unittest.TestCase):
             rng.shuffle(arriving)
             for datagram in arriving:
                 guest.receive(datagram)
+            guest.begin_frame()
             passed.extend(state.tick for state in guest.advance())
             for alpha in (0.0, 0.5):
                 frame = guest.frame(alpha)
@@ -498,6 +555,7 @@ class LongRunTest(unittest.TestCase):
                         owed += drift
                     if rng.random() < SLOW_FRAME:
                         continue
+                    guest.begin_frame()
                     for _ in range(owed):
                         guest.advance()
                     owed = 0
