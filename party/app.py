@@ -23,6 +23,10 @@ from party.minigames.paint.ai import PaintAI
 from party.minigames.paint.renderer import PaintRenderer
 from party.minigames.paint.simulation import PaintSimulation
 from party.minigames.paint.state import PaintState
+from party.minigames.petanque.ai import PetanqueAI
+from party.minigames.petanque.renderer import PetanqueRenderer
+from party.minigames.petanque.simulation import PetanqueSimulation
+from party.minigames.petanque.state import PetanqueState
 from party.net.datagrams import open_port
 from party.net.link import connect, open_listener
 from party.net.lobby import MatchNumbers
@@ -66,10 +70,17 @@ def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
     return GameLoop(PaintSimulation(), (keyboard, PaintAI(seat=1)), FixedStep())
 
 
+def petanque_against_ai(keyboard: KeyboardController) -> GameLoop[PetanqueState]:
+    """The petanque against the AI: this PC's keyboard plays the left seat, which throws first, and
+    the AI the right one."""
+    return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(seat=1)), FixedStep())
+
+
 MatchMaker = Callable[[KeyboardController], GameLoop[Any]]  # makes a match against the AI
 AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
     MinigameId.HOCKEY: hockey_against_ai,
     MinigameId.PAINT: paint_against_ai,
+    MinigameId.PETANQUE: petanque_against_ai,
 }
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
 
@@ -304,7 +315,10 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
-        renderer = MinigameRenderers({MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer()})
+        renderer = MinigameRenderers({
+            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(),
+            MinigameId.PETANQUE: PetanqueRenderer(),
+        })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         choice = MinigameChoice(AGAINST_AI, NETWORKED)
