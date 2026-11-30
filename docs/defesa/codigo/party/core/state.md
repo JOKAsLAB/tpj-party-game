@@ -58,6 +58,7 @@ def check_tick(tick: int) -> None:
 class MinigameId(IntEnum):
     HOCKEY = 1
     PAINT = 2
+    PETANQUE = 3
 ```
 
 - **O tick** conta os passos da simulação desde o início do minijogo. Viaja em 4 bytes sem sinal, por isso vai de 0 a 2³² − 1 (cerca de 4,3 mil milhões). A 60 ticks por segundo, dá para mais de dois anos de jogo seguido.
@@ -72,7 +73,7 @@ class MinigameId(IntEnum):
   - `B`, 1 byte: o resultado (`Outcome`, a seguir);
   - total: 10 bytes, na ordem da rede (`!`), como nos comandos e no protótipo.
 - **O marcador e o resultado estão no cabeçalho** porque os três minijogos os têm (ADR 0021). Assim, o fluxo de ecrãs e o marcador no ecrã leem-nos da mesma maneira em qualquer minijogo, e o outro PC sabe que a partida acabou só pelo estado que recebe.
-- **O id do minijogo** apanha enganos: se o PC espera uma fotografia do hóquei e chega outra, dá erro em vez de ler lixo. A Pinta tem o 2 desde o PR de contrato da #24; a petanca ganha o seu quando entrar.
+- **O id do minijogo** apanha enganos: se o PC espera uma fotografia do hóquei e chega outra, dá erro em vez de ler lixo. A Pinta tem o 2 desde o PR de contrato da #24, e a petanca o 3 desde o da #33. Um número novo no fim não muda os que já existem, por isso os estados do hóquei e da Pinta continuam a viajar iguais.
 - **`BodyValue`** é o tipo de um campo do corpo de um estado: um número, ou uma fila de bytes de tamanho fixo. A fila de bytes entrou com a Pinta, cuja grelha do chão são 1200 casas de 1 byte cada; no `struct` escreve-se `1200s` ([bases: Bytes e struct](../../../bases.md#bytes-e-struct)). Um nome para um tipo (`X = A | B`) chama-se *alias*, e só serve para não repetir a união (ADR 0038).
 - **`PERCENT_MAX`** é o teto de um marcador que é uma parte de alguma coisa: 100%. Cabe no mesmo byte do marcador (explicado no `ScoreKind`, a seguir).
 
