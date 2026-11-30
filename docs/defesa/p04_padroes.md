@@ -90,6 +90,7 @@ O teclado e a IA juntos acrescentaram 0,4 µs a cada tick (de 4,0 para 4,4 µs, 
 3. **Onde está o desfazer?** Ainda não: entra na petanca (M3).
 4. **Como provam que o minijogo não sabe quem joga?** O loop recebe uma lista de controladores e só lhes chama o `poll`. A `app.py` põe o teclado num lugar e a IA no outro, e um jogo IA contra IA é só trocar o teclado por outra `HockeyAI`. Os testes do teclado e da IA comparam os mesmos objetos `Move`.
 5. **Porque é que o teclado não manda um `Move` em cada tick?** Porque a intenção guarda o último. Mandar só quando muda dá o mesmo resultado com menos objetos e, no M2, com menos mensagens na rede.
+6. **Como mudaram a forma de carregar sem mexer nos minijogos?** Com o modo de dois toques (`--tap-to-charge`, #80), para quem não consegue segurar uma tecla: o primeiro toque no Espaço manda `Charge` e o segundo `Release`. Só o teclado muda ([`codigo/party/core/keyboard.md`](codigo/party/core/keyboard.md)). Os comandos são os mesmos, e a simulação, a IA e a rede não sabem do modo. É o Command a separar quem pede de quem executa.
 
 ## Game Loop (p.24)
 

@@ -333,10 +333,11 @@ def update_screen(flow: Flow[Screen], frame_ns: int) -> None:
 **Problema:** antes do primeiro frame, é preciso a sala (ainda vazia), a janela, os ecrãs e, no smoke test, as teclas que levam o jogo até uma partida.
 
 ```python
-def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
+def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charge: bool = False) -> int:
     """Open the window on the main menu and run until the flow reaches EXIT or `max_seconds` pass.
     `keys` are pressed and released, in order, before the first frame: the smoke test goes into a
-    match with them. Returns the last tick of the match being played, 0 if none was started."""
+    match with them. `tap_to_charge` makes the charge key work by two taps instead of being held
+    (#80). Returns the last tick of the match being played, 0 if none was started."""
     # The first match number is drawn, so a game opened again does not repeat the last one's (ADR 0029).
     numbers = MatchNumbers(random.randrange(MATCH_NUMBERS))
     session = RoomSession(MinigameId.HOCKEY, numbers, open_port, connect)
@@ -347,7 +348,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
         renderer = MinigameRenderers({MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer()})
-        keyboard = KeyboardController()  # this PC's, for whichever match is on
+        keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         choice = MinigameChoice(AGAINST_AI, NETWORKED)
         playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
@@ -375,6 +376,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 - Os desenhos ficam numa variável, `renderer`, porque o `switch_debug` liga o debug neles, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC. A sala continua a ser do hóquei (`MinigameId.HOCKEY` na sessão e no anúncio): a Pinta em rede é a #32.
 - **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. Para o hóquei, o smoke test passa três Enter (Jogar, Hóquei, Contra a IA); para a Pinta, Enter, seta para baixo, Enter e Enter ([`__main__.md`](__main__.md)). O primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
 - O `max_seconds` é para o smoke test: corre esse tempo e sai. Sem ele, joga-se até fechar.
+- O `tap_to_charge` vem do `--tap-to-charge` da linha de comandos ([`__main__.md`](__main__.md)) e só chega ao teclado deste PC: carregar com dois toques em vez de segurar o Espaço (#80, [`core/keyboard.md`](core/keyboard.md)). Os ecrãs e os minijogos não sabem dele, porque recebem os mesmos comandos.
 - O `time.perf_counter_ns()` é o relógio de maior resolução do Python, em nanossegundos inteiros, e nunca anda para trás. O `Clock` do pygame dá milissegundos, que eram grosseiros demais para frames de 8 ms (120 FPS) ([bases: Tempo em nanossegundos](../../bases.md#tempo-em-nanossegundos)).
 
 ### O ciclo: eventos, update e render

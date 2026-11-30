@@ -290,10 +290,11 @@ def update_screen(flow: Flow[Screen], frame_ns: int) -> None:
         flow.fire(meaning)
 
 
-def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
+def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charge: bool = False) -> int:
     """Open the window on the main menu and run until the flow reaches EXIT or `max_seconds` pass.
     `keys` are pressed and released, in order, before the first frame: the smoke test goes into a
-    match with them. Returns the last tick of the match being played, 0 if none was started."""
+    match with them. `tap_to_charge` makes the charge key work by two taps instead of being held
+    (#80). Returns the last tick of the match being played, 0 if none was started."""
     # The first match number is drawn, so a game opened again does not repeat the last one's (ADR 0029).
     numbers = MatchNumbers(random.randrange(MATCH_NUMBERS))
     session = RoomSession(MinigameId.HOCKEY, numbers, open_port, connect)
@@ -304,7 +305,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
         renderer = MinigameRenderers({MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer()})
-        keyboard = KeyboardController()  # this PC's, for whichever match is on
+        keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         choice = MinigameChoice(AGAINST_AI, NETWORKED)
         playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
