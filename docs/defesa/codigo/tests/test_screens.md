@@ -215,6 +215,51 @@ class MenuScreenTest(unittest.TestCase):
 - Só a cor mudava de uma para a outra se não houvesse marcador, e as formas eram iguais: o teste falha. Com o «>», a forma muda de sítio com a escolha, e o teste passa. Com o marcador trocado por um espaço, o teste falha: verificámo-lo, estragando o código de propósito.
 - É a regra de acessibilidade de nunca dar uma informação só pela cor.
 
+### O menu que muda: `ChangingMenuScreenTest`
+
+**Problema:** o menu dos modos tem de mostrar as opções do minijogo escolhido, e nunca uma escolha que deixou de existir.
+
+```python
+class ChangingMenuScreenTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.wide: bool = True
+        self.menu: ChangingMenuScreen = ChangingMenuScreen("TITLE", self._options)
+
+    def _options(self) -> tuple[MenuItem, ...]:
+        first = MenuItem("first", FlowEvent.PLAY)
+        return (first, MenuItem("second", FlowEvent.QUIT)) if self.wide else (first,)
+
+    def test_the_options_are_read_again_on_each_visit(self) -> None:
+        self.menu.enter()
+        self.assertEqual([item.label for item in self.menu.items], ["first", "second"])
+        self.wide = False
+        self.assertEqual(len(self.menu.items), 2)  # nothing changes until the next visit
+        self.menu.enter()
+        self.assertEqual([item.label for item in self.menu.items], ["first"])
+
+    def test_the_panel_shows_the_options_of_this_visit(self) -> None:
+        surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
+        self.menu.enter()
+        self.menu.draw(surface)
+        wide = pygame.image.tobytes(surface, "RGB")
+        self.wide = False
+        self.menu.enter()
+        self.menu.draw(surface)
+        self.assertNotEqual(pygame.image.tobytes(surface, "RGB"), wide)
+
+    def test_the_choice_stays_on_an_option_that_exists(self) -> None:
+        self.menu.enter()
+        self.menu.key_down(pygame.K_DOWN)
+        self.wide = False
+        self.menu.enter()
+        self.assertEqual(self.menu.chosen.label, "first")
+```
+
+- **O `_options` faz de minijogo escolhido:** com `self.wide` verdadeiro dá duas opções (como o hóquei, que tem salas), com falso dá uma (como a Pinta). O teste muda o `wide` como o jogador mudaria de minijogo.
+- **Só muda na visita seguinte:** depois de mudar o `wide`, o menu ainda tem duas opções; só o `enter` seguinte as lê. Um menu não muda debaixo dos olhos do jogador.
+- **O painel acompanha:** o desenho com uma opção é diferente do desenho com duas. O `pygame.image.tobytes` dá os píxeis da superfície em bytes, para os comparar. Sem pôr o painel a `None` no `enter`, o menu desenhava o painel antigo, e este teste falhava.
+- **A escolha volta à primeira opção:** a segunda opção estava escolhida e deixou de existir. Depois do `enter`, a escolhida é a primeira, e o `chosen` não rebenta com um índice fora da lista.
+
 ### O menu principal
 
 **Problema:** o Esc no menu principal não pode fechar o jogo.
@@ -1323,6 +1368,7 @@ class _TwoPCsInARoom(unittest.TestCase):
 | State: a mesma tecla, coisas diferentes em cada ecrã | P4 pp.20–22 | o Esc no menu, no menu principal, no jogo, na pausa e no fim |
 | Ciclo de vida: enter e exit | P5 p.19 | a escolha volta à primeira opção; o jogo para e retoma; o fim espera de novo; a sala abre e fecha a rede |
 | O DFA só se lembra do estado | P5 p.7 | a partida continua no ecrã do jogo depois do `exit` |
+| Ação de entrada: o que muda entre visitas lê-se no `enter` | P5 p.19 | `ChangingMenuScreenTest`: as opções do minijogo escolhido |
 | Command: as teclas viram comandos | P4 pp.3–7 | o D chega ao taco pelo teclado; o Esc não |
 | Cliente e servidor TCP: o servidor espera e aceita, o cliente liga-se | P8 pp.14–17 | `HostRoomScreenTest` aceita o convidado; `JoiningScreenTest` liga-se e espera a resposta |
 | Ciclo de vida: o exit corre em qualquer saída | P5 p.19 | a espera pelo convidado fecha no `exit`; a ligação a meio fecha ao desistir |
@@ -1359,3 +1405,4 @@ Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboa
 18. **Porque é que o menu em rede não escurece o jogo, como a pausa?** Porque a partida continua por baixo. Escurecer escondia uma partida que ainda se mexe, e o título «A PARTIDA CONTINUA» diz porquê. O teste do desenho compara o ecrã com a partida tal como está e o painel por cima.
 19. **Se o ecrã já não devolve `MATCH_ENDED`, como testam que a partida acaba?** Olhando para a fila de eventos: uma partida ganha publica um `MATCH_OVER`, e só um, mesmo com mais frames depois do fim. Que esse evento muda de ecrã testa-se nos jogos inteiros, em [`test_app.md`](test_app.md), onde os eventos são entregues no início de cada frame, como no `run`.
 20. **Como sabem que voltar da pausa não inscreve o HUD duas vezes?** O teste publica um golo antes da pausa, um durante e um depois, e o HUD espião tem de ter ouvido dois. Se o `exit` não tirasse o handler, o `enter` seguinte dava erro, porque o `GameEvents` recusa a mesma inscrição duas vezes.
+21. **Como testam o menu dos modos sem montar o jogo?** Dão ao `ChangingMenuScreen` uma função de opções que depende de uma variável do teste. Mudar a variável faz de mudar de minijogo; o teste vê que as opções e o desenho só mudam no `enter` seguinte e que a escolha volta à primeira.

@@ -1,0 +1,105 @@
+import math
+import struct
+import unittest
+
+from party.core.state import PERCENT_MAX, Outcome, ScoreKind
+from party.minigames.paint.state import (
+    CELLS,
+    MAX_BALLS,
+    NO_PAINT,
+    BallState,
+    PaintEvent,
+    PaintState,
+    PlayerState,
+    paint_of,
+)
+
+MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
+PAINT_STATE_BYTES: int = 1351  # 10 of header and 1341 of body; changing the format changes this
+FIRST_FLOAT_OFFSET: int = 10  # the first player's x, right after the header
+
+
+def _floor() -> bytes:
+    """Some cells of each seat's paint, the rest bare."""
+    cells = bytearray(CELLS)
+    cells[0] = paint_of(0)
+    cells[CELLS - 1] = paint_of(1)
+    return bytes(cells)
+
+
+def _state(
+    balls: tuple[BallState, ...] = (BallState(1, 300.5, 200.25, 40.0),), floor: bytes | None = None
+) -> PaintState:
+    """Every number different, so that two swapped fields give a different state."""
+    return PaintState(
+        1234, PaintEvent.SHOT | PaintEvent.SPLAT, (12, 7), Outcome.PLAYING,
+        (PlayerState(100.0, 250.5, 0.5, 0.25), PlayerState(700.0, 350.75, -2.0, 0.0)),
+        3456, balls, _floor() if floor is None else floor,
+    )
+
+
+class PaintStateTest(unittest.TestCase):
+    def test_survives_pack_and_unpack(self) -> None:
+        state = _state()
+        self.assertEqual(PaintState.unpack(state.pack()), state)
+
+    def test_survives_with_no_ball_and_with_every_ball(self) -> None:
+        full = tuple(BallState(slot % 2, float(slot), 2.0 * slot, 3.0 * slot) for slot in range(MAX_BALLS))
+        for balls in ((), full):
+            with self.subTest(balls=len(balls)):
+                state = _state(balls)
+                self.assertEqual(PaintState.unpack(state.pack()), state)
+
+    def test_size_is_known_and_fits_one_datagram(self) -> None:
+        packed = _state().pack()
+        self.assertEqual(len(packed), PAINT_STATE_BYTES)
+        self.assertEqual(PaintState.packed_size(), PAINT_STATE_BYTES)
+        self.assertLess(len(packed), MAX_UDP_PAYLOAD)
+
+    def test_the_score_is_a_share_of_the_floor(self) -> None:
+        self.assertIs(PaintState.SCORE_KIND, ScoreKind.PERCENT)
+        with self.assertRaises(ValueError):
+            PaintState(
+                0, PaintEvent(0), (PERCENT_MAX + 1, 0), Outcome.PLAYING,
+                (PlayerState(0.0, 0.0, 0.0, 0.0), PlayerState(0.0, 0.0, 0.0, 0.0)), 0, (), bytes(CELLS),
+            )
+
+    def test_each_seat_has_its_own_paint(self) -> None:
+        self.assertEqual(len({NO_PAINT, paint_of(0), paint_of(1)}), 3)
+
+    def test_too_many_balls_are_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            _state(tuple(BallState(0, 0.0, 0.0, 0.0) for _ in range(MAX_BALLS + 1)))
+
+    def test_a_ball_of_a_seat_that_does_not_exist_is_rejected(self) -> None:
+        for seat in (-1, 2):
+            with self.subTest(seat=seat), self.assertRaises(ValueError):
+                _state((BallState(seat, 0.0, 0.0, 0.0),))
+
+    def test_a_floor_of_the_wrong_size_or_with_unknown_paint_is_rejected(self) -> None:
+        unknown = bytearray(CELLS)
+        unknown[5] = paint_of(1) + 1
+        for floor in (bytes(CELLS - 1), bytes(unknown)):
+            with self.subTest(size=len(floor)), self.assertRaises(ValueError):
+                _state(floor=floor)
+
+    def test_unknown_paint_from_the_network_is_rejected(self) -> None:
+        packed = bytearray(_state().pack())
+        packed[-1] = paint_of(1) + 1  # the last cell of the floor, which ends the datagram
+        with self.assertRaises(ValueError):
+            PaintState.unpack(bytes(packed))
+
+    def test_nan_from_the_network_is_rejected(self) -> None:
+        packed = bytearray(_state().pack())
+        struct.pack_into("!f", packed, FIRST_FLOAT_OFFSET, math.nan)
+        with self.assertRaises(ValueError):
+            PaintState.unpack(bytes(packed))
+
+    def test_every_event_has_a_known_bit(self) -> None:
+        for event in PaintEvent:
+            with self.subTest(event=event):
+                self.assertTrue(PaintState.EVENT_BITS & event)
+
+
+if __name__ == "__main__":
+    unittest.main()

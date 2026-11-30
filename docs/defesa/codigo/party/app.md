@@ -20,7 +20,7 @@ WINDOW_SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))  # one worl
 MAX_FPS: int = 120  # cap on drawing only; the simulation keeps its own tick rate
 ```
 
-- A janela tem o tamanho da arena, com uma unidade do mundo por píxel. Se um dia a janela mudar de tamanho, a escala entra no desenho, e a física não muda.
+- A janela tem o tamanho da arena, com uma unidade do mundo por píxel. A arena da Pinta tem o mesmo tamanho (800 × 600), e um teste confirma-o. Se um dia a janela mudar de tamanho, a escala entra no desenho, e a física não muda.
 - `MAX_FPS` limita só o desenho: sem ele, o loop desenhava milhares de frames por segundo e gastava um núcleo do processador para nada. A simulação corre a 60 ticks por segundo seja qual for este valor, por causa do acumulador.
 
 ### `hockey_against_ai`: montar a partida
@@ -38,6 +38,61 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 - Está numa função para o jogo, os testes ([`test_app.md`](../tests/test_app.md)) e a medição (`tools/measure_tick.py`) montarem exatamente a mesma partida. Antes, cada um repetia a linha do `GameLoop`.
 - Com o fluxo, quem a chama é o ecrã do jogo, quando o jogador escolhe «Contra a IA» ou «Revanche». O ecrã recebe-a como a função que cria uma partida (bloco seguinte).
 - Até aqui, os dois lugares eram ocupados por um `IdleController`, que nunca dava comandos. Saiu, porque já não o usava ninguém.
+
+### `paint_against_ai`, `AGAINST_AI` e `NETWORKED`: os minijogos que há
+
+**Problema:** o menu tem de saber que minijogos existem, como se monta a partida de cada um contra a IA, e quais já se jogam numa sala.
+
+```python
+def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
+    """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one."""
+    return GameLoop(PaintSimulation(), (keyboard, PaintAI(seat=1)), FixedStep())
+
+
+MatchMaker = Callable[[KeyboardController], GameLoop[Any]]  # makes a match against the AI
+AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
+    MinigameId.HOCKEY: hockey_against_ai,
+    MinigameId.PAINT: paint_against_ai,
+}
+NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
+```
+
+- **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)).
+- **`AGAINST_AI`** liga cada minijogo à função que monta a sua partida. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei.
+- **`NETWORKED`** são os minijogos que já se jogam numa sala. A Pinta entra com a #32. Um `frozenset` é um conjunto que não se muda.
+- `MatchMaker` é só um nome para o tipo "função que recebe o teclado e devolve uma partida", para não o repetir.
+
+### `MinigameChoice`: o minijogo escolhido
+
+**Problema:** o menu dos minijogos escolhe, e o menu dos modos e a partida contra a IA precisam de saber o que foi escolhido. O fluxo é um DFA, e um DFA só se lembra do estado em que está.
+
+```python
+class MinigameChoice:
+    """The minigame picked on the menu, which the mode menu and the match against the AI read. It
+    lives outside the flow's states, like the match of the playing screen: a DFA remembers only its
+    state (P5 p.7), and the minigame is a choice of the player, not a state of the flow."""
+```
+
+- **Fica fora do DFA**, como a partida do ecrã do jogo: o estado do fluxo é «a escolher o modo», e não «a escolher o modo do hóquei». Com um estado por minijogo, a tabela de transições duplicava a cada minijogo novo (P5 p.7; ADR 0024).
+- **`choose`** é a ação de cada opção do menu dos minijogos; **`networked`** diz se o escolhido já se joga numa sala; **`against_ai`** monta a partida do escolhido, e é a função que o ecrã do jogo chama no «Contra a IA» e na «Revanche».
+
+### `Debuggable`, `DebugRenderer` e `MinigameRenderers`: um desenho por minijogo
+
+**Problema:** o ecrã do jogo tem um só objeto que desenha, mas o hóquei e a Pinta desenham-se de maneiras diferentes, e o F3 tem de ligar o debug dos dois.
+
+```python
+class MinigameRenderers:
+    """Draws each state with its own minigame's renderer, picked by the id the state carries
+    (`MINIGAME`), so a match screen holds one renderer whatever the minigame. F3 switches the
+    debug view of all of them at once: it stays on from one minigame to the next."""
+
+    def draw(self, surface: pygame.Surface, previous: State[Any], current: State[Any], alpha: float) -> None:
+        self._renderers[current.MINIGAME].draw(surface, previous, current, alpha)
+```
+
+- **Escolhe pelo id do estado:** cada estado diz de que minijogo é (`MINIGAME`, [`state.md`](core/state.md)), e o desenho certo é o desse id. Os ecrãs não mudam: continuam a ter um objeto com `draw`.
+- **`debug`** é uma propriedade: lê-la dá o valor; mudá-la muda o de todos os desenhos ([bases: property](../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Assim o debug ligado no hóquei continua ligado na Pinta.
+- **`Debuggable`** e **`DebugRenderer`** são `Protocol`: dizem o que um objeto tem de ter (um `debug`, e um `draw`), sem herança ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)). O `HockeyRenderer` e o `PaintRenderer` servem sem dizerem nada.
 
 ### `match_in_room` e `hockey_in_room`: montar a partida em rede
 
@@ -79,30 +134,30 @@ def hockey_in_room(session: RoomSession, number: int, keyboard: KeyboardControll
 
 ```python
 def build_flow(
-    playing: PlayingScreen[HockeyState],
+    playing: PlayingScreen[Any],
     room: RoomMatchScreen[HockeyState],
     announce: Callable[[], RoomAnnouncer],
     find: Callable[[], RoomFinder],
     listen: Callable[[], Listener],
     session: RoomSession,
     events: GameEvents,
+    choice: MinigameChoice,
 ) -> Flow[Screen]:
-    """One object per state of the DFA (P5 pp.20-24). The minigame is the hockey, the only one so
-    far. `playing` is the match against the AI and `room` the match between two PCs, each with the
-    screens over it. `announce`, `find` and `listen` open the network of the room screens, so the
-    tests give them a network of their own. `session` is the room this PC is in, which the screens
-    of a room share. "Contra a IA" stays first: it plays with no network. `events` carries the game
-    events: the end of a match, which either match screen publishes, moves the flow (ADR 0033)."""
+    """One object per state of the DFA (P5 pp.20-24). Each option of the minigame menu writes its
+    minigame into `choice`, which the mode menu and `playing` read. ..."""
+    against_ai = MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match)
+    every_mode = (against_ai, MenuItem("Criar sala", FlowEvent.HOST), MenuItem("Procurar sala", FlowEvent.FIND))
+
+    def modes() -> tuple[MenuItem, ...]:
+        return every_mode if choice.networked else (against_ai,)
+
     flow: Flow[Screen] = Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
-        ScreenId.CHOOSE_MINIGAME: MenuScreen(
-            "ESCOLHE O MINIJOGO", (MenuItem(MINIGAME_NAMES[MinigameId.HOCKEY], FlowEvent.PICKED),)
-        ),
-        ScreenId.CHOOSE_MODE: MenuScreen("ESCOLHE O MODO", (
-            MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match),
-            MenuItem("Criar sala", FlowEvent.HOST),
-            MenuItem("Procurar sala", FlowEvent.FIND),
+        ScreenId.CHOOSE_MINIGAME: MenuScreen("ESCOLHE O MINIJOGO", tuple(
+            MenuItem(MINIGAME_NAMES[minigame], FlowEvent.PICKED, partial(choice.choose, minigame))
+            for minigame in choice.minigames
         )),
+        ScreenId.CHOOSE_MODE: ChangingMenuScreen("ESCOLHE O MODO", modes),
         ScreenId.HOST_ROOM: HostRoomScreen(announce, listen, session),
         ScreenId.FIND_ROOM: FindRoomScreen(find, session),
         ScreenId.JOINING: JoiningScreen(session),
@@ -127,8 +182,8 @@ def build_flow(
 ```
 
 - É a lista dos objetos de estado da P5 pp.20–24: um por cada `ScreenId`. O `Flow` confirma que não falta nenhum ([`flow.md`](core/flow.md)).
-- **Os dois menus de escolha** são objetos da mesma classe, `MenuScreen`, com opções diferentes. O minijogo tem uma opção só, o hóquei, com o nome do `MINIGAME_NAMES`, o mesmo que as salas mostram. A Pinta e a Petanca entram quando existirem, para nenhuma opção ser um beco sem saída (ADR 0024).
-- **O modo tem três opções.** «Contra a IA» fica em primeiro: joga-se sem rede, e os três Enter do smoke test continuam a levar a uma partida. «Criar sala» e «Procurar sala» levam aos ecrãs das salas da #18 ([`screens.md`](screens.md)).
+- **O menu dos minijogos** tem uma opção por minijogo da `choice`, pela ordem dela, com o nome do `MINIGAME_NAMES`, o mesmo que as salas mostram. A ação de cada opção é `partial(choice.choose, minigame)`: o `partial` (do módulo `functools`) faz uma função nova, sem argumentos, que chama o `choose` com aquele minijogo. A Petanca entra quando existir, para nenhuma opção ser um beco sem saída (ADR 0024).
+- **O menu dos modos muda com o minijogo** (`ChangingMenuScreen`, [`screens.md`](screens.md)). O hóquei tem as três opções: «Contra a IA» em primeiro, que se joga sem rede, e os três Enter do smoke test continuam a levar a uma partida; «Criar sala» e «Procurar sala» levam aos ecrãs das salas da #18. A Pinta só tem «Contra a IA» até se jogar em rede (#32): uma sala da Pinta abria um jogo que ainda não sabe ir pela rede (ADR 0039). A função `modes`, dentro do `build_flow`, dá as opções do minijogo escolhido; o menu pergunta-lhe em cada visita.
 - **Os quatro ecrãs de uma sala:** o anfitrião espera na sua sala (`HOST_ROOM`) até um convidado se ligar e dizer quem é, e passa ao lobby. O convidado escolhe uma sala da lista (`FIND_ROOM`), espera pela ligação (`JOINING`) e passa ao lobby (`LOBBY`) (ADR 0030).
 - **Os três ecrãs da partida em rede** (ADR 0032): a partida (`ROOM_MATCH`), o menu por cima dela (`ROOM_MENU`) e o fim (`ROOM_MATCH_OVER`). O lobby recebe o ecrã da partida (`room`), porque é ele que cria a partida quando o lobby a começa. O menu e o fim desenham-no por baixo e chamam o `update` dele, e assim a partida continua com o menu aberto. Os dois recebem a sala, porque «Sair da sala» e a revanche falam com ela.
 - **Os ecrãs das salas recebem uma função que abre a rede**, e não a rede aberta. O `announce`, o `find` e o `listen` vêm de fora, como o `playing`: o `run` dá-lhe as que abrem sockets verdadeiros, e os testes dão as que abrem um socket de mentira ([`test_app.md`](../tests/test_app.md)). `Callable[[], RoomAnnouncer]` é o tipo de uma função sem argumentos que devolve um `RoomAnnouncer` ([bases: Funções](../../bases.md#funções)). O `listen` abre a porta TCP onde o anfitrião espera a ligação do convidado ([`link.md`](net/link.md)).
@@ -181,7 +236,7 @@ def subscribe_sounds(events: GameEvents) -> None:
 **Problema:** o F3 liga e desliga o modo de debug em qualquer ecrã, também na pausa, e não pode chegar aos ecrãs nem virar comando.
 
 ```python
-def switch_debug(event: pygame.event.Event, renderer: HockeyRenderer) -> bool:
+def switch_debug(event: pygame.event.Event, renderer: Debuggable) -> bool:
     """F3 is the game's, not a screen's: going down, it switches the debug drawing on this PC only,
     on any screen, the pause too. Neither its press nor its release reaches the flow, so it is
     never a symbol of it nor a command (ADR 0016, ADR 0024). Returns True when it took the event."""
@@ -192,7 +247,7 @@ def switch_debug(event: pygame.event.Event, renderer: HockeyRenderer) -> bool:
     return True
 ```
 
-- O F3 (`DEBUG_KEY`, que vem de `keyboard.py`) liga e desliga o modo de debug do desenho: as hitboxes, o hull e as partes do L, as normais das arestas e a velocidade do disco ([`debug.md`](minigames/hockey/debug.md)). O `not` troca `True` por `False` e vice-versa.
+- O F3 (`DEBUG_KEY`, que vem de `keyboard.py`) liga e desliga o modo de debug do desenho: no hóquei, as hitboxes, o hull e as partes do L, as normais das arestas e a velocidade do disco ([`debug.md`](minigames/hockey/debug.md)); na Pinta, a grelha das casas e o alvo dos dois jogadores ([`renderer.md`](minigames/paint/renderer.md)). O `not` troca `True` por `False` e vice-versa. Recebe qualquer coisa com um `debug` (`Debuggable`): no jogo, os `MinigameRenderers`, que o passam aos dois desenhos.
 - **Não é de nenhum ecrã.** Faz o mesmo no menu, no jogo e na pausa, com o jogo parado. Por isso fica fora do fluxo: se fosse um símbolo do DFA, cada estado precisava de uma regra para ele, e nenhuma mudava de ecrã (ADR 0024).
 - **A primeira linha deixa passar o que não é dele:** um evento que não seja uma tecla a descer ou a subir, ou uma tecla que não seja o F3, devolve `False`. O `or` para no primeiro lado verdadeiro, por isso o `event.key` só se lê nos eventos de tecla, os únicos que o têm.
 - **Fica com o F3 a descer e a subir.** Só a descida troca o debug. A subida também devolve `True`, para nunca chegar ao ecrã aberto, e assim o F3 nunca chega ao fluxo, sem exceções.
@@ -235,7 +290,7 @@ def handle_event(event: pygame.event.Event, flow: Flow[Screen]) -> None:
 
 ```python
 def deliver_events(
-    pending: Iterable[pygame.event.Event], events: GameEvents, flow: Flow[Screen], renderer: HockeyRenderer
+    pending: Iterable[pygame.event.Event], events: GameEvents, flow: Flow[Screen], renderer: Debuggable
 ) -> None:
     """The start of a frame (P7 p.13): the events taken from pygame's queue, in its order. A game
     event goes to its handlers, F3 to the debug drawing, and the rest to the flow. pygame reads the
@@ -290,13 +345,16 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
         window = pygame.display.set_mode(WINDOW_SIZE)
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
-        renderer = HockeyRenderer()  # F3 switches its debug drawing, whatever screen is on
+        # F3 switches their debug drawing, whatever screen is on
+        renderer = MinigameRenderers({MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer()})
         keyboard = KeyboardController()  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
-        playing = PlayingScreen(keyboard, hockey_against_ai, renderer, Hud(), events)
+        choice = MinigameChoice(AGAINST_AI, NETWORKED)
+        playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
         room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events)
         flow = build_flow(
-            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events
+            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events,
+            choice,
         )
         subscribe_sounds(events)
         for key in keys:
@@ -309,13 +367,13 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 - **Os números das partidas:** cada partida em rede leva um número, que vai à frente de cada datagrama dela, para um datagrama atrasado da partida anterior não entrar na nova ([`match.md`](net/match.md)). O `MatchNumbers` dá o número seguinte a cada partida, e o primeiro sai ao calhas, com o `random.randrange`, entre 0 e 255. Se começasse sempre no 0, um jogo fechado e aberto outra vez repetia os números do anterior, e um datagrama atrasado dele podia passar (ADR 0029; [`lobby.md`](net/lobby.md)).
 - **A sala:** o `RoomSession` nasce vazio, antes da janela, e dura o jogo todo. Recebe o minijogo, os números e duas funções que abrem a rede: o `open_port` abre a porta UDP da sala ([`datagrams.md`](net/datagrams.md)) e o `connect` liga o convidado ao anfitrião por TCP ([`link.md`](net/link.md)). Nenhuma delas corre aqui: correm quando o jogador cria uma sala ou escolhe uma ([`session.md`](net/session.md)). Não precisa do pygame, por isso fica antes do `pygame.init()`.
 - O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre ([bases: Erros](../../bases.md#erros-raise-try-e-with)). Também garante a saída da sala (bloco seguinte).
-- **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida, o desenho do hóquei e o HUD. O ecrã da partida em rede recebe a sala, o mesmo teclado, a função que cria a partida em rede e o mesmo desenho; os seus dois HUD cria-os ele, um por lado ([`screens.md`](screens.md)). O `build_flow` faz os outros ecrãs à volta destes dois. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
+- **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida do minijogo escolhido (`choice.against_ai`), o desenho de cada minijogo e o HUD. O ecrã da partida em rede recebe a sala, o mesmo teclado, a função que cria a partida em rede e o mesmo desenho; os seus dois HUD cria-os ele, um por lado ([`screens.md`](screens.md)). O `build_flow` faz os outros ecrãs à volta destes dois. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
 - **Um só teclado para as duas partidas.** Este PC tem um jogador e um teclado, e só uma partida está aberta de cada vez. Partilhar o objeto também quer dizer que as teclas (`KeyBindings`) são as mesmas contra a IA e em rede.
 - **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.
 - **Os sons:** o `subscribe_sounds` inscreve no mesmo `GameEvents` os handlers do golo e do fim, que pedem o áudio ao Service Locator. O `run` ainda não dá provider ao locator, por isso tocam o `NullAudio`. O provider verdadeiro dá-se aqui, antes do primeiro frame, quando os sons do M4 existirem (ADR 0034). Os sons não chegam por parâmetro como a sala: vão ser pedidos de muito longe, da IA e dos menus ([`services.md`](core/services.md)).
 - **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
-- O desenho do hóquei fica numa variável, `renderer`, porque o `switch_debug` liga o debug nele, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC.
-- **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. O smoke test passa três Enter (Jogar, Hóquei, Contra a IA), e o primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
+- Os desenhos ficam numa variável, `renderer`, porque o `switch_debug` liga o debug neles, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC. A sala continua a ser do hóquei (`MinigameId.HOCKEY` na sessão e no anúncio): a Pinta em rede é a #32.
+- **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. Para o hóquei, o smoke test passa três Enter (Jogar, Hóquei, Contra a IA); para a Pinta, Enter, seta para baixo, Enter e Enter ([`__main__.md`](__main__.md)). O primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
 - O `max_seconds` é para o smoke test: corre esse tempo e sai. Sem ele, joga-se até fechar.
 - O `time.perf_counter_ns()` é o relógio de maior resolução do Python, em nanossegundos inteiros, e nunca anda para trás. O `Clock` do pygame dá milissegundos, que eram grosseiros demais para frames de 8 ms (120 FPS) ([bases: Tempo em nanossegundos](../../bases.md#tempo-em-nanossegundos)).
 
@@ -360,6 +418,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = ()) -> int:
 | Double Buffer | P4 p.23 | `pygame.display.flip()` |
 | State: a mesma chamada, no ecrã que estiver aberto | P4 pp.20–22 | `flow.screen.key_down`, `update` e `draw` |
 | Objetos de estado, um por estado | P5 pp.20–24 | `build_flow` |
+| O DFA só se lembra do estado | P5 p.7 | o minijogo escolhido vive no `MinigameChoice`, fora de Q |
 | Os eventos da janela como símbolos do DFA; «sem regra, fica» | P5 pp.7–8 | `QUIT` e `FOCUS_LOST` no `handle_event` |
 | Um tick: as transições e depois o trabalho do estado | P5 p.23 | os eventos, depois o `update_screen` |
 | Command e Event Queue: as teclas esperam pelo tick | P4 pp.3–7 e 34–35 | no jogo, as teclas vão para o `KeyboardController` |
@@ -397,3 +456,5 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 19. **E se o fim chegar com um ecrã que não tem regra para ele?** O fluxo fica onde está: o DFA é completo, e um par que falta é um laço no mesmo estado (P5 p.8). Por isso, todos os ecrãs onde o fim pode chegar têm regra: a partida contra a IA, a pausa por cima dela (se o foco sair antes de o fim ser entregue), a partida em rede e o menu por cima dela. Sem a regra da pausa, o fim, que só se publica uma vez, perdia-se.
 20. **Porque é que os sons pedem o áudio a um locator, se a `app.py` monta tudo e podia entregá-lo?** Para estes dois handlers, podia. Mas os sons do M4 vão ser pedidos da transição da FSM da IA e dos menus, que estão longe da `app.py`. Entregar o áudio pelo construtor obrigava a passá-lo por objetos que não o usam. O locator dá-o a quem o pede, e a `app.py` só escolhe o provider (ADR 0034).
 21. **O golo ouve-se hoje?** Não. Os handlers já pedem o som do golo e do fim, mas o locator ainda tem o `NullAudio`, porque os sons só existem no M4. Os testes provam que os pedidos chegam ao provider; quando o provider verdadeiro entrar, estes handlers não mudam.
+22. **Porque não há um estado do fluxo para cada minijogo?** Porque o DFA só se lembra do estado em que está (P5 p.7), e o minijogo é uma escolha do jogador, não um passo do fluxo. Com um estado por minijogo, a tabela duplicava a cada minijogo novo. O escolhido fica no `MinigameChoice`, fora do DFA, e o menu dos modos e o ecrã do jogo leem-no.
+23. **Como é que o mesmo ecrã do jogo desenha o hóquei e a Pinta?** Recebe um `MinigameRenderers`, que olha para o id que cada estado traz (`MINIGAME`) e chama o desenho desse minijogo. O ecrã continua a só conhecer um objeto com `draw`.
