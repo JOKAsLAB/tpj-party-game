@@ -2,7 +2,7 @@
 
 **Em resumo:** joga a Pinta tick a tick, sem janela, e confirma as regras: os jogadores andam e apontam, um toque dispara uma bola que cai onde devia, pinta à volta e rebenta em gotas que pintam mais longe, carregar mais leva mais longe, a tinta de um tapa a do outro, o marcador é a percentagem do chão, e aos 60 s ganha quem tem mais, ou é empate.
 
-Os testes das regras da Pinta (`party/minigames/paint/simulation.py`, [explicação](../party/minigames/paint/simulation.md)). Comando: `python -m unittest tests.test_paint_simulation`, na raiz e com o `.venv` ativo. São 26 testes.
+Os testes das regras da Pinta (`party/minigames/paint/simulation.py`, [explicação](../party/minigames/paint/simulation.md)). Comando: `python -m unittest tests.test_paint_simulation`, na raiz e com o `.venv` ativo. São 31 testes.
 
 ## O código, bloco a bloco
 
@@ -107,6 +107,23 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 - **A percentagem:** depois de uma mancha, o marcador do lugar 0 é as casas da sua cor × 100 ÷ 1200, arredondado para baixo.
 - **Tinta por cima:** o lugar 1, a 600, carrega 3/4 (alcance 320) e cai em 280, onde a seguir cai um toque do lugar 0 (200 + 80). Antes das gotas, o teste via o marcador do lugar 1 passar todo para o 0. Com as gotas, o lugar 1 fica com as casas que as suas gotas pintaram, a 70 do centro, fora da mancha do lugar 0. Por isso o teste passou a comparar o chão casa a casa: cada casa dentro da mancha do lugar 0 é dele, e cada casa fora fica como estava. É mais forte do que antes, porque prova também que a mancha não pinta fora do raio. O marcador tem de bater com as casas de cada um.
 
+### As apanhas e os tipos de disparo (#29)
+
+```python
+USUAL, FAST, WIDE = SHOTS.prototypes  # the shot every player starts with, then the two to pick up
+PICKUP_TICKS: int = round(SHOTS.every_seconds * TICK_RATE)  # the first pick-up shows on this tick
+LASTS_TICKS: int = round(SHOTS.lasts_seconds * TICK_RATE)
+```
+
+- As constantes do disparo normal (`FLIGHT_SECONDS`, `SPLAT_RADIUS`, `DROPS_PER_SPLASH`) vêm agora do protótipo `USUAL`, e já não da simulação.
+- O `_take` faz o lugar 0 andar a direito para um sítio até a marca de lá ser apanhada; se em 3 s não for, o teste falha.
+- **A marca aparece** no tick 480, no primeiro sítio, com o tipo rápido, e não antes.
+- **Passar por cima dá o tipo:** o jogador fica a menos de `PICKUP_REACH` da marca, com o tipo rápido, e o outro continua com o de sempre. Dura 6 s, e depois volta o de sempre.
+- **A marca seguinte** é a do largo, no segundo sítio.
+- **O rápido cai antes** (no tick em que o seu tempo de voo acaba) e atira 4 gotas.
+- **O largo pinta mais:** apanhado o largo, um toque pinta mais casas novas do que um toque normal noutra partida.
+- Escritos antes do código, falhavam no import (`PICKUP_REACH` ainda não existia).
+
 ### O fim
 
 - O relógio desce um tick de cada vez, e a partida dura 60 × 60 = 3600 ticks.
@@ -134,3 +151,4 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 3. **Porque é que o teste das bolas no ar compara as constantes?** Porque é o intervalo que garante o limite; o teste falha se alguém mudar o voo ou o intervalo sem mudar os lugares do estado.
 4. **O teste da tinta por cima mudou. Porquê, se as regras da tinta não mudaram?** Porque as gotas do lugar 1 pintam casas fora da mancha do lugar 0, e essas ficam do lugar 1. A afirmação antiga («passa tudo para o 0») deixou de ser verdade. O teste novo compara o chão casa a casa e é mais forte: confirma também as casas que não deviam mudar.
 5. **Como testam o máximo de 18 gotas?** Os dois jogadores disparam sempre que podem durante 3 s. Os salpicos chegam mais depressa do que as gotas caem, e o teste vê o número chegar a 18 e nunca passar.
+6. **Como testam as apanhas sem tocar no interior da simulação?** Jogam: o jogador anda até à marca, como um jogador faria, e o teste lê o estado. Nada do teste mexe nos atributos privados da simulação.

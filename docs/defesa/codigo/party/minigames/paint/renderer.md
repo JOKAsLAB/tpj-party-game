@@ -26,6 +26,7 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 - **`PAINT_COLOURS`** está pela ordem do byte da casa: 0 é o chão, 1 a tinta do lugar 0, 2 a do lugar 1. A tinta é mais escura do que o jogador, para ele se ver por cima da sua cor.
 - **`BALL_LIFT`:** visto de cima, a altura não se vê. A bola desenha-se acima da sombra, meio píxel por unidade de altura, como se a câmara estivesse um pouco inclinada (ADR 0036).
 - **`SPECKLE_SHADE`, `SPECKLE_RADIUS` e `SPECKLES`:** os salpicos de cada ladrilho de tinta: 75% da cor, 2 píxeis de raio, em quatro sítios fixos dentro da casa, longe do centro. O centro fica na cor da tinta.
+- **`SHOT_RING_GAP`, `SHOT_RING_WIDTH` e `PICKUP_CORE`** (#29): o anel à volta do jogador que tem um disparo apanhado, 4 píxeis fora dele e com 2 de largura; e a marca no chão, um disco com o meio da cor do chão (metade do raio).
 - **`DROP_RADIUS`:** a gota não tem tamanho nas regras (não choca com nada), por isso o raio é só do desenho: um ponto de 3 píxeis.
 
 ### `ink_tile`: o ladrilho de uma tinta
@@ -75,9 +76,12 @@ def ink_tile(byte: int) -> pygame.Surface:
         surface.blit(self._floor, (0, 0))
         if self.debug:
             self._draw_grid(surface)
+        if current.pickup is not None:
+            self._draw_pickup(surface, current.pickup)
         for ball in current.balls:
-            pygame.draw.circle(surface, SHADOW_COLOUR, (ball.x, ball.y), BALL_RADIUS)
-            pygame.draw.circle(surface, PLAYER_COLOURS[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), BALL_RADIUS)
+            radius = SHOTS.prototypes[ball.kind].ball_radius
+            pygame.draw.circle(surface, SHADOW_COLOUR, (ball.x, ball.y), radius)
+            pygame.draw.circle(surface, PLAYER_COLOURS[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), radius)
         for drop in current.drops:
             pygame.draw.circle(surface, SHADOW_COLOUR, (drop.x, drop.y), DROP_RADIUS)
             pygame.draw.circle(surface, PLAYER_COLOURS[drop.seat], (drop.x, drop.y - drop.z * BALL_LIFT), DROP_RADIUS)
@@ -86,8 +90,8 @@ def ink_tile(byte: int) -> pygame.Surface:
         self._draw_clock(surface, current.ticks_left)
 ```
 
-- **Por camadas, de baixo para cima:** o chão, a grelha (só em debug), as bolas, as gotas, os jogadores, o relógio. O HUD, com a percentagem de cada um, vem depois, por cima, desenhado pelo ecrã da partida ([`hud.md`](../../core/hud.md)).
-- **As bolas:** a sombra no x e y do estado, e a bola acima dela. Não se interpolam: as bolas aparecem e desaparecem, e o mesmo lugar do estado pode ter outra bola no tick seguinte. A 60 ticks por segundo não se nota.
+- **Por camadas, de baixo para cima:** o chão, a grelha (só em debug), a marca no chão, as bolas, as gotas, os jogadores, o relógio. O HUD, com a percentagem de cada um, vem depois, por cima, desenhado pelo ecrã da partida ([`hud.md`](../../core/hud.md)).
+- **As bolas:** a sombra no x e y do estado, e a bola acima dela, com o raio do seu tipo de disparo, lido do protótipo ([`shots.md`](shots.md)). Não se interpolam: as bolas aparecem e desaparecem, e o mesmo lugar do estado pode ter outra bola no tick seguinte. A 60 ticks por segundo não se nota.
 - **As gotas** desenham-se como as bolas, mais pequenas: a sombra no x e y e a gota acima, pelo z. Também não se interpolam, pela mesma razão. Vêm em inteiros no estado, e um ponto de 3 píxeis não precisa de mais ([`state.md`](state.md)).
 - **Os jogadores** desenham-se entre os dois últimos ticks, com o `alpha` (Double Buffer e interpolação, P4 p.23; ADR 0009).
 
@@ -126,6 +130,18 @@ def ink_tile(byte: int) -> pygame.Surface:
 - **A pontaria** é um risco que sai do jogador na direção do ângulo. Não se interpola, porque um ângulo que passa de π para −π daria uma volta inteira pelo meio.
 - **O alvo:** enquanto carrega, um anel onde a bola cairia se largasse agora (`landing_point`, [`simulation.md`](simulation.md)). É a sombra prevista de que o `design.md` fala: o jogador vê onde vai cair antes de largar. Em debug, aparece sempre.
 
+### `_draw_pickup` e o anel do jogador
+
+```python
+    def _draw_pickup(self, surface: pygame.Surface, pickup: PickupState) -> None:
+        centre = (pickup.x, pickup.y)
+        pygame.draw.circle(surface, SHOTS.prototypes[pickup.kind].colour, centre, PICKUP_RADIUS)
+        pygame.draw.circle(surface, FLOOR_COLOUR, centre, PICKUP_RADIUS * PICKUP_CORE)
+```
+
+- **A marca no chão** é um anel na cor do seu tipo (dois círculos, o de dentro na cor do chão). A cor vem do `shots.json`.
+- **No `_draw_player`**, quem tem um disparo apanhado (`shot` diferente de 0) ganha um anel dessa cor à volta. Assim, os dois jogadores veem quem tem o quê.
+
 ### `_draw_clock` e `_draw_grid`
 
 - **O relógio:** os segundos inteiros que faltam, arredondados para cima, para mostrar 0 só no fim. O texto só se desenha outra vez quando o segundo muda: o `font.render` cria uma imagem nova a cada chamada, e assim cria uma por segundo, e não uma por frame.
@@ -144,6 +160,7 @@ Com as gotas (#25), lado a lado com a versão da #24, em três corridas alternad
 | Double Buffer e interpolação | P4 p.23 | os jogadores entre `previous` e `current`; só lê estados |
 | Balística: a sombra | ficha da UC | a sombra no x e y, a bola e a gota acima pelo z |
 | Flyweight: um ladrilho por tinta, partilhado | P4 pp.8–11 | `ink_tile` e `_tiles` |
+| Prototype: o tamanho e a cor vêm do protótipo do tipo | P4 pp.15–17 | as bolas, a marca e o anel |
 | Desenhar com pygame | PyGame 101 | `fill`, `blit`, `draw.circle`, `draw.line`, `font` |
 
 Fora dos slides: a cache do chão e do relógio.

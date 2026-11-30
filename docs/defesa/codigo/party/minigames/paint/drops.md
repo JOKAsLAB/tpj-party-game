@@ -54,7 +54,7 @@ class Drops:
 
 - **A entidade é um número.** Não há classe `Drop`: a gota 3 é o que está na posição 3 de cada array. É a ideia da P9 p.8: a entidade "tem" componentes, e os componentes "só têm dados".
 - **Um array por componente.** `seat` diz de quem é a tinta; `x` e `y` onde a gota está por cima do chão; `z` a que altura; `vx`, `vy` e `vz` as velocidades. Os valores do mesmo campo ficam seguidos na memória: é o **data oriented design** da P9 p.8, que junta os dados parecidos para o processador os ler de enfiada.
-- **Feitos uma vez, com o tamanho todo.** `array("d", [0.0]) * capacity` faz um array de `capacity` zeros; `bytes(capacity)` são `capacity` bytes a zero. Na Pinta, `capacity` é 18, as vagas do estado. Depois disto, nenhum tick cria nem larga arrays.
+- **Feitos uma vez, com o tamanho todo.** `array("d", [0.0]) * capacity` faz um array de `capacity` zeros; `bytes(capacity)` são `capacity` bytes a zero. Na Pinta, `capacity` é 16, as vagas do estado. Depois disto, nenhum tick cria nem larga arrays.
 - **`count`:** as gotas vivas são as primeiras `count`. O resto dos arrays é espaço livre, com lixo de gotas antigas, que ninguém lê.
 - **`capacity`** é uma propriedade ([bases: property](../../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)): o tamanho de qualquer dos arrays.
 - `array[float]` e `array[int]` são os type hints de um array de números com vírgula e de inteiros.
@@ -154,7 +154,7 @@ Medido com `python -m tools.measure_drops` a 2026-11-30 ([`measure_drops.md`](..
 
 | Gotas no ar | ECS, arrays | `Sprite` + `Group` | objetos, lista |
 |---|---|---|---|
-| 18 (o máximo do jogo) | 9,2–9,6 µs | 8,2–13,4 µs | 5,0–8,6 µs |
+| 18 (o máximo do jogo na #25; 16 desde a #29) | 9,2–9,6 µs | 8,2–13,4 µs | 5,0–8,6 µs |
 | 10 000 | 5,2 ms | 41 ms | 2,8 ms |
 | Memória por gota | 49 bytes | 414 bytes | 97 bytes |
 
@@ -175,7 +175,7 @@ Fora dos slides: o módulo `array`, a troca com a última para tirar sem buracos
 ## O que dizer na defesa
 
 - "As gotas são um ECS, da P9 pp.7–8. Uma gota é só um índice; os componentes são arrays, um por campo, com os valores seguidos na memória, que é o data oriented design; e os sistemas `fly` e `land` correm sobre todos."
-- "Os arrays fazem-se uma vez, com lugar para 18. Uma gota que sai troca com a última, por isso as vivas são sempre as primeiras, e nenhum tick cria objetos."
+- "Os arrays fazem-se uma vez, com lugar para 16. Uma gota que sai troca com a última, por isso as vivas são sempre as primeiras, e nenhum tick cria objetos."
 - "O `fly` usa as fórmulas exatas da gravidade, como a física, e uma gota que chega ao chão a meio do tick só anda até lá. Medimos: o ECS ganha aos sprites e gasta menos memória, mas em Python perde em tempo para um objeto simples por gota."
 
 ## Perguntas que o docente pode fazer
@@ -183,7 +183,7 @@ Fora dos slides: o módulo `array`, a troca com a última para tirar sem buracos
 1. **Onde está a entidade?** Não há objeto. A gota 3 é a posição 3 de todos os arrays (P9 p.8: as entidades têm componentes, e os componentes só têm dados).
 2. **Porque é que o `land` anda para trás?** Porque tirar uma gota põe a última no lugar dela. Para trás, essa já foi vista. Para a frente, ficava por ver, e uma gota caída ficava no ar um tick.
 3. **Porque trocam com a última em vez de tirar do meio?** Tirar do meio obriga a mover todas as que vêm depois. Trocar com a última é sempre o mesmo trabalho, e a ordem das gotas não interessa.
-4. **Porque não cresce o array quando está cheio?** Porque o estado tem 18 lugares para gotas e tem de caber num datagrama (P8). Mais gotas na simulação não se viam no outro PC. E crescer era criar arrays novos a meio do jogo.
+4. **Porque não cresce o array quando está cheio?** Porque o estado tem 16 lugares para gotas e tem de caber num datagrama (P8). Mais gotas na simulação não se viam no outro PC. E crescer era criar arrays novos a meio do jogo.
 5. **O ECS é mais rápido?** Do que sprites, sim, 8 vezes a 10 000 gotas. Do que um objeto simples por gota, não: em Python, ler um número de um array cria um objeto `float`, e isso pesa mais do que o ganho na cache. Em memória ganha sempre: 49 bytes por gota contra 97.
 6. **Como é que a gota não cai mais longe do que devia?** No passo em que chega ao chão, o `time_to_land` diz quanto falta, e a gota só anda esse tempo. Um teste confirma que cai em x + vx × tempo de voo.
 7. **Porque é que uma gota tem de nascer a subir?** Porque altura 0 e velocidade 0 é o sinal de que caiu. Uma gota nascida sem velocidade para cima era tirada no mesmo tick, sem voar. O `add` recusa-a com um erro.

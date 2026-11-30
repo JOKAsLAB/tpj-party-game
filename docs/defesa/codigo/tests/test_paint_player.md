@@ -2,7 +2,7 @@
 
 **Em resumo:** testa cada peça do jogador da Pinta sozinha (mexer, apontar, carregar e disparar) e depois o jogador inteiro, que passa a mesma intenção às três.
 
-Os testes do jogador feito de componentes (`party/minigames/paint/player.py`, [explicação](../party/minigames/paint/player.md)). Comando: `python -m unittest tests.test_paint_player`, na raiz e com o `.venv` ativo. São 12 testes. Foram escritos antes do código, e falhavam no import.
+Os testes do jogador feito de componentes (`party/minigames/paint/player.py`, [explicação](../party/minigames/paint/player.md)). Comando: `python -m unittest tests.test_paint_player`, na raiz e com o `.venv` ativo. São 15 testes. Foram escritos antes do código, e falhavam no import.
 
 ## O código, bloco a bloco
 
@@ -39,6 +39,13 @@ def _body(x: float = 400.0, y: float = 300.0) -> Body:
 - **Carregar dois segundos** fica na carga 1 (para no máximo), e o disparo gasta-a toda.
 - **O intervalo:** o segundo toque logo a seguir perde-se; depois de 15 ticks (0,25 s), sai outro.
 
+### `LauncherShotTest` (#29)
+
+- **Dispara clones do de sempre:** o disparo é outro objeto, do tipo do de sempre e com o lugar de quem atira.
+- **O apanhado dura o seu tempo:** carregado por 1 s, o largo continua durante 59 ticks e, dois ticks depois, volta o de sempre. Os dois ticks dão folga às somas de 1/60, que não dão exatamente 1.
+- **A fotografia diz o tipo:** com o rápido carregado, o `snapshot` diz o tipo 1.
+- Escritos antes de o `Launcher` guardar protótipos, falhavam: o `Launcher` ainda não recebia nada.
+
 ### `PainterTest`
 
 - **Uma intenção chega a todos:** andar para baixo, rodar e largar no mesmo tick dá a velocidade, o ângulo e o disparo.
@@ -51,6 +58,7 @@ def _body(x: float = 400.0, y: float = 300.0) -> Body:
 |---|---|---|
 | Component | P4 pp.32–33 | cada componente sozinho, e a entidade a juntá-los |
 | Update Method | P4 pp.25–26 | uma intenção, um `update` por componente |
+| Prototype: o spawner | P4 pp.15–17 | o `shoot` devolve clones; o `load` troca o protótipo |
 
 ## O que dizer na defesa
 

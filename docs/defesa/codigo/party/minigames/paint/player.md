@@ -1,6 +1,6 @@
 # `party/minigames/paint/player.py`
 
-**Em resumo:** o jogador da Pinta, feito de três peças. Uma mexe o corpo, outra roda a pontaria, e a terceira carrega e dispara. Cada peça trata da sua parte e não sabe das outras; o jogador só lhes passa, em cada tick, o que o jogador quer fazer.
+**Em resumo:** o jogador da Pinta, feito de três peças. Uma mexe o corpo, outra roda a pontaria, e a terceira carrega e dispara, com o tipo de disparo que o jogador tiver. Cada peça trata da sua parte e não sabe das outras; o jogador só lhes passa, em cada tick, o que o jogador quer fazer.
 
 ## A ideia, sem código
 
@@ -83,11 +83,35 @@ class Aim:
 
 ### `Launcher`: o componente do disparo
 
-**Problema:** carregar enquanto a tecla está premida, disparar quando se larga, e não disparar outra vez antes do intervalo.
+**Problema:** carregar enquanto a tecla está premida, disparar quando se larga, não disparar outra vez antes do intervalo, e fazer o disparo do tipo que o jogador tem.
+
+```python
+    def __init__(self, usual: Shot) -> None:
+        self._charged: float = 0.0  # seconds the charge has been held, up to CHARGE_SECONDS
+        self._cooldown: float = 0.0  # seconds before this player may shoot again
+        self._usual: Shot = usual
+        self.prototype: Shot = usual  # what the next shot is a clone of
+        self._holding: float = 0.0  # seconds left of a picked-up prototype
+
+    def load(self, prototype: Shot, seconds: float) -> None:
+        self.prototype = prototype
+        self._holding = seconds
+
+    def shoot(self, seat: int) -> Shot:
+        return self.prototype.clone(seat)
+```
+
+- **O protótipo** (Prototype, P4 pp.15–17; [`shots.md`](shots.md)): o `Launcher` guarda o tipo de disparo que o jogador tem. Começa no de sempre, o `usual`.
+- **`shoot`** é o `Spawner` da P4 p.17: cada disparo é um clone do protótipo, com o lugar de quem atira. A simulação chama-o quando faz a bola.
+- **`load`** troca de protótipo durante uns segundos: é o que acontece quando o jogador apanha uma marca no chão.
 
 ```python
     def update(self, intent: PlayerIntent, dt: float) -> float | None:
         self._cooldown = max(self._cooldown - dt, 0.0)
+        if self._holding > 0.0:
+            self._holding -= dt
+            if self._holding <= 0.0:
+                self.prototype = self._usual
         if intent.charging:
             self._charged = min(self._charged + dt, CHARGE_SECONDS)
         if not intent.released:
@@ -100,6 +124,7 @@ class Aim:
         return charge
 ```
 
+- **O tipo apanhado acaba:** os segundos que faltam descem em cada tick, e no fim volta o de sempre.
 - **Carregar:** enquanto `charging`, a carga sobe até 1 s. A propriedade `charge` dá-a de 0 a 1.
 - **Largar:** no tick do `released`, devolve a carga e volta a zero. Um toque (premir e largar no mesmo tick) dispara com carga 0, o alcance mínimo.
 - **O intervalo:** um disparo durante o intervalo perde-se, e a carga com ele: o jogador largou a tecla e não saiu nada.
@@ -114,11 +139,11 @@ class Aim:
 class Painter:
     __slots__ = ("body", "movement", "aim", "launcher")
 
-    def __init__(self, x: float, y: float, aim: float, width: float, height: float) -> None:
+    def __init__(self, x: float, y: float, aim: float, width: float, height: float, usual: Shot) -> None:
         self.body: Body = Body(Circle(PLAYER_RADIUS), x, y, mass=PLAYER_MASS, restitution=PLAYER_RESTITUTION)
         self.movement: Movement = Movement(self.body, width, height)
         self.aim: Aim = Aim(aim)
-        self.launcher: Launcher = Launcher()
+        self.launcher: Launcher = Launcher(usual)
 
     def update(self, intent: PlayerIntent, dt: float) -> float | None:
         self.movement.update(intent, dt)
@@ -130,12 +155,13 @@ class Painter:
 
     def snapshot(self) -> PlayerState:
         body = self.body
-        return PlayerState(body.x, body.y, self.aim.angle, self.launcher.charge)
+        launcher = self.launcher
+        return PlayerState(body.x, body.y, self.aim.angle, launcher.charge, launcher.prototype.kind)
 ```
 
 - É o `GameObject` da P4 p.33: guarda os componentes e, no `update`, chama o de cada um por ordem.
 - **O corpo** é um círculo da física, com massa 1 e restituição 0: dois jogadores que se encontram param um contra o outro, sem ressaltar. O `Movement` recebe o mesmo corpo.
-- **O `snapshot`** junta o que cada componente sabe numa fotografia, o `PlayerState` do estado ([`state.md`](state.md)).
+- **O `snapshot`** junta o que cada componente sabe numa fotografia, incluindo o tipo de disparo que o jogador tem, o `PlayerState` do estado ([`state.md`](state.md)).
 - **Sem `Graphics` e sem `Input`**, ao contrário do slide: a simulação nunca desenha (ADR 0008), e a intenção já é o input, escrito pelos comandos (ADR 0041).
 
 ## Números
@@ -150,6 +176,7 @@ O tick da Pinta, IA contra IA, lado a lado antes e depois da divisão, em três 
 | Actor feito de componentes | P9 p.7 | o `Painter` |
 | Update Method | P4 pp.25–26 | o `update` do `Painter` chama o de cada componente |
 | Command: a intenção que os comandos escrevem | P4 pp.3–7 | o `PlayerIntent` que os três recebem |
+| Prototype: o spawner que clona | P4 pp.15–17 | `Launcher.shoot` e `load` |
 
 Fora dos slides: `math.remainder`, a velocidade cortada à borda, a importação circular que fez as constantes mudarem para aqui.
 
@@ -164,5 +191,6 @@ Fora dos slides: `math.remainder`, a velocidade cortada à borda, a importação
 2. **Porque é que o `Launcher` não cria a bola?** Porque a bola vai para o mundo da física, e só a simulação lhe chega, pelas operações da base (Subclass Sandbox). O componente só diz com que carga se dispara.
 3. **Porque é que o `Movement` recebe a arena?** Para não importar o `simulation.py`, que já o importa a ele, e para os testes lhe darem a arena que quiserem.
 4. **Ficou mais lento?** Não se nota: medido lado a lado, o tick ficou dentro do ruído.
+5. **Onde está o Prototype no jogador?** No `Launcher`: guarda o protótipo do disparo e, em cada disparo, devolve um clone dele, como o `Spawner` da P4 p.17. Apanhar uma marca troca o protótipo durante 6 s.
 
 Testes: [`tests/test_paint_player.py`](../../../tests/test_paint_player.md).

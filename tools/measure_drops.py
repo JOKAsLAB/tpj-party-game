@@ -32,7 +32,7 @@ from party.minigames.paint.simulation import (
 from party.minigames.paint.state import PaintState
 from party.physics.world import GRAVITY, time_to_land
 
-COUNTS: tuple[int, ...] = (18, 100, 1_000, 10_000)  # drops in the air at once; 18 is the game's MAX_DROPS
+COUNTS: tuple[int, ...] = (18, 100, 1_000, 10_000)  # drops in the air at once; 18 was the game's MAX_DROPS, 16 now
 TICKS: int = 300  # five seconds of play for each count
 REPEATS: int = 3  # the fastest repeat is the one least disturbed by the rest of the PC
 FRAMES: int = 2_000

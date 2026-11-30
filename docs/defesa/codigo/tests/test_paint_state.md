@@ -2,7 +2,7 @@
 
 **Em resumo:** confirma que a fotografia da Pinta vai para bytes e volta igual, que cabe num datagrama, e que um estado impossível (bolas ou gotas a mais, tinta que não existe, chão do tamanho errado, NaN) dá erro.
 
-Os testes do estado da Pinta (`party/minigames/paint/state.py`, [explicação](../party/minigames/paint/state.md)). Comando: `python -m unittest tests.test_paint_state`, na raiz e com o `.venv` ativo. São 15 testes.
+Os testes do estado da Pinta (`party/minigames/paint/state.py`, [explicação](../party/minigames/paint/state.md)). Comando: `python -m unittest tests.test_paint_state`, na raiz e com o `.venv` ativo. São 17 testes.
 
 ## O código, bloco a bloco
 
@@ -37,7 +37,7 @@ def _state(
 ```
 
 - **Ida e volta:** `pack` e depois `unpack` dá o mesmo estado, com uma bola, sem nenhuma e com as 8; e com uma gota, sem nenhuma e com as 18. As 18 gotas usam valores perto dos limites da arena (800 e 600), para provar que os inteiros de 2 bytes chegam.
-- **Tamanho:** 1460 bytes (1351 antes das gotas), abaixo dos 1472 de um datagrama sem fragmentar (MTU de 1500, P8 p.7). Mudar o formato obriga a mudar este número, de propósito.
+- **Tamanho:** 1463 bytes (1351 antes das gotas, 1460 antes dos tipos de disparo), abaixo dos 1472 de um datagrama sem fragmentar (MTU de 1500, P8 p.7). Mudar o formato obriga a mudar este número, de propósito.
 
 ### O marcador e a tinta
 
@@ -47,6 +47,8 @@ def _state(
 
 ### Erros
 
+- **Sem marca no chão:** o estado vai e volta igual com `pickup=None` (o tipo 255 no datagrama).
+- **Um tipo de disparo que não existe** (o 3) é recusado num jogador, numa bola e numa marca.
 - **Bolas a mais** (9) e **bolas de um lugar que não existe** (−1 e 2). O mesmo para as gotas: 19, e lugares −1 e 2.
 - **Chão** com 1199 casas, ou com uma tinta 3.
 - **Pela rede:** o último byte do datagrama, que é a última casa, mudado para 3; e um NaN no x do primeiro jogador. Os dois dão `ValueError` no `unpack`.
@@ -57,7 +59,7 @@ def _state(
 | Tópico | Slides | No código |
 |---|---|---|
 | Protocolo binário | P8 p.20 | ida e volta pelo `pack` e `unpack` |
-| MTU | P8 p.7 | 1460 < 1472 |
+| MTU | P8 p.7 | 1463 < 1472 |
 
 ## O que dizer na defesa
 

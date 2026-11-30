@@ -3,6 +3,7 @@
 import math
 
 from party.core.commands import PlayerIntent
+from party.minigames.paint.shots import Shot
 from party.minigames.paint.state import PlayerState
 from party.physics.body import Body, Circle
 
@@ -71,15 +72,29 @@ class Aim:
 
 
 class Launcher:
-    """Component (P4 pp.32-33) of the shooting: the charge, while the key is held, and the cooldown
-    between two shots. It says how charged the shot to make is; the ball itself is the simulation's
-    to make, because it goes into the physics world."""
+    """Component (P4 pp.32-33) of the shooting: the charge, while the key is held, the cooldown
+    between two shots, and the kind of shot the player holds, a prototype (P4 pp.15-17). It says
+    how charged the shot to make is and makes the shot, a clone of the prototype, as the spawner of
+    P4 p.17 does; the ball itself is the simulation's to make, because it goes into the physics
+    world. A picked-up prototype lasts its time, and then the usual one comes back."""
 
-    __slots__ = ("_charged", "_cooldown")
+    __slots__ = ("_charged", "_cooldown", "_usual", "prototype", "_holding")
 
-    def __init__(self) -> None:
+    def __init__(self, usual: Shot) -> None:
         self._charged: float = 0.0  # seconds the charge has been held, up to CHARGE_SECONDS
         self._cooldown: float = 0.0  # seconds before this player may shoot again
+        self._usual: Shot = usual
+        self.prototype: Shot = usual  # what the next shot is a clone of
+        self._holding: float = 0.0  # seconds left of a picked-up prototype
+
+    def load(self, prototype: Shot, seconds: float) -> None:
+        """Hold `prototype` for `seconds`, instead of the usual shot or of one picked up before."""
+        self.prototype = prototype
+        self._holding = seconds
+
+    def shoot(self, seat: int) -> Shot:
+        """The shot of a new ball of `seat`: a clone of the prototype held."""
+        return self.prototype.clone(seat)
 
     @property
     def charge(self) -> float:
@@ -91,6 +106,10 @@ class Launcher:
         release shoots with the charge held so far, a tap with none; a release during the cooldown
         is lost, and the charge with it, as the key went up."""
         self._cooldown = max(self._cooldown - dt, 0.0)
+        if self._holding > 0.0:
+            self._holding -= dt
+            if self._holding <= 0.0:
+                self.prototype = self._usual
         if intent.charging:
             self._charged = min(self._charged + dt, CHARGE_SECONDS)
         if not intent.released:
@@ -112,11 +131,11 @@ class Painter:
 
     __slots__ = ("body", "movement", "aim", "launcher")
 
-    def __init__(self, x: float, y: float, aim: float, width: float, height: float) -> None:
+    def __init__(self, x: float, y: float, aim: float, width: float, height: float, usual: Shot) -> None:
         self.body: Body = Body(Circle(PLAYER_RADIUS), x, y, mass=PLAYER_MASS, restitution=PLAYER_RESTITUTION)
         self.movement: Movement = Movement(self.body, width, height)
         self.aim: Aim = Aim(aim)
-        self.launcher: Launcher = Launcher()
+        self.launcher: Launcher = Launcher(usual)
 
     def update(self, intent: PlayerIntent, dt: float) -> float | None:
         """Move, turn and charge as the intent says; returns the charge of the shot to make this
@@ -130,4 +149,5 @@ class Painter:
 
     def snapshot(self) -> PlayerState:
         body = self.body
-        return PlayerState(body.x, body.y, self.aim.angle, self.launcher.charge)
+        launcher = self.launcher
+        return PlayerState(body.x, body.y, self.aim.angle, launcher.charge, launcher.prototype.kind)

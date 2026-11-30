@@ -14,12 +14,15 @@ from party.minigames.paint.player import (
     Movement,
     Painter,
 )
+from party.minigames.paint.shots import SHOTS
 from party.physics.body import Body, Circle
 
 DT: float = 1 / TICK_RATE
 WIDTH: float = 800.0
 HEIGHT: float = 600.0
 COOLDOWN_TICKS: int = math.ceil(SHOT_COOLDOWN * TICK_RATE)
+USUAL, FAST, WIDE = SHOTS.prototypes
+SECONDS: float = 1.0  # how long a picked-up shot lasts in these tests
 
 
 def _body(x: float = 400.0, y: float = 300.0) -> Body:
@@ -64,10 +67,10 @@ class AimTest(unittest.TestCase):
 
 class LauncherTest(unittest.TestCase):
     def test_a_tap_shoots_with_no_charge(self) -> None:
-        self.assertEqual(Launcher().update(PlayerIntent(released=True), DT), 0.0)
+        self.assertEqual(Launcher(USUAL).update(PlayerIntent(released=True), DT), 0.0)
 
     def test_holding_charges_up_to_full_and_the_shot_spends_it(self) -> None:
-        launcher = Launcher()
+        launcher = Launcher(USUAL)
         for _ in range(2 * TICK_RATE):
             self.assertIsNone(launcher.update(PlayerIntent(charging=True), DT))
         self.assertEqual(launcher.charge, 1.0)  # stops at full
@@ -75,7 +78,7 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(launcher.charge, 0.0)
 
     def test_a_release_during_the_cooldown_is_lost(self) -> None:
-        launcher = Launcher()
+        launcher = Launcher(USUAL)
         launcher.update(PlayerIntent(released=True), DT)
         self.assertIsNone(launcher.update(PlayerIntent(released=True), DT))
         for _ in range(COOLDOWN_TICKS):
@@ -85,22 +88,46 @@ class LauncherTest(unittest.TestCase):
 
 class PainterTest(unittest.TestCase):
     def test_one_intent_reaches_every_component(self) -> None:
-        painter = Painter(400.0, 300.0, 0.0, WIDTH, HEIGHT)
+        painter = Painter(400.0, 300.0, 0.0, WIDTH, HEIGHT, USUAL)
         charge = painter.update(PlayerIntent(move_y=1.0, turn=-1.0, released=True), DT)
         self.assertEqual(charge, 0.0)
         self.assertEqual(painter.body.vy, PLAYER_SPEED)
         self.assertAlmostEqual(painter.aim.angle, -AIM_SPEED * DT)
 
     def test_the_snapshot_reads_the_components(self) -> None:
-        painter = Painter(100.0, 200.0, 0.5, WIDTH, HEIGHT)
+        painter = Painter(100.0, 200.0, 0.5, WIDTH, HEIGHT, USUAL)
         painter.update(PlayerIntent(charging=True), DT)
         player = painter.snapshot()
         self.assertEqual((player.x, player.y, player.aim), (100.0, 200.0, 0.5))
         self.assertAlmostEqual(player.charge, DT / CHARGE_SECONDS)
 
     def test_components_are_separate_objects_of_each_player(self) -> None:
-        first = Painter(100.0, 200.0, 0.0, WIDTH, HEIGHT)
-        second = Painter(700.0, 200.0, math.pi, WIDTH, HEIGHT)
+        first = Painter(100.0, 200.0, 0.0, WIDTH, HEIGHT, USUAL)
+        second = Painter(700.0, 200.0, math.pi, WIDTH, HEIGHT, USUAL)
         first.update(PlayerIntent(charging=True), DT)
         self.assertEqual(second.launcher.charge, 0.0)
         self.assertIsNot(first.movement, second.movement)
+
+
+class LauncherShotTest(unittest.TestCase):
+    def test_it_shoots_clones_of_the_usual_shot_at_first(self) -> None:
+        launcher = Launcher(USUAL)
+        ball = launcher.shoot(1)
+        self.assertIsNot(ball, USUAL)
+        self.assertEqual((ball.kind, ball.seat), (USUAL.kind, 1))
+
+    def test_a_loaded_shot_lasts_its_time_then_the_usual_one_comes_back(self) -> None:
+        launcher = Launcher(USUAL)
+        launcher.load(WIDE, SECONDS)
+        self.assertEqual(launcher.shoot(0).kind, WIDE.kind)
+        for _ in range(TICK_RATE - 1):
+            launcher.update(PlayerIntent(), DT)
+        self.assertIs(launcher.prototype, WIDE)
+        launcher.update(PlayerIntent(), DT)
+        launcher.update(PlayerIntent(), DT)
+        self.assertIs(launcher.prototype, USUAL)
+
+    def test_the_snapshot_says_the_kind_held(self) -> None:
+        painter = Painter(100.0, 200.0, 0.0, WIDTH, HEIGHT, USUAL)
+        painter.launcher.load(FAST, SECONDS)
+        self.assertEqual(painter.snapshot().shot, FAST.kind)
