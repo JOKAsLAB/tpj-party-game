@@ -35,6 +35,8 @@ MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more t
 
 - Primeiro o campo, depois o círculo (só o contorno: o último argumento é a espessura) e as bolas que faltam. O que se desenha depois fica por cima.
 
+**Problema:** o bolim e as bolas desenham-se entre os dois últimos ticks só quando estão a rolar. Numa ronda nova, ou com uma bola acabada de lançar, não há caminho entre os dois ticks.
+
 ```python
         rolling = previous.phase is Phase.MOVING
         jack = current.jack
@@ -49,6 +51,8 @@ MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more t
 - **Só depois de um tick de MOVING** os dois estados têm as mesmas bolas. Num lançamento aparece uma bola nova; numa ronda nova, o bolim salta para outro sítio. Nesses casos não há "a meio": desenha-se onde está o tick atual. Por isso, quando não interpola, o `zip` emparelha as bolas atuais consigo próprias.
 - **Uma bola que sai do campo** muda o número de bolas: nesse tick também se desenha sem interpolar.
 - O bolim fora do campo não se desenha.
+
+**Problema:** cada fase mostra coisas diferentes: a mira na vez de lançar, o anel dos pontos no fim da ronda.
 
 ```python
         if current.phase is Phase.AIMING:
@@ -84,8 +88,10 @@ MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more t
         self._draw_body(surface, after.seat, x, y - z * BALL_LIFT)
 ```
 
-- A **sombra** fica onde a bola está por cima do chão; a **bola** sobe no ecrã meio píxel por unidade de altura (ADR 0036, igual à Pinta). Quanto mais alto voa, mais se separa da sombra, e a sombra mostra onde vai cair.
+- A **sombra** fica onde a bola está por cima do chão; a **bola** sobe no ecrã meio píxel por unidade de altura (ADR 0036, igual à Pinta). Quanto mais alto voa, mais se separa da sombra. Onde vai cair mostra-o o anel da mira, enquanto se carrega.
 - `lerp` (`core/interpolation.py`) dá o ponto a meio caminho.
+
+**Problema:** as duas cores não chegam a quem não as distingue.
 
 ```python
         pygame.draw.circle(surface, PLAYER_COLOURS[seat], (x, y), BALL_RADIUS)

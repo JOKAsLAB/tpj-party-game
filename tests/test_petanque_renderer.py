@@ -128,6 +128,13 @@ class PetanqueRendererTest(unittest.TestCase):
         frame = _frame(PetanqueRenderer(), thrown, aiming)
         self.assertEqual(_colour(frame, CIRCLE_X, CIRCLE_Y - 40.0), SHADOW_COLOUR)
 
+    def test_a_new_round_draws_the_jack_at_its_new_spot_at_once(self) -> None:
+        jack_x, jack_y = JACK
+        ended = _round_over((), JackState(jack_x + 80.0, jack_y))  # where the last round left it
+        frame = _frame(PetanqueRenderer(), START_STATE, ended)
+        self.assertEqual(_colour(frame, *JACK), JACK_COLOUR)
+        self.assertEqual(_colour(frame, jack_x + 40.0, jack_y), FIELD_COLOUR)  # not on its way between the two
+
     def test_after_a_round_a_ring_round_the_jack_passes_through_the_losers_best_ball(self) -> None:
         jack_x, jack_y = JACK
         losers_best = 80.0

@@ -16,11 +16,13 @@ CHARGE_MAX: float = 1.0  # a full charge
 _TURN: str = "2B2f2B"  # phase, thrower, the thrower's aim and charge, each seat's balls left
 _JACK: str = "2f?"  # x, y, still on the field
 _BALL: str = "B3f"  # seat, x, y, z
+_FIXED_VALUES: int = 10  # the values before the ball slots: six of _TURN, three of _JACK and the ball count
+_BALL_VALUES: int = 4  # the values of a ball slot, as _BALL packs them
 
 
 class Phase(IntEnum):
-    """Where the round is. A small state machine: the phase says what a tick does with the
-    thrower's intent, and only the simulation moves it on."""
+    """Where the round is. A small state machine, a DFA (P5 p.8): the phase says what a tick does
+    with the thrower's intent, and only the simulation moves it on."""
 
     AIMING = 0  # the thrower turns the aim and charges; the other seat waits
     MOVING = 1  # a ball flies or something still rolls; nobody plays
@@ -106,14 +108,14 @@ class PetanqueState(State[PetanqueEvent]):
 
     @classmethod
     def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
-        phase, thrower, aim, charge, first_left, second_left, jack_x, jack_y, in_play, count = values[:10]
-        numbers = [float(value) for value in values[10:] if not isinstance(value, bytes)]
+        phase, thrower, aim, charge, first_left, second_left, jack_x, jack_y, in_play, count = values[:_FIXED_VALUES]
+        numbers = [float(value) for value in values[_FIXED_VALUES:] if not isinstance(value, bytes)]
         balls: list[BallState] = []
         at = 0
         for _ in range(int(count)):
-            seat, x, y, z = numbers[at:at + 4]
+            seat, x, y, z = numbers[at:at + _BALL_VALUES]
             balls.append(BallState(int(seat), x, y, z))
-            at += 4
+            at += _BALL_VALUES
         return cls(
             header.tick, PetanqueEvent(header.events), header.score, header.outcome,
             Phase(int(phase)), int(thrower), float(aim), float(charge), (int(first_left), int(second_left)),

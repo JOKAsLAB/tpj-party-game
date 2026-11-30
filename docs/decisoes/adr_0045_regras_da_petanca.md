@@ -10,4 +10,4 @@ Decisão: (B1, ii, y). Lança quem não tem o ponto; sem ponto (empate ou nenhum
 
 Consequências: o mesmo lugar pode lançar várias vezes seguidas, e o `design.md` deixou de dizer «à vez». A ronda tem três fases (AIMING, MOVING, ROUND_OVER) e a vez só passa com tudo parado, o que o atrito constante garante (ADR 0012). O estado leva a fase, quem lança e as bolas que faltam (110 bytes). A procura da IA pode avaliar uma jogada pela pontuação que a ronda daria (`score_round`).
 
-Fontes: P5 p.7; P6 p.2; ficha da UC (balística); ADR 0012 e 0036; issue #33.
+Fontes: P5 p.8; P6 p.2; ficha da UC (balística); ADR 0012 e 0036; issue #33.

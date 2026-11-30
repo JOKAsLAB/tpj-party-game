@@ -1,6 +1,7 @@
 import math
 import unittest
 from collections.abc import Callable
+from dataclasses import replace
 
 from party.core.commands import Aim, Charge, Command, Release
 from party.core.loop import TICK_NS, TICK_RATE, FixedStep, GameLoop
@@ -22,6 +23,7 @@ from party.minigames.petanque.state import BALLS_PER_SEAT, PetanqueState, Phase
 
 SIDE: tuple[float, float] = (CIRCLE_X + 150.0, CIRCLE_Y - 250.0)  # a jack ahead and to the right: the AI must turn
 BEYOND_AIM: tuple[float, float] = (10.0, CIRCLE_Y - 10.0)  # a jack to the left of the circle, past the aim's limit
+AHEAD: tuple[float, float] = (CIRCLE_X, CIRCLE_Y - 300.0)  # a jack straight ahead: the AI need not turn
 CHARGE_STEP: float = 1 / (CHARGE_SECONDS * TICK_RATE)  # the charge a tick of holding adds
 SETTLE_SECONDS: int = 10  # far longer than a turn and a throw take; past it a test fails
 MATCH_SECONDS: int = 600  # far longer than a match between two AIs takes
@@ -104,6 +106,17 @@ class PetanqueAITest(unittest.TestCase):
         for tick in range(1, THINK_TICKS + 1):
             self.assertEqual(ai.poll(tick, start), [], f"tick {tick}")
         self.assertNotEqual(ai.poll(THINK_TICKS + 1, start), [])
+
+    def test_its_next_throw_carries_the_next_mistake(self) -> None:
+        start = PetanqueSimulation(jack_spots=(AHEAD,)).initial_state()
+        ai = PetanqueAI(0)
+        ai.poll(1, start)
+        self.assertEqual(ai.poll(1 + THINK_TICKS, start), [Charge(1 + THINK_TICKS)])  # aimed already: no mistake
+        ai.poll(2 + THINK_TICKS, replace(start, charge=1.0))
+        ai.poll(3 + THINK_TICKS, replace(start, phase=Phase.MOVING))
+        ai.poll(4 + THINK_TICKS, start)
+        tick = 4 + 2 * THINK_TICKS
+        self.assertEqual(ai.poll(tick, start), [Aim(tick, math.copysign(1.0, MISTAKES[1][0]))])
 
     def test_it_does_nothing_while_the_other_seat_aims(self) -> None:
         start = PetanqueSimulation(jack_spots=(SIDE,)).initial_state()

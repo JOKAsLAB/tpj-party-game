@@ -22,6 +22,8 @@ SHORT_OF_JACK: float = BALL_RADIUS + JACK_RADIUS + 10.0
 - **`AIM_TOLERANCE`:** 0,01 rad. Num tick, a mira roda 1/60 ≈ 0,017 rad. A janela aceite tem 0,02 de largura, mais do que um passo, por isso a mira nunca a salta e não fica a oscilar.
 - **`SHORT_OF_JACK`:** 28 unidades do centro do bolim ao centro da bola. As duas tocam-se a 18 (12 + 6); a IA quer parar 10 antes. A carga sobe aos degraus de um tick, e um degrau a mais rola a bola 6 a 7 unidades mais longe: com 10 de folga, não toca no bolim.
 
+**Problema:** uma IA que acerta sempre no mesmo sítio lê-se depressa e não parece uma pessoa. Tem de errar, mas de maneira que os testes se repitam.
+
 ```python
 MISTAKES: tuple[tuple[float, float], ...] = ((0.0, 0.0), (0.03, -15.0), (-0.02, 20.0), (0.015, 10.0), (-0.03, -10.0))
 ```
@@ -94,6 +96,8 @@ MISTAKES: tuple[tuple[float, float], ...] = ((0.0, 0.0), (0.03, -15.0), (-0.02, 
 - **Não é a sua vez:** não faz nada e esquece o plano. Quando a vez voltar, faz um plano novo, porque as bolas podem ter empurrado o bolim.
 - **Chegou a sua vez:** escolhe o erro seguinte (`%` volta ao início da lista), faz o plano e marca a espera de meio segundo.
 
+**Problema:** com o plano feito, rodar a mira até ao ângulo planeado, como um jogador com as teclas.
+
 ```python
         aim, charge = plan
         error = aim - state.aim  # both within AIM_LIMIT of STRAIGHT: never the long way round
@@ -106,6 +110,8 @@ MISTAKES: tuple[tuple[float, float], ...] = ((0.0, 0.0), (0.03, -15.0), (-0.02, 
 
 - **Rodar:** a diferença entre a mira planeada e a do estado. As duas estão a menos de 1,2 rad de "em frente", por isso a diferença nunca passa de π e não é preciso o `remainder` da IA da Pinta. `copysign` dá +1 ou −1 conforme o lado.
 - O `Aim` só sai quando muda, como no teclado.
+
+**Problema:** carregar só depois de apontar, e largar quando a carga chega à planeada.
 
 ```python
         if self._charging and state.charge >= charge:

@@ -20,6 +20,8 @@ PHASE_OFFSET: int = 10  # the phase's byte, right after the header
 - **110:** o tamanho esperado. Se alguém mudar o formato, este teste obriga a mudar o número de propósito.
 - **`PHASE_OFFSET`:** a fase é o primeiro byte depois do cabeçalho; um teste estraga-o lá.
 
+**Problema:** um estado sem zeros, para que um campo trocado ou perdido no caminho se note.
+
 ```python
     return PetanqueState(
         1234, PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT, (3, 2), Outcome.PLAYING,
@@ -51,7 +53,7 @@ PHASE_OFFSET: int = 10  # the phase's byte, right after the header
 |---|---|---|
 | MTU e datagramas | P8 p.7 | o estado cabe em 1472 bytes |
 | Protocolo binário | P8 | o vai e volta com `struct` |
-| Máquina de estados | P5 p.7 | as três fases sobrevivem; uma fase que não existe é recusada |
+| Máquina de estados (DFA) | P5 p.8 | as três fases sobrevivem; uma fase que não existe é recusada |
 
 ## O que dizer na defesa
 

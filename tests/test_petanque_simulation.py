@@ -118,6 +118,9 @@ class ScoreRoundTest(unittest.TestCase):
         balls = (BallState(0, 30.0, 40.0), BallState(1, -49.0, 0.0))  # 50 against 49
         self.assertEqual(score_round(JACK, balls), (1, 1))
 
+    def test_a_holders_ball_as_far_as_the_other_seats_nearest_does_not_count(self) -> None:
+        self.assertEqual(score_round(JACK, (_ahead(10.0), _ahead(30.0), _ahead(30.0, 1))), (0, 1))
+
     def test_nearest_balls_at_the_same_distance_give_nothing(self) -> None:
         balls = (_ahead(20.0), _ahead(80.0), BallState(1, 20.0, 0.0))
         self.assertEqual(score_round(JACK, balls), (None, 0))
@@ -178,6 +181,16 @@ class ThrowTest(unittest.TestCase):
         for _ in range(CHARGE_TICKS):
             match.step(PlayerIntent(charging=True))
         self.assertEqual(match.state.charge, 1.0)
+
+    def test_a_charge_let_go_of_without_a_throw_is_lost(self) -> None:
+        match = Match(AWAY)
+        for _ in range(HALF_TICKS):
+            match.step(PlayerIntent(charging=True))
+        self.assertEqual(match.step().charge, 0.0)  # a pause or a lost focus sends the neutral intent
+        match.throw(0)
+        while PetanqueEvent.LAND not in match.step().events:
+            pass
+        self.assertAlmostEqual(CIRCLE_Y - match.state.balls[0].y, throw_range(0.0))  # the tap that follows
 
     def test_the_waiting_seat_plays_nothing(self) -> None:
         match = Match()
@@ -240,6 +253,15 @@ class ThrowTest(unittest.TestCase):
         self.assertLess(CIRCLE_Y - striker.y, CIRCLE_Y - struck.y)
         self.assertLess(CIRCLE_Y - striker.y, stop_distance(match.state.charge) + struck_before)
 
+    def test_the_turn_waits_for_the_jack_to_stop_too(self) -> None:
+        match = Match()
+        match.throw(HALF_TICKS)  # lands short of the jack and rolls into it
+        previous = match.state
+        while match.step().phase is Phase.MOVING:
+            previous = match.state
+        self.assertNotEqual(match.state.jack, JackState(*AHEAD[0]))  # the ball pushed it
+        self.assertEqual(match.state.jack, previous.jack)  # and it had stopped when the turn passed
+
 
 class TurnTest(unittest.TestCase):
     def test_the_seat_without_the_point_throws_even_twice_in_a_row(self) -> None:
@@ -272,6 +294,17 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(state.thrower, 1)
         self.assertEqual(state.jack, JackState(*spots[1]))
         self.assertEqual((state.balls, state.balls_left), ((), (BALLS_PER_SEAT, BALLS_PER_SEAT)))
+        self.assertEqual(state.aim, STRAIGHT)
+
+    def test_the_next_round_starts_with_the_aim_straight_ahead_again(self) -> None:
+        match = Match()
+        match.throw(0)
+        match.settle()
+        match.throw(HALF_TICKS, turn=1.0, turn_ticks=TICK_RATE // 10)  # seat 1 turns a little and takes the point
+        match.settle()
+        match.play_round((0, HALF_TICKS))
+        state = match.wait_round_over()
+        self.assertEqual(state.thrower, 1)
         self.assertEqual(state.aim, STRAIGHT)
 
     def test_a_jack_knocked_off_the_field_makes_the_round_void(self) -> None:

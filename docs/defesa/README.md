@@ -168,6 +168,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 ## P5 Máquinas de estados: `p05_fsm.md`
 
 - [X] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, criar ou procurar sala, a entrar, lobby, jogo, pausa, fim, revanche), com δ numa tabela (estado, evento) → estado e um objeto por ecrã
+- [X] DFA sem tabela: a ronda da petanca (a apontar, a rolar, o fim da ronda), com o desenho a depender só da fase (Moore) e o THROW na transição (Mealy)
 - [ ] NDFA: códigos de teclas no menu, com um conjunto de estados ativos
 - [X] Moore e Mealy: IA do hóquei, em que o comportamento depende só do estado, e o alvo e o comando também do disco e dos tacos
 - [X] FSM de um NPC: IA do hóquei com Defender, Atacar e Recuperar

@@ -2,7 +2,7 @@
 
 **Em resumo:** confirma que a conta da força é a inversa certa, que o plano aponta ao bolim e respeita o limite da mira, e põe a IA a jogar no game loop: a 1.ª bola para mesmo antes do bolim sem lhe tocar, espera a sua vez, só usa os comandos do teclado, e dois jogos IA contra IA acabam e correm iguais.
 
-Os testes da IA da petanca (`party/minigames/petanque/ai.py`, [explicação](../party/minigames/petanque/ai.md)). Comando: `python -m unittest tests.test_petanque_ai`, na raiz e com o `.venv` ativo. São 13 testes.
+Os testes da IA da petanca (`party/minigames/petanque/ai.py`, [explicação](../party/minigames/petanque/ai.md)). Comando: `python -m unittest tests.test_petanque_ai`, na raiz e com o `.venv` ativo. São 14 testes.
 
 ## O código, bloco a bloco
 
@@ -17,6 +17,8 @@ BEYOND_AIM: tuple[float, float] = (10.0, CIRCLE_Y - 10.0)  # a jack to the left 
 
 - **`SIDE`:** o bolim à direita, a 0,54 rad de "em frente": a IA tem de rodar cerca de 32 ticks.
 - **`BEYOND_AIM`:** um bolim quase de lado, para lá dos 1,2 rad que a mira deixa.
+
+**Problema:** correr o jogo até uma condição, sem deixar o teste preso se ela nunca chegar.
 
 ```python
     for _ in range(seconds * TICK_RATE):
@@ -49,9 +51,12 @@ BEYOND_AIM: tuple[float, float] = (10.0, CIRCLE_Y - 10.0)  # a jack to the left 
 
 - **A 1.ª bola:** com a IA no lugar 0 e um jogador parado (`Idle`) no 1, corre até ser a vez do lugar 1. A bola ficou entre 18 (a tocar) e 29 do bolim, e o bolim não se mexeu.
 - **A espera:** com o estado inicial, a IA não dá comandos nos 30 primeiros ticks e dá no seguinte.
+- **O erro seguinte:** com estados feitos à mão e o bolim em frente, o 1.º lançamento sai sem erro: a IA carrega logo, já apontada. No 2.º, roda primeiro, para o lado do erro seguinte da lista. Sem este teste, uma IA que nunca errasse passava.
 - **A vez do outro:** a IA no lugar 1 não faz nada enquanto o lugar 0 aponta.
 - **Bolim fora da mira:** a IA lança na mesma; sem o limite no plano, rodava para sempre.
 - **Os comandos do teclado:** em 10 s, só `Aim`, `Charge` e `Release`, e os três aparecem.
+
+**Problema:** provar que a IA leva a partida até ao fim, e que nada nela é ao acaso.
 
 ```python
     def test_two_ais_play_a_match_to_its_end_and_the_same_way_every_time(self) -> None:

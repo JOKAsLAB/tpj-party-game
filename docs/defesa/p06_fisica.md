@@ -89,7 +89,7 @@ A petanca usa as três leis com mais cuidado do que o hóquei, porque o jogo é 
 - A física anda em passos de 1/60 s, por isso a bola real para até meio passo antes da conta. Os testes medem essa diferença (`test_petanque_simulation.md`).
 - A IA usa a conta ao contrário: resolve d = r + a·r² em r com a fórmula resolvente, para saber que carga faz a bola parar onde quer ([`ai.md`](codigo/party/minigames/petanque/ai.md)).
 
-**Os impulsos, com massas diferentes.** O bolim pesa 0,3 e uma bola 1. No choque, os dois levam o mesmo impulso (3.ª lei), mas o bolim muda de velocidade 1 ÷ 0,3 ≈ 3,3 vezes mais (2.ª lei). Por isso uma bola que bate no bolim manda-o para longe e quase para. A restituição 0,6 faz as bolas de metal afastarem-se a 60% da velocidade com que se aproximaram.
+**Os impulsos, com massas diferentes.** O bolim pesa 0,3 e uma bola 1. No choque, os dois levam o mesmo impulso (3.ª lei), mas o bolim muda de velocidade 1 ÷ 0,3 ≈ 3,3 vezes mais (2.ª lei). Por isso, num choque de frente, o bolim sai a cerca de 1,23 vezes a velocidade da bola (1,6 × 1 ÷ 1,3), e a bola segue com cerca de 63% da sua (1 − 1,6 × 0,3 ÷ 1,3): o bolim vai para longe e a bola continua a rolar. A restituição 0,6 faz as bolas de metal afastarem-se a 60% da velocidade com que se aproximaram.
 
 **Parar mesmo.** A vez só passa quando tudo está parado, com velocidade exatamente 0. Com o atrito constante e o `max(…, 0.0)`, isso chega sempre, e a petanca não precisa de um tempo máximo por jogada (ADR 0012).
 

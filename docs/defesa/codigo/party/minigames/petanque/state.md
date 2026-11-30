@@ -38,7 +38,7 @@ class Phase(IntEnum):
     ROUND_OVER = 2  # every ball has stopped and the round's points are given; a pause, then the next round
 ```
 
-- É uma **máquina de estados pequena** (P5 p.7, o DFA): três estados, e só a simulação muda de um para outro. Quem desenha lê a fase para saber o que mostrar: a mira só na AIMING, o anel dos pontos só na ROUND_OVER.
+- É uma **máquina de estados pequena** (o DFA da P5 p.8): três estados, e só a simulação muda de um para outro. Quem desenha lê a fase para saber o que mostrar: a mira só na AIMING, o anel dos pontos só na ROUND_OVER.
 - `IntEnum` porque segue pela rede como um número (um byte).
 
 ### `PetanqueEvent`: o que aconteceu neste tick
@@ -119,13 +119,16 @@ class JackState:
 
 - Ao empacotar, enche os 6 lugares: as bolas reais primeiro, e a `EMPTY_BALL` no resto.
 
+**Problema:** do outro lado, tirar dos números só as bolas que estavam em jogo.
+
 ```python
         for _ in range(int(count)):
-            seat, x, y, z = numbers[at:at + 4]
+            seat, x, y, z = numbers[at:at + _BALL_VALUES]
             balls.append(BallState(int(seat), x, y, z))
-            at += 4
+            at += _BALL_VALUES
 ```
 
+- `_FIXED_VALUES` (10) são os valores antes dos lugares das bolas: os seis da vez, os três do bolim e a contagem. `_BALL_VALUES` (4) são os de cada lugar: dono, x, y e altura.
 - Ao desempacotar, lê só as `count` primeiras e ignora os lugares vazios. Assim o estado que chega é igual ao que partiu, com o mesmo número de bolas.
 - `Phase(int(phase))` rebenta com uma fase que não existe: um datagrama estragado não passa.
 
@@ -139,13 +142,13 @@ class JackState:
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Máquina de estados (DFA) | P5 p.7 | `Phase`: AIMING, MOVING, ROUND_OVER |
+| Máquina de estados (DFA) | P5 p.8 | `Phase`: AIMING, MOVING, ROUND_OVER |
 | Double Buffer | P4 p.23 | o estado imutável que o desenho lê entre dois ticks |
 | Protocolo binário e MTU | P8 p.7 | 110 bytes fixos, num só datagrama |
 
 ## O que dizer na defesa
 
-- "O estado da petanca é imutável e tem sempre 110 bytes: as bolas que faltam ocupam lugares vazios. Leva a fase da ronda, que é uma máquina de estados de três estados."
+- "O estado da petanca é imutável e tem sempre 110 bytes: tem lugar para as 6 bolas, e os lugares das que não estão em jogo vão a zeros. Leva a fase da ronda, que é uma máquina de estados de três estados."
 - "Uma bola fora sai da lista, mas conta como lançada: por isso o estado guarda também as bolas que faltam a cada um."
 
 ## Perguntas que o docente pode fazer

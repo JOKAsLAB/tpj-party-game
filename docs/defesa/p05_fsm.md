@@ -1,6 +1,6 @@
 # P5 Máquinas de estados, no nosso código
 
-**Em resumo:** uma máquina de estados é uma maneira de organizar comportamento: algo está sempre num de poucos "modos", e certos acontecimentos fazem-no mudar de um para outro. No nosso jogo há duas: o adversário do hóquei controlado pelo computador, com três modos (defender, atacar, recuperar), e o fluxo do jogo, que passa do menu à partida, à pausa e ao fim. Este ficheiro explica a matéria da P5 tal como está no código. Cada tópico entra quando o código entra; por agora há a FSM de um NPC e Moore e Mealy (ADR 0019) e o DFA do fluxo do jogo (ADR 0024). O NDFA dos códigos de teclas entra com o #40.
+**Em resumo:** uma máquina de estados é uma maneira de organizar comportamento: algo está sempre num de poucos "modos", e certos acontecimentos fazem-no mudar de um para outro. No nosso jogo há três: o adversário do hóquei controlado pelo computador, com três modos (defender, atacar, recuperar), o fluxo do jogo, que passa do menu à partida, à pausa e ao fim, e a ronda da petanca, que passa de apontar a rolar e ao fim da ronda. Este ficheiro explica a matéria da P5 tal como está no código. Cada tópico entra quando o código entra; por agora há a FSM de um NPC e Moore e Mealy (ADR 0019) e o DFA do fluxo do jogo (ADR 0024), e o da ronda da petanca (ADR 0045). O NDFA dos códigos de teclas entra com o #40.
 
 Os slides são os da P5, "Finite State Machines", de Diogo Gomes (36 páginas).
 
@@ -231,3 +231,55 @@ O único sítio que muda o estado, como o `change` da p.22:
 5. **A IA também é uma FSM. Porque é que é diferente?** A IA tem três estados que só mudam o alvo do taco, e chega-lhe a tabela. O fluxo tem ecrãs com comportamentos muito diferentes, e aí os objetos pagam-se.
 6. **Se o DFA só se lembra do estado, onde ficam a opção escolhida num menu e o meio segundo do fim?** No objeto de cada ecrã, que os põe a zero no `enter`. É o «pôr um temporizador a zero» do ciclo de vida (P5 p.19). O DFA diz em que ecrã se está; o que um ecrã guarda enquanto está aberto é dele.
 7. **E a ligação à sala, que passa de ecrã em ecrã?** Também fica fora de Q, num objeto que dura o jogo todo, a sala (`RoomSession`), que os ecrãs das salas recebem. Como a partida no ecrã do jogo: o DFA diz onde se está, e a sala guarda com quem (ADR 0030; [`codigo/party/net/session.md`](codigo/party/net/session.md)).
+
+## A ronda da petanca: um DFA de três estados (pp.7–8, 14–15)
+
+### O conceito
+
+- É o mesmo modelo das secções de cima: estados Q, entradas Σ, a função δ e o estado inicial q₀ (P5 p.7), com um resultado para cada par (estado, entrada), laços incluídos (o DFA, p.8).
+- A diferença está nas entradas. No fluxo, são acontecimentos que chegam de fora (uma tecla, a rede). Na ronda, são condições que a simulação verifica em cada tick: largou a bola, está tudo parado, a pausa acabou.
+
+### Onde está no nosso código
+
+- `party/minigames/petanque/state.py`: `Phase`, os três estados (Q). Explicação em [`codigo/party/minigames/petanque/state.md`](codigo/party/minigames/petanque/state.md).
+- `party/minigames/petanque/simulation.py`: δ está espalhada pelo `_play` e pelos métodos que ele chama (`_throw`, `_pass_turn`, `_end_round` e `_new_round`). Explicação em [`codigo/party/minigames/petanque/simulation.md`](codigo/party/minigames/petanque/simulation.md).
+
+O fim de cada tick do `_play`, onde a MOVING e a ROUND_OVER mudam de estado:
+
+```python
+        if self._phase is Phase.MOVING and self._at_rest():
+            self._pass_turn()
+        elif self._phase is Phase.ROUND_OVER:
+            self._pause -= 1
+            if self._pause == 0:
+                self._new_round()
+```
+
+- Q = {AIMING (a apontar), MOVING (a rolar), ROUND_OVER (fim da ronda)}; Σ = {largou, tudo parado e há quem lance, tudo parado e a ronda acabou, a pausa acabou}; q₀ = AIMING; o F não se aplica.
+- δ tem quatro regras:
+
+| Estado | Entrada | Próximo |
+|---|---|---|
+| AIMING | largou | MOVING |
+| MOVING | tudo parado, o bolim dentro e ainda há bolas | AIMING |
+| MOVING | tudo parado, sem bolas ou com o bolim fora | ROUND_OVER |
+| ROUND_OVER | a pausa acabou | AIMING |
+
+- Os outros pares são laços: na AIMING, rodar e carregar não mudam o estado; na MOVING, ninguém joga e as bolas rolam; na ROUND_OVER, a pausa conta.
+- O fim da partida fica fora desta máquina: quando um lugar chega aos 5 pontos, a base do minijogo (`Minigame`) marca o vencedor e deixa de avançar a ronda.
+- **Moore e Mealy (pp.14–15):** o que se desenha depende só da fase (Moore): a mira só na AIMING, o anel dos pontos só na ROUND_OVER. O evento THROW sai na transição AIMING → MOVING (Mealy).
+
+### Porquê assim, e o que ficou de fora
+
+- **Sem tabela, ao contrário do fluxo e da IA do hóquei.** Cada transição faz trabalho diferente: lançar a bola, passar a vez, dar os pontos, arrumar a ronda. Uma tabela só daria o estado seguinte, e esse trabalho continuava nos métodos. Com quatro regras, os `if` leem-se de uma vez.
+- **A fase vai no estado da petanca** (110 bytes), e não só dentro da simulação: o desenho, a IA e o convidado em rede leem-na para saber o que fazer.
+
+### O que dizer na defesa
+
+- "A ronda da petanca é um DFA de três estados, AIMING, MOVING e ROUND_OVER, com q₀ AIMING. As entradas são condições que a simulação vê em cada tick: largar, tudo parado, a pausa acabou. O que não tem regra é um laço."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque não usaram uma tabela, como no fluxo?** Porque cada uma das quatro transições faz trabalho próprio, e a tabela só diria para onde se vai. No fluxo são 51 regras sobre 14 estados, e aí a tabela paga-se.
+2. **E se o jogador largar a bola durante a MOVING?** Nada acontece: só a AIMING lê a intenção de quem lança. É um laço, e há um teste que o prova.
+3. **Como sabem que a MOVING acaba?** O atrito tira velocidade a tudo o que rola, em cada tick, até 0, e os choques nunca acrescentam energia (ADR 0012; [`p06_fisica.md`](p06_fisica.md)).

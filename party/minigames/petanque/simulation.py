@@ -118,7 +118,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
     without the point throws (`next_thrower`); after the last ball, the round gives its points
     (`score_round`) and, after a pause, the next round starts with the jack at the next spot. The
     base ends the match when a seat reaches POINTS_TO_WIN (ADR 0045). The round goes through three
-    phases, a small state machine: AIMING, MOVING and ROUND_OVER."""
+    phases, a small state machine, a DFA (P5 p.8): AIMING, MOVING and ROUND_OVER."""
 
     __slots__ = (
         "_spots", "_round", "_jack", "_jack_in", "_balls", "_thrown", "_phase", "_thrower", "_starter",
@@ -168,7 +168,9 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 
     def _aim(self, intent: PlayerIntent, dt: float) -> None:
         """The thrower turns its aim, never more than AIM_LIMIT from straight ahead, and charges while
-        the intent says so. A release throws with the charge held so far, and a tap with none."""
+        the intent says so. A release throws with the charge held so far, and a tap with none. A tick
+        neither charging nor releasing loses the charge: a pause or a lost focus sends the neutral
+        intent, and the next tap must not throw with the charge from before it."""
         seat = self._thrower
         turned = self._aims[seat] + intent.turn * AIM_SPEED * dt
         self._aims[seat] = min(max(turned, STRAIGHT - AIM_LIMIT), STRAIGHT + AIM_LIMIT)
@@ -176,6 +178,8 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
             self._charged = min(self._charged + dt, CHARGE_SECONDS)
         if intent.released:
             self._throw(seat, self._charged / CHARGE_SECONDS)
+            self._charged = 0.0
+        elif not intent.charging:
             self._charged = 0.0
 
     def _throw(self, seat: int, charge: float) -> None:

@@ -21,6 +21,8 @@ CIRCLE_Y: float = 540.0  # near the bottom edge, with the field ahead of it
 
 - O campo tem o tamanho da janela, como a pista do hóquei. O círculo de lançamento fica ao centro, em baixo.
 
+**Problema:** a física precisa das massas, do ressalto e do atrito, e o voo de um tempo igual em todos os lançamentos.
+
 ```python
 JACK_MASS: float = 0.3  # lighter than a ball: a ball that hits the jack sends it further than itself
 RESTITUTION: float = 0.6  # metal balls part at a little over half the speed they met (ADR 0012)
@@ -33,6 +35,8 @@ FLIGHT_SECONDS: float = time_to_land(0.0, LAUNCH_SPEED, GRAVITY)  # 0.78 s, for 
 - **Restituição 0,6:** depois do choque, as bolas afastam-se a 60% da velocidade com que se aproximaram (ADR 0012).
 - **Atrito 300:** uma travagem constante, em unidades por segundo por segundo. Tira sempre a mesma velocidade por segundo, por isso a bola para mesmo (ADR 0012).
 - **Voo sempre igual:** todas as bolas sobem a 380 e a gravidade é 980, por isso todas voam 0,78 s (`time_to_land`, a fórmula da balística da ficha).
+
+**Problema:** os controlos precisam de limites: até onde a bola vai, a que velocidade a mira roda e quanto tempo dura a carga.
 
 ```python
 MIN_RANGE: float = 60.0  # world units from the circle where a tap lands: past the thrower's feet
@@ -48,6 +52,8 @@ CHARGE_SECONDS: float = 1.2  # holding the charge this long reaches the full ran
 - **35% ao cair:** a bola perde quase toda a velocidade no chão. É o voo que decide onde ela fica; o rolar só acerta o fim (ADR 0045).
 - **A mira** roda devagar (1 rad/s), para a pontaria ser fina, e nunca aponta para trás: fica a 1,2 rad de cada lado de "em frente".
 - **No ecrã, o y cresce para baixo**, por isso "em frente" (para cima) é −π/2.
+
+**Problema:** a partida tem de saber quando acaba, quanto dura a pausa, quem começa e onde fica o bolim em cada ronda.
 
 ```python
 POINTS_TO_WIN: int = 5  # design.md
@@ -73,6 +79,8 @@ def throw_range(charge: float) -> float:
 
 - Uma reta: carga 0 cai a 60, carga 1 a 440, carga 0,5 a 250.
 
+**Problema:** a IA e os testes precisam de saber onde a bola para, e não só onde cai.
+
 ```python
 def stop_distance(charge: float) -> float:
     reach = throw_range(charge)
@@ -83,6 +91,8 @@ def stop_distance(charge: float) -> float:
 - **A velocidade ao longo do chão** é o alcance a dividir pelo tempo de voo: no ar nada a trava. Ao cair, fica 35% dela.
 - **Quanto rola:** com uma travagem constante f, quem vai a v para ao fim de v²/2f. Vem de v² = v₀² − 2·f·d com v = 0 (P6 p.2, leis de Newton; a fórmula não está nos slides, é a cinemática do secundário).
 - Números: carga 0 para a 61,2; carga 0,5 a 271,2; carga 1 a 505,7. A física anda em ticks, por isso a bola para cerca de meio tick antes desta conta.
+
+**Problema:** enquanto se carrega, o desenho tem de marcar onde a bola vai cair.
 
 ```python
 def landing_point(aim: float, charge: float) -> tuple[float, float]:
@@ -109,6 +119,8 @@ def landing_point(aim: float, charge: float) -> tuple[float, float]:
 
 - Com o bolim fora, ninguém tem o ponto. Senão, guarda a distância da melhor bola de cada lugar; quem não tem bolas fica com infinito (`math.inf`).
 - **Empate exato** (ou nenhuma bola dos dois): ninguém tem o ponto.
+
+**Problema:** com as duas distâncias mais curtas, dar o ponto a quem está mais perto e contar as bolas dele que batem a melhor do outro.
 
 ```python
     holder = 0 if first < second else 1
@@ -170,6 +182,8 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 - **Cada bola que caiu neste tick** fica com 35% da velocidade, e sai o evento LAND.
 - **O que saiu do campo** sai do jogo (`_take_out`).
 
+**Problema:** o fim do tick depende da fase: com tudo parado, passa a vez; no fim da ronda, conta a pausa.
+
 ```python
         if self._phase is Phase.MOVING and self._at_rest():
             self._pass_turn()
@@ -179,7 +193,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
                 self._new_round()
 ```
 
-- Quando tudo parou, passa a vez. No fim da ronda, conta a pausa e começa a seguinte. Estas três fases são a máquina de estados do `Phase` (P5 p.7).
+- Quando tudo parou, passa a vez. No fim da ronda, conta a pausa e começa a seguinte. Estas três fases são a máquina de estados do `Phase` (o DFA da P5 p.8), descrita em [`p05_fsm.md`](../../../../p05_fsm.md).
 
 ### `_aim` e `_throw`: rodar, carregar, lançar
 
@@ -193,10 +207,15 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         if intent.released:
             self._throw(seat, self._charged / CHARGE_SECONDS)
             self._charged = 0.0
+        elif not intent.charging:
+            self._charged = 0.0
 ```
 
 - A mira roda à velocidade do `turn` (−1 a 1) e fica entre os dois limites.
 - A carga soma o tempo premido, até 1,2 s. Ao largar, lança com a fração carregada (um toque lança com 0).
+- **Um tick sem carregar nem largar perde a carga** (o `elif`). A pausa e a perda de foco mandam a intenção neutra (o `Neutral`, P4 Command): sem esta linha, a carga ficava guardada e o toque seguinte lançava com ela. Um teste reproduz o bug, e falhou antes da correção.
+
+**Problema:** pôr a bola no mundo da física com a velocidade que a faz cair à distância da carga, na direção da mira.
 
 ```python
         speed = throw_range(charge) / FLIGHT_SECONDS
@@ -224,7 +243,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 ```
 
 - Percorre a lista de trás para a frente, para apagar sem saltar nenhuma.
-- **Só no chão:** uma bola no ar pode passar por cima da linha e cair dentro; julga-se onde cai (ADR 0036).
+- **Só no chão:** uma bola no ar pode voar por cima da borda; julga-se onde cai (ADR 0036). Vista de cima, voa em linha reta a partir do círculo, que está dentro do campo, e o campo é um retângulo: se passa a borda no ar, cai fora. Esperar que caia só faz com que se veja a bola cair antes de sair.
 - O centro fora conta como fora, e a bola conta como lançada. O bolim fora sai também, e anula a ronda (ADR 0045).
 
 ### `_at_rest` e `_pass_turn`: tudo parou, e agora?
@@ -238,6 +257,8 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 ```
 
 - Tudo parado quer dizer velocidade exatamente 0. Chega sempre: o atrito tira velocidade a cada tick até 0, e um choque nunca acrescenta energia. Não é preciso um tempo máximo por jogada.
+
+**Problema:** com tudo parado, decidir se a ronda acaba ou quem lança a seguir.
 
 ```python
         if not self._jack_in:
@@ -283,7 +304,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 
 ## Números
 
-- 33 testes (`test_petanque_simulation.py` e `test_petanque_state.py`). Os mutantes da regra B, da bola fora e da travagem morrem (passo 2, 30 nov).
+- 37 testes (`test_petanque_simulation.py` e `test_petanque_state.py`). Os mutantes da regra B, da bola fora e da travagem morrem (passo 2, 30 nov).
 - Dois jogos IA contra IA acabam aos 105 s de jogo, 5–2, sempre iguais (30 nov, `test_petanque_ai.py`).
 
 ## Porquê assim, e o que ficou de fora
@@ -302,7 +323,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 | Update Method | P4 pp.25–26 | o loop chama `update` a cada tick |
 | Leis de Newton: atrito e impulsos | P6 p.2 | a travagem constante e os choques entre bolas e bolim |
 | Balística e gravidade | ficha da UC | o voo de 0,78 s; a velocidade pelo alcance |
-| Máquina de estados | P5 p.7 | AIMING, MOVING e ROUND_OVER |
+| Máquina de estados (DFA) | P5 p.8 | AIMING, MOVING e ROUND_OVER |
 
 ## O que dizer na defesa
 
@@ -314,6 +335,6 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 1. **Como sabem que as bolas param?** O atrito é uma travagem constante que leva a velocidade a 0, e os choques nunca acrescentam energia (restituição até 1).
 2. **Porque é que o mesmo jogador pode lançar duas vezes seguidas?** É a regra da petanca: lança quem não tem o ponto, até o tomar ou ficar sem bolas.
 3. **E se as duas melhores bolas estiverem à mesma distância?** Ninguém tem o ponto: lança outra vez quem lançou por último; no fim, a ronda não dá pontos.
-4. **Porque é que uma bola no ar pode passar a linha?** Julga-se onde cai, como na Pinta (ADR 0036): o que conta é o chão.
+4. **Porque é que uma bola no ar não sai logo que passa a borda?** Julga-se onde cai, como na Pinta (ADR 0036): o que conta é o chão, e vê-se a bola cair fora antes de sair. Não há bolas que passem a borda no ar e voltem a cair dentro: vista de cima, o voo é uma reta que parte de dentro de um retângulo.
 
 Testes: [`tests/test_petanque_simulation.py`](../../../tests/test_petanque_simulation.md).
