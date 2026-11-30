@@ -1,4 +1,5 @@
-"""Entry point: `python -m party` plays; `python -m party --smoke SECONDS` is the smoke test."""
+"""Entry point: `python -m party` plays (`--tap-to-charge` for two taps instead of holding the charge
+key); `python -m party --smoke SECONDS` is the smoke test."""
 
 import argparse
 import math
@@ -25,9 +26,14 @@ def main() -> int:
         help="for each minigame, go through the menu into a match, play it for SECONDS without a real "
         "window and check the loop kept time; then exit",
     )
-    smoke: float | None = parser.parse_args().smoke
+    parser.add_argument(
+        "--tap-to-charge", action="store_true",
+        help="charge a shot with two taps of the charge key, one to start and one to shoot, instead of holding it",
+    )
+    args = parser.parse_args()
+    smoke: float | None = args.smoke
     if smoke is None:
-        run()
+        run(tap_to_charge=args.tap_to_charge)
         return 0
     if not (math.isfinite(smoke) and smoke * TICK_RATE >= 1):
         parser.error(f"--smoke takes a finite number of seconds, one tick or more, got {smoke}")

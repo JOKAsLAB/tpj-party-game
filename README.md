@@ -59,6 +59,8 @@ No jogo:
 | F3 | ligar e desligar o modo de debug: no hóquei, hitboxes, hull e partes do L, normais das arestas, velocidade do disco; na Pinta, a grelha do chão e o alvo de cada jogador |
 | Esc | pausa; em rede, o menu por cima, sem pausa: a partida continua |
 
+Para quem não consegue segurar uma tecla, `python -m party --tap-to-charge` muda o Espaço: o primeiro toque começa a carregar e o segundo lança.
+
 Nos menus:
 
 | Tecla | Ação |

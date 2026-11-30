@@ -160,6 +160,36 @@ class KeyboardControllerTest(unittest.TestCase):
 - O terceiro prova que uma tecla destas é largada como as outras: o D sobe e o taco para.
 - O quarto prova que as teclas que não são deste jogador (o Enter com que se confirmou, o Esc) não contam.
 
+### Carregar com dois toques
+
+Os testes do modo acessível (#80): um toque no Espaço começa a carregar e o seguinte lança, sem segurar a tecla. Cada teste cria um teclado com `tap_to_charge=True`, e o auxiliar `tap` prime e larga o Espaço.
+
+```python
+    def test_the_first_tap_charges_and_the_second_shoots(self) -> None:
+        self.tap()
+        commands = self.poll(1)
+        self.assertEqual(commands, [Charge(1)])
+        self.assertTrue(_intent_after(commands).charging)
+        self.assertEqual(self.poll(2), [])  # the charge goes on with the key up
+        self.tap()
+        self.assertEqual(self.poll(3), [Release(3)])
+
+    def test_after_letting_go_the_next_tap_charges_again(self) -> None:
+        self.tap()
+        self.poll(1)
+        self.keyboard.let_go()
+        self.assertEqual(self.poll(2), [Neutral(2)])
+        self.tap()
+        self.assertEqual(self.poll(3), [Charge(3)])
+```
+
+- O primeiro prova o essencial: o primeiro toque dá `Charge` e a intenção fica a carregar; com a tecla em cima, no tick 2, não sai nada e a carga continua; o segundo toque dá `Release`.
+- O segundo cobre a pausa a meio de uma carga. O `Neutral` apaga a carga, por isso o toque seguinte tem de começar outra, e não lançar.
+- `test_letting_the_key_up_does_not_shoot`: premir o Espaço dá `Charge` e largá-lo não dá nada.
+- `test_two_taps_between_two_ticks_charge_and_shoot_in_order`: dois toques antes do mesmo `poll` dão `[Charge(1), Release(1)]`, pela ordem, como no modo normal.
+- `test_a_repeated_press_of_the_held_key_does_not_shoot`: o `KEYDOWN` repetido de uma tecla que continua premida não conta como segundo toque.
+- `test_the_other_keys_work_as_before`: o modo só muda o Espaço; o D e o E dão o `Move` e o `Aim` de sempre.
+
 ### O mapa de teclas
 
 ```python
@@ -195,7 +225,7 @@ class KeyBindingsTest(unittest.TestCase):
 | Tópico | Slides | No código |
 |---|---|---|
 | Command: as teclas viram comandos | P4 pp.3–4 | cada teste compara os comandos que saem |
-| Command: comandos mapeados dinamicamente | P4 p.5 | `KeyBindingsTest` |
+| Command: comandos mapeados dinamicamente | P4 p.5 | `KeyBindingsTest`; `TapToChargeTest`, dois toques para os mesmos comandos |
 | Event Queue: a ordem FIFO e o processamento mais tarde | P4 pp.34–35 | `test_queued_presses_keep_their_order_and_take_the_tick_of_the_poll` |
 
 Fora dos slides: `subTest`, `setUp` e a igualdade das dataclasses.
@@ -206,3 +236,4 @@ Fora dos slides: `subTest`, `setUp` e a igualdade das dataclasses.
 2. **Como sabem que um toque rápido não se perde?** Pelo `test_a_tap_shorter_than_a_frame_still_shoots`: premir e largar antes do `poll` dá `Charge` e `Release`, e a intenção fica com `released`. O mesmo toque no D não dá nada, e há um teste a dizê-lo (`test_a_movement_tap_between_two_ticks_moves_nothing`): os eixos não passam pela fila.
 3. **E o alt-tab?** Três testes: o `Neutral` limpa a intenção e os `KEYUP` atrasados não fazem nada; um `KEYUP` mesmo antes da perda de foco não lança; as teclas premidas depois contam. O efeito no taco testa-se no `tests/test_app.py`.
 4. **E uma tecla que já estava premida quando se volta da pausa?** Se for de movimento, conta logo; se for a de carregar, não carrega nem lança. Há um teste para cada caso, na secção «Voltar a jogar com teclas já premidas» (ADR 0024).
+5. **Como sabem que o modo de dois toques não estraga nada?** A classe `TapToChargeTest` testa-o à parte: o primeiro toque carrega, o segundo lança, largar a tecla não faz nada, e depois de uma pausa o toque seguinte começa outra carga. Os testes do modo normal ficaram iguais e continuam a passar.

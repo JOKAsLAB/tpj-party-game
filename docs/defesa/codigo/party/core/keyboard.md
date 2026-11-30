@@ -82,12 +82,21 @@ class KeyboardController:
     pp.34-35) until the next poll turns them into commands for that tick, in the order they came,
     so a tap shorter than a frame still gives a Charge and a Release. Move and Aim go out only
     when the held keys change them, because the intent keeps the last ones; they come from what
-    is held when the tick runs, so a tap on a movement key between two ticks moves nothing."""
+    is held when the tick runs, so a tap on a movement key between two ticks moves nothing.
 
-    __slots__ = ("_bindings", "_keys", "_held", "_queue", "_commands", "_move_x", "_move_y", "_turn")
+    With `tap_to_charge`, for whoever cannot hold a key down (#80), one tap on the charge key
+    starts the charge and the next shoots; letting the key up does nothing. The commands are the
+    same Charge and Release, so the minigames, the AI and the network do not change."""
 
-    def __init__(self, bindings: KeyBindings = DEFAULT_BINDINGS) -> None:
+    __slots__ = (
+        "_bindings", "_tap_to_charge", "_charging", "_keys", "_held", "_queue", "_commands", "_move_x", "_move_y",
+        "_turn",
+    )
+
+    def __init__(self, bindings: KeyBindings = DEFAULT_BINDINGS, tap_to_charge: bool = False) -> None:
         self._bindings: KeyBindings = bindings
+        self._tap_to_charge: bool = tap_to_charge
+        self._charging: bool = False  # with tap_to_charge: a tap started a charge the next tap shoots
         self._keys: frozenset[int] = frozenset(astuple(bindings))
         self._held: set[int] = set()
         self._queue: list[TickCommand] = []
@@ -98,6 +107,8 @@ class KeyboardController:
 ```
 
 - Cumpre o contrato `Controller` (tem o `poll`) sem herdar dele, como explica o `controller.md`.
+- `_tap_to_charge`: o modo acessível (#80). Há quem não consiga manter uma tecla premida, por exemplo por cansaço ou dificuldade nas mãos. Com este modo, um toque no Espaço começa a carregar e o toque seguinte lança, como um interruptor de luz em vez de uma campainha. Liga-se com `python -m party --tap-to-charge` (ver [`__main__.md`](../__main__.md)).
+- `_charging`: só neste modo. Diz se o último toque começou uma carga, para o próximo a lançar. No modo normal fica sempre `False`.
 - `_keys`: as sete teclas deste jogador. Uma tecla que não esteja aqui é ignorada. Num `frozenset`, ver se uma tecla lá está custa o mesmo seja qual for o número de teclas.
 - `_held`: as teclas premidas agora. Os eixos calculam-se daqui.
 - `_queue`: os comandos à espera do próximo tick. É uma Event Queue (P4 pp.34–35), explicada no `poll`.
@@ -113,13 +124,18 @@ class KeyboardController:
         if key not in self._keys or key in self._held:
             return
         self._held.add(key)
-        if key == self._bindings.charge:
-            self._queue.append(Charge)
+        if key != self._bindings.charge:
+            return
+        self._queue.append(Release if self._charging else Charge)
+        self._charging = self._tap_to_charge and not self._charging  # always False when the key is held
 ```
 
 - A `app.py` chama-o a cada `KEYDOWN`.
 - Uma tecla que não é deste jogador não faz nada. Uma tecla que já está premida também não: se a repetição automática estiver ligada (`pygame.key.set_repeat`), manter uma tecla premida gera `KEYDOWN` repetidos. No nosso jogo não está ligada, mas o controlador não depende disso, e o espaço premido nunca dá dois `Charge`.
 - Só o carregar entra na fila, porque é um acontecimento: começou a carregar. Os eixos não entram, porque são estado, e o `poll` lê-os do `_held`.
+- `Release if self._charging else Charge` é a expressão condicional do Python: vale `Release` se `_charging` for verdade, e `Charge` se não for. No modo normal, `_charging` é sempre `False`, e sai sempre `Charge`, como antes.
+- A última linha é o interruptor. No modo dos toques, `_charging` troca a cada toque: o primeiro põe-no a `True` (sai `Charge`), o segundo a `False` (sai `Release`). No modo normal, o `and` dá sempre `False`, porque `_tap_to_charge` é `False`.
+- A guarda da repetição, no início, conta aqui também: o `KEYDOWN` repetido de uma tecla que continua premida não é um segundo toque, e não lança.
 
 ### `release`: uma tecla subiu
 
@@ -130,12 +146,13 @@ class KeyboardController:
         if key not in self._held:
             return
         self._held.remove(key)
-        if key == self._bindings.charge:
+        if key == self._bindings.charge and not self._tap_to_charge:
             self._queue.append(Release)
 ```
 
 - Uma tecla que sobe sem ter descido aqui é ignorada. Acontece quando foi premida noutra janela e largada já com o jogo em foco, ou depois de um `let_go`. Sem esta guarda, largar o espaço depois de um alt-tab lançava um carregamento que já não existia.
 - Largar o espaço põe um `Release` na fila: é o lançamento.
+- No modo dos toques, largar o espaço não faz nada: quem lança é o toque seguinte, no `press`. A tecla sai do `_held` na mesma, para o próximo toque contar.
 
 ### `let_go`: largar tudo
 
@@ -148,12 +165,14 @@ class KeyboardController:
         self._held.clear()
         self._queue.clear()
         self._queue.append(Neutral)
+        self._charging = False
         self._move_x = self._move_y = self._turn = 0
 ```
 
 - O ecrã do jogo chama-o no seu `exit`, sempre que o jogo para: na pausa (que perder o foco também abre), no fim da partida e ao fechar a janela a meio ([`screens.md`](../screens.md)). Enquanto o jogo está parado, as teclas largadas não chegam ao teclado: ou foram largadas noutra janela, e esses `KEYUP` podem não chegar (ADR 0009), ou chegam ao menu, que não as passa. Por isso o controlador esquece as teclas premidas e manda um `Neutral`, que repõe a intenção neutra.
 - O que estava na fila sai, porque o `Neutral` desfazia-o no mesmo tick: um `Charge` seguido de `Neutral` não carrega, e um `Release` seguido de `Neutral` não lança. Um teste cobre o segundo caso: se o sistema mandar o `KEYUP` do espaço antes da perda de foco, no mesmo frame, não sai nenhum lançamento.
 - Os últimos eixos enviados voltam a 0, porque é o que a intenção vai ter depois do `Neutral`. Assim, uma tecla premida depois do `let_go` volta a mandar o seu `Move`.
+- `_charging` volta a `False` pela mesma razão: o `Neutral` apaga a carga. Sem isto, no modo dos toques, o primeiro toque depois de uma pausa mandava um `Release` de uma carga que já não existia, e o jogador perdia esse toque.
 
 ### `hold_pressed`: as teclas que já estavam premidas
 
@@ -242,11 +261,11 @@ O tick do hóquei com o teclado e a IA mede 4,4 µs, contra 4,0 µs antes deles,
 |---|---|---|
 | Command: o pedido como objeto, e quem pede separado de quem executa | P4 pp.3–4 | as teclas viram `Move`, `Aim`, `Charge`, `Release` e `Neutral` |
 | Command: pôr pedidos numa fila | P4 p.3 | `_queue` |
-| Command: comandos mapeados dinamicamente | P4 p.5 | `KeyBindings`, ao contrário: da ação para a tecla |
+| Command: comandos mapeados dinamicamente | P4 p.5 | `KeyBindings`, ao contrário: da ação para a tecla; e o modo dos toques, que liga dois toques aos mesmos `Charge` e `Release` |
 | Event Queue: separar quando se envia de quando se processa, por ordem FIFO | P4 pp.34–35 | `_queue`, esvaziada no `poll` |
 | Game Loop: o input é a primeira fase do ciclo | P4 p.24 | as teclas esperam na fila até ao tick; o loop nunca espera por elas |
 
-Fora dos slides: processar o input sem esperar por ele, que vem do livro que a P4 diz seguir (p.2): Robert Nystrom, *Game Programming Patterns*, capítulo "Game Loop", https://gameprogrammingpatterns.com/game-loop.html. Também `Callable` como tipo, `astuple`, `frozenset`, `__slots__`, o valor por omissão imutável, a subtração de booleanos, a cache de inteiros pequenos do CPython, os scancodes e o estado das teclas que o SDL guarda (`hold_pressed`).
+Fora dos slides: a acessibilidade de carregar com dois toques (#80) e a expressão condicional (`a if c else b`). Também processar o input sem esperar por ele, que vem do livro que a P4 diz seguir (p.2): Robert Nystrom, *Game Programming Patterns*, capítulo "Game Loop", https://gameprogrammingpatterns.com/game-loop.html. Também `Callable` como tipo, `astuple`, `frozenset`, `__slots__`, o valor por omissão imutável, a subtração de booleanos, a cache de inteiros pequenos do CPython, os scancodes e o estado das teclas que o SDL guarda (`hold_pressed`).
 
 ## Perguntas que o docente pode fazer
 
@@ -264,3 +283,5 @@ Fora dos slides: processar o input sem esperar por ele, que vem do livro que a P
 12. **Porque é que o mapa de teclas recusa o Esc e o F3?** Porque nenhum dos dois chega ao teclado. O Esc é dos ecrãs: no jogo abre a pausa. O F3 liga o modo de debug na `app.py`, antes do fluxo. Uma ação numa dessas teclas nunca acontecia. As constantes são as mesmas no teclado, nos ecrãs e na `app.py`.
 13. **E se o mesmo teclado jogar uma revanche?** Quando a partida acaba, o `exit` do jogo chama o `let_go`: os eixos voltam a zero e sai um `Neutral`. Na revanche, o `enter` chama o `hold_pressed`, e as teclas de movimento que o jogador já tem premidas contam logo, no primeiro tick da partida nova. A de carregar não conta (ADR 0024).
 14. **Porque é que a tecla de carregar não conta ao voltar ao jogo?** Porque carregar e lançar são acontecimentos, que passam pela fila. Se o Espaço premido contasse ao voltar, a pausa podia acabar com um carregamento que o jogador não começou ali. O movimento é diferente: é o que está premido, e quem segura uma direção espera andar.
+15. **Como funciona o modo de dois toques, e porque está no teclado?** Com `--tap-to-charge`, o primeiro toque no Espaço manda `Charge` e o segundo manda `Release`, e largar a tecla não faz nada. Está no teclado porque é uma questão de como se carrega nas teclas, não de regras: saem os mesmos comandos, e a simulação, a IA e a rede não mudam. É o Command a separar quem pede de quem executa (P4 pp.3–4).
+16. **E se o jogo pausar a meio de uma carga, nesse modo?** O `let_go` manda o `Neutral`, que apaga a carga, e põe o `_charging` a `False`. O toque seguinte começa uma carga nova, em vez de lançar uma que já não existe. Prova-o o teste `test_after_letting_go_the_next_tap_charges_again`.
