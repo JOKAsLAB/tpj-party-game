@@ -1,16 +1,18 @@
 import unittest
 from dataclasses import replace
+from typing import Any
 
 import pygame
 
 from party.core.events import GOAL_SCORED
 from party.core.hud import (
-    PULSE_NS, PULSE_PEAK, PULSE_STEPS, SCORE_GAP, SCORE_TOP, TEXT_COLOUR, WINNER_TEXT, YOU_LOST, YOU_WON, Hud,
-    pulse_scale, result_text,
+    DRAW_TEXT, PULSE_NS, PULSE_PEAK, PULSE_STEPS, SCORE_GAP, SCORE_TOP, TEXT_COLOUR, WINNER_TEXT, YOU_LOST,
+    YOU_WON, Hud, pulse_scale, result_text, score_text,
 )
-from party.core.state import Outcome
+from party.core.state import Outcome, ScoreKind, State
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, GOALS_TO_WIN, HockeySimulation
 from party.minigames.hockey.state import HockeyState
+from tests.doubles import SHARE_START
 
 WIDTH: int = int(ARENA_WIDTH)
 HEIGHT: int = int(ARENA_HEIGHT)
@@ -23,7 +25,7 @@ EXACT: tuple[int, int, int, int] = (1, 1, 1, 255)  # a mask threshold that keeps
 START: HockeyState = HockeySimulation().initial_state()
 
 
-def _frame(state: HockeyState, local_seat: int | None = None) -> pygame.Surface:
+def _frame(state: State[Any], local_seat: int | None = None) -> pygame.Surface:
     surface = pygame.Surface((WIDTH, HEIGHT))  # black, so only the HUD is on it
     Hud(local_seat).draw(surface, state)
     return surface
@@ -62,6 +64,18 @@ class HudTest(unittest.TestCase):
         self.assertEqual(set(WINNER_TEXT), {outcome for outcome in Outcome if outcome is not Outcome.PLAYING})
         self.assertIn("ESQUERDA", WINNER_TEXT[Outcome.SEAT_0_WON])  # seat 0 plays on the left
         self.assertIn("DIREITA", WINNER_TEXT[Outcome.SEAT_1_WON])
+        self.assertEqual(WINNER_TEXT[Outcome.DRAW], DRAW_TEXT)
+
+    def test_a_draw_reads_the_same_on_both_pcs_and_against_the_ai(self) -> None:
+        self.assertEqual({result_text(Outcome.DRAW, seat) for seat in (0, 1, None)}, {DRAW_TEXT})
+
+    def test_a_drawn_match_shows_its_result(self) -> None:
+        drawn = replace(SHARE_START, tick=1, score=(40, 40), outcome=Outcome.DRAW)
+        self.assertGreater(_text_pixels(_frame(drawn), MIDDLE), 0)
+
+    def test_a_share_shows_with_its_percent_sign(self) -> None:
+        self.assertEqual(score_text(37, ScoreKind.PERCENT), "37%")
+        self.assertEqual(score_text(3, ScoreKind.POINTS), "3")
 
     def test_in_a_room_the_word_you_sits_under_this_pcs_number_only(self) -> None:
         alone = _frame(START)  # against the AI: no word

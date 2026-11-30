@@ -139,7 +139,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Double Buffer: `display.flip`, e os estados `previous` e `current` com interpolação
 - [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato e os controladores do teclado e da IA estão explicados; faltam o da rede e o desfazer)
 - [X] State: fluxo do jogo, um objeto por ecrã
-- [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse
+- [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse; o fim por pontos ou pelo apito do minijogo, com empate (ADR 0037)
 - [ ] Component: entidades feitas de componentes, no jogador da Pinta (ADR 0021)
 - [X] Observer: o golo e o fim da partida, com os handlers inscritos no `GameEvents`; o HUD ouve o golo e o fluxo ouve o fim
 - [X] Event Queue: a fila do teclado; a thread da ligação TCP do lobby mete as mensagens numa `SimpleQueue`, e o loop tira-as uma vez por frame; a caixa de entrada dos comandos da rede

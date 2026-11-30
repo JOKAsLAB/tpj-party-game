@@ -2,7 +2,13 @@ import math
 import struct
 import unittest
 
-from party.core.state import NO_TICK, SCORE_MAX, Outcome, check_tick
+from dataclasses import dataclass
+from enum import IntFlag
+from typing import Self
+
+from party.core.state import (
+    NO_TICK, PERCENT_MAX, SCORE_MAX, BodyValue, Header, MinigameId, Outcome, ScoreKind, State, check_tick,
+)
 from party.minigames.hockey.state import (
     POWERUP_KIND_MAX,
     HockeyEvent,
@@ -11,6 +17,32 @@ from party.minigames.hockey.state import (
     PowerUpState,
     PuckState,
 )
+from tests.doubles import ShareEvent, ShareState
+
+
+class TagEvent(IntFlag):
+    NOTHING = 0
+
+
+@dataclass(frozen=True, slots=True)
+class TagState(State[TagEvent]):
+    """A state with a field of bytes next to a number, as the Pinta's grid of paint."""
+
+    tag: bytes
+    weight: float
+
+    MINIGAME = MinigameId.PAINT  # any id will do: the tests send it only to themselves
+    EVENT_BITS = 0
+    BODY = struct.Struct("!4sf")
+
+    def _body_values(self) -> tuple[BodyValue, ...]:
+        return self.tag, self.weight
+
+    @classmethod
+    def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
+        tag, weight = values
+        assert isinstance(tag, bytes)
+        return cls(header.tick, TagEvent(header.events), header.score, header.outcome, tag, float(weight))
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
 HOCKEY_STATE_BYTES: int = 51  # 10 of header and 41 of body; changing the format changes this
@@ -103,6 +135,31 @@ class HockeyStateTest(unittest.TestCase):
         for event in HockeyEvent:
             with self.subTest(event=event):
                 self.assertTrue(HockeyState.EVENT_BITS & event)
+
+
+class ScoreKindTest(unittest.TestCase):
+    def test_the_hockey_counts_points(self) -> None:
+        self.assertIs(HockeyState.SCORE_KIND, ScoreKind.POINTS)
+
+    def test_a_share_goes_up_to_a_hundred_percent(self) -> None:
+        self.assertEqual(ShareState(1, ShareEvent(0), (PERCENT_MAX, 0), Outcome.PLAYING).score, (PERCENT_MAX, 0))
+        for score in ((PERCENT_MAX + 1, 0), (0, PERCENT_MAX + 1)):
+            with self.subTest(score=score), self.assertRaises(ValueError):
+                ShareState(1, ShareEvent(0), score, Outcome.PLAYING)
+
+    def test_a_draw_survives_pack_and_unpack(self) -> None:
+        state = ShareState(60, ShareEvent(0), (40, 40), Outcome.DRAW)
+        self.assertEqual(ShareState.unpack(state.pack()), state)
+
+
+class BytesFieldTest(unittest.TestCase):
+    def test_a_field_of_bytes_survives_pack_and_unpack(self) -> None:
+        state = TagState(5, TagEvent(0), (0, 0), Outcome.PLAYING, b"\x00\x01\x02\x01", 2.5)
+        self.assertEqual(TagState.unpack(state.pack()), state)
+
+    def test_the_numbers_next_to_the_bytes_are_still_checked(self) -> None:
+        with self.assertRaises(ValueError):
+            TagState(5, TagEvent(0), (0, 0), Outcome.PLAYING, b"\x00\x00\x00\x00", math.nan)
 
 
 class NoTickTest(unittest.TestCase):

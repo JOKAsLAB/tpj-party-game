@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import IntFlag
 from typing import Self
 
-from party.core.state import Header, MinigameId, State
+from party.core.state import BodyValue, Header, MinigameId, State
 
 NO_POWERUP: int = 0  # the kind of an empty ice; kind k > 0 is the k-th power-up type in powerups.json
 POWERUP_KIND_MAX: int = 255  # the kind travels as one unsigned byte
@@ -68,7 +68,7 @@ class HockeyState(State[HockeyEvent]):
                 f"power-up kind must be in [{NO_POWERUP}, {POWERUP_KIND_MAX}], got {self.powerup.kind}"
             )
 
-    def _body_values(self) -> tuple[float | int, ...]:
+    def _body_values(self) -> tuple[BodyValue, ...]:
         puck = self.puck
         left, right = self.paddles
         return (
@@ -79,7 +79,7 @@ class HockeyState(State[HockeyEvent]):
         )
 
     @classmethod
-    def _from_body(cls, header: Header, values: tuple[float | int, ...]) -> Self:
+    def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
         px, py, pvx, pvy, lx, ly, rx, ry, kind, ux, uy = values
         return cls(
             header.tick,

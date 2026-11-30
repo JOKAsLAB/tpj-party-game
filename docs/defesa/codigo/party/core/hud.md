@@ -37,7 +37,10 @@ RESULT_PADDING: int = 24  # pixels of backdrop around the result's lines
 RESULT_LINE_GAP: int = 0  # pixels between the result's two lines: the font's own spacing is enough
 TEXT_COLOUR: Colour = (245, 245, 245)
 BACKDROP_COLOUR: Colour = (10, 12, 16)  # behind the result, so it reads over anything on the ice
-WINNER_TEXT: dict[Outcome, str] = {Outcome.SEAT_0_WON: "GANHA A ESQUERDA", Outcome.SEAT_1_WON: "GANHA A DIREITA"}
+DRAW_TEXT: str = "EMPATE"  # the same words on both PCs: nobody won
+WINNER_TEXT: dict[Outcome, str] = {
+    Outcome.SEAT_0_WON: "GANHA A ESQUERDA", Outcome.SEAT_1_WON: "GANHA A DIREITA", Outcome.DRAW: DRAW_TEXT,
+}
 YOU_TEXT: str = "TU"  # in a room, under this PC's player's number
 YOU_WON: str = "GANHASTE"
 YOU_LOST: str = "PERDESTE"
@@ -49,12 +52,12 @@ PULSE_EASE_POWER: int = 2  # the shrink's curve: 2 slows it down as a square nea
 
 - `time` dá o relógio do pulso, e `Callable` é o tipo de "uma coisa que se chama", aqui o relógio que o HUD recebe ([bases: Funções](../../../bases.md#funções)).
 - Importa o pygame porque é desenho. As regras do jogo não o conhecem (regra do `CLAUDE.md`).
-- Do `state.py` vem o `Outcome`, que diz se a partida continua ou quem a ganhou, o `State`, o tipo de qualquer estado de qualquer minijogo, e o `WON_BY`, que diz que `Outcome` quer dizer «ganhou o lugar 0» e qual quer dizer «ganhou o lugar 1» ([`state.md`](state.md)).
+- Do `state.py` vem o `Outcome`, que diz se a partida continua, quem a ganhou ou se foi empate, o `ScoreKind`, que diz se o marcador conta pontos ou é uma percentagem, o `State`, o tipo de qualquer estado de qualquer minijogo, e o `WON_BY`, que diz que `Outcome` quer dizer «ganhou o lugar 0» e qual quer dizer «ganhou o lugar 1» ([`state.md`](state.md)).
 - **Desde a #17, o HUD é um ramo da árvore da interface**, o scene graph da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md), ADR 0035). Do `party/ui/` vêm os nós (`Node` agrupa, `ImageNode` mostra uma imagem, `BoxNode` pinta um fundo, [`node.md`](../ui/node.md)), o `centred`, que centra em píxeis inteiros, e a `column`, que empilha linhas num fundo, a mesma dos menus ([`panel.md`](../ui/panel.md)).
 - `SIDES` são os dois lados por ordem, para o `_show_pulse` os percorrer. `RESULT_LINE_GAP` é a folga entre as duas linhas do resultado: 0, porque a letra já traz o seu espaço, e era assim antes da árvore.
 - `Colour` é o tipo "três inteiros RGB". O hóquei tem um igual no `data.py`, mas o `core` não importa nada dos minijogos: são eles que dependem do `core`, e não o contrário.
 - Os tamanhos estão em píxeis, porque o HUD é do ecrã e não do mundo. `SCORE_SIZE` e `RESULT_SIZE` são a altura das letras da fonte por omissão do pygame, que vem com a biblioteca. Assim não há ficheiro de fonte para juntar ao jogo nem créditos a dar.
-- `WINNER_TEXT` dá a frase de cada vitória contra a IA. Diz o lado («esquerda», «direita»). O texto está em português porque é o que os jogadores leem; o código continua em inglês.
+- `WINNER_TEXT` dá a frase de cada fim contra a IA. Diz o lado («esquerda», «direita»), ou «EMPATE» (`DRAW_TEXT`) quando a partida acaba com o marcador igual, o que só a Pinta faz (ADR 0037). O texto está em português porque é o que os jogadores leem; o código continua em inglês.
 - **Os textos da rede (ADR 0032):** «TU» por baixo do número de quem joga neste PC, e no fim «GANHASTE» ou «PERDESTE». Em rede, «ganha a direita» obrigava o convidado a lembrar-se de que lado joga. O «TU» tem letra mais pequena (`YOU_SIZE`, 40 px) do que os números, porque é uma etiqueta e não pode competir com o marcador.
 - `BACKDROP_COLOUR` é um painel escuro por trás do resultado. Com ele, a frase lê-se bem por cima de qualquer coisa que esteja no gelo nesse momento.
 - **`SCORE_ALPHA` é a opacidade dos números**, de 0 (invisível) a 255 (opaco). Opacos, os números tapavam o disco quando ele passava por baixo, na faixa de cima, por cima da peça em L. A 160 (63%), o disco vê-se através deles, e um número sobre o gelo fica com a cor (161, 163, 166). O contraste com o gelo é de 7,0 para 1, calculado com a fórmula de luminância do WCAG 2.1 sobre os píxeis desenhados. O critério 1.4.3 pede 4,5 para 1 ao texto normal e 3 para 1 ao texto grande ([WCAG 2.1, 1.4.3](https://www.w3.org/TR/WCAG21/#contrast-minimum)). Com 128, o contraste baixava para 4,9 para 1.
@@ -81,15 +84,23 @@ def pulse_scale(progress: float) -> float:
 
 ```python
 def result_text(outcome: Outcome, local_seat: int | None) -> str:
-    """The result's first line, once a seat has won: against the AI, the winning side; in a room,
-    whether this PC's player won, since "left" and "right" make the guest work out which is theirs."""
-    if local_seat is None:
+    """The result's first line, once the match is over: against the AI, the winning side; in a
+    room, whether this PC's player won, since "left" and "right" make the guest work out which is
+    theirs. A draw reads the same everywhere."""
+    if local_seat is None or outcome is Outcome.DRAW:
         return WINNER_TEXT[outcome]
     return YOU_WON if outcome is WON_BY[local_seat] else YOU_LOST
+
+
+def score_text(points: int, kind: ScoreKind) -> str:
+    """How a score reads: a share with its percent sign, so "37%" is not taken for 37 goals."""
+    return f"{points}%" if kind is ScoreKind.PERCENT else str(points)
 ```
 
 - `local_seat` é o lugar de quem joga neste PC: 0 no anfitrião, 1 no convidado. Contra a IA é `None`, e a frase é a do lado.
 - `WON_BY[local_seat]` é o `Outcome` da vitória desse lugar. Se for o resultado da partida, este jogador ganhou.
+- **O empate lê-se igual em todo o lado.** Sem o `or outcome is Outcome.DRAW`, um empate em rede dava «PERDESTE» aos dois, porque não é a vitória de nenhum lugar.
+- **`score_text`** escreve um número do marcador: com «%» quando é uma percentagem (a Pinta), sem nada quando são pontos (o hóquei). «37» na Pinta parecia 37 golos.
 - Está numa função à parte, sem pygame, para se testar com os quatro casos sem desenhar nada ([`test_hud.md`](../../tests/test_hud.md)).
 
 ### `side_of`: de que lado fica o número de um lugar
@@ -118,8 +129,8 @@ class Hud:
     is theirs, as nothing else tells the guest that it plays on the right (ADR 0032). pygame makes
     a new surface each time it renders text, so the HUD renders only when the score or the outcome
     changes, and the frames in between reuse the surfaces (a cache; not in the slides). The words
-    name the hockey's sides: a minigame whose seats have none, or the draw that ADR 0021 plans for
-    the Pinta, will need words of its own. The score is state, so the HUD reads it from the state;
+    name the seats' sides, and a draw has its own (ADR 0037); a score that is a share reads with
+    its percent sign (`score_text`). The score is state, so the HUD reads it from the state;
     a goal is something that happens, so the HUD hears it as an event (`goal`, P7 p.4). `now`
     gives the time in nanoseconds; a test gives a clock it moves by hand.
 
@@ -133,7 +144,7 @@ class Hud:
     __slots__ = (
         "_score_font", "_result_font", "_pulse_font", "_local_seat", "_now", "_score", "_outcome",
         "_root", "_centre", "_sides", "_numbers", "_glows", "_you", "_result", "_placed_for",
-        "_pulse", "_pulse_seat", "_pulse_started",
+        "_pulse", "_pulse_seat", "_pulse_started", "_score_kind",
     )
 
     def __init__(self, local_seat: int | None = None, now: Callable[[], int] = time.perf_counter_ns) -> None:
@@ -147,6 +158,7 @@ class Hud:
         self._local_seat: int | None = local_seat  # None against the AI
         self._score: tuple[int, int] = (0, 0)  # what the nodes below show
         self._outcome: Outcome = Outcome.PLAYING
+        self._score_kind: ScoreKind = ScoreKind.POINTS  # how the numbers read; the state says
         self._root: Node = Node()
         self._centre: Node = self._root.add(Node())  # on the centre line, at the top of the screen
         left_side, right_side = self._centre.add(Node()), self._centre.add(Node((SCORE_GAP, 0)))
@@ -200,7 +212,7 @@ _root (0, 0)
 - As duas fontes carregam-se uma vez: `Font(None, tamanho)` lê a fonte por omissão do pygame.
 - `_score` e `_outcome` guardam o que os nós mostram neste momento. Começam em 0-0, com a partida a decorrer, e os números «0» e «0» já ficam desenhados nos seus nós.
 - `_numbers` são os nós dos dois números, e `_result` é o nó do painel do fim. Os testes leem-nos pelas propriedades `numbers`, `you` e `result`, mais abaixo.
-- Guardar as imagens e só as refazer quando o marcador muda é uma cache, que não vem dos slides. As palavras do fim dizem os lados do hóquei. Um minijogo cujos lugares não tenham lado, ou o empate que o ADR 0021 prevê para a Pinta, vai precisar de palavras suas, e o teste `test_every_end_of_a_match_has_words_that_name_the_winning_side` falha quando entrar um resultado sem frase.
+- Guardar as imagens e só as refazer quando o marcador muda é uma cache, que não vem dos slides. As palavras do fim dizem os lados dos lugares, e o empate da Pinta tem as suas («EMPATE», ADR 0037). O teste `test_every_end_of_a_match_has_words_that_name_the_winning_side` falha quando entra um resultado sem frase: foi o que aconteceu quando o `DRAW` entrou no `Outcome`, antes de ter a sua.
 
 ### `goal`: ouvir o golo
 
@@ -268,8 +280,9 @@ _root (0, 0)
 ```python
     def draw(self, surface: pygame.Surface, state: State[Any]) -> None:
         """Draw over `surface`, which already holds the minigame's frame."""
-        if state.score != self._score or state.outcome is not self._outcome:
-            self._score, self._outcome = state.score, state.outcome
+        kind = state.SCORE_KIND
+        if state.score != self._score or state.outcome is not self._outcome or kind is not self._score_kind:
+            self._score, self._outcome, self._score_kind = state.score, state.outcome, kind
             for number, image in zip(self._numbers, self._render_numbers(state.score), strict=True):
                 number.image = image
             self._show_result(state)
@@ -282,7 +295,7 @@ _root (0, 0)
         self._root.draw(surface)
 ```
 
-- Recebe o estado de qualquer minijogo (`State[Any]`) e só lê o cabeçalho: o marcador e o resultado.
+- Recebe o estado de qualquer minijogo (`State[Any]`) e só lê o cabeçalho, o marcador e o resultado, e o tipo de marcador da classe do estado (`SCORE_KIND`). O tipo entra na comparação porque o mesmo HUD serve o hóquei e a Pinta: um 0 do hóquei e um 0% da Pinta são o mesmo número, mas escrevem-se de maneira diferente.
 - **Só escreve texto quando algo muda.** O `font.render` do pygame cria uma superfície nova em cada chamada. Em cada frame, isso seriam objetos novos e lixo para o Python recolher, e a regra do `CLAUDE.md` não os deixa nos caminhos quentes. Por isso o HUD compara o marcador e o resultado com os que já tem, e só escreve quando são diferentes: no máximo uma vez por golo. Nessa altura, cada nó de número recebe a sua imagem nova (o `zip` junta os dois nós com as duas imagens, par a par; o `strict=True` dá erro se as contagens não baterem), e o resultado aparece ou sai da árvore (`_show_result`).
 - **As posições também só se calculam quando é preciso.** Um número novo pode ser mais largo («10» contra «9»), e o lado esquerdo, o «TU» e o resultado dependem das larguras. Por isso, quando o texto muda, o `_placed_for` passa a `None`. O `_place` corre quando o `_placed_for` não é o tamanho atual do ecrã: na primeira vez, depois de um texto novo, ou se a janela mudar de tamanho. Nos outros frames, nenhuma conta de posição se repete. É a mesma ideia da cache do texto, que não vem dos slides.
 - **O pulso** decide-se em cada frame (`_show_pulse`), porque muda com o tempo.
@@ -367,7 +380,9 @@ _root (0, 0)
 
 ```python
     def _render_numbers(self, score: tuple[int, int]) -> tuple[pygame.Surface, pygame.Surface]:
-        left, right = (self._score_font.render(str(points), True, TEXT_COLOUR) for points in score)
+        left, right = (
+            self._score_font.render(score_text(points, self._score_kind), True, TEXT_COLOUR) for points in score
+        )
         left.set_alpha(SCORE_ALPHA)
         right.set_alpha(SCORE_ALPHA)
         return left, right
@@ -381,7 +396,8 @@ _root (0, 0)
         if state.outcome is Outcome.PLAYING:
             return
         first, second = state.score
-        texts = (result_text(state.outcome, self._local_seat), f"{first}-{second}")
+        kind = self._score_kind
+        texts = (result_text(state.outcome, self._local_seat), f"{score_text(first, kind)}-{score_text(second, kind)}")
         lines = [ImageNode(self._result_font.render(text, True, TEXT_COLOUR)) for text in texts]
         self._result = self._root.add(column(lines, RESULT_LINE_GAP, RESULT_PADDING, BACKDROP_COLOUR))
 ```
@@ -453,7 +469,7 @@ Fora dos slides: desenhar o texto e calcular as posições só quando o que eles
 2. **Porque não desenhar o texto em cada frame?** Porque o `font.render` cria uma superfície nova em cada chamada. Até 120 frames por segundo, isso era lixo constante. O HUD compara o que vai mostrar com o que já tem e só redesenha quando muda.
 3. **Como sabe o jogador de quem é cada número?** Pela posição: o da esquerda é de quem joga à esquerda, e o da direita de quem joga à direita. A cor não é precisa, o que conta para quem não distingue cores.
 4. **O que aparece no fim?** A frase de quem ganhou e o resultado, num painel escuro ao centro, por cima do mundo parado. A revanche e o sair são do ecrã de fim, no fluxo do jogo (o DFA do ADR 0024, `flow.md`).
-5. **E quando houver empate, na Pinta?** Hoje o `Outcome` não tem empate. Quando a Pinta o trouxer (ADR 0021), junta-se esse valor e a frase dele ao `WINNER_TEXT`. Se alguém se esquecer da frase, um teste falha antes de o jogo dar erro. Em rede, o `result_text` também vai precisar de um caso para o empate: hoje, um resultado que não é a vitória deste lugar dá «PERDESTE».
+5. **E o empate, na Pinta?** O `Outcome` ganhou o `DRAW` com a Pinta (ADR 0037), e o `WINNER_TEXT` a frase dele, «EMPATE». Quando o `DRAW` entrou sem frase, o teste `test_every_end_of_a_match_has_words_that_name_the_winning_side` falhou antes de o jogo dar erro. Em rede, o `result_text` tem um caso para o empate: sem ele, um resultado que não é a vitória deste lugar dava «PERDESTE» aos dois.
 6. **Quanto custa?** O frame inteiro, com o hóquei e o HUD, demora 68,9 µs fora do ecrã; antes das balizas e do HUD eram 58,5 µs. É 0,4% de um frame a 60 FPS. O HUD sozinho, já com a árvore, demora 2,7 µs só com o marcador e 86 µs com o resultado ([`measure_draw.md`](../../tools/measure_draw.md)).
 7. **Porque é que os números são transparentes?** Porque, opacos, tapavam o disco quando ele passava por baixo deles. A 63% de opacidade, o disco vê-se através, e os números ficam com um contraste de 7 para 1 sobre o gelo, acima dos 4,5 para 1 que o WCAG 2.1 pede ao texto normal.
 8. **Em rede, como sabe cada jogador qual é o seu lado?** O «TU» fica por baixo do número de quem joga neste PC: à esquerda no anfitrião, à direita no convidado. É a posição que o diz, e não uma cor. No fim, a frase fala com o jogador («GANHASTE»), em vez de o obrigar a lembrar-se de que lado jogava (ADR 0032).
@@ -466,3 +482,4 @@ Fora dos slides: desenhar o texto e calcular as posições só quando o que eles
 15. **Porque é que o «TU» é filho do lado e não do ecrã?** Porque fica sempre por baixo do seu número. Quando o número da esquerda passa de «9» a «10», fica mais largo e o lado recua; o «TU» vai com o lado sem ninguém lhe mexer na posição em relação ao ecrã. Só o centramento por baixo do número se refaz no `_place` (P9 p.16, ADR 0035).
 16. **Porque é que o pulso é outro nó e não a imagem do número trocada?** Porque o pulso é maior e centra-se no número: a conta precisa do tamanho do número normal, e o «TU» também. Com dois nós, o número normal fica com o seu tamanho, e só a visibilidade de cada um muda.
 17. **A árvore mudou o que se vê?** Comparámos ao píxel com a versão anterior, em 64 estados e 3 tamanhos de janela. Na janela do jogo (800×600), só os primeiros 100 ms do pulso ficam 1 px acima, porque o pulso sai pelo topo, a árvore arredonda para baixo e o pygame cortava para o zero. Noutros tamanhos de janela, que o jogo não usa, o pulso e o «TU» podem ficar 1 px ao lado.
+18. **Como é que o HUD sabe que o marcador da Pinta é uma percentagem?** Pela classe do estado: o `PaintState` diz `SCORE_KIND = ScoreKind.PERCENT`, e o `score_text` junta-lhe o «%». O HUD não pergunta que minijogo é, por isso um minijogo novo com percentagem não mexe aqui.
