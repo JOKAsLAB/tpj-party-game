@@ -1,0 +1,113 @@
+"""Draws the Pinta states with pygame. It reads states and never changes them."""
+
+import math
+
+import pygame
+
+from party.core.interpolation import lerp
+from party.core.loop import TICK_RATE
+from party.minigames.paint.simulation import (
+    ARENA_HEIGHT,
+    ARENA_WIDTH,
+    BALL_RADIUS,
+    CELL_SIZE,
+    PLAYER_RADIUS,
+    landing_point,
+)
+from party.minigames.paint.state import CELLS, COLUMNS, ROWS, PaintState, PlayerState
+
+Colour = tuple[int, int, int]
+
+FLOOR_COLOUR: Colour = (40, 42, 48)
+# as in the hockey: each player's colour in everything of theirs
+PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
+PAINT_COLOURS: tuple[Colour, Colour, Colour] = (FLOOR_COLOUR, (150, 55, 55), (50, 100, 160))  # by the floor's byte
+AIM_LENGTH: float = 14.0  # pixels the aim line goes past the player's edge
+AIM_WIDTH: int = 3
+TARGET_RADIUS: int = 10  # the ring where a charged shot would land
+TARGET_WIDTH: int = 2
+SHADOW_COLOUR: Colour = (15, 15, 18)
+BALL_LIFT: float = 0.5  # pixels up the screen per unit of height: a view from above, tilted a little
+CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
+CLOCK_BOTTOM: int = 8  # pixels from the bottom of the screen
+CLOCK_COLOUR: Colour = (245, 245, 245)
+GRID_COLOUR: Colour = (70, 74, 84)  # the debug view's lines between the cells
+
+
+class PaintRenderer:
+    """Draws between the last two states (the Double Buffer of the game loop, P4 p.23): the players
+    slide from the previous tick to the current one. The balls are drawn where the current tick has
+    them: they come and go, so the same slot may hold another ball a tick later. A ball's shadow is
+    where it is over the floor, the ball itself higher up the screen the higher it flies (ADR 0036).
+    The floor is a surface kept from frame to frame: only the cells whose paint changed are filled
+    again, at most a splat's worth per tick, instead of 1200 every frame. While a player charges, a
+    ring marks where the shot would land. The clock shows the whole seconds left. With `debug` on,
+    the grid of cells is drawn too."""
+
+    __slots__ = ("debug", "_floor", "_shown", "_font", "_clock", "_clock_seconds", "_clock_at")
+
+    def __init__(self) -> None:
+        self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._floor: pygame.Surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
+        self._floor.fill(FLOOR_COLOUR)
+        self._shown: bytes = bytes(CELLS)  # the floor `_floor` shows
+        pygame.font.init()  # safe to call again; the renderer may be made before pygame.init()
+        self._font: pygame.font.Font = pygame.font.Font(None, CLOCK_SIZE)
+        self._clock: pygame.Surface | None = None  # rendered again only when the second changes
+        self._clock_seconds: int = -1
+        self._clock_at: tuple[float, float] = (0.0, 0.0)
+
+    def draw(self, surface: pygame.Surface, previous: PaintState, current: PaintState, alpha: float) -> None:
+        self._paint_floor(current.floor)
+        surface.blit(self._floor, (0, 0))
+        if self.debug:
+            self._draw_grid(surface)
+        for ball in current.balls:
+            pygame.draw.circle(surface, SHADOW_COLOUR, (ball.x, ball.y), BALL_RADIUS)
+            pygame.draw.circle(surface, PLAYER_COLOURS[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), BALL_RADIUS)
+        for colour, before, after in zip(PLAYER_COLOURS, previous.players, current.players):
+            self._draw_player(surface, colour, before, after, alpha)
+        self._draw_clock(surface, current.ticks_left)
+
+    def _paint_floor(self, floor: bytes) -> None:
+        """Fill again the cells whose paint is not the one shown. Comparing the two floors is one
+        call in C; the loop over the cells runs only on a frame whose floor changed."""
+        if floor == self._shown:
+            return
+        for cell, (shown, now) in enumerate(zip(self._shown, floor)):
+            if shown != now:
+                row, column = divmod(cell, COLUMNS)
+                self._floor.fill(PAINT_COLOURS[now], (column * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE))
+        self._shown = floor
+
+    def _draw_player(
+        self, surface: pygame.Surface, colour: Colour, before: PlayerState, after: PlayerState, alpha: float
+    ) -> None:
+        x, y = lerp(before.x, after.x, alpha), lerp(before.y, after.y, alpha)
+        reach = PLAYER_RADIUS + AIM_LENGTH
+        tip = (x + reach * math.cos(after.aim), y + reach * math.sin(after.aim))
+        pygame.draw.line(surface, colour, (x, y), tip, AIM_WIDTH)
+        pygame.draw.circle(surface, colour, (x, y), PLAYER_RADIUS)
+        if after.charge > 0.0 or self.debug:
+            target_x, target_y = landing_point(after)
+            target = (target_x + x - after.x, target_y + y - after.y)  # the ring slides with the player
+            pygame.draw.circle(surface, colour, target, TARGET_RADIUS, TARGET_WIDTH)
+
+    def _draw_clock(self, surface: pygame.Surface, ticks_left: int) -> None:
+        """The whole seconds left, rounded up, so the clock reads 0 only when the time is up."""
+        seconds = math.ceil(ticks_left / TICK_RATE)
+        if seconds != self._clock_seconds or self._clock is None:
+            self._clock = self._font.render(str(seconds), True, CLOCK_COLOUR)
+            self._clock_seconds = seconds
+            self._clock_at = (
+                (ARENA_WIDTH - self._clock.get_width()) / 2, ARENA_HEIGHT - CLOCK_BOTTOM - self._clock.get_height(),
+            )
+        surface.blit(self._clock, self._clock_at)
+
+    def _draw_grid(self, surface: pygame.Surface) -> None:
+        for column in range(1, COLUMNS):
+            x = column * CELL_SIZE
+            pygame.draw.line(surface, GRID_COLOUR, (x, 0), (x, ARENA_HEIGHT))
+        for row in range(1, ROWS):
+            y = row * CELL_SIZE
+            pygame.draw.line(surface, GRID_COLOUR, (0, y), (ARENA_WIDTH, y))

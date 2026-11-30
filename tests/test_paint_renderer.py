@@ -1,0 +1,91 @@
+import unittest
+from dataclasses import replace
+
+import pygame
+
+from party.minigames.paint.renderer import (
+    BALL_LIFT,
+    CLOCK_BOTTOM,
+    CLOCK_SIZE,
+    FLOOR_COLOUR,
+    PAINT_COLOURS,
+    PLAYER_COLOURS,
+    SHADOW_COLOUR,
+    PaintRenderer,
+)
+from party.minigames.paint.simulation import ARENA_HEIGHT, ARENA_WIDTH, CELL_SIZE, START, PaintSimulation
+from party.minigames.paint.state import CELLS, COLUMNS, NO_PAINT, BallState, PaintState, paint_of
+
+WIDTH: int = int(ARENA_WIDTH)
+HEIGHT: int = int(ARENA_HEIGHT)
+PAINTED_CELL: int = 3 * COLUMNS + 5  # row 3, column 5: away from the players, the clock and the score
+HALFWAY: float = 0.5  # alpha: a frame drawn halfway between two ticks
+START_STATE: PaintState = PaintSimulation().initial_state()
+
+
+def _centre(cell: int) -> tuple[int, int]:
+    return int((cell % COLUMNS + 0.5) * CELL_SIZE), int((cell // COLUMNS + 0.5) * CELL_SIZE)
+
+
+def _floor(cell: int, paint: int) -> bytes:
+    floor = bytearray(CELLS)
+    floor[cell] = paint
+    return bytes(floor)
+
+
+def _frame(renderer: PaintRenderer, state: PaintState, previous: PaintState | None = None) -> pygame.Surface:
+    surface = pygame.Surface((WIDTH, HEIGHT))
+    renderer.draw(surface, state if previous is None else previous, state, HALFWAY)
+    return surface
+
+
+class PaintRendererTest(unittest.TestCase):
+    def test_a_painted_cell_shows_its_seats_paint_and_a_bare_one_the_floor(self) -> None:
+        state = replace(START_STATE, floor=_floor(PAINTED_CELL, paint_of(1)))
+        frame = _frame(PaintRenderer(), state)
+        self.assertEqual(frame.get_at(_centre(PAINTED_CELL))[:3], PAINT_COLOURS[paint_of(1)])
+        self.assertEqual(frame.get_at(_centre(PAINTED_CELL + 1))[:3], FLOOR_COLOUR)
+
+    def test_the_floor_follows_the_state_when_paint_changes_or_goes(self) -> None:
+        renderer = PaintRenderer()
+        _frame(renderer, replace(START_STATE, floor=_floor(PAINTED_CELL, paint_of(0))))
+        taken = _frame(renderer, replace(START_STATE, tick=2, floor=_floor(PAINTED_CELL, paint_of(1))))
+        self.assertEqual(taken.get_at(_centre(PAINTED_CELL))[:3], PAINT_COLOURS[paint_of(1)])
+        rematch = _frame(renderer, START_STATE)  # a new match: the floor is bare again
+        self.assertEqual(rematch.get_at(_centre(PAINTED_CELL))[:3], PAINT_COLOURS[NO_PAINT])
+
+    def test_each_player_is_drawn_in_its_colour_where_it_stands(self) -> None:
+        frame = _frame(PaintRenderer(), START_STATE)
+        for seat, (x, y, _aim) in enumerate(START):
+            with self.subTest(seat=seat):
+                self.assertEqual(frame.get_at((int(x), int(y)))[:3], PLAYER_COLOURS[seat])
+
+    def test_players_are_drawn_between_the_last_two_ticks(self) -> None:
+        left, right = START_STATE.players
+        moved = replace(START_STATE, tick=1, players=(replace(left, x=left.x + 2 * CELL_SIZE), right))
+        frame = _frame(PaintRenderer(), moved, START_STATE)
+        self.assertEqual(frame.get_at((int(left.x + CELL_SIZE), int(left.y)))[:3], PLAYER_COLOURS[0])
+
+    def test_a_ball_in_the_air_casts_its_shadow_below_it(self) -> None:
+        x, y, z = 400.0, 150.0, 60.0
+        state = replace(START_STATE, balls=(BallState(0, x, y, z),))
+        frame = _frame(PaintRenderer(), state)
+        self.assertEqual(frame.get_at((int(x), int(y)))[:3], SHADOW_COLOUR)
+        self.assertEqual(frame.get_at((int(x), int(y - z * BALL_LIFT)))[:3], PLAYER_COLOURS[0])
+
+    def test_the_clock_shows_at_the_bottom(self) -> None:
+        frame = _frame(PaintRenderer(), START_STATE)
+        band = CLOCK_SIZE + CLOCK_BOTTOM  # the clock's height and its gap to the bottom
+        bottom = frame.subsurface(pygame.Rect(WIDTH // 3, HEIGHT - band, WIDTH // 3, band))
+        colours = {bottom.get_at((x, y))[:3] for x in range(bottom.get_width()) for y in range(bottom.get_height())}
+        self.assertGreater(len(colours), 1)  # more than the bare floor
+
+    def test_the_debug_view_draws_more(self) -> None:
+        renderer = PaintRenderer()
+        plain = pygame.image.tobytes(_frame(renderer, START_STATE), "RGB")
+        renderer.debug = True
+        self.assertNotEqual(pygame.image.tobytes(_frame(renderer, START_STATE), "RGB"), plain)
+
+
+if __name__ == "__main__":
+    unittest.main()

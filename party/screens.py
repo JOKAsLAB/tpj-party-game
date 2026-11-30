@@ -237,6 +237,27 @@ class MenuScreen(Screen):
         return centred(surface.get_height(), height)
 
 
+class ChangingMenuScreen(MenuScreen):
+    """A menu whose options hang on a choice made on an earlier screen, as the modes hang on the
+    minigame: a minigame not yet played over the network offers no rooms. `options` gives them, and
+    each visit reads them again; the panel is made again only when they changed."""
+
+    __slots__ = ("_options",)
+
+    def __init__(self, title: str | None, options: Callable[[], Sequence[MenuItem]]) -> None:
+        super().__init__(title, options())
+        self._options: Callable[[], Sequence[MenuItem]] = options
+
+    def enter(self) -> None:
+        items = tuple(self._options())
+        if not items:
+            raise ValueError("a menu needs at least one option")
+        if items != self._items:
+            self._items = items
+            self._panel = None  # made again on the next draw, with these options
+        super().enter()
+
+
 class MainMenuScreen(MenuScreen):
     """The first screen, q0. Esc does not close the game from here: it moves the choice to "Sair",
     which Enter then confirms, so two quick presses of Esc never close the game by mistake."""

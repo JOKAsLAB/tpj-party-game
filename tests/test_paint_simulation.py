@@ -1,0 +1,222 @@
+import math
+import unittest
+
+from party.core.commands import PlayerIntent
+from party.core.loop import TICK_RATE
+from party.core.minigame import PLAYERS
+from party.core.state import PERCENT_MAX, Outcome
+from party.minigames.paint.simulation import (
+    ARENA_HEIGHT,
+    ARENA_WIDTH,
+    CELL_SIZE,
+    FLIGHT_SECONDS,
+    MATCH_TICKS,
+    MAX_RANGE,
+    MIN_RANGE,
+    PLAYER_RADIUS,
+    PLAYER_SPEED,
+    SHOT_COOLDOWN,
+    SPLAT_RADIUS,
+    START,
+    PaintSimulation,
+    cell_at,
+    landing_point,
+    shot_range,
+)
+from party.minigames.paint.state import CELLS, COLUMNS, MAX_BALLS_PER_SEAT, NO_PAINT, PaintEvent, PaintState, paint_of
+
+DT: float = 1 / TICK_RATE
+FLIGHT_TICKS: int = math.ceil(FLIGHT_SECONDS * TICK_RATE)  # a ball shot in tick 1 lands in this tick
+COOLDOWN_TICKS: int = math.ceil(SHOT_COOLDOWN * TICK_RATE)
+THREE_QUARTERS_TICKS: int = TICK_RATE * 3 // 4  # a charge of 0.75: seat 1 then reaches MIN_RANGE in front of seat 0
+
+
+def _intents(
+    move_x: float = 0.0, move_y: float = 0.0, turn: float = 0.0, charging: bool = False, released: bool = False
+) -> tuple[PlayerIntent, PlayerIntent]:
+    """Seat 0 does what the arguments say; seat 1 stands still."""
+    return PlayerIntent(move_x, move_y, turn, charging, released), PlayerIntent()
+
+
+TAP: tuple[PlayerIntent, PlayerIntent] = _intents(released=True)  # a Charge and a Release in the same tick
+IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
+
+
+class Match:
+    """A Pinta and the tick it is at, so a test reads as what the players do."""
+
+    def __init__(self) -> None:
+        self.simulation: PaintSimulation = PaintSimulation()
+        self.state: PaintState = self.simulation.initial_state()
+
+    def play(self, intents: tuple[PlayerIntent, PlayerIntent], ticks: int = 1) -> PaintState:
+        for _ in range(ticks):
+            self.state = self.simulation.update(self.state.tick + 1, intents, DT)
+        return self.state
+
+    def charge(self, ticks: int) -> PaintState:
+        """Seat 0 holds the charge for `ticks` and lets it go on the next one."""
+        self.play(_intents(charging=True), ticks)
+        return self.play(TAP)
+
+
+class StartTest(unittest.TestCase):
+    def test_the_match_starts_bare_level_and_with_all_its_time(self) -> None:
+        state = PaintSimulation().initial_state()
+        self.assertEqual(
+            (state.tick, state.score, state.outcome, state.ticks_left, state.balls, state.floor),
+            (0, (0, 0), Outcome.PLAYING, MATCH_TICKS, (), bytes(CELLS)),
+        )
+
+    def test_the_players_start_apart_facing_each_other(self) -> None:
+        state = PaintSimulation().initial_state()
+        left, right = state.players
+        self.assertEqual((left.x, left.y, right.x, right.y), (*START[0][:2], *START[1][:2]))
+        self.assertLess(left.x, right.x)
+        self.assertAlmostEqual(math.cos(left.aim), 1.0)  # to the right
+        self.assertAlmostEqual(math.cos(right.aim), -1.0)  # to the left
+
+    def test_the_arena_is_the_grid_of_cells(self) -> None:
+        self.assertEqual((ARENA_WIDTH, ARENA_HEIGHT), (COLUMNS * CELL_SIZE, CELLS // COLUMNS * CELL_SIZE))
+
+    def test_the_cells_are_counted_row_by_row_from_the_top_left(self) -> None:
+        self.assertEqual(cell_at(0.0, 0.0), 0)
+        self.assertEqual(cell_at(CELL_SIZE, 0.0), 1)
+        self.assertEqual(cell_at(CELL_SIZE / 2, CELL_SIZE), COLUMNS)
+        self.assertEqual(cell_at(ARENA_WIDTH - 1, ARENA_HEIGHT - 1), CELLS - 1)
+
+
+class MoveAndAimTest(unittest.TestCase):
+    def test_a_player_moves_with_its_intent(self) -> None:
+        match = Match()
+        state = match.play(_intents(move_x=1.0), TICK_RATE)
+        self.assertAlmostEqual(state.players[0].x - START[0][0], PLAYER_SPEED, delta=1.0)
+
+    def test_a_player_stays_inside_the_arena(self) -> None:
+        match = Match()
+        state = match.play(_intents(move_x=-1.0, move_y=-1.0), 5 * TICK_RATE)
+        self.assertGreaterEqual(state.players[0].x, PLAYER_RADIUS)
+        self.assertGreaterEqual(state.players[0].y, PLAYER_RADIUS)
+
+    def test_turning_turns_the_aim_clockwise_on_screen(self) -> None:
+        state = Match().play(_intents(turn=1.0), 10)
+        self.assertGreater(state.players[0].aim, START[0][2])
+
+
+class ShotTest(unittest.TestCase):
+    def test_a_tap_shoots_a_ball_that_flies(self) -> None:
+        state = Match().play(TAP)
+        self.assertIn(PaintEvent.SHOT, state.events)
+        self.assertEqual(len(state.balls), 1)
+        ball = state.balls[0]
+        self.assertEqual(ball.seat, 0)
+        self.assertGreater(ball.z, 0.0)
+
+    def test_the_ball_lands_where_the_charge_says_and_paints_round_it(self) -> None:
+        match = Match()
+        match.play(TAP)
+        landed = match.play(IDLE, FLIGHT_TICKS - 1)
+        self.assertIn(PaintEvent.SPLAT, landed.events)
+        self.assertEqual(landed.balls, ())
+        x, y = START[0][0] + MIN_RANGE, START[0][1]  # a tap reaches MIN_RANGE, along the aim
+        self.assertEqual(landed.floor[cell_at(x, y)], paint_of(0))
+        self.assertEqual(landed.floor[cell_at(x + SPLAT_RADIUS + CELL_SIZE, y)], NO_PAINT)
+        self.assertEqual(landed.floor[cell_at(START[0][0], START[0][1])], NO_PAINT)  # not where it left
+
+    def test_a_longer_charge_shoots_farther(self) -> None:
+        self.assertEqual(shot_range(0.0), MIN_RANGE)
+        self.assertEqual(shot_range(1.0), MAX_RANGE)
+        self.assertLess(shot_range(0.25), shot_range(0.5))
+        match = Match()
+        full = TICK_RATE  # a second of charge is a full charge
+        state = match.charge(full)
+        self.assertEqual(state.players[0].charge, 0.0)  # spent on the shot
+        landed = match.play(IDLE, FLIGHT_TICKS - 1)
+        self.assertEqual(landed.floor[cell_at(START[0][0] + MAX_RANGE, START[0][1])], paint_of(0))
+
+    def test_the_charge_shows_while_it_grows_and_stops_at_full(self) -> None:
+        match = Match()
+        half = match.play(_intents(charging=True), TICK_RATE // 2)
+        self.assertAlmostEqual(half.players[0].charge, 0.5, delta=1 / TICK_RATE)
+        full = match.play(_intents(charging=True), TICK_RATE)
+        self.assertEqual(full.players[0].charge, 1.0)
+
+    def test_the_landing_point_is_where_the_ball_lands(self) -> None:
+        player = Match().play(_intents(charging=True), 20).players[0]
+        x, y = landing_point(player)
+        self.assertAlmostEqual(math.hypot(x - player.x, y - player.y), shot_range(player.charge))
+
+    def test_a_second_shot_waits_for_the_cooldown(self) -> None:
+        match = Match()
+        match.play(TAP)
+        self.assertEqual(len(match.play(TAP).balls), 1)  # too soon: lost
+        match.play(IDLE, COOLDOWN_TICKS)
+        self.assertEqual(len(match.play(TAP).balls), 2)
+
+    def test_the_cooldown_keeps_a_seats_balls_within_its_slots(self) -> None:
+        """A ball lands before the next one past MAX_BALLS_PER_SEAT can leave, so the state's slots
+        always suffice, and the simulation needs no count of its own."""
+        self.assertLess(FLIGHT_SECONDS, MAX_BALLS_PER_SEAT * SHOT_COOLDOWN)
+        match = Match()
+        most = 0
+        for _ in range(FLIGHT_TICKS * 2):
+            most = max(most, len(match.play(TAP).balls))
+        self.assertLessEqual(most, MAX_BALLS_PER_SEAT)
+
+
+class ScoreTest(unittest.TestCase):
+    def test_the_score_is_each_seats_share_of_the_floor_in_percent(self) -> None:
+        match = Match()
+        match.play(TAP)
+        landed = match.play(IDLE, FLIGHT_TICKS - 1)
+        painted = landed.floor.count(paint_of(0))
+        self.assertGreater(painted, 0)
+        self.assertEqual(landed.score, (painted * PERCENT_MAX // CELLS, 0))
+
+    def test_paint_over_the_other_seats_takes_its_cells(self) -> None:
+        """Seat 1 charges three quarters (320 world units) and lands where a tap of seat 0 lands next."""
+        match = Match()
+        target = cell_at(START[0][0] + MIN_RANGE, START[0][1])
+        match.play((PlayerIntent(), PlayerIntent(charging=True)), THREE_QUARTERS_TICKS)
+        match.play((PlayerIntent(), PlayerIntent(released=True)))
+        right_painted = match.play(IDLE, FLIGHT_TICKS - 1)
+        self.assertEqual(right_painted.floor[target], paint_of(1))
+        share = right_painted.score[1]
+        self.assertGreater(share, 0)
+        match.play(TAP)
+        left_painted = match.play(IDLE, FLIGHT_TICKS - 1)
+        self.assertEqual(left_painted.floor[target], paint_of(0))
+        self.assertEqual(left_painted.score, (share, 0))  # the same cells, now seat 0's
+
+
+class EndTest(unittest.TestCase):
+    def test_the_time_runs_down_one_tick_at_a_time(self) -> None:
+        self.assertEqual(Match().play(IDLE, 3).ticks_left, MATCH_TICKS - 3)
+
+    def test_the_match_lasts_sixty_seconds(self) -> None:
+        self.assertEqual(MATCH_TICKS, 60 * TICK_RATE)
+
+    def test_at_the_end_the_larger_area_wins(self) -> None:
+        match = Match()
+        match.play(TAP)
+        state = match.play(IDLE, MATCH_TICKS - 1)
+        self.assertEqual((state.ticks_left, state.outcome), (0, Outcome.SEAT_0_WON))
+
+    def test_at_the_end_a_bare_floor_is_a_draw(self) -> None:
+        self.assertIs(Match().play(IDLE, MATCH_TICKS).outcome, Outcome.DRAW)
+
+    def test_after_the_end_nothing_moves(self) -> None:
+        match = Match()
+        ended = match.play(IDLE, MATCH_TICKS)
+        later = match.play(_intents(move_x=1.0, released=True), 10)
+        self.assertEqual(
+            (later.players, later.balls, later.floor, later.ticks_left), (ended.players, ended.balls, ended.floor, 0)
+        )
+
+    def test_one_intent_per_seat(self) -> None:
+        with self.assertRaises(ValueError):
+            PaintSimulation().update(1, tuple(PlayerIntent() for _ in range(PLAYERS + 1)), DT)
+
+
+if __name__ == "__main__":
+    unittest.main()
