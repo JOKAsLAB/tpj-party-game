@@ -54,6 +54,14 @@ class ShotSchedule:
     every_seconds: float
     lasts_seconds: float
 
+    def check_spots(self, width: float, height: float) -> None:
+        """Raise ValueError if a spot is off an arena `width` by `height`: no player could take a
+        pick-up there, and the state cannot carry a negative one. The file does not know the arena,
+        so the simulation, which does, calls this while it loads."""
+        for x, y in self.spots:
+            if not (0.0 <= x <= width and 0.0 <= y <= height):
+                raise ValueError(f"pick-up spot ({x}, {y}) is off the {width} by {height} arena")
+
 
 def _positive(name: str, value: float) -> float:
     if not (math.isfinite(value) and value > 0):

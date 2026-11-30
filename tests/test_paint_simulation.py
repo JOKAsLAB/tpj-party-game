@@ -1,5 +1,8 @@
 import math
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 from party.core.commands import PlayerIntent
 from party.core.loop import TICK_RATE
@@ -97,6 +100,19 @@ class StartTest(unittest.TestCase):
         self.assertLess(left.x, right.x)
         self.assertAlmostEqual(math.cos(left.aim), 1.0)  # to the right
         self.assertAlmostEqual(math.cos(right.aim), -1.0)  # to the left
+
+    def test_a_pick_up_spot_off_the_floor_stops_the_game_while_it_loads(self) -> None:
+        """In a Python of its own, so that the bad file never reaches the modules the other tests use."""
+        code = (
+            "import dataclasses\n"
+            "from party.minigames.paint import shots\n"
+            "shots.SHOTS = dataclasses.replace(shots.SHOTS, spots=((-1.0, 300.0),))\n"
+            "import party.minigames.paint.simulation\n"
+        )
+        root = Path(__file__).resolve().parent.parent  # where `party` imports from
+        result = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ValueError: pick-up spot (-1.0, 300.0) is off", result.stderr)
 
     def test_the_arena_is_the_grid_of_cells(self) -> None:
         self.assertEqual((ARENA_WIDTH, ARENA_HEIGHT), (COLUMNS * CELL_SIZE, CELLS // COLUMNS * CELL_SIZE))

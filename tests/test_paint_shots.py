@@ -5,6 +5,7 @@ from typing import Any
 
 from party.minigames.paint.player import SHOT_COOLDOWN
 from party.minigames.paint.shots import NO_SEAT, SHOTS, SHOTS_FILE, load_shots
+from party.minigames.paint.simulation import ARENA_HEIGHT, ARENA_WIDTH
 from party.minigames.paint.state import MAX_BALLS_PER_SEAT
 from party.physics.world import GRAVITY, time_to_land
 
@@ -55,6 +56,15 @@ class LoadShotsTest(unittest.TestCase):
             breaks(data)
             with self.subTest(name), self.assertRaises(ValueError):
                 load_shots(json.dumps(data))
+
+    def test_a_spot_off_the_arena_is_found(self) -> None:
+        """No player could take a pick-up off the floor, and the state cannot carry a negative spot."""
+        corners = load_shots(json.dumps(_data() | {"spots": [[0, 0], [ARENA_WIDTH, ARENA_HEIGHT]]}))
+        corners.check_spots(ARENA_WIDTH, ARENA_HEIGHT)
+        for spot in ([-1, 300], [400, -1], [ARENA_WIDTH + 1, 300], [400, ARENA_HEIGHT + 1]):
+            schedule = load_shots(json.dumps(_data() | {"spots": [spot]}))
+            with self.subTest(spot=spot), self.assertRaises(ValueError):
+                schedule.check_spots(ARENA_WIDTH, ARENA_HEIGHT)
 
 
 class CloneTest(unittest.TestCase):
