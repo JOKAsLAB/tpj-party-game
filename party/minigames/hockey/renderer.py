@@ -4,7 +4,7 @@ import pygame
 
 from party.core.interpolation import lerp
 from party.core.state import Outcome
-from party.minigames.hockey.data import Colour
+from party.core.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
 from party.minigames.hockey.obstacles import ARENA_OBSTACLES
 from party.minigames.hockey.powerups import POWERUPS
