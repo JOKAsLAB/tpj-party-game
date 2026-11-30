@@ -220,15 +220,16 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
                 before = floor[cell]
                 if before == paint:
                     continue
-                if before:
-                    painted[before - 1] -= 1
+                owner = INKS[before].owner
+                if owner is not None:
+                    painted[owner] -= 1
                 painted[seat] += 1
                 floor[cell] = paint
 ```
 
 - **Só o quadrado à volta do círculo:** as colunas e linhas que o círculo pode tocar, cortadas aos limites da arena. Uma mancha perto da borda pinta só a parte de dentro. São no máximo 5 × 5 = 25 casas a ver numa bola, e 2 × 2 numa gota, e não 1200.
 - **Dentro do círculo:** compara o quadrado da distância ao centro da casa com o quadrado do raio. Evita a raiz quadrada, que não é precisa para comparar.
-- **A contagem:** uma casa que já era desta cor não conta. Uma que era do outro tira-lhe uma (`painted[before - 1] -= 1`). Assim o marcador desce para quem perde casas.
+- **A contagem:** uma casa que já era desta cor não conta. Uma que era do outro tira uma ao dono dela. Quem é o dono, diz a tinta de antes: `INKS[before].owner`, o objeto partilhado de cada tinta (Flyweight, P4 pp.8–11; [`state.md`](state.md)). O chão limpo não tem dono (`None`). Assim o marcador desce para quem perde casas.
 
 ### `_snapshot`: a fotografia do tick
 
@@ -279,6 +280,7 @@ Com as gotas (#25), medido lado a lado com a versão da #24, no mesmo PC, em tr�
 |---|---|---|
 | Subclass Sandbox | P4 pp.28–29 | `PaintSimulation._play`, só com as operações da base |
 | Update Method | P4 pp.25–26 | `Painter.update`, chamado em cada tick ([`player.md`](player.md)) |
+| Flyweight | P4 pp.8–11 | o dono de cada tinta, lido do `Ink` partilhado no `_splat` |
 | Component | P4 pp.32–33 | o `Painter`, feito de componentes ([`player.md`](player.md)) |
 | Double Buffer | P4 p.23 | o chão em `bytes` imutáveis no estado, copiado só quando muda |
 | Leis de Newton | P6 p.2 | a bola anda a direito de lado; os jogadores chocam |

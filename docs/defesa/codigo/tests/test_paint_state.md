@@ -2,7 +2,7 @@
 
 **Em resumo:** confirma que a fotografia da Pinta vai para bytes e volta igual, que cabe num datagrama, e que um estado impossível (bolas ou gotas a mais, tinta que não existe, chão do tamanho errado, NaN) dá erro.
 
-Os testes do estado da Pinta (`party/minigames/paint/state.py`, [explicação](../party/minigames/paint/state.md)). Comando: `python -m unittest tests.test_paint_state`, na raiz e com o `.venv` ativo. São 14 testes.
+Os testes do estado da Pinta (`party/minigames/paint/state.py`, [explicação](../party/minigames/paint/state.md)). Comando: `python -m unittest tests.test_paint_state`, na raiz e com o `.venv` ativo. São 15 testes.
 
 ## O código, bloco a bloco
 
@@ -42,6 +42,7 @@ def _state(
 ### O marcador e a tinta
 
 - `test_the_score_is_a_share_of_the_floor`: o `SCORE_KIND` é `PERCENT`, e 101% dá erro.
+- `test_there_is_one_shared_ink_per_byte_of_the_floor`: a tabela `INKS` tem um `Ink` por byte, com o dono certo (nenhum, lugar 0, lugar 1), e a mesma tinta é sempre o mesmo objeto (Flyweight, P4 pp.8–11). Escrito antes do código, falhava no import.
 - `test_each_seat_has_its_own_paint`: limpo, lugar 0 e lugar 1 são três bytes diferentes.
 
 ### Erros

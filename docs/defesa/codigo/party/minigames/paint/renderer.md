@@ -25,7 +25,29 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 - **As cores dos jogadores** são as do hóquei: a cor de cada um em tudo o que é dele (`design.md`, Aspeto).
 - **`PAINT_COLOURS`** está pela ordem do byte da casa: 0 é o chão, 1 a tinta do lugar 0, 2 a do lugar 1. A tinta é mais escura do que o jogador, para ele se ver por cima da sua cor.
 - **`BALL_LIFT`:** visto de cima, a altura não se vê. A bola desenha-se acima da sombra, meio píxel por unidade de altura, como se a câmara estivesse um pouco inclinada (ADR 0036).
+- **`SPECKLE_SHADE`, `SPECKLE_RADIUS` e `SPECKLES`:** os salpicos de cada ladrilho de tinta: 75% da cor, 2 píxeis de raio, em quatro sítios fixos dentro da casa, longe do centro. O centro fica na cor da tinta.
 - **`DROP_RADIUS`:** a gota não tem tamanho nas regras (não choca com nada), por isso o raio é só do desenho: um ponto de 3 píxeis.
+
+### `ink_tile`: o ladrilho de uma tinta
+
+**Problema:** a tinta tem salpicos, e desenhá-los em cada casa, de cada vez, seria repetir o mesmo desenho centenas de vezes.
+
+```python
+def ink_tile(byte: int) -> pygame.Surface:
+    size = int(CELL_SIZE)
+    tile = pygame.Surface((size, size))
+    colour = PAINT_COLOURS[byte]
+    tile.fill(colour)
+    if INKS[byte].owner is not None:
+        speckle = tuple(int(channel * SPECKLE_SHADE) for channel in colour)
+        for spot in SPECKLES:
+            pygame.draw.circle(tile, speckle, spot, SPECKLE_RADIUS)
+    return tile
+```
+
+- Faz a imagem de uma casa de uma tinta: a cor e, se a tinta tem dono, quatro salpicos mais escuros. O chão limpo fica liso.
+- **É o objeto partilhado do Flyweight** (P4 pp.8–11): faz-se um por tinta, no `__init__`, e todas as casas dessa tinta desenham-se com ele. É a textura da árvore do slide p.10, que todas as árvores partilham.
+- É público porque a ferramenta `measure_floor` o usa para medir a versão sem partilha ([`measure_floor.md`](../../../tools/measure_floor.md)).
 
 ### `__init__`: o chão guardado
 
@@ -34,6 +56,7 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 ```python
     def __init__(self) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._tiles: tuple[pygame.Surface, ...] = tuple(ink_tile(ink.byte) for ink in INKS)  # by the floor's byte
         self._floor: pygame.Surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
         self._floor.fill(FLOOR_COLOUR)
         self._shown: bytes = bytes(CELLS)  # the floor `_floor` shows
@@ -41,6 +64,7 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 ```
 
 - **`_floor`** é uma imagem do chão que vive de frame para frame. **`_shown`** é o chão que essa imagem mostra.
+- **`_tiles`:** os três ladrilhos, um por tinta, pela ordem do byte.
 - **`debug`** liga a vista de debug; o F3 muda-o, pela `app.py`.
 
 ### `draw`: um frame
@@ -76,12 +100,12 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
         for cell, (shown, now) in enumerate(zip(self._shown, floor)):
             if shown != now:
                 row, column = divmod(cell, COLUMNS)
-                self._floor.fill(PAINT_COLOURS[now], (column * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE))
+                self._floor.blit(self._tiles[now], (column * CELL_SIZE, row * CELL_SIZE))
         self._shown = floor
 ```
 
 - **Igual? Nada a fazer.** Comparar duas filas de 1200 bytes é uma só chamada, feita em C, muito rápida. Na maior parte dos frames, o chão é o mesmo.
-- **Diferente:** percorre as casas e pinta só as que mudaram. `divmod` dá a linha e a coluna de uma vez.
+- **Diferente:** percorre as casas e desenha só as que mudaram, com o ladrilho partilhado da tinta nova (`blit` cola uma imagem noutra). `divmod` dá a linha e a coluna de uma vez.
 - **Serve também a revanche:** uma partida nova começa com o chão limpo, diferente do mostrado, e as casas pintadas voltam à cor do chão.
 - É uma cache, como a do texto do HUD; não vem dos slides.
 
@@ -119,6 +143,7 @@ Com as gotas (#25), lado a lado com a versão da #24, em três corridas alternad
 |---|---|---|
 | Double Buffer e interpolação | P4 p.23 | os jogadores entre `previous` e `current`; só lê estados |
 | Balística: a sombra | ficha da UC | a sombra no x e y, a bola e a gota acima pelo z |
+| Flyweight: um ladrilho por tinta, partilhado | P4 pp.8–11 | `ink_tile` e `_tiles` |
 | Desenhar com pygame | PyGame 101 | `fill`, `blit`, `draw.circle`, `draw.line`, `font` |
 
 Fora dos slides: a cache do chão e do relógio.
@@ -134,5 +159,6 @@ Fora dos slides: a cache do chão e do relógio.
 2. **Porque é que as bolas não se interpolam?** O mesmo lugar do estado pode ter outra bola no tick seguinte, quando uma cai e outra sai. Interpolar misturava duas bolas.
 3. **Como vê o jogador onde a bola vai cair?** Pelo anel do alvo, enquanto carrega: o ponto do `landing_point` com a carga desse momento.
 4. **As gotas são um ECS na simulação. E no desenho?** O desenho lê as gotas do estado, como objetos `DropState`, porque é isso que vem pela rede ao outro PC. O ECS fica na simulação, onde as gotas nascem, voam e caem.
+5. **Porque é que os salpicos não se desenham em cada casa?** Porque eram 4 círculos por casa, sempre iguais. O ladrilho faz-se uma vez por tinta e cola-se: medido, desenhar o chão inteiro passa de 5,3 ms para 2,2 ms, e os píxeis de 1875 KiB (um ladrilho por casa) para 4,7 KiB.
 
 Testes: [`tests/test_paint_renderer.py`](../../../tests/test_paint_renderer.md).

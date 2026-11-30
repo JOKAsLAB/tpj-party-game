@@ -14,7 +14,7 @@ from party.minigames.paint.simulation import (
     landing_point,
 )
 from party.minigames.paint.player import PLAYER_RADIUS
-from party.minigames.paint.state import CELLS, COLUMNS, ROWS, PaintState, PlayerState
+from party.minigames.paint.state import CELLS, COLUMNS, INKS, ROWS, PaintState, PlayerState
 
 Colour = tuple[int, int, int]
 
@@ -22,6 +22,10 @@ FLOOR_COLOUR: Colour = (40, 42, 48)
 # as in the hockey: each player's colour in everything of theirs
 PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
 PAINT_COLOURS: tuple[Colour, Colour, Colour] = (FLOOR_COLOUR, (150, 55, 55), (50, 100, 160))  # by the floor's byte
+SPECKLE_SHADE: float = 0.75  # a speckle is the ink's colour this much darker
+SPECKLE_RADIUS: int = 2  # pixels
+# Where the speckles sit inside a cell's tile, in pixels from its corner; the centre stays the ink's colour.
+SPECKLES: tuple[tuple[int, int], ...] = ((4, 5), (14, 3), (16, 14), (5, 15))
 AIM_LENGTH: float = 14.0  # pixels the aim line goes past the player's edge
 AIM_WIDTH: int = 3
 TARGET_RADIUS: int = 10  # the ring where a charged shot would land
@@ -35,21 +39,38 @@ CLOCK_COLOUR: Colour = (245, 245, 245)
 GRID_COLOUR: Colour = (70, 74, 84)  # the debug view's lines between the cells
 
 
+def ink_tile(byte: int) -> pygame.Surface:
+    """The picture of one cell of an ink: its colour, with darker speckles on the painted ones,
+    drawn by code. The bare floor has no speckles."""
+    size = int(CELL_SIZE)
+    tile = pygame.Surface((size, size))
+    colour = PAINT_COLOURS[byte]
+    tile.fill(colour)
+    if INKS[byte].owner is not None:
+        speckle = tuple(int(channel * SPECKLE_SHADE) for channel in colour)
+        for spot in SPECKLES:
+            pygame.draw.circle(tile, speckle, spot, SPECKLE_RADIUS)
+    return tile
+
+
 class PaintRenderer:
     """Draws between the last two states (the Double Buffer of the game loop, P4 p.23): the players
     slide from the previous tick to the current one. The balls are drawn where the current tick has
     them: they come and go, so the same slot may hold another ball a tick later. A ball's shadow is
     where it is over the floor, the ball itself higher up the screen the higher it flies (ADR 0036);
     the drops of a splash are drawn the same way, smaller.
-    The floor is a surface kept from frame to frame: only the cells whose paint changed are filled
-    again, at most a splat's worth per tick, instead of 1200 every frame. While a player charges, a
+    The floor is a surface kept from frame to frame: only the cells whose paint changed are drawn
+    again, at most a splat's worth per tick, instead of 1200 every frame. Each cell is drawn with
+    the tile of its ink, one tile per ink made once and shared by every cell of that ink (Flyweight,
+    P4 pp.8-11). While a player charges, a
     ring marks where the shot would land. The clock shows the whole seconds left. With `debug` on,
     the grid of cells is drawn too."""
 
-    __slots__ = ("debug", "_floor", "_shown", "_font", "_clock", "_clock_seconds", "_clock_at")
+    __slots__ = ("debug", "_tiles", "_floor", "_shown", "_font", "_clock", "_clock_seconds", "_clock_at")
 
     def __init__(self) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._tiles: tuple[pygame.Surface, ...] = tuple(ink_tile(ink.byte) for ink in INKS)  # by the floor's byte
         self._floor: pygame.Surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
         self._floor.fill(FLOOR_COLOUR)
         self._shown: bytes = bytes(CELLS)  # the floor `_floor` shows
@@ -82,7 +103,7 @@ class PaintRenderer:
         for cell, (shown, now) in enumerate(zip(self._shown, floor)):
             if shown != now:
                 row, column = divmod(cell, COLUMNS)
-                self._floor.fill(PAINT_COLOURS[now], (column * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE))
+                self._floor.blit(self._tiles[now], (column * CELL_SIZE, row * CELL_SIZE))
         self._shown = floor
 
     def _draw_player(

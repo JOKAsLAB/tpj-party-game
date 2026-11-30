@@ -89,6 +89,25 @@ EMPTY_DROP: DropState = DropState(0, 0, 0, 0)  # fills the slots of the drops th
 - **`DropState`:** uma gota, como uma bola, mas em inteiros. Uma gota é um ponto no ecrã, e meio píxel não se vê. Em `float`, cada gota ocupava 13 bytes; em inteiros, 6. As 18 de `float` não cabiam no datagrama. Na simulação, as gotas são arrays ([`drops.md`](drops.md)); o estado leva-as como objetos, porque é uma fotografia imutável. **`EMPTY_DROP`** enche os lugares vazios.
 - `frozen=True`: ninguém muda uma fotografia depois de tirada ([bases: Dataclasses](../../../../bases.md#dataclasses)).
 
+### `Ink` e `INKS`: um objeto por tinta, partilhado por todas as casas
+
+**Problema:** a simulação tem de saber a quem conta cada casa, e guardar isso em cada uma das 1200 era repetir os mesmos dados.
+
+```python
+@dataclass(frozen=True, slots=True)
+class Ink:
+    byte: int
+    owner: int | None
+
+
+INKS: tuple[Ink, ...] = (Ink(NO_PAINT, None), *(Ink(paint_of(seat), seat) for seat in range(PLAYERS)))  # by byte
+```
+
+- **É o Flyweight da P4 pp.8–11** ([`p04_padroes.md`](../../../../p04_padroes.md#flyweight-pp811)). O `Ink` guarda o que todas as casas de uma tinta têm igual, o estado intrínseco: o byte e o dono. Há três, um por tinta.
+- **A casa guarda só o byte**, que é o índice do seu `Ink` na tabela, como o mapa do slide p.11 guarda uma referência a um de três terrenos. O lugar da casa na grelha é o estado extrínseco.
+- **`owner`:** o lugar a que a casa conta, ou `None` no chão limpo. O `*(...)` desembrulha os dois `Ink` dos lugares dentro do tuplo, a seguir ao do chão.
+- **`frozen=True`:** um objeto partilhado não pode mudar, ou mudava todas as casas de uma vez.
+
 ### `PaintState`: os campos e o formato
 
 **Problema:** a fotografia tem de caber num datagrama UDP e de dizer que o marcador é uma percentagem.
@@ -197,6 +216,7 @@ class PaintState(State[PaintEvent]):
 | Tópico | Slides | No código |
 |---|---|---|
 | Double Buffer: um estado imutável por tick | P4 p.23 | `PaintState` com `frozen=True` |
+| Flyweight | P4 pp.8–11 | `Ink` e `INKS`: a casa guarda o byte, o índice do objeto partilhado |
 | Protocolo binário | P8 p.20 | `BODY` com `struct`, o chão em `1200s` |
 | MTU | P8 p.7 | 1460 bytes, abaixo dos 1472 de um datagrama; as gotas em inteiros para caberem |
 | Balística: a sombra e a altura | ficha da UC | `BallState` com x, y da sombra e z |
@@ -217,5 +237,6 @@ Fora dos slides: Template Method (`_body_values` e `_from_body`), `IntFlag`, o c
 5. **E se chegar uma tinta 3 pela rede?** `ValueError`: o `_validate` recusa uma tinta que não existe, e o teste `test_unknown_paint_from_the_network_is_rejected` muda o último byte do datagrama para o provar.
 6. **Porque é que as gotas vão em inteiros e as bolas não?** Por espaço. Em `float`, as 18 gotas eram 234 bytes, e o estado passava os 1472. Em inteiros são 108. Uma gota é um ponto de 3 píxeis, e meio píxel não se vê; uma bola é maior, e a sombra dela segue a física com décimas.
 7. **Porque é que só cabem 18 gotas?** Porque o chão inteiro já ocupa 1200 bytes. Quando a #32 mandar só as casas que mudaram, sobra espaço, e o `MAX_DROPS` pode crescer.
+8. **Onde está o Flyweight?** No `INKS`: três objetos `Ink`, um por tinta, e o chão guarda em cada casa só o byte que aponta para um deles. No desenho, cada tinta tem também um ladrilho partilhado ([`renderer.md`](renderer.md)).
 
 Testes: [`tests/test_paint_state.py`](../../../tests/test_paint_state.md).

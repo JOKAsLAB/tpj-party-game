@@ -12,6 +12,7 @@ from party.minigames.paint.player import Painter
 from party.minigames.paint.state import (
     CELLS,
     COLUMNS,
+    INKS,
     MAX_DROPS,
     ROWS,
     BallState,
@@ -166,7 +167,8 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
     def _splat(self, x: float, y: float, seat: int, radius: float) -> None:
         """Paint with `seat`'s colour every cell of the arena whose centre is within `radius` of
         (x, y), and keep each seat's count of cells right: a cell taken from the other seat is one
-        less for it. Only the cells in the square round the circle are looked at."""
+        less for its owner, which the cell's Ink says (Flyweight, P4 pp.8-11). Only the cells in the
+        square round the circle are looked at."""
         paint = paint_of(seat)
         floor, painted = self._floor, self._painted
         radius_squared = radius * radius
@@ -184,8 +186,9 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
                 before = floor[cell]
                 if before == paint:
                     continue
-                if before:
-                    painted[before - 1] -= 1
+                owner = INKS[before].owner
+                if owner is not None:
+                    painted[owner] -= 1
                 painted[seat] += 1
                 floor[cell] = paint
 

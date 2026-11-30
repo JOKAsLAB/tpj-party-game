@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041), o Flyweight (a tinta do chão da Pinta, ADR 0042) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
 
 ## Command (pp.3–7)
 
@@ -750,6 +750,91 @@ O tick da Pinta, IA contra IA, medido lado a lado antes e depois, em três corri
 2. **Qual é a diferença para o ECS das gotas?** Aqui, cada componente tem código e a entidade é um objeto. No ECS, a entidade é só um número, os componentes são só arrays de dados, e o código está nos sistemas.
 3. **Porque não há `Graphics`, como no slide?** Porque a simulação não desenha (ADR 0008): o renderer lê o estado. Assim a simulação corre sem janela, e o outro PC desenha o mesmo estado.
 4. **Os componentes falam uns com os outros?** Não. O `Movement` só conhece o corpo, o `Aim` só o ângulo, e o `Launcher` só a carga e o intervalo. Quem junta tudo é o `Painter`, no `snapshot`.
+
+## Flyweight (pp.8–11)
+
+### O conceito
+
+- A P4 p.8 cita o livro dos padrões: **usar a partilha para ter muitos objetos pequenos sem gastar demais**. O nome vem do boxe: peso-mosca, a categoria mais leve.
+- **O problema** (p.9, «Tree to Forest»): numa floresta, cada árvore guarda a malha, a casca e as folhas, que são iguais em todas. Mil árvores são mil cópias dos mesmos dados pesados.
+- **A solução** (p.10): separar o que é igual em todas (o **estado intrínseco**: a malha e as texturas, num `TreeModel`) do que muda de árvore para árvore (o **estado extrínseco**: a posição, a altura, a cor). Cada árvore guarda só o seu e uma referência ao modelo, que é um só.
+- **No chão** (p.11, «Where to place the roots»): um mapa de terreno guarda, em cada casa, uma referência a um de três objetos `Terrain` (relva, colina, rio), com o custo de andar, se é água e a textura. Milhares de casas, três objetos.
+- Uma imagem do dia a dia: numa sala de aula, cada aluno não tem o seu quadro. Há um quadro, e todos olham para ele.
+
+Um exemplo pequeno, como o do slide:
+
+```python
+class Terrain:
+    def __init__(self, name: str, cost: int) -> None:
+        self.name, self.cost = name, cost
+
+
+GRASS = Terrain("grass", 1)
+HILL = Terrain("hill", 3)
+
+grid = [GRASS, GRASS, HILL, GRASS]  # four cells, two Terrain objects
+print(sum(cell.cost for cell in grid))  # 6
+print(grid[0] is grid[1])               # True: the same object
+```
+
+- A lista tem quatro casas, mas só dois objetos `Terrain`. As casas guardam referências.
+- O `is` pergunta se é o mesmo objeto, e não só um objeto igual ([bases.md](bases.md)).
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/state.py`:** o `Ink` é o estado intrínseco de uma tinta: o byte que a representa e o lugar a que conta (`owner`, ou `None` no chão limpo). Há três, na tabela `INKS`, pela ordem do byte. Explicação em [`codigo/party/minigames/paint/state.md`](codigo/party/minigames/paint/state.md).
+
+```python
+@dataclass(frozen=True, slots=True)
+class Ink:
+    byte: int
+    owner: int | None
+
+
+INKS: tuple[Ink, ...] = (Ink(NO_PAINT, None), *(Ink(paint_of(seat), seat) for seat in range(PLAYERS)))  # by byte
+```
+
+- **A grelha guarda referências de 1 byte.** O chão continua a ser 1200 bytes, e cada byte é o índice do seu `Ink` na tabela. Em C seria um ponteiro de 8 bytes; um índice de 1 byte é uma referência mais pequena, e é o que vai pela rede.
+- **A simulação conta pelo dono:** quando uma mancha tapa uma casa, o `_splat` pergunta à tinta de antes a quem contava (`INKS[before].owner`) e tira-lhe uma casa ([`simulation.md`](codigo/party/minigames/paint/simulation.md)).
+- **`party/minigames/paint/renderer.py`:** cada tinta tem um ladrilho, uma imagem de 20 × 20 píxeis com a cor e uns salpicos mais escuros, desenhado por código uma vez (`ink_tile`). Todas as casas dessa tinta desenham-se com o mesmo ladrilho. É a textura partilhada da árvore da p.10 ([`renderer.md`](codigo/party/minigames/paint/renderer.md)).
+- **A medição:** a ferramenta `tools/measure_floor.py` compara a memória e o tempo de desenho com e sem partilha ([`measure_floor.md`](codigo/tools/measure_floor.md)).
+
+### Porquê assim, e o que ficou de fora
+
+- **A grelha ficou em bytes, e não numa lista de 1200 referências** a objetos `Ink`, como o `self.map` do slide. Uma lista de referências ocupa 9,7 KiB; os bytes ocupam 1,3 KiB. E o chão já tem de ir em bytes para a rede (ADR 0038).
+- **O intrínseco da simulação é pouco** (o dono). O que pesa é a imagem, por isso a partilha que mais poupa está no desenho, como na árvore do slide.
+- **Ficou de lado guardar a cor no `Ink`:** a cor é do desenho, e a simulação não sabe de pygame (regra do `CLAUDE.md`). O desenho tem a sua tabela, pelo mesmo byte.
+
+### Números
+
+Medido com `python -m tools.measure_floor` a 2026-11-30, no PC do António, em duas corridas:
+
+| A tinta das 1200 casas | Objetos Python | Píxeis |
+|---|---|---|
+| Um `Ink` e um ladrilho por casa | 314 KiB | 1875 KiB |
+| Uma lista de referências a 3 `Ink` | 9,7 KiB | 4,7 KiB |
+| Bytes, índices para 3 `Ink` (o jogo) | 1,3 KiB | 4,7 KiB |
+
+| Desenhar o chão inteiro uma vez | Tempo |
+|---|---|
+| Só a cor, sem salpicos (como na #24) | 2,4–2,6 ms |
+| Os salpicos desenhados em cada casa, sem partilha | 5,3–5,5 ms |
+| O ladrilho partilhado (o jogo) | 2,2 ms |
+
+- Sem partilha, cada casa teria o seu ladrilho: 1875 KiB de píxeis contra 4,7 KiB. Com 3 ladrilhos, o chão com salpicos desenha-se mais depressa do que a cor sozinha.
+- No jogo, o desenho só repinta as casas que mudaram. O frame da Pinta ficou igual, medido lado a lado (106–108 µs antes, 106–110 µs depois).
+
+### O que dizer na defesa
+
+- "O chão da Pinta é um Flyweight, da P4 pp.8–11, como o terreno da p.11: cada casa guarda só um byte, que é a referência a um de três objetos `Ink`, com o que todas as casas dessa tinta têm em comum."
+- "No desenho, cada tinta tem um ladrilho feito uma vez, partilhado por todas as casas, como a textura da árvore. Sem partilha, os píxeis seriam 1875 KiB; com partilha, 4,7 KiB."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é o estado intrínseco e o extrínseco?** O intrínseco é o que todas as casas de uma tinta têm igual: o dono, na simulação, e o ladrilho, no desenho. O extrínseco é a posição de cada casa, que vem do lugar dela na grelha.
+2. **Porque é que a grelha guarda bytes e não referências a objetos, como o slide?** Um byte é uma referência: o índice na tabela. Ocupa 1 byte por casa, contra os 8 de uma referência numa lista, e é o formato que vai pela rede.
+3. **O que se poupa?** Na memória, 1875 KiB de píxeis passam a 4,7 KiB, e 314 KiB de objetos passam a 1,3 KiB. No tempo, desenhar o chão inteiro com salpicos passa de 5,3 ms para 2,2 ms.
+4. **Os objetos `Ink` podem mudar?** Não: são `frozen`. Um Flyweight tem de ser imutável, porque é partilhado; mudar um mudava todas as casas que apontam para ele.
 
 ## State (pp.20–22)
 

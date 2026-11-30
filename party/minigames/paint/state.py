@@ -26,6 +26,20 @@ def paint_of(seat: int) -> int:
     return seat + 1
 
 
+@dataclass(frozen=True, slots=True)
+class Ink:
+    """Flyweight (P4 pp.8-11): what every cell of one paint has in common, kept once and shared by
+    all of them. The floor holds no Ink per cell, only a byte, the index of its Ink in INKS, as the
+    map of the slide holds a reference to one of three terrains. `owner` is the seat the cell counts
+    for, or None for the bare floor."""
+
+    byte: int
+    owner: int | None
+
+
+INKS: tuple[Ink, ...] = (Ink(NO_PAINT, None), *(Ink(paint_of(seat), seat) for seat in range(PLAYERS)))  # by byte
+
+
 class PaintEvent(IntFlag):
     """What happened this tick, one bit each: several splats in one tick make one sound."""
 

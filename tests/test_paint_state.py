@@ -10,6 +10,7 @@ from party.minigames.paint.state import (
     NO_PAINT,
     BallState,
     DropState,
+    INKS,
     PaintEvent,
     PaintState,
     PlayerState,
@@ -74,6 +75,14 @@ class PaintStateTest(unittest.TestCase):
                 0, PaintEvent(0), (PERCENT_MAX + 1, 0), Outcome.PLAYING,
                 (PlayerState(0.0, 0.0, 0.0, 0.0), PlayerState(0.0, 0.0, 0.0, 0.0)), 0, (), (), bytes(CELLS),
             )
+
+    def test_there_is_one_shared_ink_per_byte_of_the_floor(self) -> None:
+        self.assertEqual([ink.byte for ink in INKS], [NO_PAINT, paint_of(0), paint_of(1)])
+        self.assertEqual([ink.owner for ink in INKS], [None, 0, 1])
+        for seat in range(2):
+            with self.subTest(seat=seat):
+                self.assertIs(INKS[paint_of(seat)], INKS[paint_of(seat)])
+                self.assertEqual(INKS[paint_of(seat)].owner, seat)
 
     def test_each_seat_has_its_own_paint(self) -> None:
         self.assertEqual(len({NO_PAINT, paint_of(0), paint_of(1)}), 3)
