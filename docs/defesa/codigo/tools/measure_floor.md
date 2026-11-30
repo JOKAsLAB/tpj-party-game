@@ -75,7 +75,7 @@ Fora dos slides: o `tracemalloc`, e a memória das imagens do SDL contada à mã
 
 ## O que dizer na defesa
 
-- "Medimos o Flyweight do chão: sem partilha, as 1200 casas gastavam 1875 KiB de píxeis e 314 KiB de objetos; com três tintas partilhadas, 4,7 KiB e 1,3 KiB. E desenhar o chão inteiro com salpicos passa de 5,3 ms para 2,2 ms."
+- "Medimos o Flyweight do chão: sem partilha, as 1200 casas gastariam 1875 KiB de píxeis e 314 KiB de objetos; com três tintas partilhadas, gastam 4,7 KiB e 1,3 KiB. E desenhar o chão inteiro com salpicos leva 2,2 ms, contra 5,3 ms sem partilha."
 
 ## Perguntas que o docente pode fazer
 

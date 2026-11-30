@@ -33,7 +33,7 @@ PADDLE_EDGE_POINT: tuple[int, int] = (  # the rightmost point of the left paddle
 - `PADDLE_EDGE_POINT` é o ponto mais à direita do círculo do taco esquerdo, na posição inicial: o centro mais o raio. O `- 1` é porque o pygame desenha o contorno de um círculo para dentro do raio. Antes, quando o taco era um retângulo, este ponto ficava a meio de uma seta magenta (uma normal de aresta). Um círculo não tem arestas, por isso o teste passou a procurar o contorno verde.
 - Uma linha de 1 pixel pode cair um pixel ao lado do ponto calculado, por arredondamento. Por isso procura-se a cor num quadrado de 3 × 3 pixels (`NEAR`).
 
-Mais dois pontos, para a broad phase (P6 pp.4–8, ADR 0041):
+Mais dois pontos, para a broad phase (P6 pp.4–8, ADR 0044):
 
 ```python
 PADDLE_BOX_CORNER: tuple[int, int] = (  # the top left corner of the left paddle's box, outside its circle

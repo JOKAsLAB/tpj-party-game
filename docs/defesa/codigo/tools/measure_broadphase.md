@@ -11,7 +11,7 @@ A regra do `CLAUDE.md` é otimizar só com medição antes e depois. O [`measure
 **Problema:** medir quer uma cena parecida com a do jogo, sempre a mesma, e repetições que cheguem para o resultado não depender de um momento lento do PC.
 
 ```python
-BEFORE_REV: str = "bf8412e"  # the last commit whose world tests every pair
+BEFORE_REV: str = "0cfeb60"  # a commit of main whose world still tests every pair
 WORLD_PATH: str = "party/physics/world.py"
 ARENA_WIDTH: float = 800.0  # world units: the hockey's arena
 ARENA_HEIGHT: float = 600.0
@@ -28,7 +28,7 @@ SEED: int = 1
 ```
 
 - A arena é a do hóquei, 800 × 600, e as bolas têm o tamanho aproximado de uma gota da Pinta.
-- `BEFORE_REV` é o último commit da `main` antes da grelha: o mundo desse commit é o «antes».
+- `BEFORE_REV` é um commit da `main` de antes da grelha, o último antes da Pinta, com o mesmo `world.py` que o último antes da grelha: o mundo desse commit é o «antes». O `bf8412e` onde se mediu deixou de existir com a reescrita do histórico de 30 nov.
 - Cada repetição joga 1 s (60 passos); das 5, conta a mais rápida, como no `measure_tick`: as outras foram perturbadas pelo resto do PC.
 - `SEED` fixa as posições e velocidades das bolas: as duas versões jogam exatamente a mesma cena.
 
@@ -116,6 +116,6 @@ Fora dos slides: correr o código de outro commit com `git show` e `exec`, o mai
 ## Perguntas que o docente pode fazer
 
 1. **Porque não mediram com a Pinta?** A Pinta ainda não estava na `main` quando a grelha entrou, e as gotas vão viver em arrays (#25). Bolas do tamanho de uma gota numa arena do tamanho da do jogo são o mesmo caso.
-2. **Como sabem que o «antes» é mesmo o código antigo?** É o `world.py` do commit `bf8412e`, lido do git, a correr na mesma corrida e com a mesma cena.
+2. **Como sabem que o «antes» é mesmo o código antigo?** É o `world.py` do commit `BEFORE_REV` (`0cfeb60`), lido do git, a correr na mesma corrida e com a mesma cena.
 3. **Porque 64?** Mediu-se de 8 a 256, e 64 foi o mais rápido. É um pouco mais do que um taco do hóquei.
 4. **E o hóquei, que ficou mais lento?** Com 15 corpos, encher a grelha custa mais do que os pares que poupa. Fica em 1,6% do frame; não se otimiza.

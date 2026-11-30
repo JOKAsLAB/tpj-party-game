@@ -18,6 +18,7 @@ No código, o pátio é a grelha de 40 × 30 casas, cada balão é um corpo da f
 CELL_SIZE: float = 20.0  # world units per cell of the floor's grid
 ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # 800, as the hockey's: the same window
 ARENA_HEIGHT: float = ROWS * CELL_SIZE  # 600
+SHOTS.check_spots(ARENA_WIDTH, ARENA_HEIGHT)  # a pick-up spot off the floor stops the game while it loads
 MATCH_SECONDS: int = 60  # design.md: after 60 s the larger area wins
 MATCH_TICKS: int = MATCH_SECONDS * TICK_RATE  # the time counts ticks, which the loop keeps at TICK_RATE
 MIN_RANGE: float = 80.0  # world units a tap reaches: past the player's own feet
@@ -41,6 +42,7 @@ START: tuple[tuple[float, float, float], tuple[float, float, float]] = (
 - **O tempo conta-se em ticks:** 60 s × 60 ticks por segundo = 3600. Contar ticks e não somar `dt` evita o erro de arredondamento que o hóquei já tinha encontrado (60 somas de 1/60 não dão bem 1).
 - **O disparo:** os números de cada tipo (a velocidade para cima, o raio da bola, o da mancha e as gotas) vêm dos protótipos do [`shots.py`](shots.md), lidos do `shots.json` (#29). O normal sobe a 400 por segundo; com g = 980, fica no ar `time_to_land(0, 400, 980)` = 2 × 400 / 980 ≈ 0,82 s (balística, ficha; [`world.md`](../../physics/world.md)). As bolas do mesmo tipo voam todas o mesmo tempo, por isso o alcance só depende da velocidade de lado.
 - **As apanhas (#29):** uma marca no chão tem raio 14, e quem tiver o centro a menos de 18 + 14 = 32 apanha-a. Aparecem 8 s depois de a anterior ser apanhada, contados em ticks (480).
+- **Os sítios das marcas, conferidos ao carregar:** o `shots.json` diz onde as marcas aparecem, mas não sabe o tamanho da arena; a simulação sabe. Por isso, logo a seguir a `ARENA_HEIGHT`, pede ao `SHOTS` que confira os sítios (`check_spots`, no [`shots.py`](shots.md)). Um sítio fora do chão dá `ValueError` ao arrancar o jogo, em vez de uma marca que ninguém apanha, e que trava as seguintes, ou de um erro no `pack` do estado a meio da partida, com um sítio negativo. É uma linha solta no módulo, e não código dentro de uma função: corre uma vez, quando o Python importa o ficheiro ([bases: Módulos e imports](../../../../bases.md#módulos-e-imports)).
 - **O alcance:** de 80 (um toque) a 400 (carga cheia, 1 s). 80 é mais do que o raio do jogador, por isso a bola nunca cai em cima de quem a atirou.
 - **O intervalo entre disparos** (`SHOT_COOLDOWN`, no [`player.py`](player.md)): 0,25 s. Em 0,82 s de voo cabem no máximo 4 disparos, o número de lugares de cada jogador no estado.
 - **A mancha:** a do normal tem raio 40, que apanha cerca de 13 casas (π × 2² ≈ 12,6 casas de 20 × 20). É 1% do chão.
@@ -89,7 +91,8 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
     def __init__(self) -> None:
         super().__init__(PaintEvent(0))
         self._painters: tuple[Painter, Painter] = (
-            Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT), Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT)
+            Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
+            Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
         )
         self._flying: dict[Body, Shot] = {}  # each ball in the air and its shot, a clone, oldest first
         self._drops: Drops = Drops(MAX_DROPS)  # the state has a slot for each

@@ -2,7 +2,7 @@
 
 **Em resumo:** a broad phase só serve se nunca deixar escapar um par que se toca. Estes testes comparam a grelha com a maneira lenta e segura, testar todos os pares, em centenas de cenas ao acaso, e confirmam que o mundo da física dá os mesmos choques, pela mesma ordem, que dava antes da grelha. Se alguém estragar a grelha, um destes testes falha.
 
-Os testes de `party/physics/broadphase.py` e da parte do `party/physics/world.py` que a usa (ADR 0041). Comando: `python -m unittest tests.test_physics_broadphase`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 20 testes, em três classes.
+Os testes de `party/physics/broadphase.py` e da parte do `party/physics/world.py` que a usa (ADR 0044). Comando: `python -m unittest tests.test_physics_broadphase`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 20 testes, em três classes.
 
 ## O código, bloco a bloco
 

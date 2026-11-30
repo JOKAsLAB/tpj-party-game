@@ -26,6 +26,7 @@ def _body(x: float = 400.0, y: float = 300.0) -> Body:
 - **O stick dá a velocidade:** stick para a direita, velocidade 220 em x e 0 em y.
 - **A diagonal não é mais rápida:** stick a (1, 1), e o comprimento da velocidade continua 220.
 - **Para na borda:** a 1 unidade da borda, a andar para lá, o passo acaba exatamente na borda.
+- **Para nas bordas da direita e de baixo:** o mesmo, no canto do fundo, a andar na diagonal. Sem ele, o passo podia usar a largura em y (ou a altura em x) sem nenhum teste falhar, porque o `confine` corrigia a posição logo a seguir.
 - **Volta para dentro:** um corpo empurrado 5 para lá da borda volta para `largura − raio`, parado nesse eixo.
 
 ### `AimTest`
@@ -51,6 +52,7 @@ def _body(x: float = 400.0, y: float = 300.0) -> Body:
 - **Uma intenção chega a todos:** andar para baixo, rodar e largar no mesmo tick dá a velocidade, o ângulo e o disparo.
 - **A fotografia lê os componentes:** a posição do corpo, o ângulo do `Aim` e a carga do `Launcher`.
 - **Cada jogador tem os seus:** carregar o primeiro não mexe na carga do segundo, e os componentes são objetos diferentes.
+- **Fica dentro da largura e da altura:** um `Painter` posto 5 para lá do canto do fundo volta a `(800 − 18, 600 − 18)` com o `confine`. Apanha a largura e a altura trocadas quando o `Painter` cria o `Movement`, ou no `confine`.
 
 ## Matéria usada
 

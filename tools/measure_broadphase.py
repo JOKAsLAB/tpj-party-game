@@ -16,7 +16,7 @@ from party.physics import world as working_world
 from party.physics.body import Body, Circle, Polygon
 from party.physics.broadphase import UniformGrid
 
-BEFORE_REV: str = "bf8412e"  # the last commit whose world tests every pair
+BEFORE_REV: str = "0cfeb60"  # a commit of main whose world still tests every pair
 WORLD_PATH: str = "party/physics/world.py"
 ARENA_WIDTH: float = 800.0  # world units: the hockey's arena
 ARENA_HEIGHT: float = 600.0
