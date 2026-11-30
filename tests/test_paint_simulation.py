@@ -22,7 +22,7 @@ from party.minigames.paint.simulation import (
     landing_point,
     shot_range,
 )
-from party.minigames.paint.player import PLAYER_RADIUS, PLAYER_SPEED, SHOT_COOLDOWN
+from party.minigames.paint.player import AIM_SPEED, PLAYER_RADIUS, PLAYER_SPEED, SHOT_COOLDOWN
 from party.minigames.paint.shots import SHOTS
 from party.minigames.paint.state import (
     CELLS,
@@ -30,6 +30,7 @@ from party.minigames.paint.state import (
     MAX_BALLS_PER_SEAT,
     MAX_DROPS,
     NO_PAINT,
+    ROWS,
     PaintEvent,
     PaintState,
     PickupState,
@@ -47,6 +48,8 @@ FLIGHT_TICKS: int = math.ceil(FLIGHT_SECONDS * TICK_RATE)  # a ball shot in tick
 DROP_FLIGHT_TICKS: int = math.ceil(DROP_FLIGHT_SECONDS * TICK_RATE)  # drops made in a tick land this many ticks later
 COOLDOWN_TICKS: int = math.ceil(SHOT_COOLDOWN * TICK_RATE)
 TO_THE_TOP_TICKS: int = 2 * TICK_RATE  # walking up this long takes a player from the middle to the top edge
+TO_THE_LEFT_TICKS: int = TICK_RATE  # walking left this long takes seat 0 from its start to the left edge
+QUARTER_TURN_TICKS: int = round(math.pi / 2 / (AIM_SPEED * DT))  # turning this long takes the aim from the right to down
 THREE_QUARTERS_TICKS: int = TICK_RATE * 3 // 4  # a charge of 0.75: seat 1 then reaches MIN_RANGE in front of seat 0
 
 
@@ -117,6 +120,12 @@ class MoveAndAimTest(unittest.TestCase):
         self.assertGreaterEqual(state.players[0].x, PLAYER_RADIUS)
         self.assertGreaterEqual(state.players[0].y, PLAYER_RADIUS)
 
+    def test_a_player_stops_at_the_far_corner_of_the_arena(self) -> None:
+        """The right and bottom edges: a width and a height swapped would stop it at the wrong one."""
+        state = Match().play(_intents(move_x=1.0, move_y=1.0), 5 * TICK_RATE)
+        self.assertAlmostEqual(state.players[0].x, ARENA_WIDTH - PLAYER_RADIUS)
+        self.assertAlmostEqual(state.players[0].y, ARENA_HEIGHT - PLAYER_RADIUS)
+
     def test_turning_turns_the_aim_clockwise_on_screen(self) -> None:
         state = Match().play(_intents(turn=1.0), 10)
         self.assertGreater(state.players[0].aim, START[0][2])
@@ -178,6 +187,27 @@ class ShotTest(unittest.TestCase):
         match.play(TAP)
         landed = match.play(IDLE, FLIGHT_TICKS - 1)
         self.assertEqual(len(landed.drops), DROPS_PER_SPLASH - 2)
+
+    def test_a_splat_at_the_top_edge_paints_nothing_at_the_bottom(self) -> None:
+        """Part of the splat is above the top edge: those rows are off the floor, not the last rows."""
+        match = Match()
+        match.play(_intents(move_y=-1.0), TO_THE_TOP_TICKS)
+        match.play(TAP)
+        landed = match.play(IDLE, FLIGHT_TICKS - 1)
+        self.assertEqual(landed.floor[cell_at(START[0][0] + MIN_RANGE, PLAYER_RADIUS)], paint_of(0))
+        self.assertEqual(landed.floor[CELLS // 2:], bytes(CELLS - CELLS // 2))
+
+    def test_a_splat_at_the_left_edge_paints_nothing_at_the_right(self) -> None:
+        """Part of the splat is left of the left edge: those columns are off the floor, not the ends
+        of the rows above."""
+        match = Match()
+        match.play(_intents(move_x=-1.0), TO_THE_LEFT_TICKS)
+        match.play(_intents(turn=1.0), QUARTER_TURN_TICKS)
+        match.play(TAP)
+        landed = match.play(IDLE, FLIGHT_TICKS - 1)
+        self.assertEqual(landed.floor[cell_at(PLAYER_RADIUS, START[0][1] + MIN_RANGE)], paint_of(0))
+        rows = [landed.floor[row * COLUMNS:(row + 1) * COLUMNS] for row in range(ROWS)]
+        self.assertEqual([row[COLUMNS // 2:] for row in rows], [bytes(COLUMNS - COLUMNS // 2)] * ROWS)
 
     def test_the_drops_in_the_air_never_pass_their_slots(self) -> None:
         """Both seats shoot as fast as they can: the splashes come faster than their drops land,
