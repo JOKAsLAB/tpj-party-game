@@ -111,8 +111,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/net/session.py` | a sala em que este PC está: o seu lado do lobby, a sua porta UDP, apontada ao outro PC quando o lobby abre, e o papel, num objeto que os ecrãs das salas partilham | TCP e UDP (P8); injeção de dependências |
 | `party/net/datagrams.py` | a porta UDP da sala: numa porta livre que o lobby diz ao outro PC, lida sem bloquear, no máximo 30 datagramas por frame, e só do outro PC | sockets UDP, sem bloquear, orçamento de leitura (P8) |
 | `party/net/remote_match.py` | a partida em rede: o anfitrião corre o minijogo e manda os estados, o convidado manda os comandos e desenha; a queda vê-se por 3 s de silêncio | autoridade do anfitrião, UDP sem ligação, timeout (P8); Command, Game Loop (P4) |
-| `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição e atrito | Newton, convexo e côncavo, hull, decomposição (P6) |
-| `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, pares e impulsos | Game Loop (P4); Newton, deteção contínua (P6) |
+| `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição, atrito e altura | Newton, convexo e côncavo, hull, decomposição (P6); balística (ficha) |
+| `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, voo em arco até aterrar, pares e impulsos | Game Loop (P4); Newton, deteção contínua (P6); balística e gravidade (ficha) |
 | `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
@@ -160,7 +160,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 ## P6 e ficha, física e colisões: `p06_fisica.md`
 
 - [X] Leis de Newton: disco, tacos e bolas (inércia, atrito, impulsos)
-- [ ] Balística e gravidade: voo em arco com sombra na Pinta e na petanca
+- [X] Balística e gravidade: voo em arco no módulo da física, z'' = −g pela fórmula exata, com a previsão do ponto de queda (ADR 0036); a sombra desenha-se com a Pinta e a petanca
 - [ ] Broad phase, AABB e grelha uniforme: gotas da Pinta, com medição antes e depois
 - [X] Narrow phase: disco contra taco e barras
 - [X] SAT: polígono contra polígono, na física e nos testes. Desde os tacos redondos (ADR 0020), não corre durante a partida; volta ao jogo na petanca, comparado com o GJK
