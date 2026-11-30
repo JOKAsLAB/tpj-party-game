@@ -84,7 +84,7 @@ A petanca usa as três leis com mais cuidado do que o hóquei, porque o jogo é 
     return reach + speed * speed / (2.0 * GROUND_FRICTION)
 ```
 
-- A bola cai a `reach` do círculo. Todas voam 0,78 s, por isso a velocidade ao longo do chão é `reach` ÷ 0,78; ao cair, fica 35% dela (`LANDING_KEEP`).
+- A bola cai a `reach` do círculo. Todas voam 0,78 s, por isso a velocidade ao longo do chão é `reach` ÷ 0,78; ao cair, fica 35% dela (`LANDING_KEEP`). Se cair mesmo em cima de outra bola ou do bolim, o impulso vem antes desse corte, à velocidade do voo: é o tiro (ADR 0045).
 - Rola mais v²/2f, com f = 300. Uma carga cheia cai a 440 e para a 505,7; meia carga cai a 250 e para a 271,2.
 - A física anda em passos de 1/60 s, por isso a bola real para até meio passo antes da conta. Os testes medem essa diferença (`test_petanque_simulation.md`).
 - A IA usa a conta ao contrário: resolve d = r + a·r² em r com a fórmula resolvente, para saber que carga faz a bola parar onde quer ([`ai.md`](codigo/party/minigames/petanque/ai.md)).

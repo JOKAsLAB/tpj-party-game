@@ -180,6 +180,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 - **Só quem lança joga**, e só na AIMING. A intenção do outro lugar não se lê.
 - **A física avança** (`_step_physics`, da base): voo, atrito, choques com impulsos (P6 p.2).
 - **Cada bola que caiu neste tick** fica com 35% da velocidade, e sai o evento LAND.
+- **O corte vem depois da física.** Uma bola que cai mesmo em cima de outra ou do bolim já bateu, no `_step_physics`, à velocidade do voo. É o tiro da petanca: com meia carga, o bolim sai a ~397 u/s e vai parar a ~266 (ADR 0045). Pô-lo antes obrigava a mudar a ordem dentro do `world.py`, que é um contrato.
 - **O que saiu do campo** sai do jogo (`_take_out`).
 
 **Problema:** o fim do tick depende da fase: com tudo parado, passa a vez; no fim da ronda, conta a pausa.
@@ -304,7 +305,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 
 ## Números
 
-- 37 testes (`test_petanque_simulation.py` e `test_petanque_state.py`). Os mutantes da regra B, da bola fora e da travagem morrem (passo 2, 30 nov).
+- 38 testes (`test_petanque_simulation.py` e `test_petanque_state.py`). Os mutantes da regra B, da bola fora e da travagem morrem (passo 2, 30 nov).
 - Dois jogos IA contra IA acabam aos 105 s de jogo, 5–2, sempre iguais (30 nov, `test_petanque_ai.py`).
 
 ## Porquê assim, e o que ficou de fora

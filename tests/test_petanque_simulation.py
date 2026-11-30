@@ -6,18 +6,22 @@ from party.core.loop import TICK_RATE
 from party.core.state import Outcome
 from party.minigames.petanque.simulation import (
     AIM_LIMIT,
+    BALL_MASS,
     BALL_RADIUS,
     CHARGE_SECONDS,
     CIRCLE_X,
     CIRCLE_Y,
     FIRST_STARTER,
     FLIGHT_SECONDS,
+    GROUND_FRICTION,
+    JACK_MASS,
     JACK_RADIUS,
     JACK_SPOTS,
     LANDING_KEEP,
     MAX_RANGE,
     MIN_RANGE,
     POINTS_TO_WIN,
+    RESTITUTION,
     ROUND_PAUSE_TICKS,
     STRAIGHT,
     PetanqueSimulation,
@@ -252,6 +256,19 @@ class ThrowTest(unittest.TestCase):
         self.assertGreater(CIRCLE_Y - struck.y, struck_before + 1.0)
         self.assertLess(CIRCLE_Y - striker.y, CIRCLE_Y - struck.y)
         self.assertLess(CIRCLE_Y - striker.y, stop_distance(match.state.charge) + struck_before)
+
+    def test_a_ball_that_lands_on_the_jack_hits_it_at_the_speed_of_its_flight(self) -> None:
+        reach = throw_range(0.5)
+        overlap = (BALL_RADIUS + JACK_RADIUS) / 2  # the ball comes down half over the jack, head on
+        spot = (CIRCLE_X, CIRCLE_Y - reach - overlap)
+        match = Match((spot,))
+        match.throw(HALF_TICKS)
+        travelled = spot[1] - match.settle().jack.y
+        # A head-on impulse gives the jack (1 + e)·m_ball/(m_ball + m_jack) of the ball's speed (P6 p.2),
+        # and the ground stops it after v²/2f. The hit comes before LANDING_KEEP: it is the shot (ADR 0045).
+        jack_speed = (1 + RESTITUTION) * BALL_MASS / (BALL_MASS + JACK_MASS) * reach / FLIGHT_SECONDS
+        expected = jack_speed * jack_speed / (2 * GROUND_FRICTION)
+        self.assertAlmostEqual(travelled, expected, delta=jack_speed * DT)  # the physics moves in ticks
 
     def test_the_turn_waits_for_the_jack_to_stop_too(self) -> None:
         match = Match()

@@ -2,7 +2,7 @@
 
 **Em resumo:** joga a petanca tick a tick, com intenções escritas à mão, e confirma as regras: quem tem o ponto e quantos vale, de quem é a vez, onde a bola cai e para, o que sai do campo, o fim da ronda e o fim da partida.
 
-Os testes das regras da petanca (`party/minigames/petanque/simulation.py`, [explicação](../party/minigames/petanque/simulation.md)). Comando: `python -m unittest tests.test_petanque_simulation`, na raiz e com o `.venv` ativo. São 30 testes.
+Os testes das regras da petanca (`party/minigames/petanque/simulation.py`, [explicação](../party/minigames/petanque/simulation.md)). Comando: `python -m unittest tests.test_petanque_simulation`, na raiz e com o `.venv` ativo. São 31 testes.
 
 ## O código, bloco a bloco
 
@@ -62,6 +62,7 @@ def _ahead(distance: float, seat: int = 0) -> BallState:
 - **Lançamento:** a bola sai do círculo e ninguém joga até ela parar. Cai onde a mira e a carga diziam (`landing_point`) e para onde o `stop_distance` diz, menos meio tick.
 - **Bola fora:** uma bola que cai fora do campo sai, e quem a lançou lança outra vez.
 - **Choque:** uma bola que rola contra outra empurra-a e abranda.
+- **O tiro:** uma bola que cai meio por cima do bolim bate-lhe à velocidade do voo, antes do corte para 35%. O bolim anda o que a conta dá: o impulso de frente dá-lhe (1 + e)·m_bola/(m_bola + m_bolim) da velocidade da bola (P6 p.2), e o chão trava-o em v²/2f. A tolerância é um tick de caminho, como no `ROLL_STEP`. Com o corte antes do choque, andava cerca de 8 vezes menos.
 - **Bolim a rolar:** a vez só passa com o bolim parado. Uma bola empurra-o, e no último tick da MOVING ele já estava onde ficou.
 - **Vez:** quem não tem o ponto lança, mesmo duas vezes seguidas. A ronda acaba depois da última bola, com os pontos de quem tem o ponto; depois da pausa, esse começa a ronda seguinte, com o bolim no sítio seguinte e a mira em frente, mesmo que quem começa a tenha deixado rodada. Um bolim empurrado para fora anula a ronda.
 - **Fim:** o primeiro a 5 pontos ganha a partida.
