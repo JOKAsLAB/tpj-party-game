@@ -1,0 +1,129 @@
+# `party/minigames/paint/renderer.py`
+
+**Em resumo:** desenha a Pinta a partir do estado: o chão pintado, as bolas no ar com a sua sombra, os dois jogadores com a pontaria, o ponto onde o disparo vai cair enquanto se carrega, e os segundos que faltam. Só lê o estado; nunca o muda.
+
+## A ideia, sem código
+
+Pensa num quadro de giz onde vais pintando quadrados. Não apagas o quadro inteiro a cada minuto para o desenhar outra vez: só pintas os quadrados que mudaram. Os jogadores e as bolas, que se mexem sempre, desenhas por cima, de novo a cada frame.
+
+## O código, bloco a bloco
+
+### Constantes
+
+```python
+FLOOR_COLOUR: Colour = (40, 42, 48)
+# as in the hockey: each player's colour in everything of theirs
+PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
+PAINT_COLOURS: tuple[Colour, Colour, Colour] = (FLOOR_COLOUR, (150, 55, 55), (50, 100, 160))  # by the floor's byte
+...
+SHADOW_COLOUR: Colour = (15, 15, 18)
+BALL_LIFT: float = 0.5  # pixels up the screen per unit of height: a view from above, tilted a little
+CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
+```
+
+- **As cores dos jogadores** são as do hóquei: a cor de cada um em tudo o que é dele (`design.md`, Aspeto).
+- **`PAINT_COLOURS`** está pela ordem do byte da casa: 0 é o chão, 1 a tinta do lugar 0, 2 a do lugar 1. A tinta é mais escura do que o jogador, para ele se ver por cima da sua cor.
+- **`BALL_LIFT`:** visto de cima, a altura não se vê. A bola desenha-se acima da sombra, meio píxel por unidade de altura, como se a câmara estivesse um pouco inclinada (ADR 0036).
+
+### `__init__`: o chão guardado
+
+**Problema:** pintar 1200 casas em cada frame seria trabalho repetido; o chão muda no máximo uma mancha por tick.
+
+```python
+    def __init__(self) -> None:
+        self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._floor: pygame.Surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
+        self._floor.fill(FLOOR_COLOUR)
+        self._shown: bytes = bytes(CELLS)  # the floor `_floor` shows
+        ...
+```
+
+- **`_floor`** é uma imagem do chão que vive de frame para frame. **`_shown`** é o chão que essa imagem mostra.
+- **`debug`** liga a vista de debug; o F3 muda-o, pela `app.py`.
+
+### `draw`: um frame
+
+```python
+    def draw(self, surface: pygame.Surface, previous: PaintState, current: PaintState, alpha: float) -> None:
+        self._paint_floor(current.floor)
+        surface.blit(self._floor, (0, 0))
+        if self.debug:
+            self._draw_grid(surface)
+        for ball in current.balls:
+            pygame.draw.circle(surface, SHADOW_COLOUR, (ball.x, ball.y), BALL_RADIUS)
+            pygame.draw.circle(surface, PLAYER_COLOURS[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), BALL_RADIUS)
+        for colour, before, after in zip(PLAYER_COLOURS, previous.players, current.players):
+            self._draw_player(surface, colour, before, after, alpha)
+        self._draw_clock(surface, current.ticks_left)
+```
+
+- **Por camadas, de baixo para cima:** o chão, a grelha (só em debug), as bolas, os jogadores, o relógio. O HUD, com a percentagem de cada um, vem depois, por cima, desenhado pelo ecrã da partida ([`hud.md`](../../core/hud.md)).
+- **As bolas:** a sombra no x e y do estado, e a bola acima dela. Não se interpolam: as bolas aparecem e desaparecem, e o mesmo lugar do estado pode ter outra bola no tick seguinte. A 60 ticks por segundo não se nota.
+- **Os jogadores** desenham-se entre os dois últimos ticks, com o `alpha` (Double Buffer e interpolação, P4 p.23; ADR 0009).
+
+### `_paint_floor`: só o que mudou
+
+```python
+    def _paint_floor(self, floor: bytes) -> None:
+        if floor == self._shown:
+            return
+        for cell, (shown, now) in enumerate(zip(self._shown, floor)):
+            if shown != now:
+                row, column = divmod(cell, COLUMNS)
+                self._floor.fill(PAINT_COLOURS[now], (column * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE))
+        self._shown = floor
+```
+
+- **Igual? Nada a fazer.** Comparar duas filas de 1200 bytes é uma só chamada, feita em C, muito rápida. Na maior parte dos frames, o chão é o mesmo.
+- **Diferente:** percorre as casas e pinta só as que mudaram. `divmod` dá a linha e a coluna de uma vez.
+- **Serve também a revanche:** uma partida nova começa com o chão limpo, diferente do mostrado, e as casas pintadas voltam à cor do chão.
+- É uma cache, como a do texto do HUD; não vem dos slides.
+
+### `_draw_player`: o jogador, a pontaria e o alvo
+
+```python
+        x, y = lerp(before.x, after.x, alpha), lerp(before.y, after.y, alpha)
+        reach = PLAYER_RADIUS + AIM_LENGTH
+        tip = (x + reach * math.cos(after.aim), y + reach * math.sin(after.aim))
+        pygame.draw.line(surface, colour, (x, y), tip, AIM_WIDTH)
+        pygame.draw.circle(surface, colour, (x, y), PLAYER_RADIUS)
+        if after.charge > 0.0 or self.debug:
+            target_x, target_y = landing_point(after)
+            target = (target_x + x - after.x, target_y + y - after.y)  # the ring slides with the player
+            pygame.draw.circle(surface, colour, target, TARGET_RADIUS, TARGET_WIDTH)
+```
+
+- **A pontaria** é um risco que sai do jogador na direção do ângulo. Não se interpola, porque um ângulo que passa de π para −π daria uma volta inteira pelo meio.
+- **O alvo:** enquanto carrega, um anel onde a bola cairia se largasse agora (`landing_point`, [`simulation.md`](simulation.md)). É a sombra prevista de que o `design.md` fala: o jogador vê onde vai cair antes de largar. Em debug, aparece sempre.
+
+### `_draw_clock` e `_draw_grid`
+
+- **O relógio:** os segundos inteiros que faltam, arredondados para cima, para mostrar 0 só no fim. O texto só se desenha outra vez quando o segundo muda: o `font.render` cria uma imagem nova a cada chamada, e assim cria uma por segundo, e não uma por frame.
+- **A grelha, em debug:** as linhas entre as casas, para se ver que a tinta é uma grelha e não manchas redondas.
+
+## Números
+
+Medido a 2026-11-30, a meio de uma partida IA contra IA, com o chão por mudar, numa superfície fora do ecrã: 89 a 91 µs por frame (o mais rápido de 5 × 2000 frames, em três corridas), 0,5% de um frame a 60 FPS.
+
+## Matéria usada
+
+| Tópico | Slides | No código |
+|---|---|---|
+| Double Buffer e interpolação | P4 p.23 | os jogadores entre `previous` e `current`; só lê estados |
+| Balística: a sombra | ficha da UC | a sombra no x e y, a bola acima pelo z |
+| Desenhar com pygame | PyGame 101 | `fill`, `blit`, `draw.circle`, `draw.line`, `font` |
+
+Fora dos slides: a cache do chão e do relógio.
+
+## O que dizer na defesa
+
+- "O desenho só lê o estado. O chão é uma imagem que fica de frame para frame; quando o estado traz um chão diferente, só as casas que mudaram se pintam outra vez."
+- "Visto de cima, a altura vê-se pela sombra: a sombra está no x e y da bola, e a bola desenha-se acima dela, mais alto quanto mais alto voa."
+
+## Perguntas que o docente pode fazer
+
+1. **Porque não desenham as 1200 casas em cada frame?** Seriam 1200 chamadas de desenho por frame, para um chão que muda no máximo uma mancha por tick. Com a imagem guardada, a maior parte dos frames só compara duas filas de bytes.
+2. **Porque é que as bolas não se interpolam?** O mesmo lugar do estado pode ter outra bola no tick seguinte, quando uma cai e outra sai. Interpolar misturava duas bolas.
+3. **Como vê o jogador onde a bola vai cair?** Pelo anel do alvo, enquanto carrega: o ponto do `landing_point` com a carga desse momento.
+
+Testes: [`tests/test_paint_renderer.py`](../../../tests/test_paint_renderer.md).

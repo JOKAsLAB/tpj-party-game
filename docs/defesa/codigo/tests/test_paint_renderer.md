@@ -1,0 +1,37 @@
+# `tests/test_paint_renderer.py`
+
+**Em resumo:** desenha estados da Pinta numa imagem fora do ecrã e confirma a cor de alguns píxeis: a tinta onde há tinta, o chão onde não há, os jogadores onde estão, a sombra por baixo da bola, o relógio em baixo e a grelha em debug.
+
+Os testes do desenho da Pinta (`party/minigames/paint/renderer.py`, [explicação](../party/minigames/paint/renderer.md)). Comando: `python -m unittest tests.test_paint_renderer`, na raiz e com o `.venv` ativo. São 7 testes.
+
+## O código, bloco a bloco
+
+### Auxiliares
+
+- `_centre(cell)` dá o píxel do centro de uma casa; `_floor(cell, paint)` faz um chão com uma só casa pintada; `_frame` desenha um estado numa imagem nova, a meio caminho entre dois ticks (`alpha` 0,5).
+- `PAINTED_CELL` é a casa da linha 3, coluna 5: longe dos jogadores, do relógio e do marcador.
+
+### Os testes
+
+- **Tinta e chão:** a casa pintada pelo lugar 1 tem a cor da tinta dele; a do lado, a do chão.
+- **O chão segue o estado:** a mesma casa passa do lugar 0 para o lugar 1, e depois, numa partida nova, volta ao chão. Prova que a imagem guardada do chão se atualiza nos dois sentidos.
+- **Os jogadores** estão na sua cor, onde estão.
+- **Entre dois ticks:** o jogador que andou 40 desenha-se a meio, 20 à frente.
+- **A sombra:** uma bola a 60 de altura tem a sombra no seu x e y, e a bola 30 píxeis acima (60 × `BALL_LIFT`).
+- **O relógio:** a faixa de baixo, ao centro, tem mais cores do que o chão.
+- **O debug** muda o desenho (a grelha e os anéis dos alvos).
+
+## Matéria usada
+
+| Tópico | Slides | No teste |
+|---|---|---|
+| Double Buffer: o desenho só lê os dois últimos estados | P4 p.23 | o jogador entre dois ticks, desenhado a meio |
+| Balística: a sombra no chão, a bola acima dela | ficha da UC | a bola a 60 de altura e a sombra no seu x e y |
+
+## O que dizer na defesa
+
+- "O desenho testa-se sem janela: desenha-se numa imagem e leem-se píxeis. A tinta, a sombra por baixo da bola e o jogador entre dois ticks estão onde deviam."
+
+## Perguntas que o docente pode fazer
+
+1. **Porque é que testam a revanche no desenho?** Porque o chão é uma imagem guardada, que só muda nas casas diferentes. Uma partida nova tem de limpar as casas da anterior.
