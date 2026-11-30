@@ -357,6 +357,7 @@ print(time_of_impact(0, 0, 100, 0, 10, 1, 2))  # ~0.0827: de raspão, precisa de
 
 - `party/physics/collision.py`: o `time_of_impact`, o `_impact` (o avanço conservador) e o `_circle_distance` (a função distância). Explicação linha a linha em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
 - `party/physics/world.py`: o `_first_impact` decide quanto tempo cada corpo anda no passo. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
+- `party/minigames/hockey/ai.py`: a IA usa o mesmo `time_of_impact` para outra pergunta, "se eu rematar daqui para ali, o disco bate num obstáculo logo no início?" (`LookAhead.shot_is_clear`, issue #58). Dá ao disco uma velocidade que o leva pelos primeiros 100 da linha de tiro num só passo, e um impacto nesse passo quer dizer que a linha está tapada. Explicação em [`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md).
 
 O círculo rápido anda só até ao seu time of impact:
 

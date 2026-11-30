@@ -166,7 +166,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] SAT: polígono contra polígono, na física e nos testes. Desde os tacos redondos (ADR 0020), não corre durante a partida; volta ao jogo na petanca, comparado com o GJK
 - [X] Convexo e côncavo, convex hull e decomposição: a peça em L do hóquei
 - [ ] GJK: bola contra as pedras da petanca, comparado com o SAT
-- [X] Deteção contínua e time of impact: o disco rápido que atravessaria uma barra
+- [X] Deteção contínua e time of impact: o disco rápido que atravessaria uma barra; a IA do hóquei usa-a para ver se a linha de tiro bate num obstáculo
 
 ## P7 Eventos: `p07_eventos.md`
 

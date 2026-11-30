@@ -22,6 +22,7 @@ from party.minigames.hockey.simulation import (
 )
 from party.minigames.hockey.state import HockeyEvent, HockeyState, PuckState
 from party.physics.body import Body
+from party.physics.collision import time_of_impact
 from party.physics.world import PhysicsWorld
 
 EASE_DISTANCE: float = 40.0  # world units; above PADDLE_SPEED * dt (6.7), or the paddle overshoots
@@ -49,8 +50,10 @@ POST_AIMS: tuple[float, float] = (  # the heights a shot aims at on the rival's 
 LOOK_AHEAD_SECONDS: float = 1.5  # how far ahead the AI runs the physics to see where a shot goes
 LOOK_AHEAD_STEPS: int = round(LOOK_AHEAD_SECONDS * TICK_RATE)
 STEP: float = 1 / TICK_RATE  # the match's own step, so the look ahead moves like the real puck
-TRAJECTORY_EVENTS: HockeyEvent = (  # after any of these the puck goes another way: look again
-    HockeyEvent.PUCK_HIT_PADDLE | HockeyEvent.PUCK_HIT_WALL | HockeyEvent.POWERUP_TAKEN
+SHOT_CHECK_STEP: float = 1.0  # seconds; any length will do: the check moves the puck the whole line in one
+REBOUND_DISTANCE: float = 100.0  # world units: an obstacle this near on the shot line sends the puck straight back
+TRAJECTORY_EVENTS: HockeyEvent = (  # after any of these the puck goes another way, or is elsewhere: look again
+    HockeyEvent.PUCK_HIT_PADDLE | HockeyEvent.PUCK_HIT_WALL | HockeyEvent.POWERUP_TAKEN | HockeyEvent.SERVE
 )
 
 
@@ -97,13 +100,28 @@ class LookAhead:
     with the match's own physics and step, until it crosses the guard line. Built once; each look
     ahead only puts the one puck where the snapshot says."""
 
-    __slots__ = ("_world", "_puck")
+    __slots__ = ("_world", "_puck", "_arena")
 
     def __init__(self) -> None:
         self._world: PhysicsWorld = PhysicsWorld()
         self._puck: Body = new_puck(0.0, 0.0)
         self._world.add(self._puck)
         add_arena(self._world.add)
+        self._arena: tuple[Body, ...] = tuple(body for body in self._world.bodies if body.is_static)
+
+    def shot_is_clear(self, x: float, y: float, to_x: float, to_y: float) -> bool:
+        """Whether the puck, sent in a straight line from (x, y) towards (to_x, to_y), covers the
+        first REBOUND_DISTANCE of it without touching the walls or the obstacles: the time of
+        impact of the physics' continuous collision detection (P6 pp.17-18), with the puck
+        covering that stretch in one step of SHOT_CHECK_STEP. A line to a post stays clear of the
+        walls, so it is the obstacles that can stop it. One farther away is left out: the puck
+        comes back from it as a shot, which Defend meets; from one this near, it comes back
+        before the paddle that struck it is out of its way."""
+        dx, dy = to_x - x, to_y - y
+        scale = min(REBOUND_DISTANCE / math.hypot(dx, dy), 1.0) / SHOT_CHECK_STEP
+        body = self._puck
+        body.x, body.y, body.vx, body.vy = x, y, dx * scale, dy * scale
+        return all(time_of_impact(body, PUCK_RADIUS, other, SHOT_CHECK_STEP) is None for other in self._arena)
 
     def crossing_y(self, puck: PuckState, line_x: float, toward: float) -> float | None:
         """The height at which the puck crosses x = `line_x` going the `toward` way, bounces and
@@ -129,7 +147,7 @@ class HockeyAI:
 
     __slots__ = (
         "_seat", "_home", "_toward_goal", "_deepest_x", "_front_x", "_rival_goal_x", "_mode", "_target",
-        "_look_ahead", "_crossing", "_looked", "_post_y", "_commands", "_move_x", "_move_y",
+        "_look_ahead", "_crossing", "_looked", "_post_y", "_chose_post", "_commands", "_move_x", "_move_y",
     )
 
     def __init__(self, seat: int, look_ahead: LookAhead | None = None) -> None:
@@ -148,7 +166,8 @@ class HockeyAI:
         self._look_ahead: LookAhead = look_ahead or LookAhead()  # a test may pass one that counts
         self._crossing: float | None = None  # where the current shot crosses the guard line, if it does
         self._looked: bool = False  # whether _crossing already answers for this shot, even with None
-        self._post_y: float | None = None  # the height this attack shoots at, once chosen
+        self._post_y: float | None = None  # the height this attack shoots at; None: no clear line to either
+        self._chose_post: bool = False  # whether _post_y already answers for this attack, even with None
         self._commands: list[Command] = []  # reused by every poll
         self._move_x: float = 0.0  # the stick last sent, which the intent still holds
         self._move_y: float = 0.0
@@ -171,7 +190,7 @@ class HockeyAI:
         mode = next_mode(self._mode, self._cues(state))
         if mode is not self._mode or state.events & TRAJECTORY_EVENTS:  # what is worked out once per shot
             self._looked = False
-            self._post_y = None
+            self._chose_post = False
         self._mode = mode
         self._target = self._aim(state)
         paddle = state.paddles[self._seat]
@@ -208,11 +227,34 @@ class HockeyAI:
         Moore output (P5 pp.14-15); the spot also depends on the snapshot, so it is a Mealy output."""
         match self._mode:
             case Mode.DEFEND:
-                return self._home[0], self._guard_y(state.puck)
+                return self._guard(state)
             case Mode.ATTACK:
                 return self._strike_point(state)
             case Mode.RECOVER:
                 return self._home
+
+    def _guard(self, state: HockeyState) -> tuple[float, float]:
+        """Defend's aim: on the guard line, where the shot will cross it. A shot that has got past
+        the paddle cannot be met there: going straight to the line, the paddle would catch the
+        puck up from behind and push it in. So, while the puck is nearer the goal than the paddle,
+        the paddle overtakes it instead (not in the slides): first out of its way, ORBIT_RADIUS to
+        one side, then on beside it, as deep as it reaches. The paddle is faster than most shots,
+        and once in front it meets the puck where it crosses the line, as before. Too late for
+        that, it keeps out of the way, and the goal is the rival's, not an own goal. The puck is
+        taken where it will be in LEAD_SECONDS: one going sideways too would otherwise stay
+        ahead of a paddle that eases off as it nears its spot."""
+        puck, paddle = state.puck, state.paddles[self._seat]
+        if (paddle.x - puck.x) * self._toward_goal > 0.0:  # still in front of the puck
+            return self._home[0], self._guard_y(puck)
+        puck_y = _lead(puck)[1]
+        beside = abs(paddle.y - puck_y)
+        side = 1.0 if paddle.y >= puck_y else -1.0  # stay on the side the paddle is on
+        side_y = puck_y + side * ORBIT_RADIUS
+        if not PADDLE_REACH <= side_y <= ARENA_HEIGHT - PADDLE_REACH:  # a wall there: the other side
+            side_y = puck_y - side * ORBIT_RADIUS
+        if beside < PATH_CLEARANCE:  # still in the puck's lane: out of it before going on
+            return paddle.x, side_y
+        return self._deepest_x, side_y
 
     def _guard_y(self, puck: PuckState) -> float:
         """Where to wait on the guard line: where a shot will cross it, seen by running the physics
@@ -230,18 +272,20 @@ class HockeyAI:
         """Attack's aim: get behind the puck, as seen from the post it shoots at, without going
         through it, then strike it from the touch spot, so the hit sends it at that post. Checked
         in order: a puck deeper than the paddle's centre reaches can only be touched from in front,
-        which pushes it in, so the paddle leaves it alone; lined up behind the puck, it strikes;
-        with a clear way to the lined-up spot, it goes there; with the puck in the way, round it,
-        unless there is no room either way, and then it leaves the puck alone too. All of it around
-        where the puck will be in LEAD_SECONDS: a puck that slides on while the paddle goes round
-        it would otherwise walk into the paddle."""
+        which pushes it in, so the paddle leaves it alone, and so it does when obstacles stand
+        between the puck and both posts; lined up behind the puck, it strikes; with a clear way to
+        the lined-up spot, it goes there; with the puck in the way, round it, unless there is no
+        room either way, and then it leaves the puck alone too. All of it around where the puck
+        will be in LEAD_SECONDS: a puck that slides on while the paddle goes round it would
+        otherwise walk into the paddle."""
         paddle = state.paddles[self._seat]
         puck_x, puck_y = _lead(state.puck)
-        if (puck_x - self._deepest_x) * self._toward_goal > 0:
+        post_y = self._post(state)
+        if (puck_x - self._deepest_x) * self._toward_goal > 0 or post_y is None:
             return self._retreat(paddle.x, paddle.y, state.puck)
-        dx, dy = puck_x - self._rival_goal_x, puck_y - self._post(state)
+        dx, dy = puck_x - self._rival_goal_x, puck_y - post_y
         length = math.hypot(dx, dy)  # never 0: a puck in this half is far from the rival's goal
-        ux, uy = dx / length, dy / length  # from the post through the puck, towards this side
+        ux, uy = self._within_reach(puck_y, dx / length, dy / length)  # from the post through the puck
         px, py = paddle.x - puck_x, paddle.y - puck_y  # from the puck to the paddle
         if px * ux + py * uy > math.hypot(px, py) * math.cos(STRIKE_CONE):
             return _strike(paddle.x, paddle.y, puck_x + ux * TOUCH, puck_y + uy * TOUCH, ux, uy)
@@ -252,6 +296,19 @@ class HockeyAI:
         if way_round is None:  # no room either way
             return self._retreat(paddle.x, paddle.y, state.puck)
         return way_round
+
+    def _within_reach(self, puck_y: float, ux: float, uy: float) -> tuple[float, float]:
+        """The shot line, from the post through the puck, turned if need be so that the lined-up
+        spot on it, GET_BEHIND from the puck, is one the paddle's centre reaches (not in the
+        slides). Against a side wall that spot is beyond the wall, and the paddle would wait
+        beside the puck until the serve. Turned as little as it takes, the line keeps pointing
+        at the rival's half, and the shot runs along the wall instead of at the post."""
+        behind_y = puck_y + uy * GET_BEHIND
+        reach_y = min(max(behind_y, PADDLE_REACH), ARENA_HEIGHT - PADDLE_REACH)
+        if reach_y == behind_y:
+            return ux, uy
+        uy = (reach_y - puck_y) / GET_BEHIND  # under 1: the puck is never that far from the reach
+        return self._toward_goal * math.sqrt(1.0 - uy * uy), uy
 
     def _round_the_puck(
         self, puck_x: float, puck_y: float, paddle_x: float, paddle_y: float, behind_angle: float
@@ -298,17 +355,24 @@ class HockeyAI:
             return paddle_x, paddle_y
         return self._home
 
-    def _post(self, state: HockeyState) -> float:
+    def _post(self, state: HockeyState) -> float | None:
         """The height the attack shoots at: of the two by the posts, the one whose line from the
-        puck passes farther from the rival's paddle. Chosen once per attack, and again after a hit
-        or a bounce, like the look ahead: chosen on every tick, it flips while the two are about
-        even, and the paddle shakes in front of the puck instead of going round it."""
-        if self._post_y is None:
-            puck, rival = state.puck, state.paddles[1 - self._seat]
+        puck passes farther from the rival's paddle; if an obstacle stands on that line, the
+        other; if on both, None: a shot would come back off the obstacle. Chosen once per attack,
+        and again after a hit, a bounce or a serve, like the look ahead: chosen on every tick, it
+        flips while the two are about even, and the paddle shakes in front of the puck instead of
+        going round it."""
+        if not self._chose_post:
+            puck, rival, goal_x = state.puck, state.paddles[1 - self._seat], self._rival_goal_x
             high, low = POST_AIMS
-            high_gap = _segment_distance(rival.x, rival.y, puck.x, puck.y, self._rival_goal_x, high)
-            low_gap = _segment_distance(rival.x, rival.y, puck.x, puck.y, self._rival_goal_x, low)
-            self._post_y = high if high_gap >= low_gap else low
+            high_gap = _segment_distance(rival.x, rival.y, puck.x, puck.y, goal_x, high)
+            low_gap = _segment_distance(rival.x, rival.y, puck.x, puck.y, goal_x, low)
+            self._post_y = None
+            for post_y in (high, low) if high_gap >= low_gap else (low, high):
+                if self._look_ahead.shot_is_clear(puck.x, puck.y, goal_x, post_y):
+                    self._post_y = post_y
+                    break
+            self._chose_post = True
         return self._post_y
 
 

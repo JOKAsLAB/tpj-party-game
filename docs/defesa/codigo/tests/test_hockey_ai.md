@@ -72,6 +72,31 @@ CORNERED: tuple[tuple[int, float, float, float, float], ...] = (  # as in BY_A_W
     (0, 332.5, 513.4, 366.2, 552.4),
     (1, 466.7, 74.6, 441.7, 34.1),
 )
+# Stopped against a side wall, so close that the paddle's centre cannot get level with the puck's
+# (issue #58): the spot behind it, as seen from either post, is beyond the wall.
+AGAINST_A_SIDE_WALL: tuple[tuple[int, float, float], ...] = (  # seat, puck x and y
+    (0, 263.0, 584.0),
+    (0, 263.0, 16.0),
+    (1, 537.0, 584.0),
+    (1, 537.0, 16.0),
+)
+# A shot that has already gone past the AI's paddle, with the paddle behind it (issue #58).
+PAST_THE_PADDLE: tuple[tuple[int, PuckState, tuple[float, float]], ...] = (  # seat, puck, paddle
+    (1, PuckState(650.0, 300.0, 200.0, 0.0), (600.0, 300.0)),
+    (0, PuckState(150.0, 300.0, -200.0, 0.0), (200.0, 300.0)),
+)
+# A shot coming down at the goal at an angle, with the paddle still in front of it and a touch to
+# one side: the paddle stepped aside, as if the shot had gone past it, and let it in (issue #58,
+# found in a whole match, seed 17).
+IN_FRONT_OF_AN_ANGLED_SHOT: tuple[tuple[int, PuckState, tuple[float, float]], ...] = (  # as below
+    (1, PuckState(673.0, 145.0, 196.0, 199.0), (699.0, 187.0)),
+    (0, PuckState(127.0, 145.0, -196.0, 199.0), (101.0, 187.0)),
+)
+# The line from the puck to the free post crosses the foot of the L, and the shot came back into
+# the AI's own goal (issue #58).
+OBSTACLE_IN_THE_WAY: tuple[tuple[int, PuckState, tuple[float, float]], ...] = (  # as in PAST_THE_PADDLE
+    (1, PuckState(419.2, 92.9, -6.7, -226.8), (701.9, 443.2)),
+)
 
 
 def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
@@ -98,6 +123,11 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
 - `SLIDING_OUT_OF_REACH` também tem o disco a deslizar para a baliza, mas este segue até à faixa mais funda do que o taco alcança, mesmo ao lado dele. Aí, qualquer toque empurra o disco para a baliza.
 - `BY_THE_CENTRE_LINE` tem o taco entre o disco e a linha do meio, onde fica depois de um remate. Os dois foram encontrados pelo `qa`.
 - `CORNERED` tem o disco perto de uma parede de lado e da linha do meio ao mesmo tempo, sem espaço para a volta por nenhum dos lados. Os dois casos saíram de uma procura entre começos ao acaso, a comparar o código com uma cópia sem a verificação da linha do meio.
+- Os três seguintes são os casos que a revisão independente encontrou depois da issue #12, e que a issue #58 corrigiu. O primeiro de cada um é o da issue, com os mesmos números; os outros são o mesmo caso noutra parede ou no outro lado.
+  - `AGAINST_A_SIDE_WALL`: o disco parado encostado a uma parede de lado (a 16 dela, com raio 12, sobram 4). O ponto atrás dele, visto de qualquer poste, fica para lá da parede.
+  - `PAST_THE_PADDLE`: um remate a 200 por segundo para a baliza da IA, com o taco 50 atrás do disco, na mesma faixa.
+  - `IN_FRONT_OF_AN_ANGLED_SHOT`: um remate na diagonal, a descer para a baliza, com o taco ainda à frente dele e 42 ao lado. Não veio da revisão: veio da primeira versão da correção, que o deixava entrar (`ai.md`, `_guard`). Encontrou-se numa partida inteira da ferramenta, na semente 17. O segundo é o espelho do primeiro.
+  - `OBSTACLE_IN_THE_WAY`: o disco a subir, encostado ao L, e o taco longe. É o caso do canto de dentro do L (`ai.md`, `_post`). Não tem espelho: o L só está de um lado.
 
 ### Os auxiliares da FSM
 
@@ -438,6 +468,29 @@ class HockeyAIAttackTest(unittest.TestCase):
 - **O poste fica até a um choque**, nos dois lados. No tick 1, com o rival acima, a IA escolhe o poste de baixo. No tick 2 o rival passou para baixo, mas não houve choque: o alvo não muda. No tick 3 há um ressalto na parede (`PUCK_HIT_WALL`), a escolha refaz-se, e agora o primeiro toque empurra o disco para cima, para o poste de cima. É o mesmo comportamento da previsão da defesa, testado pelo contador.
 - **O disco fundo não se toca**, nos dois lados. O disco está a meio caminho entre o ponto mais fundo a que o centro do taco chega e a linha de golo. Qualquer toque vinha da frente e empurrava-o para dentro: a IA está a Atacar, mas o alvo é o sítio de guarda. No lugar 0, o disco e o sítio de guarda espelham-se com `_for_seat`.
 
+Entre os dois está um teste da issue #58:
+
+```python
+    def test_a_serve_chooses_the_post_again(self) -> None:
+        """A serve puts the puck somewhere else in one jump, as a hit or a bounce sends it another
+        way: the post chosen before it no longer says where the free side is."""
+        above, below = CENTRE_Y - RIVAL_OFF_CENTRE, CENTRE_Y + RIVAL_OFF_CENTRE
+        for seat in range(PLAYERS):
+            with self.subTest(seat=seat):
+                ai = HockeyAI(seat)
+                ai.poll(1, _facing_rival(550.0, CENTRE_Y, SLOW, 0.0, above, seat=seat))
+                served = _facing_rival(550.0, CENTRE_Y, SLOW, 0.0, below, HockeyEvent.SERVE, seat)
+                ai.poll(2, served)
+                self.assertIs(ai.mode, Mode.ATTACK)  # the same mode: only the event says to look again
+                push = _first_push(served, seat, ai.target)
+                assert push is not None
+                self.assertLess(push[1], 0.0)  # the high post, away from the rival now below
+```
+
+- **O serviço refaz o poste**, nos dois lados. É o teste anterior com `SERVE` no lugar do ressalto, e sem o tick do meio. No tick 1, com o rival acima, a IA escolhe o poste de baixo. No tick 2 há um serviço e o rival está abaixo. O modo não muda, por isso só o evento pode dizer à IA que escolha outra vez. O primeiro toque tem de empurrar o disco para cima.
+- **Falhou antes da correção**, nos dois lados: o `SERVE` não estava em `TRAJECTORY_EVENTS`, e o poste de baixo sobrevivia ao serviço.
+- O `assertIs(ai.mode, Mode.ATTACK)` garante que o teste prova o que diz. Se o modo mudasse, a escolha refazia-se pela mudança de modo, e o teste passava mesmo sem a correção.
+
 Os quatro seguintes nasceram de casos que a primeira versão desta issue errava:
 
 ```python
@@ -648,6 +701,44 @@ class HockeyAIRallyTest(unittest.TestCase):
 - **Sem volta possível** (`CORNERED`): o caminho curto passa entre o disco e a parede, e o longo para lá da linha do meio. A IA deixa o disco, e a jogada não pode acabar em autogolo. Com uma cópia do código sem a verificação da linha do meio, **os dois davam autogolo**: o taco ia pelo longo, ficava preso na linha e empurrava o disco para trás.
 - **A deslizar** (`SLIDING_IN`): o disco a deslizar para a baliza da IA, mais devagar do que um remate. Os quatro primeiros casos davam autogolo na primeira versão desta issue. Os quatro seguintes, na primeira tentativa de acabar com a troca de modos, em que o taco ficava na linha de guarda, no caminho de um disco que fugia de trás dele (`ai.md`, `_cues`). Os dois últimos, só sem a previsão de 0,1 s (`_lead`). Agora passam todos.
 - **A sair do alcance** (`SLIDING_OUT_OF_REACH`): o disco a deslizar para a baliza segue até à faixa mais funda do que o taco alcança, ao lado do taco. Na primeira versão do `_retreat`, o taco ficava parado sempre que o caminho para casa passava perto do disco, e o disco batia-lhe e entrava: **os quatro davam autogolo**. Agora o taco só espera com o disco parado (`ai.md`, `_retreat`).
+- **Os quatro testes da issue #58**, depois de `test_it_gets_out_of_the_way_of_a_puck_sliding_out_of_its_reach`:
+
+```python
+    def test_a_puck_against_a_side_wall_is_played_along_it(self) -> None:
+        """The paddle cannot get behind the puck as seen from a post, so it plays the puck from as
+        far behind as it reaches, along the wall, instead of waiting beside it until the serve."""
+        for seat, x, y in AGAINST_A_SIDE_WALL:
+            with self.subTest(seat=seat, puck=(x, y)):
+                scored, last_hitter = _rally(seat, _at_rest(x, y), _stands_still)
+                self.assertEqual(last_hitter, seat)
+                self.assertFalse(_own_goal(seat, scored, last_hitter))
+
+    def test_a_shot_past_its_paddle_is_not_pushed_in(self) -> None:
+        """Chasing the shot to the guard line from behind, the paddle caught it up and pushed it in."""
+        for seat, puck, paddle in PAST_THE_PADDLE:
+            with self.subTest(seat=seat, puck=puck):
+                scored, last_hitter = _rally(seat, puck, _stands_still, paddle)
+                self.assertFalse(_own_goal(seat, scored, last_hitter))
+
+    def test_a_shot_it_is_still_in_front_of_is_met(self) -> None:
+        """Not yet past the paddle, the shot is met where it crosses the guard line, as before."""
+        for seat, puck, paddle in IN_FRONT_OF_AN_ANGLED_SHOT:
+            with self.subTest(seat=seat, puck=puck):
+                scored, _ = _rally(seat, puck, _stands_still, paddle)
+                self.assertNotEqual(scored, 1 - seat)
+
+    def test_it_does_not_shoot_into_an_obstacle(self) -> None:
+        for seat, puck, paddle in OBSTACLE_IN_THE_WAY:
+            with self.subTest(seat=seat, puck=puck):
+                scored, last_hitter = _rally(seat, puck, _stands_still, paddle)
+                self.assertFalse(_own_goal(seat, scored, last_hitter))
+```
+
+- **Encostado a uma parede de lado** (`AGAINST_A_SIDE_WALL`): a IA tem de tocar no disco (`last_hitter == seat`), sem autogolo. Antes, a jogada acabava `(None, None)`: ninguém tocava no disco, e a IA ficava ao lado dele até ao fim. **Os quatro falharam antes da correção** (`ai.md`, `_within_reach`).
+- **Um remate que já passou o taco** (`PAST_THE_PADDLE`): a jogada não pode acabar em autogolo. Pode acabar em golo do rival, que rematou: um remate a 200 por segundo, 50 à frente do taco, é difícil de apanhar. **Os dois falharam antes da correção**, com `(0, 1)` e `(1, 0)`: o taco perseguia o disco até à linha de guarda e empurrava-o (`ai.md`, `_guard`).
+- **Um remate que ainda não passou o taco** (`IN_FRONT_OF_AN_ANGLED_SHOT`): o remate não pode entrar. É o contrário do teste anterior: este impede que a correção dele vá longe demais. **Falhou com a primeira versão da correção**, nos dois lados: o taco desviava-se e o disco entrava. Com a IA de antes da issue passa: o taco esperava o disco onde ele cruzava a linha, e defendia-o.
+- **Um obstáculo na linha de tiro** (`OBSTACLE_IN_THE_WAY`): **falhou antes da correção**, com `(0, 1)`. Seguido tick a tick, o disco subia e descia entre a parede de cima e o pé do L, à direita da haste. O taco batia-lhe de cima e da direita, o disco ia contra a haste do L e voltava a 580 por segundo para a baliza da IA. A primeira correção, "escolher o outro poste", não chegava: as linhas para os dois postes batiam no L. Agora, sem linha livre, a IA não remata (`ai.md`, `_post`).
+- Para os encontrar, a revisão usou o `_rally`, por isso os testes também o usam, com os números exatos da issue.
 - **Do ponto de serviço, contra um rival parado.** O disco onde o jogo o põe num serviço, à frente do taco da IA. O rival espera no meio da baliza, onde um remate ao meio lhe bate sempre. A IA tem de marcar. **Com o código antigo, não marcava em nenhum dos lados.** A primeira versão desta issue marcava, mas pelo poste contrário ao que escolhia; é o teste do poste livre, acima, que apanha isso.
 - **60 jogadas por lado contra um jogador ao acaso**, cada uma com o disco parado num sítio ao acaso entre a linha de guarda e a linha de golo. Conta os autogolos com `_own_goal`. Têm de ser zero. **Com o código antigo, deu 6 e 7.** Cada jogada dura até 3 s e acaba no primeiro golo, por isso 60 jogadas são até 10 800 ticks. Com a semente fixa, jogam-se 10 774 ticks no lugar 0 e 10 389 no 1, acima dos 10 000 da issue.
 - **Porque não partidas inteiras.** Numa partida contra um jogador ao acaso, o disco quase nunca para atrás da IA: com o código antigo, 20 × 10 000 ticks de jogo deram um só autogolo, contra 374 em 2400 jogadas a começar atrás da linha de guarda (`tools/measure_own_goals.py`). Com partidas inteiras, o teste à letra da issue passava quase sempre sem corrigir nada. As jogadas começam onde o erro aparece.
