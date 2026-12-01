@@ -447,6 +447,7 @@ class AppTest(unittest.TestCase):
         _tap(self.flow, pygame.K_RETURN)
         self.assertIs(self.flow.current, ScreenId.PLAYING)
         self.assertIsInstance(self._match().current, PaintState)
+        self.assertNotEqual(self._match().current.seed, OPEN_SEED)  # an arena with blocks, drawn at random
         self._tick(2)
         self.assertEqual(self._match().current.tick, 2)
 
@@ -464,7 +465,7 @@ class AppTest(unittest.TestCase):
         self.assertIsInstance(self._match().current, HockeyState)
 ```
 
-- **A Pinta é a segunda opção:** uma seta para baixo e um Enter escolhem-na. O menu dos modos só tem «Contra a IA», e o Enter abre uma partida cujo estado é um `PaintState`. Dois ticks depois, o estado está no tick 2: a partida anda.
+- **A Pinta é a segunda opção:** uma seta para baixo e um Enter escolhem-na. O menu dos modos só tem «Contra a IA», e o Enter abre uma partida cujo estado é um `PaintState`, numa arena com blocos: a semente sorteada nunca é a 0 (#30). Dois ticks depois, o estado está no tick 2: a partida anda.
 - **Voltar ao hóquei devolve as salas:** o menu dos modos lê as opções em cada visita ([`screens.md`](../party/screens.md), o `ChangingMenuScreen`). Sem isso, as opções da Pinta ficavam presas e o hóquei perdia as salas. O mesmo teste confirma que a partida aberta a seguir é do hóquei: a escolha guardada mudou.
 
 ```python

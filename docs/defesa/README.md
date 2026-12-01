@@ -52,7 +52,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor` e `tools/measure_broadphase`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `arena`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor` e `tools/measure_broadphase`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -104,6 +104,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes com as bocas das balizas, obstáculos, choques do disco, golos, pausa e serviço, disco parado, power-ups, fotografia do tick | Subclass Sandbox, Update Method, Bytecode (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/minigames/paint/simulation.py` | regras da Pinta: jogadores que andam, apontam e carregam; bolas de tinta em arco, que pintam as casas à volta de onde caem; área de cada um; fim aos 60 s, com empate | Subclass Sandbox, Update Method (P4); balística (ficha) |
+| `party/minigames/paint/arena.py` | a arena da Pinta: o tamanho, as partidas e os blocos que uma semente dá, em espelho e com folgas; a mesma semente, a mesma arena | PCG (P10) |
 | `party/minigames/paint/state.py` | estado da Pinta: jogadores, bolas no ar, tempo que falta e a grelha do chão, um byte por casa | Double Buffer (P4), protocolo binário (P8) |
 | `party/minigames/paint/renderer.py` | desenho da Pinta: o chão guardado numa superfície e repintado só nas casas que mudaram, as bolas com a sombra, a pontaria, o ponto de queda e o tempo; no debug, a grelha e os alvos | Double Buffer (P4); balística (ficha) |
 | `party/minigames/paint/player.py` | o jogador da Pinta como entidade com três componentes: o movimento (o corpo da física), a pontaria e o disparo (a carga e o intervalo) | Component, Update Method (P4); actor (P9) |
@@ -210,7 +211,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 ## P10 IA: `p10_ia.md`
 
 - [X] NPC: IA do hóquei, que prevê o disco simulando a física; IA simples da petanca, que calcula a força pela inversa da travagem
-- [ ] PCG: arena da Pinta gerada por semente; pela rede só vai a semente
+- [X] PCG: arena da Pinta gerada por semente, em espelho e com folgas; o estado só leva a semente (ADR 0046)
 - [ ] A*: a IA da Pinta vai à zona por pintar mais próxima
 - [ ] Agente que resolve problemas: estado, operadores, sucessores e custo, na petanca
 - [ ] MINIMAX e função de avaliação: petanca, níveis fácil e médio

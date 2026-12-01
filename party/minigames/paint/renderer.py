@@ -6,6 +6,7 @@ import pygame
 
 from party.core.interpolation import lerp
 from party.core.loop import TICK_RATE
+from party.minigames.paint.arena import OPEN_SEED, Arena, generate_arena
 from party.minigames.paint.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
@@ -37,6 +38,9 @@ DROP_RADIUS: int = 3  # pixels: a drop has no size in the rules, only a dot on t
 SHOT_RING_GAP: int = 4  # pixels between a player and the ring of the kind of shot it picked up
 SHOT_RING_WIDTH: int = 2
 PICKUP_CORE: float = 0.5  # the inner part of a pick-up, as a share of its radius, in the floor's colour
+BLOCK_COLOUR: Colour = (92, 96, 108)  # the arena's blocks: lighter than the floor, darker than any paint's edge
+BLOCK_EDGE_COLOUR: Colour = (130, 135, 150)
+BLOCK_EDGE_WIDTH: int = 2
 CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 CLOCK_BOTTOM: int = 8  # pixels from the bottom of the screen
 CLOCK_COLOUR: Colour = (245, 245, 245)
@@ -72,7 +76,7 @@ class PaintRenderer:
     ring marks where the shot would land. The clock shows the whole seconds left. With `debug` on,
     the grid of cells is drawn too."""
 
-    __slots__ = ("debug", "_tiles", "_floor", "_shown", "_font", "_clock", "_clock_seconds", "_clock_at")
+    __slots__ = ("debug", "_tiles", "_floor", "_shown", "_arena", "_font", "_clock", "_clock_seconds", "_clock_at")
 
     def __init__(self) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
@@ -80,6 +84,7 @@ class PaintRenderer:
         self._floor: pygame.Surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
         self._floor.fill(FLOOR_COLOUR)
         self._shown: bytes = bytes(CELLS)  # the floor `_floor` shows
+        self._arena: Arena = generate_arena(OPEN_SEED)  # the last state's arena, made again only when its seed changes
         pygame.font.init()  # safe to call again; the renderer may be made before pygame.init()
         self._font: pygame.font.Font = pygame.font.Font(None, CLOCK_SIZE)
         self._clock: pygame.Surface | None = None  # rendered again only when the second changes
@@ -89,6 +94,7 @@ class PaintRenderer:
     def draw(self, surface: pygame.Surface, previous: PaintState, current: PaintState, alpha: float) -> None:
         self._paint_floor(current.floor)
         surface.blit(self._floor, (0, 0))
+        self._draw_blocks(surface, current.seed)
         if self.debug:
             self._draw_grid(surface)
         if current.pickup is not None:
@@ -130,6 +136,16 @@ class PaintRenderer:
             target_x, target_y = landing_point(after)
             target = (target_x + x - after.x, target_y + y - after.y)  # the ring slides with the player
             pygame.draw.circle(surface, colour, target, TARGET_RADIUS, TARGET_WIDTH)
+
+    def _draw_blocks(self, surface: pygame.Surface, seed: int) -> None:
+        """The blocks of the state's arena, made from its seed (ADR 0046): the state carries only the
+        seed, and the same seed gives the same blocks. The arena is kept until the seed changes."""
+        if seed != self._arena.seed:
+            self._arena = generate_arena(seed)
+        for block in self._arena.blocks:
+            rect = (block.column * CELL_SIZE, block.row * CELL_SIZE, block.width * CELL_SIZE, block.height * CELL_SIZE)
+            pygame.draw.rect(surface, BLOCK_COLOUR, rect)
+            pygame.draw.rect(surface, BLOCK_EDGE_COLOUR, rect, BLOCK_EDGE_WIDTH)
 
     def _draw_pickup(self, surface: pygame.Surface, pickup: PickupState) -> None:
         """A disc in the colour of its kind, with a hole of the floor's colour: a ring on the floor."""

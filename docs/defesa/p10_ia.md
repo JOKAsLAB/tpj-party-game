@@ -1,6 +1,6 @@
 # P10 IA, no nosso código
 
-**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019) e o NPC simples da petanca, que calcula a força do lançamento invertendo a física. A geração procedural e o A* são da Pinta; o MINIMAX, o MCTS e a rede neuronal são da petanca.
+**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019) e o NPC simples da petanca, que calcula a força do lançamento invertendo a física. A arena da Pinta já é gerada por semente (ADR 0046); o A* é da Pinta; o MINIMAX, o MCTS e a rede neuronal são da petanca.
 
 Os slides são os da P10, "Artificial Intelligence in Games", de Diogo Gomes (15 páginas).
 
@@ -111,3 +111,77 @@ Medido a 30 nov (`tests/test_petanque_ai.py`). A 1.ª bola para a 27,5 do bolim,
 
 1. **Porque não usaram já o MINIMAX?** Com uma só jogada possível não há nada a escolher. A procura entra quando houver jogadas diferentes, cada uma avaliada pela pontuação que a ronda daria (P10 p.10).
 2. **Os erros são ao acaso?** Não: vêm de uma lista que roda, para o mesmo jogo correr igual nos testes.
+
+## PCG: a arena da Pinta gerada por semente
+
+### O conceito
+
+- **Geração procedural** (PCG, *procedural content generation*) é fazer o conteúdo do jogo com um programa, em vez de o desenhar à mão: níveis, mapas, árvores, armas. O `design.md` põe-na na P10, junto da IA, porque é o computador a decidir.
+- O programa usa números ao calhas. Mas os números «ao calhas» de um computador são uma sequência fixa, que começa num número chamado **semente**. A mesma semente dá sempre a mesma sequência, e por isso o mesmo conteúdo.
+- Uma imagem do dia a dia: um baralho baralhado sempre da mesma maneira a partir de um código. Quem souber o código sabe a ordem das cartas sem as ver.
+- **O que não vem do slide:** a semente é o que deixa um jogo em rede usar PCG. Em vez de mandar o mapa, manda-se a semente, e cada PC gera o mesmo mapa.
+
+Um exemplo pequeno (testado):
+
+```python
+import random
+
+
+def trees(seed: int) -> list[tuple[int, int]]:
+    """Three trees on a 10 x 10 map, from a seed."""
+    chance = random.Random(seed)
+    return [(chance.randint(0, 9), chance.randint(0, 9)) for _ in range(3)]
+
+
+print(trees(42) == trees(42))   # True: the same seed, the same map
+print(trees(42) == trees(43))   # False: another seed, another map
+```
+
+- `random.Random(seed)` é um gerador só deste mapa, começado pela semente. Dois mapas com a mesma semente são iguais; com outra, diferentes.
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/arena.py`:** o `generate_arena(seed)` põe três blocos retangulares na metade esquerda da arena, cada um com o seu espelho na direita, com regras: 2 casas de folga entre blocos e às bordas, e longe das partidas e das marcas. Explicação em [`codigo/party/minigames/paint/arena.md`](codigo/party/minigames/paint/arena.md).
+
+```python
+        chance = random.Random(seed)
+        for _ in range(MAX_TRIES):
+            if len(left) == BLOCKS_PER_SIDE:
+                break
+            width = chance.randint(MIN_BLOCK_CELLS, MAX_BLOCK_CELLS)
+            ...
+            block = Block(column, row, width, height)
+            if _clear(block) and all(block.apart_from(kept) for kept in left):
+                left.append(block)
+    blocks = tuple(left) + tuple(block.mirrored() for block in left)
+```
+
+- O gerador tira o tamanho e o sítio de cada bloco; os que não cumprem as regras deitam-se fora. No fim, cada bloco ganha o seu espelho.
+- **A simulação** põe os blocos no mundo da física como corpos parados: os jogadores param contra eles, e as bolas voam por cima. Uma casa debaixo de um bloco não se pinta, e a percentagem conta só as livres ([`simulation.md`](codigo/party/minigames/paint/simulation.md)).
+- **O estado leva só a semente**, 4 bytes ([`state.md`](codigo/party/minigames/paint/state.md)). O desenho e a IA geram a arena a partir dela, e guardam-na até a semente mudar.
+- **A partida contra a IA** sorteia uma semente nova em cada partida; a semente 0 é o chão sem blocos, dos testes.
+
+### Porquê assim, e o que ficou de fora
+
+- **A semente, e não os blocos:** a #32 (a Pinta em rede) vai mandar a semente uma vez, no começo da partida, e os dois PCs geram a mesma arena. Os blocos como casas bloqueadas eram mais 1200 bytes por estado, e o estado deixava de caber num datagrama (P8 p.7).
+- **Em espelho:** para a arena ser igual para os dois lugares. Uma arena ao calhas sem espelho podia dar vantagem a um deles.
+- **Folgas em vez de procurar caminhos:** com 2 casas entre blocos, nenhum bloco fecha um canto, por construção. Ficou de lado gerar à vontade e depois confirmar com uma procura e tentar outra vez: era mais lento e menos previsível. Um teste confirma, com um flood fill, que o chão está ligado em 200 sementes.
+- **Ficou de fora** gerar formas que não sejam retângulos: os retângulos alinhados à grelha batem certo com as casas do chão.
+
+### Números
+
+- Gerar uma arena: cerca de 50 µs, uma vez por partida.
+- O tick da Pinta, IA contra IA, medido a 2026-12-01 lado a lado (o mais rápido de 5, três corridas): 116–123 µs sem blocos e 167–176 µs com os blocos da semente 5. Cerca de 1% do frame.
+- O aumento vem da broad phase da física, que volta a pôr os 6 blocos na sua grelha duas vezes em cada passo, embora nunca se mexam. Guardá-los de um passo para o outro poupava esse tempo; não se fez, porque é uma mudança da física e o custo é 1% do frame (ADR 0046).
+
+### O que dizer na defesa
+
+- "A arena da Pinta é geração procedural, da P10: um gerador de números ao calhas, começado por uma semente, põe os blocos com regras (espelho, folgas, partidas livres). A mesma semente dá a mesma arena em qualquer PC."
+- "Por isso o estado só leva a semente, 4 bytes, e a rede vai mandá-la uma vez. O desenho e a IA geram a arena a partir dela."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é uma semente?** O número com que começa a sequência de números ao calhas. A mesma semente dá a mesma sequência, e por isso a mesma arena.
+2. **Como garantem que a arena é jogável?** Por regras: 2 casas de folga entre blocos e às bordas (o jogador passa sempre), e 60 unidades das partidas e das marcas. Os testes confirmam-no em 200 sementes, com um flood fill a provar que o chão está ligado.
+3. **Porque não mandam os blocos pela rede?** Porque 4 bytes de semente chegam: o outro PC gera os mesmos. Os blocos em casas eram mais 1200 bytes.
+4. **E se um PC tiver outra versão do código?** Gera outra arena. É uma das razões para o lobby confirmar a versão no `Join` (ADR 0029).

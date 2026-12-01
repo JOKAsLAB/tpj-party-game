@@ -3,7 +3,9 @@ from dataclasses import replace
 
 import pygame
 
+from party.minigames.paint.arena import generate_arena
 from party.minigames.paint.renderer import (
+    BLOCK_COLOUR,
     BALL_LIFT,
     CLOCK_BOTTOM,
     CLOCK_SIZE,
@@ -100,6 +102,14 @@ class PaintRendererTest(unittest.TestCase):
         frame = _frame(PaintRenderer(), state)
         self.assertEqual(frame.get_at((int(x), int(y)))[:3], SHADOW_COLOUR)
         self.assertEqual(frame.get_at((int(x), int(y - z * BALL_LIFT)))[:3], PLAYER_COLOURS[0])
+
+    def test_the_blocks_of_the_states_seed_are_drawn(self) -> None:
+        seed = 5
+        arena = generate_arena(seed)
+        cell = next(cell for cell, blocked in enumerate(arena.blocked) if blocked)
+        state = PaintSimulation(seed).initial_state()
+        self.assertEqual(_frame(PaintRenderer(), state).get_at(_centre(cell))[:3], BLOCK_COLOUR)
+        self.assertNotEqual(_frame(PaintRenderer(), START_STATE).get_at(_centre(cell))[:3], BLOCK_COLOUR)
 
     def test_a_drop_in_the_air_casts_its_shadow_below_it_too(self) -> None:
         x, y, z = 420, 130, 12

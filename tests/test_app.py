@@ -31,6 +31,7 @@ from party.core.services import Sound, services
 from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
+from party.minigames.paint.arena import OPEN_SEED
 from party.minigames.paint.renderer import PaintRenderer
 from party.minigames.paint.simulation import ARENA_HEIGHT as PAINT_HEIGHT
 from party.minigames.paint.simulation import ARENA_WIDTH as PAINT_WIDTH
@@ -302,6 +303,7 @@ class AppTest(unittest.TestCase):
         _tap(self.flow, pygame.K_RETURN)
         self.assertIs(self.flow.current, ScreenId.PLAYING)
         self.assertIsInstance(self._match().current, PaintState)
+        self.assertNotEqual(self._match().current.seed, OPEN_SEED)  # an arena with blocks, drawn at random
         self._tick(2)
         self.assertEqual(self._match().current.tick, 2)
 

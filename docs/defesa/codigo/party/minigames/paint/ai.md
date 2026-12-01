@@ -1,6 +1,6 @@
 # `party/minigames/paint/ai.py`
 
-**Em resumo:** o jogador do computador na Pinta. Procura a casa mais próxima que ainda não é da sua cor, anda até a ter ao alcance, vira-se para ela e carrega exatamente o que é preciso para a bola lá cair. É uma IA simples, de propósito: a procura de caminho com A* é a #31.
+**Em resumo:** o jogador do computador na Pinta. Procura a casa mais próxima que ainda não é da sua cor, anda até a ter ao alcance, vira-se para ela e carrega exatamente o que é preciso para a bola lá cair. Não aponta a casas debaixo dos blocos da arena. É uma IA simples, de propósito: a procura de caminho com A* é a #31.
 
 ## A ideia, sem código
 
@@ -27,12 +27,12 @@ WAIT_TICKS: int = math.ceil(SHOT_COOLDOWN * TICK_RATE)  # after a shot, the AI w
 **Problema:** de todas as casas que não são da IA, qual é a mais próxima a que um disparo chega?
 
 ```python
-def nearest_to_paint(floor: bytes, own: int, x: float, y: float) -> tuple[float, float] | None:
+def nearest_to_paint(floor: bytes, blocked: bytes, own: int, x: float, y: float) -> tuple[float, float] | None:
     best: tuple[float, float] | None = None
     best_squared = math.inf
     reach_squared = MIN_RANGE * MIN_RANGE
     for cell, paint in enumerate(floor):
-        if paint == own:
+        if paint == own or blocked[cell]:
             continue
         centre_x = (cell % COLUMNS + 0.5) * CELL_SIZE
         centre_y = (cell // COLUMNS + 0.5) * CELL_SIZE
@@ -43,10 +43,10 @@ def nearest_to_paint(floor: bytes, own: int, x: float, y: float) -> tuple[float,
 ```
 
 - Percorre as casas uma a uma. `%` dá a coluna e `//` a linha; mais meia casa dá o centro.
-- Salta as que já são da IA, e as que estão a menos de 80 (`MIN_RANGE`): debaixo dos pés, onde nenhum disparo cai.
+- Salta as que já são da IA, as que estão debaixo de um bloco (`blocked`, um byte por casa, da arena da semente; #30), e as que estão a menos de 80 (`MIN_RANGE`): debaixo dos pés, onde nenhum disparo cai.
 - Compara quadrados das distâncias, sem raiz, como o `_splat`.
 - Devolve `None` quando não há nada a pintar ao alcance: o chão todo da sua cor, por exemplo.
-- **É uma procura em linha reta**, sem obstáculos, porque a arena ainda não os tem. Quando a arena tiver paredes por semente (#30), a IA precisa de um caminho à volta delas: é o A* da #31 (P10 p.13).
+- **É uma procura em linha reta.** Desde a #30 a arena tem blocos, e a IA já não aponta a eles; mas, para andar, ainda vai a direito e pode encostar-se a um bloco. O caminho à volta deles é o A* da #31 (P10 p.13).
 
 ### `PaintAI`: a classe
 
@@ -69,7 +69,9 @@ class PaintAI:
 
 ```python
         if target is None or tick >= self._next_look or state.floor[cell_at(*target)] == self._own:
-            target = self._target = nearest_to_paint(state.floor, self._own, me.x, me.y)
+            if state.seed != self._arena.seed:
+                self._arena = generate_arena(state.seed)
+            target = self._target = nearest_to_paint(state.floor, self._arena.blocked, self._own, me.x, me.y)
             self._next_look = tick + RETARGET_TICKS
 ```
 
@@ -135,5 +137,6 @@ Medido a 2026-11-30 (`tests/test_paint_ai.py` e uma corrida à parte): contra um
 2. **Porque não escolhe o alvo em cada tick?** Percorre 1200 casas; duas vezes por segundo chega. Escolhe também quando o alvo fica pintado da sua cor.
 3. **A IA faz batota?** Não: só lê o `PaintState`, o mesmo que o ecrã desenha, e só dá os comandos que o teclado também dá.
 4. **Porque é que roda sempre à velocidade máxima?** Os comandos do teclado são −1, 0 ou 1. Com a tolerância maior do que meio passo de rotação, para sem oscilar.
+6. **Como sabe a IA onde estão os blocos, se só lê o estado?** O estado leva a semente da arena. A IA gera a arena a partir dela, como o desenho, e guarda-a até a semente mudar (ADR 0046). Com os blocos, salta as casas que não se podem pintar.
 
 Testes: [`tests/test_paint_ai.py`](../../../tests/test_paint_ai.md).

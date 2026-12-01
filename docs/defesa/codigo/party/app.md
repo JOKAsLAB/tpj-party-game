@@ -45,8 +45,10 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 
 ```python
 def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
-    """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one."""
-    return GameLoop(PaintSimulation(), (keyboard, PaintAI(seat=1)), FixedStep())
+    """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one, in an
+    arena from a seed drawn at random, never the open one (ADR 0046)."""
+    seed = random.randint(OPEN_SEED + 1, MAX_SEED)
+    return GameLoop(PaintSimulation(seed), (keyboard, PaintAI(seat=1)), FixedStep())
 
 
 def petanque_against_ai(keyboard: KeyboardController) -> GameLoop[PetanqueState]:
@@ -64,7 +66,7 @@ AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
 ```
 
-- **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)).
+- **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)). A arena sai de uma semente sorteada com `random.randint`, de 1 a 2³²−1: nunca a 0, que é o chão sem blocos (#30; [`arena.md`](minigames/paint/arena.md)). Cada partida, e cada revanche, tem outra arena.
 - **`petanque_against_ai`** faz o mesmo para a petanca ([`ai.md`](minigames/petanque/ai.md)). O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
 - **`AGAINST_AI`** liga cada minijogo à função que monta a sua partida. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro.
 - **`NETWORKED`** são os minijogos que já se jogam numa sala. A Pinta entra com a #32. Um `frozenset` é um conjunto que não se muda.

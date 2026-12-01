@@ -22,6 +22,7 @@ from party.minigames.paint.simulation import (
     landing_point,
     shot_range,
 )
+from party.minigames.paint.arena import OPEN_SEED, generate_arena
 from party.minigames.paint.player import PLAYER_RADIUS, PLAYER_SPEED, SHOT_COOLDOWN
 from party.minigames.paint.shots import SHOTS
 from party.minigames.paint.state import (
@@ -64,8 +65,8 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 class Match:
     """A Pinta and the tick it is at, so a test reads as what the players do."""
 
-    def __init__(self) -> None:
-        self.simulation: PaintSimulation = PaintSimulation()
+    def __init__(self, seed: int = OPEN_SEED) -> None:
+        self.simulation: PaintSimulation = PaintSimulation(seed)
         self.state: PaintState = self.simulation.initial_state()
 
     def play(self, intents: tuple[PlayerIntent, PlayerIntent], ticks: int = 1) -> PaintState:
@@ -355,6 +356,47 @@ class PickupTest(unittest.TestCase):
         landed = match.play(IDLE, math.ceil(WIDE.flight_seconds * TICK_RATE) - 1)
         self.assertIn(PaintEvent.SPLAT, landed.events)
         self.assertGreater(landed.floor.count(paint_of(0)) - before, usual_cells)
+
+
+BLOCKED_SEED: int = 5  # a block from x 260 to 340 and y 260 to 320: in front of seat 0, where a tap lands
+BLOCK_LEFT: float = 260.0
+
+
+class ArenaTest(unittest.TestCase):
+    def test_the_state_carries_the_seed(self) -> None:
+        self.assertEqual(Match().state.seed, OPEN_SEED)
+        self.assertEqual(Match(BLOCKED_SEED).state.seed, BLOCKED_SEED)
+
+    def test_the_test_seed_has_its_block_where_the_tests_need_it(self) -> None:
+        arena = generate_arena(BLOCKED_SEED)
+        self.assertTrue(arena.blocked[cell_at(START[0][0] + MIN_RANGE, START[0][1])])
+        self.assertFalse(any(arena.blocked[cell_at(x, START[0][1])] for x in range(0, int(BLOCK_LEFT), 10)))
+
+    def test_a_player_stops_against_a_block(self) -> None:
+        walked = Match(BLOCKED_SEED).play(_intents(move_x=1.0), TICK_RATE)
+        self.assertLessEqual(walked.players[0].x, BLOCK_LEFT - PLAYER_RADIUS + 1.0)
+        self.assertGreater(Match().play(_intents(move_x=1.0), TICK_RATE).players[0].x, BLOCK_LEFT)  # open arena
+
+    def test_paint_never_covers_a_block(self) -> None:
+        arena = generate_arena(BLOCKED_SEED)
+        match = Match(BLOCKED_SEED)
+        match.play(TAP)
+        landed = match.play(IDLE, FLIGHT_TICKS - 1)
+        self.assertIn(PaintEvent.SPLAT, landed.events)
+        dripped = match.play(IDLE, DROP_FLIGHT_TICKS)
+        for state in (landed, dripped):
+            self.assertGreater(state.floor.count(paint_of(0)), 0)
+            for cell, blocked in enumerate(arena.blocked):
+                if blocked:
+                    self.assertEqual(state.floor[cell], NO_PAINT, cell)
+
+    def test_the_share_counts_only_the_floor_that_can_be_painted(self) -> None:
+        arena = generate_arena(BLOCKED_SEED)
+        self.assertLess(arena.paintable, CELLS)
+        match = Match(BLOCKED_SEED)
+        match.play(TAP)
+        landed = match.play(IDLE, FLIGHT_TICKS - 1)
+        self.assertEqual(landed.score, (landed.floor.count(paint_of(0)) * PERCENT_MAX // arena.paintable, 0))
 
 if __name__ == "__main__":
     unittest.main()

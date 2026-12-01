@@ -5,6 +5,7 @@ import math
 from party.core.commands import Aim, Charge, Command, Move, Release
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS
+from party.minigames.paint.arena import OPEN_SEED, Arena, generate_arena
 from party.minigames.paint.player import SHOT_COOLDOWN
 from party.minigames.paint.simulation import CELL_SIZE, MAX_RANGE, MIN_RANGE, cell_at
 from party.minigames.paint.state import COLUMNS, PaintState, paint_of
@@ -14,15 +15,16 @@ AIM_TOLERANCE: float = 0.08  # radians off the target that still count as aimed;
 WAIT_TICKS: int = math.ceil(SHOT_COOLDOWN * TICK_RATE)  # after a shot, the AI waits as the simulation does
 
 
-def nearest_to_paint(floor: bytes, own: int, x: float, y: float) -> tuple[float, float] | None:
-    """The centre of the nearest cell that is not painted `own`, at least MIN_RANGE from (x, y),
-    or None if there is none: a cell closer than MIN_RANGE is under the player's feet, where no shot
-    lands. It looks at every cell, in a straight line: going round obstacles by A* is issue #31."""
+def nearest_to_paint(floor: bytes, blocked: bytes, own: int, x: float, y: float) -> tuple[float, float] | None:
+    """The centre of the nearest cell that is not painted `own` and not under a block (`blocked`, a
+    byte per cell), at least MIN_RANGE from (x, y), or None if there is none: a cell closer than
+    MIN_RANGE is under the player's feet, where no shot lands. It looks at every cell, in a straight
+    line: going round the blocks by A* is issue #31."""
     best: tuple[float, float] | None = None
     best_squared = math.inf
     reach_squared = MIN_RANGE * MIN_RANGE
     for cell, paint in enumerate(floor):
-        if paint == own:
+        if paint == own or blocked[cell]:
             continue
         centre_x = (cell % COLUMNS + 0.5) * CELL_SIZE
         centre_y = (cell // COLUMNS + 0.5) * CELL_SIZE
@@ -35,12 +37,12 @@ def nearest_to_paint(floor: bytes, own: int, x: float, y: float) -> tuple[float,
 class PaintAI:
     """Controller (Command, P4 pp.3-7) for a Pinta seat the computer plays, a simple NPC (P10
     pp.4-5). It reads only the PaintState, the same the screen shows (ADR 0008), and gives the same
-    commands as the keyboard. Every RETARGET_TICKS, or once its target is painted its colour, it
+    commands as the keyboard. It knows the arena's blocks from the state's seed. Every RETARGET_TICKS, or once its target is painted its colour, it
     picks the nearest cell to paint (`nearest_to_paint`). It walks until the target is in range,
     turns until it aims at it, and holds the charge until the state shows the charge that lands
     there, as `shot_range` says, then lets go. The commands go out only when they change."""
 
-    __slots__ = ("_seat", "_own", "_target", "_next_look", "_charging", "_next_charge", "_commands", "_move", "_turn")
+    __slots__ = ("_seat", "_own", "_target", "_next_look", "_charging", "_next_charge", "_commands", "_move", "_turn", "_arena")
 
     def __init__(self, seat: int) -> None:
         if not 0 <= seat < PLAYERS:
@@ -54,6 +56,7 @@ class PaintAI:
         self._commands: list[Command] = []  # reused by every poll
         self._move: tuple[float, float] = (0.0, 0.0)  # the last Move and Aim sent, which the intent keeps
         self._turn: float = 0.0
+        self._arena: Arena = generate_arena(OPEN_SEED)  # made again from the state's seed when it changes
 
     def poll(self, tick: int, state: PaintState) -> list[Command]:
         """The commands for `tick`. The list is reused on the next poll: copy it to keep it."""
@@ -62,7 +65,9 @@ class PaintAI:
         me = state.players[self._seat]
         target = self._target
         if target is None or tick >= self._next_look or state.floor[cell_at(*target)] == self._own:
-            target = self._target = nearest_to_paint(state.floor, self._own, me.x, me.y)
+            if state.seed != self._arena.seed:
+                self._arena = generate_arena(state.seed)
+            target = self._target = nearest_to_paint(state.floor, self._arena.blocked, self._own, me.x, me.y)
             self._next_look = tick + RETARGET_TICKS
         move, turn, ready, needed = (0.0, 0.0), 0.0, False, 0.0
         if target is not None:

@@ -19,6 +19,7 @@ from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
 from party.minigames.hockey.state import HockeyState
+from party.minigames.paint.arena import MAX_SEED, OPEN_SEED
 from party.minigames.paint.ai import PaintAI
 from party.minigames.paint.renderer import PaintRenderer
 from party.minigames.paint.simulation import PaintSimulation
@@ -66,8 +67,10 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 
 
 def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
-    """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one."""
-    return GameLoop(PaintSimulation(), (keyboard, PaintAI(seat=1)), FixedStep())
+    """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one, in an
+    arena from a seed drawn at random, never the open one (ADR 0046)."""
+    seed = random.randint(OPEN_SEED + 1, MAX_SEED)
+    return GameLoop(PaintSimulation(seed), (keyboard, PaintAI(seat=1)), FixedStep())
 
 
 def petanque_against_ai(keyboard: KeyboardController) -> GameLoop[PetanqueState]:
