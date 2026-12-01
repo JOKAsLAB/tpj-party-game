@@ -40,6 +40,7 @@ class KeyBindings:
     turn_left: int = pygame.K_q  # anticlockwise on screen
     turn_right: int = pygame.K_e  # clockwise on screen
     charge: int = pygame.K_SPACE
+    undo: int = pygame.K_u
 
     def __post_init__(self) -> None:
         keys = astuple(self)
@@ -67,10 +68,10 @@ DEFAULT_BINDINGS: KeyBindings = KeyBindings()
 ### `TickCommand`
 
 ```python
-TickCommand = Callable[[int], Command]  # a command made from the tick alone: Charge, Release, Neutral
+TickCommand = Callable[[int], Command]  # a command made from the tick alone: Charge, Release, Neutral, Undo
 ```
 
-- Um nome para um tipo: qualquer coisa que, dado um tick, faz um comando. As classes `Charge`, `Release` e `Neutral` cumprem-no, porque o construtor delas só pede o tick. A fila guarda as próprias classes, e o `poll` chama-as com o tick: `Charge(812)`.
+- Um nome para um tipo: qualquer coisa que, dado um tick, faz um comando. As classes `Charge`, `Release`, `Neutral` e `Undo` cumprem-no, porque o construtor delas só pede o tick. A fila guarda as próprias classes, e o `poll` chama-as com o tick: `Charge(812)`.
 - A fila não guarda o comando já feito porque, quando a tecla é premida, ainda não se sabe em que tick vai ser aplicada. Só o `poll` sabe.
 
 ### `KeyboardController`: o que guarda
@@ -124,6 +125,9 @@ class KeyboardController:
         if key not in self._keys or key in self._held:
             return
         self._held.add(key)
+        if key == self._bindings.undo:
+            self._queue.append(Undo)
+            return
         if key != self._bindings.charge:
             return
         self._queue.append(Release if self._charging else Charge)
@@ -132,7 +136,8 @@ class KeyboardController:
 
 - A `app.py` chama-o a cada `KEYDOWN`.
 - Uma tecla que não é deste jogador não faz nada. Uma tecla que já está premida também não: se a repetição automática estiver ligada (`pygame.key.set_repeat`), manter uma tecla premida gera `KEYDOWN` repetidos. No nosso jogo não está ligada, mas o controlador não depende disso, e o espaço premido nunca dá dois `Charge`.
-- Só o carregar entra na fila, porque é um acontecimento: começou a carregar. Os eixos não entram, porque são estado, e o `poll` lê-os do `_held`.
+- Só o carregar e o desfazer entram na fila, porque são acontecimentos: começou a carregar, pediu para desfazer. Os eixos não entram, porque são estado, e o `poll` lê-os do `_held`.
+- **O U** (#38) dá um `Undo` quando desce, uma vez: o `KEYDOWN` repetido de um U que continua premido é apanhado pela guarda do início, e largá-lo não faz nada.
 - `Release if self._charging else Charge` é a expressão condicional do Python: vale `Release` se `_charging` for verdade, e `Charge` se não for. No modo normal, `_charging` é sempre `False`, e sai sempre `Charge`, como antes.
 - A última linha é o interruptor. No modo dos toques, `_charging` troca a cada toque: o primeiro põe-no a `True` (sai `Charge`), o segundo a `False` (sai `Release`). No modo normal, o `and` dá sempre `False`, porque `_tap_to_charge` é `False`.
 - A guarda da repetição, no início, conta aqui também: o `KEYDOWN` repetido de uma tecla que continua premida não é um segundo toque, e não lança.
@@ -182,15 +187,15 @@ class KeyboardController:
     def hold_pressed(self, is_down: Callable[[int], bool]) -> None:
         """Count as held the movement and turning keys that `is_down` says are down, as play
         starts or comes back from the pause (ADR 0024): whoever holds a direction then expects to
-        move at once. The charge key stays out, so coming back never starts a charge; its release
-        then does nothing, as for any key not seen going down."""
-        charge = self._bindings.charge
-        self._held.update(key for key in self._keys if key != charge and is_down(key))
+        move at once. The charge and undo keys stay out, so coming back never starts a charge nor
+        takes a move back; their release then does nothing, as for any key not seen going down."""
+        once = (self._bindings.charge, self._bindings.undo)
+        self._held.update(key for key in self._keys if key not in once and is_down(key))
 ```
 
 - O ecrã do jogo chama-o no seu `enter`: quando a partida começa, quando volta da pausa e na revanche ([`screens.md`](../screens.md)). Recebe uma função que diz, para uma tecla, se está em baixo. No jogo, essa função pergunta ao SDL, que guarda o estado de todas as teclas, mesmo das que um menu usou. Nos testes, é um conjunto de teclas.
 - Percorre as teclas deste jogador e junta ao `_held` as que estão em baixo. No tick seguinte, o `poll` vê-as e manda o `Move` ou o `Aim`, e o taco anda logo. Uma tecla destas que suba depois é largada como as outras, porque está no `_held`.
-- **A tecla de carregar fica de fora.** Se o Espaço contasse ao voltar, a pausa podia acabar com um carregamento que o jogador não começou. Fica de fora do `_held`, e o `release` ignora-a quando sobe, como qualquer tecla que não se viu descer.
+- **As teclas de carregar e de desfazer ficam de fora.** Se o Espaço contasse ao voltar, a pausa podia acabar com um carregamento que o jogador não começou. O U igual: um U premido ao voltar não desfaz nada, e só o próximo toque conta. Fica de fora do `_held`, e o `release` ignora-a quando sobe, como qualquer tecla que não se viu descer.
 - As teclas que não são deste jogador (o Enter com que se confirmou, o Esc) não estão no `_keys`, e ficam de fora sem mais nada.
 - Vem do ADR 0024, que fechou a pergunta da revanche (pergunta 13, no fim): ao entrar no jogo, o movimento já premido conta logo.
 - O `update` de um conjunto aceita qualquer sequência, aqui um gerador: a expressão entre parênteses que produz as teclas uma a uma. Corre uma vez por entrada no jogo, não em cada tick.
@@ -259,7 +264,8 @@ O tick do hóquei com o teclado e a IA mede 4,4 µs, contra 4,0 µs antes deles,
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Command: o pedido como objeto, e quem pede separado de quem executa | P4 pp.3–4 | as teclas viram `Move`, `Aim`, `Charge`, `Release` e `Neutral` |
+| Command: o pedido como objeto, e quem pede separado de quem executa | P4 pp.3–4 | as teclas viram `Move`, `Aim`, `Charge`, `Release`, `Neutral` e `Undo` |
+| Command: desfazer | P4 p.7 | o U pede-o com um `Undo`; quem desfaz é o minijogo |
 | Command: pôr pedidos numa fila | P4 p.3 | `_queue` |
 | Command: comandos mapeados dinamicamente | P4 p.5 | `KeyBindings`, ao contrário: da ação para a tecla; e o modo dos toques, que liga dois toques aos mesmos `Charge` e `Release` |
 | Event Queue: separar quando se envia de quando se processa, por ordem FIFO | P4 pp.34–35 | `_queue`, esvaziada no `poll` |

@@ -6,7 +6,7 @@
 
 Pensa num restaurante. O cliente pode pedir ao balcão, por telefone ou por uma app; em todos os casos o pedido acaba num papel igual, que vai para a cozinha. A cozinha só lê papéis: não quer saber de onde vieram.
 
-Aqui, o papel é o **comando** (`Move`, `Aim`, `Charge`, `Release`, `Neutral`). Quem escreve o papel é um **controlador**: o teclado, a IA ou a rede (`controller.md`). A cozinha é o **minijogo**, que lê os pedidos e decide o que acontece.
+Aqui, o papel é o **comando** (`Move`, `Aim`, `Charge`, `Release`, `Neutral`, `Undo`). Quem escreve o papel é um **controlador**: o teclado, a IA ou a rede (`controller.md`). A cozinha é o **minijogo**, que lê os pedidos e decide o que acontece.
 
 Na matéria, é o padrão **Command** (P4 pp.3–7): transformar um pedido num objeto. A razão de o usarmos está no ADR 0008.
 
@@ -74,6 +74,7 @@ class PlayerIntent:
     turn: float = 0.0
     charging: bool = False
     released: bool = False
+    undo: bool = False  # one tick: take back this player's last move, where the minigame allows it
 
     def reset(self) -> None:
         """Back to the neutral intent in place, without making a new object."""
@@ -82,20 +83,22 @@ class PlayerIntent:
         self.turn = 0.0
         self.charging = False
         self.released = False
+        self.undo = False
 
     def clear_edges(self) -> None:
         """Forget one-tick events once the minigame has read them."""
         self.released = False
+        self.undo = False
 ```
 
 - **O que é:** um quadro branco por jogador. Os comandos escrevem no quadro ("quero ir para a esquerda", "estou a carregar"); o minijogo lê o quadro a cada tick e decide.
 - **Na matéria:** é o **recetor** do comando. No slide (P4 p.6), o comando recebe o ator (o boneco) e mexe nele diretamente. Aqui recebe a intenção. A diferença conta: o comando não sabe o que é um taco, uma velocidade máxima ou uma colisão. Isso fica no minijogo, que lê a intenção no passo fixo.
-- **O preço:** os comandos e o minijogo partilham esta estrutura: um escreve, o outro lê. Pelas definições da P3 p.9, isto é **common coupling** (acoplamento comum: "multiple modules share a common data structure"), e não **data coupling** (passar só dados, sem conhecer a estrutura). Fica contido: são cinco campos, no mesmo ficheiro dos comandos, e sabe-se quem escreve e quem lê.
+- **O preço:** os comandos e o minijogo partilham esta estrutura: um escreve, o outro lê. Pelas definições da P3 p.9, isto é **common coupling** (acoplamento comum: "multiple modules share a common data structure"), e não **data coupling** (passar só dados, sem conhecer a estrutura). Fica contido: são seis campos, no mesmo ficheiro dos comandos, e sabe-se quem escreve e quem lê.
 - **`slots=True`:** os campos ficam numa estrutura fixa. Gasta menos memória, lê mais depressa e dá erro se alguém escrever um nome errado (`intent.mvoe_x = 1`) ([bases: Dataclasses](../../../bases.md#dataclasses)). Não vem dos slides.
 - **Não é `frozen` (imutável)**, ao contrário dos comandos: a intenção muda a cada comando, de propósito.
 - **Há dois tipos de campo:**
   - `move_x`, `move_y`, `turn` e `charging` são **estados**: valem até outro comando os mudar, como uma tecla que continua premida.
-  - `released` é um **evento de um só tick**: o lançamento sai uma vez. Por isso o minijogo chama `clear_edges` depois de o ler; sem isso, o lançamento repetia-se em todos os ticks seguintes.
+  - `released` e `undo` são **eventos de um só tick**: o lançamento sai uma vez, e o pedido de desfazer também. Por isso o minijogo chama `clear_edges` depois de os ler; sem isso, repetiam-se em todos os ticks seguintes.
 - **A intenção neutra** é a de uma `PlayerIntent()` acabada de criar: tudo a zero. O `reset` repõe-na **no mesmo objeto**, sem criar outro. Porquê: o minijogo guarda uma referência à intenção de cada jogador; um objeto novo deixava essa referência a apontar para o antigo. Quem chama o `reset` é o comando `Neutral` (mais abaixo).
 - O teste `test_neutral_drops_everything_without_a_shot` compara a intenção depois do `reset` com uma `PlayerIntent()` nova. Se alguém acrescentar um campo e se esquecer do `reset`, o teste falha.
 - **A ordem conta.** Um `Release` seguido de um `Charge` no mesmo tick deixa `released` e `charging` ligados: o lançamento sai e começa logo outra carga, que é o que o jogador fez.
@@ -238,12 +241,33 @@ class Neutral(Command):
 - **Porque é um comando, e não uma limpeza feita pelo game loop:** por ser comando, viaja pela rede como os outros (5 bytes). No M2, se o convidado fizer alt-tab, o anfitrião recebe o `Neutral` e o taco dele para. Se fosse o loop a limpar a intenção, o anfitrião só sabia do seu próprio foco (ADR 0009).
 - Não tem campos, como o `Charge` e o `Release`.
 
+### `Undo`: desfazer
+
+**Problema:** contra a IA, o jogador pode querer voltar atrás no último lançamento (#38). O pedido tem de ser um comando como os outros, para vir do teclado, da IA ou da rede, sem o teclado saber o que «desfazer» quer dizer em cada minijogo.
+
+```python
+@dataclass(frozen=True, slots=True)
+class Undo(Command):
+    """Take back this player's last move, for one tick: the minigame decides what that is and
+    whether it may (the undo of the Command pattern, P4 p.7). A minigame without an undo ignores it."""
+
+    TYPE_ID = 6
+    PAYLOAD = struct.Struct("!")
+
+    def execute(self, intent: PlayerIntent) -> None:
+        intent.undo = True
+```
+
+- **Só liga um sinal:** o `undo` da intenção, durante um tick. É o minijogo que sabe o que é «a última jogada» e se a pode desfazer: na petanca, o último lançamento, só contra a IA e com a ronda a decorrer. O hóquei e a Pinta não leem o sinal, e o comando não faz nada neles.
+- **O desfazer da P4 p.7.** No slide, cada comando tem um `undo()` que desfaz o seu próprio `execute`. Aqui não serve: o que se desfaz não é «carregar a tecla», é o lançamento inteiro e tudo o que a física fez depois. Por isso o pedido é um comando, e o desfazer vive no minijogo, que guarda o estado de antes de cada lançamento (#38).
+- **Sem campos:** 5 bytes, como o `Neutral`. O `TYPE_ID` 6 é o seguinte livre.
+
 ### `COMMAND_TYPES` e `_BY_TYPE_ID`: do número à classe
 
 **Problema:** quando chegam bytes pela rede, o primeiro byte diz o tipo (1, 2, 3…), e é preciso saber que classe criar a partir desse número.
 
 ```python
-COMMAND_TYPES: tuple[type[Command], ...] = (Move, Aim, Charge, Release, Neutral)
+COMMAND_TYPES: tuple[type[Command], ...] = (Move, Aim, Charge, Release, Neutral, Undo)
 _BY_TYPE_ID: dict[int, type[Command]] = {command.TYPE_ID: command for command in COMMAND_TYPES}
 ```
 
@@ -289,10 +313,10 @@ def unpack_command(data: bytes, offset: int = 0) -> tuple[Command, int]:
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Command: o pedido feito objeto | P4 pp.3–4 | `Command`, `Move`, `Aim`, `Charge`, `Release`, `Neutral` |
+| Command: o pedido feito objeto | P4 pp.3–4 | `Command`, `Move`, `Aim`, `Charge`, `Release`, `Neutral`, `Undo` |
 | Comandos mapeados numa tabela | P4 p.5 | `_BY_TYPE_ID` |
 | Comandos parametrizados pelo ator | P4 p.6 | `execute(intent)`, com a intenção no lugar do ator |
-| Desfazer | P4 p.7 | ainda não: entra no desfazer da petanca (M3) |
+| Desfazer | P4 p.7 | o pedido: o comando `Undo` e o `undo` da intenção; o desfazer em si é da petanca (#38) |
 | Acoplamento comum (common coupling) | P3 p.9 | o comando e o minijogo partilham a `PlayerIntent` |
 | Protocolo binário | P8 p.20 | `pack`, `unpack_command`, `_HEADER` |
 
@@ -301,19 +325,19 @@ Fora dos slides: dataclasses, `slots`, `frozen`, `ClassVar`, a ordem dos bytes (
 ## O que dizer na defesa
 
 - **Command:** "O teclado, a IA e a rede transformam o que o jogador quer em objetos comando, todos iguais. O minijogo só executa comandos e nunca sabe de onde vieram. É o Command da P4: separa quem pede de quem executa."
-- **Intenção em vez do ator:** "O comando não mexe no taco, como no slide: escreve numa intenção, e o minijogo decide a física no passo fixo. O preço é common coupling entre os comandos e o minijogo, contido numa estrutura de cinco campos."
+- **Intenção em vez do ator:** "O comando não mexe no taco, como no slide: escreve numa intenção, e o minijogo decide a física no passo fixo. O preço é common coupling entre os comandos e o minijogo, contido numa estrutura de seis campos."
 - **Rede:** "Cada comando passa a bytes com `struct`: 5 de cabeçalho, com o tipo e o tick, mais os campos. Do outro lado, o tipo diz a classe e o tamanho, e tudo o que não for válido é rejeitado com erro."
 
 ## Perguntas que o docente pode fazer
 
 1. **Porque é que o minijogo não lê as teclas diretamente?** Porque há três fontes de comandos: o teclado, a IA e a rede. Com o Command (P4 pp.3–4), as três produzem os mesmos objetos e o minijogo trata-os da mesma maneira.
-2. **Porque é que o comando escreve numa intenção e não mexe no taco, como no slide (p.6)?** Para o comando não saber nada de física: diz só o que o jogador quer. A velocidade, os limites e as colisões ficam no minijogo, que lê a intenção no passo fixo. O preço é partilharem a `PlayerIntent`, que é common coupling (P3 p.9); fica contido numa estrutura de cinco campos.
+2. **Porque é que o comando escreve numa intenção e não mexe no taco, como no slide (p.6)?** Para o comando não saber nada de física: diz só o que o jogador quer. A velocidade, os limites e as colisões ficam no minijogo, que lê a intenção no passo fixo. O preço é partilharem a `PlayerIntent`, que é common coupling (P3 p.9); fica contido numa estrutura de seis campos.
 3. **Porque é que os comandos são imutáveis?** Porque são factos sobre o que o jogador quis num tick. Passam por uma fila, pela rede e talvez por um replay; se alguém os pudesse mudar pelo caminho, deixavam de ser fiáveis.
 4. **Como é que quem recebe os bytes sabe que comando é?** O primeiro byte é o `TYPE_ID`, e o dicionário `_BY_TYPE_ID` dá a classe. A classe dá o tamanho do resto.
 5. **O que acontece se chegar lixo pela rede?** Cabeçalho incompleto, tipo desconhecido, dados incompletos ou um eixo fora de [-1, 1] (incluindo NaN) dão `ValueError`. Nada passa em silêncio.
 6. **Porque é que cada comando leva o tick?** Os comandos vão por UDP, e cada datagrama repete os do último segundo, para uma perda não custar mais do que um tick (ADR 0026). Por isso o mesmo comando chega várias vezes, e o UDP também o pode trazer atrasado ou fora de ordem (P8 p.11). Com o tick, o anfitrião aplica cada comando uma só vez e pela ordem certa (M2).
-7. **Quantos bytes tem um comando?** 5 de cabeçalho (1 do tipo e 4 do tick), mais 8 no `Move`, 4 no `Aim` e 0 no `Charge`, no `Release` e no `Neutral`.
+7. **Quantos bytes tem um comando?** 5 de cabeçalho (1 do tipo e 4 do tick), mais 8 no `Move`, 4 no `Aim` e 0 no `Charge`, no `Release`, no `Neutral` e no `Undo`.
 8. **Porque é que os eixos vão de -1 a 1 e não em píxeis por segundo?** Para afinar as velocidades num só sítio, o minijogo. A IA e o teclado dizem a mesma coisa ("tudo para a esquerda") sem conhecerem os números.
-9. **Onde está o desfazer da P4 p.7?** Ainda não está. Entra na petanca, onde desfazer o último lançamento contra a IA é um comando com `undo`.
+9. **Onde está o desfazer da P4 p.7?** O pedido é o comando `Undo` (tecla U). O desfazer é da petanca: guarda a mesa de antes de cada lançamento e repõe-na (#38). Não é o `undo()` de cada comando, como no slide, porque o que se desfaz é o lançamento e a física que veio depois, e não a tecla.
 10. **Isto não é herança, quando a regra é composição?** É um nível só, para dar a todos os comandos a mesma interface e o mesmo `pack`. O próprio padrão do slide é uma classe base `Command` com subclasses.
 11. **E se o jogador fizer alt-tab a meio de uma carga?** O controlador local manda um `Neutral`, que repõe a intenção neutra: a carga cai sem lançar e não fica presa à espera de um `Release` que nunca vem. É um comando para viajar pela rede: no M2, o anfitrião fica a saber que o convidado largou o jogo (ADR 0009).

@@ -1,6 +1,6 @@
 # `tests/test_keyboard.py`
 
-Testa o controlador de teclado (`party/core/keyboard.py`) sem janela: dá-lhe teclas com `press` e `release`, chama o `poll` e compara os comandos que saem. São 22 testes: os eixos, o carregar, os casos estranhos das teclas, o alt-tab, as teclas já premidas ao voltar ao jogo e o mapa de teclas.
+Testa o controlador de teclado (`party/core/keyboard.py`) sem janela: dá-lhe teclas com `press` e `release`, chama o `poll` e compara os comandos que saem. São 24 testes: os eixos, o carregar, os casos estranhos das teclas, o alt-tab, as teclas já premidas ao voltar ao jogo e o mapa de teclas.
 
 ## O código, bloco a bloco
 
@@ -94,6 +94,7 @@ class KeyboardControllerTest(unittest.TestCase):
 - Um `KEYDOWN` repetido (a repetição automática do teclado) não dá dois `Charge`.
 - Um `KEYUP` sem `KEYDOWN` (a tecla foi premida noutra janela) não lança nem para nada.
 - `test_keys_without_an_action_are_ignored`: o X não faz nada.
+- **O U** (#38): `test_u_asks_to_undo_once_on_the_way_down` prova que o U dá um `Undo` quando desce, e que a repetição e o largar não dão outro. `test_an_undo_key_held_as_play_starts_does_not_undo` prova que um U já premido ao voltar ao jogo não desfaz nada, e que o toque seguinte desfaz.
 
 ### O alt-tab
 
