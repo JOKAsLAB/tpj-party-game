@@ -64,13 +64,13 @@ AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
     MinigameId.PAINT: paint_against_ai,
     MinigameId.PETANQUE: petanque_against_ai,
 }
-NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
+NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT})  # the petanque is issue #39
 ```
 
 - **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)). A arena sai de uma semente sorteada com `random.randint`, de 1 a 2³²−1: nunca a 0, que é o chão sem blocos (#30; [`arena.md`](minigames/paint/arena.md)). Cada partida, e cada revanche, tem outra arena. O `paths` é onde a IA escreve o caminho que planeia (#31); sem ele, a IA guarda-o só para si.
 - **`petanque_against_ai`** faz o mesmo para a petanca ([`ai.md`](minigames/petanque/ai.md)). O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
 - **`AGAINST_AI`** liga cada minijogo à função que monta a sua partida. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro.
-- **`NETWORKED`** são os minijogos que já se jogam numa sala. A Pinta entra com a #32. Um `frozenset` é um conjunto que não se muda.
+- **`NETWORKED`** são os minijogos que já se jogam numa sala: o hóquei e, desde a #32, a Pinta. A petanca entra com a #39. Um `frozenset` é um conjunto que não se muda.
 - `MatchMaker` é só um nome para o tipo "função que recebe o teclado e devolve uma partida", para não o repetir.
 
 ### `MinigameChoice`: o minijogo escolhido
@@ -105,39 +105,68 @@ class MinigameRenderers:
 - **`debug`** é uma propriedade: lê-la dá o valor; mudá-la muda o de todos os desenhos ([bases: property](../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Assim o debug ligado no hóquei continua ligado na Pinta.
 - **`Debuggable`** e **`DebugRenderer`** são `Protocol`: dizem o que um objeto tem de ter (um `debug`, e um `draw`), sem herança ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)). O `HockeyRenderer` e o `PaintRenderer` servem sem dizerem nada.
 
-### `match_in_room` e `hockey_in_room`: montar a partida em rede
+### `match_in_room`, `hockey_in_room` e `paint_in_room`: montar a partida em rede
 
 **Problema:** quando o lobby começa uma partida, cada PC tem de montar a sua ponta: o anfitrião corre o jogo, e o convidado só manda as teclas e desenha. Os testes precisam de montar a mesma coisa com um minijogo que acaba logo.
 
 ```python
 def match_in_room[S: State[Any]](
-    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: KeyboardController
+    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: KeyboardController,
+    make_codec: Callable[[], StateCodec[S]] | None = None,
 ) -> RoomMatch[S]:
-    """A room's match, number `number` (ADR 0031): the host runs the minigame, with its keyboard on
-    seat 0; the guest runs none, sends its keyboard's commands and draws the host's states, from the
-    tick-0 state, the same on both PCs. `make_simulation` makes the minigame, so a test can give one
-    that ends at once."""
     port = session.port
     if port is None:
         raise RuntimeError("no room: a match starts only in one")
     simulation = make_simulation()
+    codec = None if make_codec is None else make_codec()
     if session.hosting:
-        return HostMatch(simulation, keyboard, port, number)
-    return GuestMatch(keyboard, simulation.initial_state(), port, number)
+        return HostMatch(simulation, keyboard, port, number, codec)
+    return GuestMatch(keyboard, simulation.initial_state(), port, number, codec)
 
 
 def hockey_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[HockeyState]:
     """The M2 match: the hockey between two PCs, this one's keyboard on its side."""
     return match_in_room(HockeySimulation, session, number, keyboard)
+
+
+def paint_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[PaintState]:
+    lobby = session.lobby
+    if lobby is None or lobby.match_seed is None:
+        raise RuntimeError("no match started: its seed comes in the lobby's Start")
+    return match_in_room(partial(PaintSimulation, lobby.match_seed), session, number, keyboard, PaintCodec)
 ```
 
 - **O anfitrião é a autoridade** (P8 Expanded p.30): é o único que corre o minijogo. O `HostMatch` recebe a simulação, o teclado deste PC (lugar 0), a porta UDP da sala e o número da partida, e o jogador do outro PC entra como mais um controlador ([`remote_match.md`](net/remote_match.md)).
 - **O convidado não corre o minijogo.** O `GuestMatch` recebe o teclado, o estado do tick 0 e a porta. Até chegar o primeiro estado do anfitrião, desenha esse estado inicial, que é igual nos dois PCs. Por isso a simulação também se cria no convidado: só para dar o estado inicial.
 - **A porta vem da sala**, já apontada ao outro PC pelo lobby ([`session.md`](net/session.md)). Sem sala não há porta, e criar uma partida assim é um erro de programação: o `RuntimeError` diz porquê.
 - **O número da partida** vem do lobby. Vai à frente de cada datagrama, para os de uma partida anterior não entrarem nesta ([`match.md`](net/match.md)).
+- **`make_codec`** faz o codec deste lado: o que escreve ou lê os estados nos datagramas ([`remote_state.md`](net/remote_state.md)). Sem ele, o estado vai inteiro, como no hóquei. Cada lado faz o seu, porque o da Pinta se lembra do que mandou ou leu.
+- **`paint_in_room`** é a Pinta em rede (#32). A semente da arena vem do `Start` do lobby, que o anfitrião sorteou ([`lobby.md`](net/lobby.md)): os dois PCs montam a `PaintSimulation` com a mesma semente, e por isso o estado do tick 0, e a arena, são iguais nos dois. O `partial` faz uma função sem argumentos que cria a simulação com essa semente. Os estados vão pelo `PaintCodec`: só as casas que mudaram ([`codec.md`](minigames/paint/codec.md)).
 - **Duas funções, e não uma.** O `match_in_room` serve qualquer minijogo, e recebe a função que o cria (`make_simulation`). O `hockey_in_room` é a partida do M2, com o hóquei. Os testes usam o `match_in_room` com um hóquei que a esquerda ganha no primeiro tick, e montam assim exatamente o caminho do jogo ([`test_app.md`](../tests/test_app.md)).
 - `match_in_room[S: State[Any]]` é uma função genérica: o `S` é o tipo do estado do minijogo, e o verificador de tipos confirma que a simulação e a partida falam do mesmo estado ([bases: Genéricos](../../bases.md#genéricos)).
-- O ecrã da partida em rede chama o `hockey_in_room` quando o lobby começa uma partida ([`screens.md`](screens.md)). Tem a mesma forma que o ecrã espera: sala, número e teclado.
+- O ecrã da partida em rede chama o `room_match` (a seguir) quando o lobby começa uma partida ([`screens.md`](screens.md)). Tem a mesma forma que o ecrã espera: sala, número e teclado.
+
+### `ROOM_MATCHES` e `room_match`: a partida do minijogo da sala
+
+**Problema:** o ecrã da partida em rede é um só, mas a sala pode ser do hóquei ou da Pinta.
+
+```python
+RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[Any]]
+ROOM_MATCHES: dict[MinigameId, RoomFactory] = {  # every minigame in NETWORKED
+    MinigameId.HOCKEY: hockey_in_room,
+    MinigameId.PAINT: paint_in_room,
+}
+
+
+def room_match(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[Any]:
+    lobby = session.lobby
+    if lobby is None or lobby.minigame is None:
+        raise RuntimeError("no room: a match starts only in one")
+    return ROOM_MATCHES[lobby.minigame](session, number, keyboard)
+```
+
+- **O minijogo vem do lobby:** o anfitrião escolheu-o no menu, e o convidado soube-o no `Welcome` ([`lobby.md`](net/lobby.md)). Assim, o convidado joga o que a sala joga, seja qual for o minijogo que ele tinha escolhido no seu menu.
+- **`ROOM_MATCHES`** liga cada minijogo à sua montagem, como o `AGAINST_AI` faz contra a IA.
 
 ### `build_flow`: um objeto por ecrã
 
@@ -157,7 +186,8 @@ def build_flow(
     """One object per state of the DFA (P5 pp.20-24). Each option of the minigame menu writes its
     minigame into `choice`, which the mode menu and `playing` read. ..."""
     against_ai = MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match)
-    every_mode = (against_ai, MenuItem("Criar sala", FlowEvent.HOST), MenuItem("Procurar sala", FlowEvent.FIND))
+    host = MenuItem("Criar sala", FlowEvent.HOST, lambda: session.choose(choice.chosen))  # the room plays what was picked
+    every_mode = (against_ai, host, MenuItem("Procurar sala", FlowEvent.FIND))
 
     def modes() -> tuple[MenuItem, ...]:
         return every_mode if choice.networked else (against_ai,)
@@ -367,9 +397,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: partial(paint_against_ai, paths=paths)}, NETWORKED)
         playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
-        room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events)
+        room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events)
         flow = build_flow(
-            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events,
+            playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,
             choice,
         )
         subscribe_sounds(events)
@@ -389,7 +419,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.
 - **Os sons:** o `subscribe_sounds` inscreve no mesmo `GameEvents` os handlers do golo e do fim, que pedem o áudio ao Service Locator. O `run` ainda não dá provider ao locator, por isso tocam o `NullAudio`. O provider verdadeiro dá-se aqui, antes do primeiro frame, quando os sons do M4 existirem (ADR 0034). Os sons não chegam por parâmetro como a sala: vão ser pedidos de muito longe, da IA e dos menus ([`services.md`](core/services.md)).
 - **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
-- Os desenhos ficam numa variável, `renderer`, porque o `switch_debug` liga o debug neles, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC. A sala continua a ser do hóquei (`MinigameId.HOCKEY` na sessão e no anúncio): a Pinta em rede é a #32.
+- Os desenhos ficam numa variável, `renderer`, porque o `switch_debug` liga o debug neles, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC. A sala é do minijogo escolhido no menu (#32): o «Criar sala» passa-o à sessão (`session.choose`), o anúncio leva-o (`open_announcer(choice.chosen)`), e o ecrã da partida em rede monta a partida dele (`room_match`).
 - **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. Para o hóquei, o smoke test passa três Enter (Jogar, Hóquei, Contra a IA); para a Pinta, Enter, seta para baixo, Enter e Enter ([`__main__.md`](__main__.md)). O primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
 - O `max_seconds` é para o smoke test: corre esse tempo e sai. Sem ele, joga-se até fechar.
 - O `tap_to_charge` vem do `--tap-to-charge` da linha de comandos ([`__main__.md`](__main__.md)) e só chega ao teclado deste PC: carregar com dois toques em vez de segurar o Espaço (#80, [`core/keyboard.md`](core/keyboard.md)). Os ecrãs e os minijogos não sabem dele, porque recebem os mesmos comandos.
@@ -476,3 +506,5 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 21. **O golo ouve-se hoje?** Não. Os handlers já pedem o som do golo e do fim, mas o locator ainda tem o `NullAudio`, porque os sons só existem no M4. Os testes provam que os pedidos chegam ao provider; quando o provider verdadeiro entrar, estes handlers não mudam.
 22. **Porque não há um estado do fluxo para cada minijogo?** Porque o DFA só se lembra do estado em que está (P5 p.7), e o minijogo é uma escolha do jogador, não um passo do fluxo. Com um estado por minijogo, a tabela duplicava a cada minijogo novo. O escolhido fica no `MinigameChoice`, fora do DFA, e o menu dos modos e o ecrã do jogo leem-no.
 23. **Como é que o mesmo ecrã do jogo desenha os três minijogos?** Recebe um `MinigameRenderers`, que olha para o id que cada estado traz (`MINIGAME`) e chama o desenho desse minijogo. O ecrã continua a só conhecer um objeto com `draw`.
+24. **Como é que o convidado sabe que a sala é da Pinta?** Pelo lobby: o anfitrião escolheu a Pinta no menu, e o «Criar sala» guardou-a na sessão; o `Welcome` leva-a ao convidado. O `room_match` monta a partida do minijogo do lobby, e não do que o convidado tinha escolhido.
+25. **E a arena da Pinta em rede?** A semente vem no `Start` do lobby, a mesma para os dois. Cada PC monta a simulação com ela, por isso o estado do tick 0 e a arena são iguais nos dois, antes de chegar o primeiro estado.

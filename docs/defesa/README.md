@@ -52,7 +52,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `arena`, `pathfinding`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor` e `tools/measure_broadphase`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `arena`, `pathfinding`, `codec`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor` e `tools/measure_broadphase`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -104,6 +104,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes com as bocas das balizas, obstáculos, choques do disco, golos, pausa e serviço, disco parado, power-ups, fotografia do tick | Subclass Sandbox, Update Method, Bytecode (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/minigames/paint/simulation.py` | regras da Pinta: jogadores que andam, apontam e carregam; bolas de tinta em arco, que pintam as casas à volta de onde caem; área de cada um; fim aos 60 s, com empate | Subclass Sandbox, Update Method (P4); balística (ficha) |
+| `party/minigames/paint/codec.py` | a Pinta pela rede: o estado sem o chão e as casas que mudaram nos últimos 8 ticks, ou o chão inteiro de 60 em 60; o convidado junta-as sem desfazer tinta mais nova | diferenças e MTU (P8) |
 | `party/minigames/paint/pathfinding.py` | o A* na grelha de casas: 8 vizinhas, a diagonal a √2, a distância octil como heurística, sem cortar cantos | A* (P10) |
 | `party/minigames/paint/arena.py` | a arena da Pinta: o tamanho, as partidas e os blocos que uma semente dá, em espelho e com folgas; a mesma semente, a mesma arena | PCG (P10) |
 | `party/minigames/paint/state.py` | estado da Pinta: jogadores, bolas no ar, tempo que falta e a grelha do chão, um byte por casa | Double Buffer (P4), protocolo binário (P8) |
@@ -135,6 +136,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 | `tools/measure_draw.py` | tempo de desenhar os menus, o fim e o HUD, antes e depois de uma mudança na interface | Game Loop (P4): orçamento do frame; scene graph (P9) |
+| `tools/measure_paint_network.py` | o tamanho dos datagramas da Pinta com o estado inteiro e só com as casas, o custo de escrever e ler, e o chão do convidado com perdas | diferenças e MTU (P8) |
 | `tools/measure_floor.py` | a tinta do chão com e sem partilha: a memória de um objeto e um ladrilho por casa contra 3 partilhados, e o tempo de desenhar o chão inteiro | Flyweight (P4) |
 | `tools/measure_drops.py` | as gotas em ECS contra um `Sprite` e contra um objeto por gota, de 18 a 10 000 gotas, em tempo e memória; o tick e o frame da Pinta | ECS e data oriented design (P9) |
 | `tools/measure_own_goals.py` | autogolos, golos e custo da IA do hóquei contra um jogador ao acaso, antes e depois de uma mudança | NPC (P10): medir o comportamento |
@@ -199,7 +201,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [ ] UDP: estado dos três minijogos
 - [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); a partida em rede lê a porta da sala uma vez por frame, só do outro PC, e vê a queda pelo silêncio (ADR 0031); o silêncio fecha a sala, e o lobby diz que a ligação caiu (ADR 0032)
 - [X] Protocolo binário com `struct`: comandos e estado do hóquei, com os tamanhos medidos
-- [ ] MTU e envio de diferenças: a grelha da Pinta
+- [X] MTU e envio de diferenças: a Pinta em rede manda só as casas que mudaram, repetidas 8 ticks, e o chão inteiro uma vez por segundo, sempre abaixo dos 1472 bytes (ADR 0048)
 
 ## P9 Game engines: `p09_engines.md`
 

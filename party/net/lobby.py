@@ -3,9 +3,10 @@ say who they are, and every match, the first and each rematch, starts only when 
 yes (ADR 0029). Pure Python, with no socket: the connection is in `party.net.link`, so these rules
 are tested without the network."""
 
+import random
 import struct
 from abc import ABC, abstractmethod
-from collections.abc import Buffer, Sequence
+from collections.abc import Buffer, Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum, IntEnum, auto
 from typing import Protocol
@@ -15,9 +16,11 @@ from party.core.state import MinigameId
 from party.net.match import MATCH_NUMBERS
 
 MAGIC: bytes = b"TPJL"  # first in the guest's first message: a connection from another program is dropped
-VERSION: int = 2  # a guest of another version is dropped, since the two could not play together
+VERSION: int = 3  # a guest of another version is dropped, since the two could not play together (3: the seed in Start)
 MIN_PORT: int = 1  # port 0 means "any" to the system, so it is never where the other PC sends
 MAX_PORT: int = 65535  # a port has 16 bits
+NO_SEED: int = 0  # the seed of a match that draws nothing from one; a drawn seed is never it
+MAX_SEED: int = 2**32 - 1  # a seed has 32 bits
 # From the connection to the join. Connecting and one message took 60 to 277 ms on the hotspot
 # (ADR 0007); 5 s, like the guest's connect, leave TCP room to resend a lost segment.
 JOIN_TIMEOUT_NS: int = 5 * NANOSECONDS_PER_SECOND
@@ -29,14 +32,14 @@ class MessageType(IntEnum):
     JOIN = 1  # guest to host: who is connecting, and where it takes the host's datagrams
     WELCOME = 2  # host to guest: the guest is in; what the room plays, and where to send datagrams
     READY = 3  # both ways: this player said yes ("Começar", or "Revanche")
-    START = 4  # host to guest: both said yes; the number of the match that begins
+    START = 4  # host to guest: both said yes; the number and the seed of the match that begins
     LEAVE = 5  # both ways: this player left the room
 
 
 # One fixed layout per type, in network byte order, the type byte included (P8 p.20: binary).
 JOIN: struct.Struct = struct.Struct("!B4sBH")  # type, magic, version, guest's UDP port: 8 bytes
 WELCOME: struct.Struct = struct.Struct("!BBH")  # type, minigame, host's UDP port: 4 bytes
-START: struct.Struct = struct.Struct("!BB")  # type, match number: 2 bytes
+START: struct.Struct = struct.Struct("!BBI")  # type, match number, seed: 6 bytes
 ONLY_TYPE: struct.Struct = struct.Struct("!B")  # READY and LEAVE: the type says it all, 1 byte
 SIZES: dict[int, int] = {
     MessageType.JOIN: JOIN.size,
@@ -86,12 +89,17 @@ class Ready:
 
 @dataclass(frozen=True, slots=True)
 class Start:
-    """Both said yes: the match begins, and all its datagrams start with this number (ADR 0026)."""
+    """Both said yes: the match begins, and all its datagrams start with this number (ADR 0026).
+    The seed is the match's, the same on both PCs: the Pinta makes its arena from it, so only the
+    seed travels, once, and never the arena (ADR 0046, ADR 0048)."""
 
     match_number: int
+    seed: int = NO_SEED
 
     def __post_init__(self) -> None:
         _check_match_number(self.match_number)
+        if not NO_SEED <= self.seed <= MAX_SEED:
+            raise ValueError(f"a seed must be in [{NO_SEED}, {MAX_SEED}], got {self.seed}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,8 +120,8 @@ def pack(message: Message) -> bytes:
             return JOIN.pack(MessageType.JOIN, MAGIC, VERSION, udp_port)
         case Welcome(minigame, udp_port):
             return WELCOME.pack(MessageType.WELCOME, minigame, udp_port)
-        case Start(match_number):
-            return START.pack(MessageType.START, match_number)
+        case Start(match_number, seed):
+            return START.pack(MessageType.START, match_number, seed)
         case Ready():
             return READY_BYTES
         case Leave():
@@ -145,7 +153,8 @@ def unpack_from(data: Buffer, offset: int) -> Message:
         _, minigame, udp_port = WELCOME.unpack_from(data, offset)
         return Welcome(MinigameId(minigame), udp_port)
     if kind == MessageType.START:
-        return Start(START.unpack_from(data, offset)[1])
+        _, match_number, seed = START.unpack_from(data, offset)
+        return Start(match_number, seed)
     return Ready() if kind == MessageType.READY else Leave()
 
 
@@ -257,6 +266,7 @@ class Lobby(ABC):
         "local_ready",
         "remote_ready",
         "match_number",
+        "match_seed",
         "closed",
     )
 
@@ -276,6 +286,7 @@ class Lobby(ABC):
         self.local_ready: bool = False  # this player said yes to the next match
         self.remote_ready: bool = False  # the other player did
         self.match_number: int | None = None  # the number of the last match that started
+        self.match_seed: int | None = None  # and its seed
         self.closed: bool = False
 
     def update(self, frame_ns: int) -> list[LobbyEvent]:
@@ -367,8 +378,9 @@ class Lobby(ABC):
         self._waited_ns = None  # from now on silence is normal: a player may take long to say yes
         self._events.append(LobbyEvent.JOINED)
 
-    def _begin(self, match_number: int) -> None:
+    def _begin(self, match_number: int, seed: int) -> None:
         self.match_number = match_number
+        self.match_seed = seed
         self.local_ready = self.remote_ready = False  # the next match needs two new yeses
         self._events.append(LobbyEvent.STARTED)
 
@@ -395,12 +407,17 @@ class HostLobby(Lobby):
     guest in, and starts each match, with a new number, once it has both yeses. Neither side
     decides alone, and the two never disagree on the number."""
 
-    __slots__ = ("_room",)
+    __slots__ = ("_room", "_draw_seed")
 
-    def __init__(self, link: Link, udp_port: int, minigame: MinigameId, numbers: MatchNumbers) -> None:
-        """Made once the guest's connection is accepted, so the clock of the join starts now."""
+    def __init__(
+        self, link: Link, udp_port: int, minigame: MinigameId, numbers: MatchNumbers,
+        draw_seed: Callable[[], int] = lambda: random.randint(NO_SEED + 1, MAX_SEED),
+    ) -> None:
+        """Made once the guest's connection is accepted, so the clock of the join starts now.
+        `draw_seed` gives each match its seed, at random unless a test says otherwise."""
         super().__init__(link, udp_port, minigame, numbers)
         self._room: MinigameId = minigame
+        self._draw_seed: Callable[[], int] = draw_seed
 
     def _on_message(self, message: Message) -> None:
         match message:
@@ -421,9 +438,9 @@ class HostLobby(Lobby):
 
     def _start_if_both(self) -> None:
         if self.local_ready and self.remote_ready:
-            number = self._numbers.next()
-            if self._send(Start(number)):
-                self._begin(number)
+            number, seed = self._numbers.next(), self._draw_seed()
+            if self._send(Start(number, seed)):
+                self._begin(number, seed)
 
 
 class GuestLobby(Lobby):
@@ -452,9 +469,11 @@ class GuestLobby(Lobby):
             case Ready() if self.joined and not self.remote_ready:
                 self.remote_ready = True
                 self._events.append(LobbyEvent.OTHER_READY)
-            case Start(match_number) if self.local_ready and self.remote_ready and match_number != self.match_number:
+            case Start(match_number, seed) if (
+                self.local_ready and self.remote_ready and match_number != self.match_number
+            ):
                 self._numbers.follow(match_number)
-                self._begin(match_number)
+                self._begin(match_number, seed)
             case Leave() if self.joined:
                 self._other_left()
             case _:  # out of place: the host is not this game

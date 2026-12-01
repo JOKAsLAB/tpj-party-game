@@ -4,6 +4,7 @@ import unittest
 from party.core.loop import TICK_NS
 from party.core.state import MinigameId
 from party.minigames.hockey.state import HockeyState
+from party.minigames.paint.state import MAX_SEED, PaintState
 from party.net.lobby import (
     JOIN,
     JOIN_TIMEOUT_NS,
@@ -34,10 +35,10 @@ FIRST_NUMBER: int = 41  # the host's first match number; the game draws it at ra
 GUEST_FIRST_NUMBER: int = 200  # the guest PC's own first number, which it would give if it hosted
 FRAME_NS: int = TICK_NS  # a frame as long as one tick of the game loop
 LONG_SILENCE_NS: int = 10 * JOIN_TIMEOUT_NS  # a player who takes long to say yes
-EVERY_MESSAGE: tuple[Message, ...] = (Join(UDP_PORT), Welcome(MinigameId.HOCKEY, UDP_PORT), Ready(), Start(7), Leave())
-EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 2, Leave: 1}
+EVERY_MESSAGE: tuple[Message, ...] = (Join(UDP_PORT), Welcome(MinigameId.HOCKEY, UDP_PORT), Ready(), Start(7, 4_000_000_000), Leave())
+EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 6, Leave: 1}
 UNKNOWN_TYPE: int = 0  # no message starts with it
-STATE_BYTES_AND_VERSION: tuple[int, int] = (51, 2)  # a new state format raises VERSION: change both here
+STATE_BYTES_AND_VERSION: tuple[int, int, int] = (51, 1467, 3)  # the hockey's and the Pinta's states: a new format raises VERSION, so change them here together
 
 
 class MessageTest(unittest.TestCase):
@@ -62,7 +63,7 @@ class MessageTest(unittest.TestCase):
 
     def test_a_new_state_format_comes_with_a_new_version(self) -> None:
         """With the same version, an old game would join and drop every state of the new size."""
-        self.assertEqual((HockeyState.packed_size(), VERSION), STATE_BYTES_AND_VERSION)
+        self.assertEqual((HockeyState.packed_size(), PaintState.packed_size(), VERSION), STATE_BYTES_AND_VERSION)
 
     def test_unknown_type_is_refused(self) -> None:
         with self.assertRaises(ValueError):
@@ -82,6 +83,13 @@ class MessageTest(unittest.TestCase):
     def test_port_zero_on_the_wire_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             unpack_from(JOIN.pack(MessageType.JOIN, MAGIC, VERSION, 0), 0)
+
+    def test_a_start_carries_the_seed_of_the_matchs_arena(self) -> None:
+        self.assertEqual(unpack_from(pack(Start(3, MAX_SEED)), 0), Start(3, MAX_SEED))
+        self.assertEqual(Start(3).seed, 0)  # a match that draws nothing from a seed
+        for seed in (-1, MAX_SEED + 1):
+            with self.subTest(seed=seed), self.assertRaises(ValueError):
+                Start(3, seed)
 
     def test_match_numbers_out_of_one_byte_are_refused(self) -> None:
         self.assertEqual(Start(255).match_number, 255)
@@ -194,6 +202,9 @@ class LobbyTest(unittest.TestCase):
         self.assertEqual(self.host.update(FRAME_NS), [LobbyEvent.OTHER_READY, LobbyEvent.STARTED])
         self.assertEqual(self.guest.update(FRAME_NS), [LobbyEvent.STARTED])
         self.assertEqual((self.host.match_number, self.guest.match_number), (FIRST_NUMBER, FIRST_NUMBER))
+        self.assertIsNotNone(self.host.match_seed)
+        self.assertEqual(self.guest.match_seed, self.host.match_seed)  # the same arena on both PCs
+        self.assertNotEqual(self.host.match_seed, 0)  # never the open arena
 
     def test_both_yeses_start_the_same_match_guest_first(self) -> None:
         self._join()

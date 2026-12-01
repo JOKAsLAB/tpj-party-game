@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes provam as regras do lobby sem rede nenhuma. Uma ligação falsa leva as mensagens de um lado ao outro, e o teste decide o que chega, quando e por que ordem, também os casos que uma rede real raramente dá. O tempo também é o teste que o dá: o prazo de 5 s prova-se sem esperar 5 s.
 
-São 51 testes: 10 das mensagens, 6 do leitor que corta o fluxo, 31 do lobby e 4 dos números de partida. Correm com `python -m unittest tests.test_lobby`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
+São 52 testes: 11 das mensagens, 6 do leitor que corta o fluxo, 31 do lobby e 4 dos números de partida. Correm com `python -m unittest tests.test_lobby`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
 
 ## O código, bloco a bloco
 
@@ -18,10 +18,10 @@ FIRST_NUMBER: int = 41  # the host's first match number; the game draws it at ra
 GUEST_FIRST_NUMBER: int = 200  # the guest PC's own first number, which it would give if it hosted
 FRAME_NS: int = TICK_NS  # a frame as long as one tick of the game loop
 LONG_SILENCE_NS: int = 10 * JOIN_TIMEOUT_NS  # a player who takes long to say yes
-EVERY_MESSAGE: tuple[Message, ...] = (Join(UDP_PORT), Welcome(MinigameId.HOCKEY, UDP_PORT), Ready(), Start(7), Leave())
-EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 2, Leave: 1}
+EVERY_MESSAGE: tuple[Message, ...] = (Join(UDP_PORT), Welcome(MinigameId.HOCKEY, UDP_PORT), Ready(), Start(7, 4_000_000_000), Leave())
+EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 6, Leave: 1}
 UNKNOWN_TYPE: int = 0  # no message starts with it
-STATE_BYTES_AND_VERSION: tuple[int, int] = (51, 2)  # a new state format raises VERSION: change both here
+STATE_BYTES_AND_VERSION: tuple[int, int, int] = (51, 1467, 3)  # the hockey's and the Pinta's states: a new format raises VERSION, so change them here together
 ```
 
 - As portas e os números são valores quaisquer, com nome. As duas portas do lobby são diferentes, para um teste ver que cada lado ficou com a porta do outro, e não com a sua.
@@ -31,7 +31,7 @@ STATE_BYTES_AND_VERSION: tuple[int, int] = (51, 2)  # a new state format raises 
 - `EVERY_MESSAGE` tem uma mensagem de cada tipo, para os testes que passam por todas.
 - `EXPECTED_SIZES` são os tamanhos escritos à mão, e não tirados do módulo: se o módulo tivesse um formato errado, um teste que usasse o mesmo formato concordava com ele.
 - `UNKNOWN_TYPE` é um byte que não é de nenhuma mensagem.
-- `STATE_BYTES_AND_VERSION` junta o tamanho do estado do hóquei e a versão do protocolo que o fala. Estão juntos de propósito: quem mudar um tem de olhar para o outro.
+- `STATE_BYTES_AND_VERSION` junta o tamanho do estado do hóquei, o do da Pinta (que vai pela rede desde a #32) e a versão do protocolo que os fala. A #32 subiu a versão para 3, porque o `Start` passou a levar a semente (6 bytes em vez de 2). Estão juntos de propósito: quem mudar um tem de olhar para o outro.
 
 ### As mensagens: `MessageTest`
 
@@ -60,7 +60,7 @@ class MessageTest(unittest.TestCase):
 
     def test_a_new_state_format_comes_with_a_new_version(self) -> None:
         """With the same version, an old game would join and drop every state of the new size."""
-        self.assertEqual((HockeyState.packed_size(), VERSION), STATE_BYTES_AND_VERSION)
+        self.assertEqual((HockeyState.packed_size(), PaintState.packed_size(), VERSION), STATE_BYTES_AND_VERSION)
 
     def test_unknown_type_is_refused(self) -> None:
         with self.assertRaises(ValueError):
@@ -446,3 +446,9 @@ Fora dos slides: o duplo de teste (`FakeLink`), o `subTest` e o tempo dado à m�
 6. **Como testam um prazo de 5 s sem o teste demorar 5 s?** O `update` recebe a duração do frame como argumento, e o teste passa-lhe os nanossegundos que quiser: 5 s menos 1 ns, e depois 1 ns. No jogo, o ecrã passa o tempo real do frame.
 7. **Como sabem que os testes apanham os erros?** Os cinco erros das revisões (o `leave` com o `connect` a meio, o `settimeout` fora do `try`, a lista partilhada pelo `update` e pelo `ready`, o frame da ligação a contar para o prazo e o segundo `ready` a esvaziar a lista do primeiro) tiveram o teste escrito primeiro, a falhar, e só depois a correção. Para duas correções fez-se a prova ao contrário: com o `leave` antigo e com a fila sem teto, os testes novos falham.
 8. **Porque é que o lobby tem um `drop` além do `leave`?** Porque são duas coisas diferentes para quem está do outro lado. O `leave` diz «saí» com um `Leave`; o `drop` fecha calado, como uma queda. Quando a partida deixa de ouvir o outro PC, ninguém escolheu sair, e o teste confirma que não sai nenhuma mensagem e que o outro lado recebe `CONNECTION_LOST`.
+
+### A semente no `Start` (#32)
+
+- **`test_a_start_carries_the_seed_of_the_matchs_arena`:** um `Start` com a maior semente (2³²−1) vai e volta igual; sem semente, é 0; −1 e 2³² são recusadas.
+- **No teste em que o anfitrião diz sim primeiro**, os dois lobbies acabam com a mesma semente, e nunca a 0: é a semente que faz os dois PCs jogarem na mesma arena da Pinta.
+- Escritos antes do código, falhavam: o `Start` ainda não recebia a semente.

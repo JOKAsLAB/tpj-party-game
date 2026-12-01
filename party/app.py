@@ -21,6 +21,7 @@ from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeyS
 from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.arena import MAX_SEED, OPEN_SEED
 from party.minigames.paint.ai import AIPaths, PaintAI
+from party.minigames.paint.codec import PaintCodec
 from party.minigames.paint.renderer import PaintRenderer
 from party.minigames.paint.simulation import PaintSimulation
 from party.minigames.paint.state import PaintState
@@ -33,6 +34,7 @@ from party.net.link import connect, open_listener
 from party.net.lobby import MatchNumbers
 from party.net.match import MATCH_NUMBERS
 from party.net.remote_match import GuestMatch, HostMatch
+from party.net.remote_state import StateCodec
 from party.net.rooms import RoomAnnouncer, RoomFinder, open_announcer, open_finder
 from party.net.session import Listener, RoomSession
 from party.screens import (
@@ -86,7 +88,7 @@ AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
     MinigameId.PAINT: paint_against_ai,
     MinigameId.PETANQUE: petanque_against_ai,
 }
-NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
+NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT})  # the petanque is issue #39
 
 
 class MinigameChoice:
@@ -163,19 +165,22 @@ class MinigameRenderers:
 
 
 def match_in_room[S: State[Any]](
-    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: KeyboardController
+    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: KeyboardController,
+    make_codec: Callable[[], StateCodec[S]] | None = None,
 ) -> RoomMatch[S]:
     """A room's match, number `number` (ADR 0031): the host runs the minigame, with its keyboard on
     seat 0; the guest runs none, sends its keyboard's commands and draws the host's states, from the
     tick-0 state, the same on both PCs. `make_simulation` makes the minigame, so a test can give one
-    that ends at once."""
+    that ends at once. `make_codec` makes the codec of this side, if the states do not go whole
+    (ADR 0048)."""
     port = session.port
     if port is None:
         raise RuntimeError("no room: a match starts only in one")
     simulation = make_simulation()
+    codec = None if make_codec is None else make_codec()
     if session.hosting:
-        return HostMatch(simulation, keyboard, port, number)
-    return GuestMatch(keyboard, simulation.initial_state(), port, number)
+        return HostMatch(simulation, keyboard, port, number, codec)
+    return GuestMatch(keyboard, simulation.initial_state(), port, number, codec)
 
 
 def hockey_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[HockeyState]:
@@ -183,9 +188,34 @@ def hockey_in_room(session: RoomSession, number: int, keyboard: KeyboardControll
     return match_in_room(HockeySimulation, session, number, keyboard)
 
 
+def paint_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[PaintState]:
+    """The Pinta between two PCs, in the arena of the seed the host drew and sent in the lobby's
+    Start, the same on both (ADR 0046). Only the cells that changed travel (PaintCodec, ADR 0048)."""
+    lobby = session.lobby
+    if lobby is None or lobby.match_seed is None:
+        raise RuntimeError("no match started: its seed comes in the lobby's Start")
+    return match_in_room(partial(PaintSimulation, lobby.match_seed), session, number, keyboard, PaintCodec)
+
+
+RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[Any]]
+ROOM_MATCHES: dict[MinigameId, RoomFactory] = {  # every minigame in NETWORKED
+    MinigameId.HOCKEY: hockey_in_room,
+    MinigameId.PAINT: paint_in_room,
+}
+
+
+def room_match(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[Any]:
+    """The room's match, of the minigame the room plays: the host chose it on the menu, and the
+    guest learnt it from the lobby's Welcome."""
+    lobby = session.lobby
+    if lobby is None or lobby.minigame is None:
+        raise RuntimeError("no room: a match starts only in one")
+    return ROOM_MATCHES[lobby.minigame](session, number, keyboard)
+
+
 def build_flow(
     playing: PlayingScreen[Any],
-    room: RoomMatchScreen[HockeyState],
+    room: RoomMatchScreen[Any],
     announce: Callable[[], RoomAnnouncer],
     find: Callable[[], RoomFinder],
     listen: Callable[[], Listener],
@@ -202,7 +232,8 @@ def build_flow(
     first: it plays with no network. `events` carries the game events: the end of a match, which
     either match screen publishes, moves the flow (ADR 0033)."""
     against_ai = MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match)
-    every_mode = (against_ai, MenuItem("Criar sala", FlowEvent.HOST), MenuItem("Procurar sala", FlowEvent.FIND))
+    host = MenuItem("Criar sala", FlowEvent.HOST, lambda: session.choose(choice.chosen))  # the room plays what was picked
+    every_mode = (against_ai, host, MenuItem("Procurar sala", FlowEvent.FIND))
 
     def modes() -> tuple[MenuItem, ...]:
         return every_mode if choice.networked else (against_ai,)
@@ -328,9 +359,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: partial(paint_against_ai, paths=paths)}, NETWORKED)
         playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
-        room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events)
+        room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events)
         flow = build_flow(
-            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events,
+            playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,
             choice,
         )
         subscribe_sounds(events)
