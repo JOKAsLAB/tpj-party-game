@@ -302,6 +302,39 @@ class Table:
 - **Balística ao contrário:** todas as bolas voam o mesmo tempo, por isso a velocidade ao longo do chão é o alcance a dividir por esse tempo. `cos` e `sin` partem-na em x e y.
 - A bola nasce no círculo, parada (`_new_ball`), e recebe as velocidades: ao longo do chão e para cima (`vz`). Só depois entra no mundo da física. A fase passa a MOVING e sai o evento THROW.
 
+### `_undo`: desfazer o último lançamento (#38)
+
+**Problema:** contra a IA, o jogador carrega em U para desfazer o seu último lançamento. O lançamento mexeu em tudo: bolas, bolim, bolas fora, quem lança. Não há conta ao contrário que o desfaça.
+
+```python
+        if self._phase is Phase.AIMING:
+            undo_seat = self._undo_seat
+            if undo_seat is not None and intents[undo_seat].undo:
+                self._undo(undo_seat)
+            else:
+                self._aim(intents[self._thrower], dt)
+```
+
+- **No `_play`:** enquanto se aponta, o `undo` do lugar que pode desfazer passa à frente de tudo. Lê-se a intenção desse lugar, seja qual for o que lança: o jogador pode desfazer enquanto a IA pensa.
+- **No `_aim`:** antes de cada lançamento, guarda-se a mesa (`self.table()`) no `_history`. Só quando há quem possa desfazer.
+
+```python
+        history = self._history
+        if not any(table.thrower == seat for table in history):
+            return
+        while history[-1].thrower != seat:
+            history.pop()
+        self.set_table(history.pop())
+        self._emit(PetanqueEvent.UNDO)
+```
+
+- **O desfazer da P4 p.7, guardando o estado:** em vez de cada comando saber desfazer-se, guarda-se a mesa de antes e repõe-se (o padrão Memento, fora dos slides; ADR 0053).
+- **Tira as mesas de cima até à do jogador:** as que ficam por cima são as respostas da IA, e vão também. Sem nenhum lançamento do jogador nesta ronda, não faz nada.
+- **`set_table`** repõe a mesa, como na procura: as bolas, o bolim, as bolas que faltam, quem lança e a mira dele. O outro lugar volta a apontar em frente.
+- **O evento `UNDO`** fica no estado do tick, para o ecrã e o som saberem que o campo voltou atrás.
+- **Só na ronda:** o `_new_round` esvazia o `_history`. Uma ronda acabada já deu pontos, e desfazê-la mexia no placar.
+- **`undo_seat`** vem do construtor: o teclado (0), contra a IA. Por omissão é `None`, e o `Undo` não faz nada; é o que um jogo em rede terá.
+
 ### `_take_out`: bolas e bolim fora
 
 **Problema:** o campo não tem paredes; o que sai fica fora.
@@ -360,7 +393,7 @@ class Table:
 ```
 
 - Os pontos dão-se um a um: a base acaba a partida no que chega a 5 e não conta o resto. Quem pontuou começa a ronda seguinte; numa ronda sem pontos, começa o mesmo.
-- O `_new_round` tira as bolas do mundo, põe o bolim no sítio seguinte, zera as bolas lançadas, volta as miras para a frente e dá a vez a quem começa.
+- O `_new_round` tira as bolas do mundo, põe o bolim no sítio seguinte, zera as bolas lançadas, volta as miras para a frente, dá a vez a quem começa e esquece as mesas guardadas para desfazer.
 
 ### `_snapshot`: o estado do tick
 

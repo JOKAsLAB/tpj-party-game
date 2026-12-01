@@ -78,7 +78,7 @@ que sai está morta, e o bolim fora anula a ronda. Ganha quem chegar primeiro a 
 | P10 p.12 e p.15, MCTS e Monte Carlo | nível difícil: rollouts com lançamentos ao acaso perto do bolim até acabarem as bolas; comparado com o MINIMAX em jogos IA contra IA, taxa de vitórias no README (ADR 0051) |
 | P10 p.14, redes neuronais | uma rede pequena aprende, com lançamentos simulados, que direção e força põem a bola num ponto. A procura escolhe onde pôr a bola e a rede diz como lá chegar. Escrita à mão, sem numpy: 2 → 12 → 12 → 2 com tanh, treinada com 3000 lançamentos simulados; erra 1,6 unidades em média, contra 1,2 da fórmula (ADR 0052) |
 | P10 p.9, agente que resolve problemas | README: estado, operadores, função sucessora e custo, aplicados a este jogo |
-| P4 p.7, undo | contra a IA, desfazer o último lançamento |
+| P4 p.7, undo | contra a IA, desfazer o último lançamento (tecla U): a simulação guarda a mesa de antes de cada lançamento e repõe-na (ADR 0053) |
 
 Cada nó da procura corre uma simulação física, por isso a IA é cara: a profundidade e o número de
 iterações saem de medições. O corte alpha-beta está fora dos slides; se entrar, o README

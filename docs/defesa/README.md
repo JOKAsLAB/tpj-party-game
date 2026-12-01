@@ -82,13 +82,13 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 |---|---|---|
 | `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
 | `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; o golo e o fim pedem o seu som; janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer, Service Locator (P4); DFA (P5); event loop (P7) |
-| `party/core/commands.py` | comandos dos jogadores e o seu formato binário | Command (P4), protocolo binário (P8) |
+| `party/core/commands.py` | comandos dos jogadores e o seu formato binário; o `Undo`, que pede para desfazer | Command, desfazer (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
 | `party/core/events.py` | eventos de jogo: o golo e o fim da partida, tirados da comparação de cada estado com o anterior, metidos na fila do pygame e entregues no início do frame seguinte a quem se inscreveu | Observer, Event Queue (P4); produtor e handler, `custom_type`, fila e ordem no frame (P7) |
 | `party/core/flow.py` | fluxo do jogo: os ecrãs, os acontecimentos, a tabela de transições e quem a percorre | 5-tuplo, DFA, objetos de estado (P5); State (P4) |
 | `party/core/hud.py` | o que todos os minijogos mostram por cima: o marcador, cujo número pulsa a cada golo, e, no fim, quem ganhou, numa árvore montada uma vez | Double Buffer (P4): só lê o estado; Observer (P4) e handler (P7): ouve o golo; scene graph (P9) |
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
-| `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas; as teclas já premidas ao voltar ao jogo | Command, Event Queue (P4) |
+| `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas (U desfaz); as teclas já premidas ao voltar ao jogo | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
 | `party/core/services.py` | o serviço de áudio: a interface, o serviço nulo, que não faz nada e é o de partida, e o locator a que se pede | Service Locator; Singleton, que não se usa (P4); P9 p.5 |
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
@@ -112,7 +112,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/paint/ai.py` | IA da Pinta como controlador: vai à casa por pintar mais próxima e carrega o que faz a bola lá cair | Command (P4), NPC (P10) |
 | `party/minigames/petanque/state.py` | estado da petanca: a fase da ronda, quem lança, a mira e a carga, as bolas que faltam, o bolim e as bolas em jogo, em 110 bytes fixos | máquina de estados (P5), Double Buffer (P4), MTU (P8) |
 | `party/minigames/petanque/stones.py` | as pedras do campo, polígonos convexos irregulares lidos do `stones.json`, com o erro no ficheiro apanhado ao ler | convexo (P6); dados fora do código |
-| `party/minigames/petanque/simulation.py` | regras da petanca: um lança de cada vez, a bola voa, cai com 35% da velocidade e rola com atrito, e bate nas pedras; lança quem não tem o ponto; pontos no fim da ronda; fim aos 5 (ADR 0045); recusa pedras em cima do círculo ou do bolim (ADR 0049); põe uma mesa e joga um lançamento para a procura (ADR 0050) | Subclass Sandbox, Update Method (P4); leis de Newton, GJK (P6); balística (ficha) |
+| `party/minigames/petanque/simulation.py` | regras da petanca: um lança de cada vez, a bola voa, cai com 35% da velocidade e rola com atrito, e bate nas pedras; lança quem não tem o ponto; pontos no fim da ronda; fim aos 5 (ADR 0045); recusa pedras em cima do círculo ou do bolim (ADR 0049); põe uma mesa e joga um lançamento para a procura (ADR 0050); contra a IA, desfaz o último lançamento do jogador (ADR 0053) | Subclass Sandbox, Update Method (P4); leis de Newton, GJK (P6); balística (ficha) |
 | `party/minigames/petanque/ai.py` | IA da petanca como controlador: pede o lançamento a um planeador, um passo por tick, roda e carrega até à força planeada; o planeador simples aponta para antes do bolim, pela inversa da travagem, com um erro pequeno em ciclo | Command (P4), NPC (P10), leis de Newton (P6) |
 | `party/minigames/petanque/mcts.py` | o nível difícil: MCTS com as quatro fases, UCB1 e rollouts de lançamentos ao acaso perto do bolim até acabarem as bolas; os mesmos operadores e sucessor do MINIMAX (ADR 0051) | MCTS, Monte Carlo (P10) |
 | `party/minigames/petanque/net.py` | a rede neuronal da petanca, escrita à mão: 2 → 12 → 12 → 2 com tanh; a passagem para a frente, a retropropagação com SGD e os pesos no `net.json`; dá à procura a mira e a força para um ponto (ADR 0052) | redes neuronais, retropropagação (P10) |
@@ -160,7 +160,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Game Loop: passo fixo com acumulador
 - [X] Update Method: o loop chama o `update` do minijogo, e o `_play` do minijogo o de cada taco
 - [X] Double Buffer: `display.flip`, e os estados `previous` e `current` com interpolação
-- [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato e os controladores do teclado e da IA estão explicados; faltam o da rede e o desfazer)
+- [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato, os controladores do teclado e da IA e o desfazer da petanca, guardando a mesa de antes de cada lançamento (ADR 0053), estão explicados; falta o da rede)
 - [X] State: fluxo do jogo, um objeto por ecrã
 - [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse; o fim por pontos ou pelo apito do minijogo, com empate (ADR 0037)
 - [X] Component: o jogador da Pinta feito de componentes, movimento, pontaria e disparo (ADR 0021 e 0041)

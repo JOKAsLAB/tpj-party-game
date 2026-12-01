@@ -4,7 +4,7 @@ import math
 from collections.abc import Generator
 from typing import Protocol
 
-from party.core.commands import Aim, Charge, Command, Release
+from party.core.commands import Aim, Charge, Command, Neutral, Release
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS
 from party.minigames.petanque.simulation import (
@@ -117,6 +117,9 @@ class PetanqueAI:
         commands.clear()
         if state.phase is not Phase.AIMING or state.thrower != self._seat:
             self._thinking = self._plan = None
+            if self._charging or self._turn != 0.0:  # the turn went mid-throw, as when the player undoes
+                commands.append(Neutral(tick))
+                self._charging, self._turn = False, 0.0
             return commands
         if self._thinking is None and self._plan is None:
             self._thinking = self._planner.plan(state)
