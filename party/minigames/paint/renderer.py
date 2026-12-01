@@ -6,6 +6,7 @@ import pygame
 
 from party.core.interpolation import lerp
 from party.core.loop import TICK_RATE
+from party.minigames.paint.ai import AIPaths
 from party.minigames.paint.arena import OPEN_SEED, Arena, generate_arena
 from party.minigames.paint.simulation import (
     ARENA_HEIGHT,
@@ -44,6 +45,7 @@ BLOCK_EDGE_WIDTH: int = 2
 CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 CLOCK_BOTTOM: int = 8  # pixels from the bottom of the screen
 CLOCK_COLOUR: Colour = (245, 245, 245)
+PATH_WIDTH: int = 3  # pixels: the debug view's line through the cells an AI plans to walk
 GRID_COLOUR: Colour = (70, 74, 84)  # the debug view's lines between the cells
 
 
@@ -76,10 +78,12 @@ class PaintRenderer:
     ring marks where the shot would land. The clock shows the whole seconds left. With `debug` on,
     the grid of cells is drawn too."""
 
-    __slots__ = ("debug", "_tiles", "_floor", "_shown", "_arena", "_font", "_clock", "_clock_seconds", "_clock_at")
+    __slots__ = ("debug", "_paths", "_tiles", "_floor", "_shown", "_arena", "_font", "_clock", "_clock_seconds", "_clock_at")
 
-    def __init__(self) -> None:
+    def __init__(self, paths: AIPaths | None = None) -> None:
+        """`paths` are the cells the AI plans to walk, which the debug view draws; none, no lines."""
         self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._paths: AIPaths | None = paths
         self._tiles: tuple[pygame.Surface, ...] = tuple(ink_tile(ink.byte) for ink in INKS)  # by the floor's byte
         self._floor: pygame.Surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
         self._floor.fill(FLOOR_COLOUR)
@@ -165,9 +169,17 @@ class PaintRenderer:
         surface.blit(self._clock, self._clock_at)
 
     def _draw_grid(self, surface: pygame.Surface) -> None:
+        """The lines between the cells, and the path each AI plans to walk (A*, P10 p.13) as a line
+        through the centres of its cells, in its seat's colour."""
         for column in range(1, COLUMNS):
             x = column * CELL_SIZE
             pygame.draw.line(surface, GRID_COLOUR, (x, 0), (x, ARENA_HEIGHT))
         for row in range(1, ROWS):
             y = row * CELL_SIZE
             pygame.draw.line(surface, GRID_COLOUR, (0, y), (ARENA_WIDTH, y))
+        if self._paths is None:
+            return
+        for colour, cells in zip(PLAYER_COLOURS, self._paths.cells):
+            if len(cells) > 1:
+                points = [((cell % COLUMNS + 0.5) * CELL_SIZE, (cell // COLUMNS + 0.5) * CELL_SIZE) for cell in cells]
+                pygame.draw.lines(surface, colour, False, points, PATH_WIDTH)

@@ -3,6 +3,7 @@ from dataclasses import replace
 
 import pygame
 
+from party.minigames.paint.ai import AIPaths
 from party.minigames.paint.arena import generate_arena
 from party.minigames.paint.renderer import (
     BLOCK_COLOUR,
@@ -148,6 +149,16 @@ class PaintRendererTest(unittest.TestCase):
         bottom = frame.subsurface(pygame.Rect(WIDTH // 3, HEIGHT - band, WIDTH // 3, band))
         colours = {bottom.get_at((x, y))[:3] for x in range(bottom.get_width()) for y in range(bottom.get_height())}
         self.assertGreater(len(colours), 1)  # more than the bare floor
+
+    def test_the_debug_view_draws_the_ais_path(self) -> None:
+        paths = AIPaths()
+        row = 3
+        paths.cells[1] = [row * COLUMNS + column for column in range(5, 12)]
+        between = (int(8.5 * CELL_SIZE), int((row + 0.5) * CELL_SIZE))  # on the line, between two centres
+        renderer = PaintRenderer(paths)
+        self.assertNotEqual(_frame(renderer, START_STATE).get_at(between)[:3], PLAYER_COLOURS[1])
+        renderer.debug = True
+        self.assertEqual(_frame(renderer, START_STATE).get_at(between)[:3], PLAYER_COLOURS[1])
 
     def test_the_debug_view_draws_more(self) -> None:
         renderer = PaintRenderer()

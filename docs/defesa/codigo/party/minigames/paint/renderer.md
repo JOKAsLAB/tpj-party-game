@@ -58,8 +58,9 @@ def ink_tile(byte: int) -> pygame.Surface:
 **Problema:** pintar 1200 casas em cada frame seria trabalho repetido; o chão muda no máximo uma mancha por tick.
 
 ```python
-    def __init__(self) -> None:
+    def __init__(self, paths: AIPaths | None = None) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._paths: AIPaths | None = paths
         self._tiles: tuple[pygame.Surface, ...] = tuple(ink_tile(ink.byte) for ink in INKS)  # by the floor's byte
         self._floor: pygame.Surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
         self._floor.fill(FLOOR_COLOUR)
@@ -72,6 +73,7 @@ def ink_tile(byte: int) -> pygame.Surface:
 - **`_tiles`:** os três ladrilhos, um por tinta, pela ordem do byte.
 - **`_arena`:** a arena do último estado desenhado, gerada a partir da semente dele (#30). Começa no chão sem blocos.
 - **`debug`** liga a vista de debug; o F3 muda-o, pela `app.py`.
+- **`_paths`:** o caminho que a IA planeia, que o debug desenha (#31). Chega pelo construtor, o mesmo objeto que a `app.py` dá à IA ([`ai.md`](ai.md)); sem ele, não há caminho para desenhar.
 
 ### `draw`: um frame
 
@@ -170,6 +172,19 @@ def ink_tile(byte: int) -> pygame.Surface:
 
 - **O relógio:** os segundos inteiros que faltam, arredondados para cima, para mostrar 0 só no fim. O texto só se desenha outra vez quando o segundo muda: o `font.render` cria uma imagem nova a cada chamada, e assim cria uma por segundo, e não uma por frame.
 - **A grelha, em debug:** as linhas entre as casas, para se ver que a tinta é uma grelha e não manchas redondas.
+- **O caminho da IA, em debug** (#31): uma linha pelos centros das casas que cada IA ainda vai andar, na cor do lugar. É o A\* (P10 p.13) à vista: dá para ver o caminho a contornar os blocos e a encurtar à medida que a IA anda.
+
+```python
+        if self._paths is None:
+            return
+        for colour, cells in zip(PLAYER_COLOURS, self._paths.cells):
+            if len(cells) > 1:
+                points = [((cell % COLUMNS + 0.5) * CELL_SIZE, (cell // COLUMNS + 0.5) * CELL_SIZE) for cell in cells]
+                pygame.draw.lines(surface, colour, False, points, PATH_WIDTH)
+```
+
+- `pygame.draw.lines` liga os pontos por ordem; o `False` diz que a linha não fecha (não volta do último ao primeiro). Um caminho de uma casa não tem linha.
+- Fazer a lista dos pontos cria objetos em cada frame, mas só com o F3 ligado, que é para quem está a ver o debug.
 
 ## Números
 
@@ -185,6 +200,7 @@ Com as gotas (#25), lado a lado com a versão da #24, em três corridas alternad
 | Balística: a sombra | ficha da UC | a sombra no x e y, a bola e a gota acima pelo z |
 | Flyweight: um ladrilho por tinta, partilhado | P4 pp.8–11 | `ink_tile` e `_tiles` |
 | PCG: a arena a partir da semente do estado | P10 | `_draw_blocks` |
+| A\*: o caminho da IA à vista | P10 p.13 | `_draw_grid`, com o `AIPaths` |
 | Prototype: o tamanho e a cor vêm do protótipo do tipo | P4 pp.15–17 | as bolas, a marca e o anel |
 | Desenhar com pygame | PyGame 101 | `fill`, `blit`, `draw.circle`, `draw.line`, `font` |
 

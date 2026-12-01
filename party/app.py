@@ -20,7 +20,7 @@ from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
 from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.arena import MAX_SEED, OPEN_SEED
-from party.minigames.paint.ai import PaintAI
+from party.minigames.paint.ai import AIPaths, PaintAI
 from party.minigames.paint.renderer import PaintRenderer
 from party.minigames.paint.simulation import PaintSimulation
 from party.minigames.paint.state import PaintState
@@ -66,11 +66,12 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
     return GameLoop(HockeySimulation(), (keyboard, HockeyAI(seat=1)), FixedStep())
 
 
-def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
+def paint_against_ai(keyboard: KeyboardController, paths: AIPaths | None = None) -> GameLoop[PaintState]:
     """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one, in an
-    arena from a seed drawn at random, never the open one (ADR 0046)."""
+    arena from a seed drawn at random, never the open one (ADR 0046). The AI writes the path it
+    plans into `paths`, for the debug view (ADR 0047)."""
     seed = random.randint(OPEN_SEED + 1, MAX_SEED)
-    return GameLoop(PaintSimulation(seed), (keyboard, PaintAI(seat=1)), FixedStep())
+    return GameLoop(PaintSimulation(seed), (keyboard, PaintAI(1, paths)), FixedStep())
 
 
 def petanque_against_ai(keyboard: KeyboardController) -> GameLoop[PetanqueState]:
@@ -318,13 +319,14 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
+        paths = AIPaths()  # the Pinta AI's plan, which its renderer draws in debug
         renderer = MinigameRenderers({
-            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(),
+            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(paths),
             MinigameId.PETANQUE: PetanqueRenderer(),
         })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
-        choice = MinigameChoice(AGAINST_AI, NETWORKED)
+        choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: partial(paint_against_ai, paths=paths)}, NETWORKED)
         playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
         room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events)
         flow = build_flow(

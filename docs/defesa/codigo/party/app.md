@@ -44,11 +44,12 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 **Problema:** o menu tem de saber que minijogos existem, como se monta a partida de cada um contra a IA, e quais já se jogam numa sala.
 
 ```python
-def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
+def paint_against_ai(keyboard: KeyboardController, paths: AIPaths | None = None) -> GameLoop[PaintState]:
     """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one, in an
-    arena from a seed drawn at random, never the open one (ADR 0046)."""
+    arena from a seed drawn at random, never the open one (ADR 0046). The AI writes the path it
+    plans into `paths`, for the debug view (ADR 0047)."""
     seed = random.randint(OPEN_SEED + 1, MAX_SEED)
-    return GameLoop(PaintSimulation(seed), (keyboard, PaintAI(seat=1)), FixedStep())
+    return GameLoop(PaintSimulation(seed), (keyboard, PaintAI(1, paths)), FixedStep())
 
 
 def petanque_against_ai(keyboard: KeyboardController) -> GameLoop[PetanqueState]:
@@ -66,7 +67,7 @@ AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
 ```
 
-- **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)). A arena sai de uma semente sorteada com `random.randint`, de 1 a 2³²−1: nunca a 0, que é o chão sem blocos (#30; [`arena.md`](minigames/paint/arena.md)). Cada partida, e cada revanche, tem outra arena.
+- **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)). A arena sai de uma semente sorteada com `random.randint`, de 1 a 2³²−1: nunca a 0, que é o chão sem blocos (#30; [`arena.md`](minigames/paint/arena.md)). Cada partida, e cada revanche, tem outra arena. O `paths` é onde a IA escreve o caminho que planeia (#31); sem ele, a IA guarda-o só para si.
 - **`petanque_against_ai`** faz o mesmo para a petanca ([`ai.md`](minigames/petanque/ai.md)). O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
 - **`AGAINST_AI`** liga cada minijogo à função que monta a sua partida. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro.
 - **`NETWORKED`** são os minijogos que já se jogam numa sala. A Pinta entra com a #32. Um `frozenset` é um conjunto que não se muda.
@@ -357,13 +358,14 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
+        paths = AIPaths()  # the Pinta AI's plan, which its renderer draws in debug
         renderer = MinigameRenderers({
-            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(),
+            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(paths),
             MinigameId.PETANQUE: PetanqueRenderer(),
         })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
-        choice = MinigameChoice(AGAINST_AI, NETWORKED)
+        choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: partial(paint_against_ai, paths=paths)}, NETWORKED)
         playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
         room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events)
         flow = build_flow(
@@ -381,6 +383,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - **Os números das partidas:** cada partida em rede leva um número, que vai à frente de cada datagrama dela, para um datagrama atrasado da partida anterior não entrar na nova ([`match.md`](net/match.md)). O `MatchNumbers` dá o número seguinte a cada partida, e o primeiro sai ao calhas, com o `random.randrange`, entre 0 e 255. Se começasse sempre no 0, um jogo fechado e aberto outra vez repetia os números do anterior, e um datagrama atrasado dele podia passar (ADR 0029; [`lobby.md`](net/lobby.md)).
 - **A sala:** o `RoomSession` nasce vazio, antes da janela, e dura o jogo todo. Recebe o minijogo, os números e duas funções que abrem a rede: o `open_port` abre a porta UDP da sala ([`datagrams.md`](net/datagrams.md)) e o `connect` liga o convidado ao anfitrião por TCP ([`link.md`](net/link.md)). Nenhuma delas corre aqui: correm quando o jogador cria uma sala ou escolhe uma ([`session.md`](net/session.md)). Não precisa do pygame, por isso fica antes do `pygame.init()`.
 - O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre ([bases: Erros](../../bases.md#erros-raise-try-e-with)). Também garante a saída da sala (bloco seguinte).
+- **O caminho da IA da Pinta** (#31): um `AIPaths` criado aqui vai para o desenho da Pinta e, pelo `partial`, para cada partida da Pinta contra a IA. O `|` junta dois dicionários: o `AGAINST_AI` com a Pinta trocada pela versão que leva o `paths`. Assim, o F3 desenha o caminho que a IA da partida aberta planeia, sem nenhum objeto global ([`ai.md`](minigames/paint/ai.md)).
 - **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida do minijogo escolhido (`choice.against_ai`), o desenho de cada minijogo e o HUD. O ecrã da partida em rede recebe a sala, o mesmo teclado, a função que cria a partida em rede e o mesmo desenho; os seus dois HUD cria-os ele, um por lado ([`screens.md`](screens.md)). O `build_flow` faz os outros ecrãs à volta destes dois. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
 - **Um só teclado para as duas partidas.** Este PC tem um jogador e um teclado, e só uma partida está aberta de cada vez. Partilhar o objeto também quer dizer que as teclas (`KeyBindings`) são as mesmas contra a IA e em rede.
 - **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.

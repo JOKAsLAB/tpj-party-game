@@ -1,6 +1,6 @@
 # P10 IA, no nosso código
 
-**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019) e o NPC simples da petanca, que calcula a força do lançamento invertendo a física. A arena da Pinta já é gerada por semente (ADR 0046); o A* é da Pinta; o MINIMAX, o MCTS e a rede neuronal são da petanca.
+**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019) e o NPC simples da petanca, que calcula a força do lançamento invertendo a física. A arena da Pinta é gerada por semente (ADR 0046), e a IA da Pinta anda com o A* (ADR 0047); o MINIMAX, o MCTS e a rede neuronal são da petanca.
 
 Os slides são os da P10, "Artificial Intelligence in Games", de Diogo Gomes (15 páginas).
 
@@ -185,3 +185,93 @@ print(trees(42) == trees(43))   # False: another seed, another map
 2. **Como garantem que a arena é jogável?** Por regras: 2 casas de folga entre blocos e às bordas (o jogador passa sempre), e 60 unidades das partidas e das marcas. Os testes confirmam-no em 200 sementes, com um flood fill a provar que o chão está ligado.
 3. **Porque não mandam os blocos pela rede?** Porque 4 bytes de semente chegam: o outro PC gera os mesmos. Os blocos em casas eram mais 1200 bytes.
 4. **E se um PC tiver outra versão do código?** Gera outra arena. É uma das razões para o lobby confirmar a versão no `Join` (ADR 0029).
+
+## A\*: a IA da Pinta encontra o caminho à volta dos blocos (p.13)
+
+### O conceito
+
+- **Procurar um caminho** é encontrar uma sequência de passos de um sítio a outro, num mapa com obstáculos. A P10 p.9 dá as peças de um problema de procura: o estado (aqui, uma casa), os operadores (os passos para as vizinhas), o custo do caminho e a solução (o caminho que chega ao destino).
+- **A\*** (P10 p.13, «Informed Search») é uma procura informada: escolhe sempre a casa com o menor **f = g + h**, onde **g** é o custo desde a partida e **h** é uma estimativa (a **heurística**) do custo que falta até ao destino. A figura do slide mostra os custos numa grelha, com uma parede no meio, e o caminho vermelho à volta dela.
+- Uma imagem do dia a dia: atravessar uma cidade a pé sabendo para que lado fica o destino. Em cada esquina segues pela rua que, somando o que já andaste ao que falta em linha reta, parece melhor; se der num beco, voltas à melhor alternativa.
+- **O que não vem do slide:** a heurística tem de ser **admissível**, isto é, nunca dizer mais do que o custo real. Assim, o A\* encontra sempre o caminho mais barato. Com h = 0 é o algoritmo de Dijkstra, que procura para todos os lados por igual.
+
+Um exemplo pequeno (testado), numa grelha de 3 × 8 com uma parede (`#`), a andar só de lado:
+
+```python
+import heapq
+
+GRID = ["....#...",
+        "....#...",
+        "........"]
+
+
+def a_star(start: tuple[int, int], goal: tuple[int, int]) -> int:
+    """Steps of the shortest path on GRID, moving up, down, left or right."""
+    def h(cell: tuple[int, int]) -> int:  # Manhattan distance: never more than the real cost
+        return abs(cell[0] - goal[0]) + abs(cell[1] - goal[1])
+    frontier = [(h(start), 0, start)]  # (f = g + h, g, cell)
+    best = {start: 0}
+    while frontier:
+        _f, g, (row, column) = heapq.heappop(frontier)
+        if (row, column) == goal:
+            return g
+        for r, c in ((row - 1, column), (row + 1, column), (row, column - 1), (row, column + 1)):
+            if 0 <= r < len(GRID) and 0 <= c < len(GRID[0]) and GRID[r][c] == "." and g + 1 < best.get((r, c), 99):
+                best[(r, c)] = g + 1
+                heapq.heappush(frontier, (g + 1 + h((r, c)), g + 1, (r, c)))
+    return -1
+
+
+print(a_star((0, 0), (0, 7)))  # 11: down round the wall, not the 7 of a straight line
+```
+
+- O `heapq` guarda a fronteira arrumada pelo f: tirar a casa mais barata é rápido.
+- Em linha reta seriam 7 passos, mas a parede obriga a descer até à última linha e voltar a subir: 11.
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/pathfinding.py`:** o `find_path(blocked, start, goal)` faz o A\* na grelha de 40 × 30 casas da Pinta. Usa 8 vizinhas (a diagonal custa √2), a distância octil como heurística (o custo sem blocos, com diagonais) e não corta cantos de blocos. Explicação em [`codigo/party/minigames/paint/pathfinding.md`](codigo/party/minigames/paint/pathfinding.md).
+
+```python
+    while frontier:
+        _f, cost, cell = heapq.heappop(frontier)
+        if cell == goal:
+            ...  # walk came_from back from the goal
+        ...
+            step_cost = cost + (DIAGONAL if diagonal else STRAIGHT)
+            if step_cost < best.get(nxt, math.inf):
+                best[nxt] = step_cost
+                came_from[nxt] = cell
+                heapq.heappush(frontier, (step_cost + octile(nxt, goal), step_cost, nxt))
+```
+
+- **`party/minigames/paint/ai.py`:** a IA usa o A\* para andar ([`ai.md`](codigo/party/minigames/paint/ai.md)):
+  - **as marcas de disparo:** calcula o seu caminho e o do adversário até à marca, e só vai se o seu não custar mais;
+  - **as zonas longe:** se a casa a pintar está para lá do alcance, anda pelo caminho até lhe chegar. Para pintar não precisa de caminho: o disparo voa por cima dos blocos.
+- **O F3** desenha o caminho de cada IA, na cor do lugar. A IA escreve-o num `AIPaths` que a `app.py` entrega à IA e ao desenho; o caminho não vai no estado.
+
+### Porquê assim, e o que ficou de fora
+
+- **A distância octil** é a heurística certa para 8 vizinhas com a diagonal a √2: é exata num chão sem blocos e nunca exagera. A de Manhattan exagerava com diagonais, e o A\* deixava de dar o caminho mais curto.
+- **Ficou de lado engordar os blocos** com o raio do jogador: as folgas da arena têm exatamente 2 casas, e engordar fechava-as. O caminho não corta cantos, e a IA dá uma casa por passada a menos de uma casa do centro; a física afasta o jogador dos blocos.
+- **Ficou de lado calcular em cada tick:** a IA só recalcula quando volta a escolher, duas vezes por segundo.
+
+### Números
+
+Medido a 2026-12-01:
+- 1000 caminhos entre casas ao calhas, em 50 arenas: 0,26 ms (mediana), 0,41 ms em média e 3,5 ms no pior.
+- Numa partida de 60 s, IA contra IA: 48 caminhos. O tick médio subiu 4 a 6 µs.
+- Contra um jogador parado, a IA acaba com 37% do chão (35% numa arena com blocos), contra 25% da IA anterior, porque vai buscar as marcas.
+
+### O que dizer na defesa
+
+- "A IA da Pinta usa o A\* da P10 p.13 para andar: na grelha de casas, tira sempre da fronteira a casa com menor f = g + h. A heurística é a distância octil, que nunca exagera, por isso o caminho é o mais curto."
+- "Vai buscar uma marca só se o seu caminho custar menos do que o do adversário, e anda até uma zona longe pelo caminho. Para pintar não precisa: o disparo voa por cima dos blocos. O caminho vê-se no F3."
+
+### Perguntas que o júri pode fazer
+
+1. **O que são o g, o h e o f?** g é o custo desde a partida até à casa; h é a estimativa do que falta até ao destino; f = g + h. O A\* vê primeiro a casa com o menor f.
+2. **Porque é que o caminho é o mais curto?** Porque a heurística é admissível: nunca diz mais do que o custo real. Os testes comparam o custo com o de uma procura sem heurística (Dijkstra) em 40 grelhas ao calhas, e é sempre igual.
+3. **Porque é que a diagonal custa √2?** Porque é a distância verdadeira entre os centros de duas casas em canto. Com custo 1, os caminhos fariam ziguezagues que não são mais curtos.
+4. **O A\* corre em cada tick?** Não: só quando a IA volta a escolher, duas vezes por segundo. Um caminho custa em média 0,4 ms.
+5. **Como é que o caminho aparece no ecrã, se a IA não está no estado?** A IA escreve-o num objeto à parte, o `AIPaths`, que a `app.py` dá pelo construtor à IA e ao desenho. O desenho só o lê com o F3 ligado.
