@@ -2,7 +2,7 @@
 
 **Em resumo:** confirma que a IA que procura (MINIMAX) faz o que diz. Os lançamentos que experimenta são lançamentos que as teclas conseguem dar. A avaliação dá os valores certos em mesas feitas à mão. A cópia do jogo acaba igual ao jogo verdadeiro. O MINIMAX dá o mesmo que as contas feitas à mão. E a IA, a jogar, põe a bola onde a procura disse.
 
-Os testes do `party/minigames/petanque/search.py` ([explicação](../party/minigames/petanque/search.md)) e da parte da simulação que a procura usa (`Table`, `set_table`, `start_throw`, `roll`; [explicação](../party/minigames/petanque/simulation.md)). Comando: `python -m unittest tests.test_petanque_search`, na raiz e com o `.venv` ativo. São 32 testes, em cerca de 3,5 s.
+Os testes do `party/minigames/petanque/search.py` ([explicação](../party/minigames/petanque/search.md)) e da parte da simulação que a procura usa (`Table`, `set_table`, `start_throw`, `roll`; [explicação](../party/minigames/petanque/simulation.md)). Comando: `python -m unittest tests.test_petanque_search`, na raiz e com o `.venv` ativo. São 33 testes, em cerca de 3,5 s.
 
 ## O código, bloco a bloco
 
@@ -32,6 +32,7 @@ BEHIND: Table = Table(JACK, (FAR_MINE, NEAR_THEIRS), 0, STRAIGHT, (2, 2), 1)
 ```
 
 - **A mira é um número inteiro de ticks a rodar**, a partir da que se tem, e fica a menos de meio passo da direção certa.
+- **A mira e a carga vêm do `inverse` dado:** com um `inverse` que dá sempre o mesmo, o `throw_toward` e todos os operadores dão esse lançamento. É assim que a rede neuronal entra na procura ([`net.md`](../party/minigames/petanque/net.md)).
 - Um alvo para lá do limite da mira dá o limite; um alvo longe demais dá a carga cheia; um alvo colado ao círculo dá pelo menos 1 tick de carga.
 - **9 ou 10 operadores:** sem bolas do adversário há só os 9 lançamentos à volta do bolim; com uma, há também o tiro, apontado à bola dele. Todos ficam dentro do que as teclas dão.
 

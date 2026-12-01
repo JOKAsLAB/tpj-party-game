@@ -51,21 +51,33 @@ FAR: float = math.hypot(FIELD_WIDTH, FIELD_HEIGHT)
 - **`SHOOT_PAST`:** o tiro aponta 60 unidades para lá da bola do adversário. Se apontasse à bola, chegava sem força e só lhe encostava. Assim chega a rolar depressa e tira-a.
 - **`FAR`:** a diagonal do campo. Nenhuma bola está mais longe do bolim do que isto.
 
-### `throw_toward`: de um alvo às teclas
+### `Inverse`, `formula_inverse` e `throw_toward`: de um alvo às teclas
 
-**Problema:** a procura pensa em sítios do campo, mas a IA só carrega em teclas. O lançamento simulado tem de ser exatamente o que a IA consegue dar.
+**Problema:** a procura pensa em sítios do campo, mas a IA só carrega em teclas. Primeiro é preciso saber que mira e que força levam a bola a um ponto (o «inverso» do lançamento); depois, o lançamento simulado tem de ser exatamente o que a IA consegue dar.
 
 ```python
+type Inverse = Callable[[float, float], tuple[float, float]]  # a point → the aim and charge that stop a ball there
+
+
+def formula_inverse(x: float, y: float) -> tuple[float, float]:
     dx, dy = x - CIRCLE_X, y - CIRCLE_Y
-    wanted = STRAIGHT + (math.atan2(dy, dx) - STRAIGHT + math.pi) % math.tau - math.pi  # the short way round
+    aim = STRAIGHT + (math.atan2(dy, dx) - STRAIGHT + math.pi) % math.tau - math.pi
+    return aim, charge_for(math.hypot(dx, dy))
+```
+
+- **`Inverse`** é o tipo de uma função que recebe um ponto e dá a mira e a carga. Há duas: a fórmula, aqui, e a rede neuronal ([`net.md`](net.md), #37). A procura recebe uma delas e não sabe qual é.
+- **A direção:** o `atan2` dá o ângulo do círculo ao alvo. O `% math.tau` leva-o para o lado mais perto de «a direito». Sem isso, um alvo à esquerda e um pouco abaixo do círculo dava +3 rad em vez de −3, e a mira ia para o lado errado.
+- **A carga:** o `charge_for` ([`ai.md`](ai.md)) dá a carga que faz a bola parar naquela distância.
+
+```python
+    wanted, charge = inverse(x, y)
     aim = aim_now + round((wanted - aim_now) / AIM_STEP) * AIM_STEP
-    ticks = round(charge_for(math.hypot(dx, dy)) * CHARGE_TICKS)
+    ticks = round(charge * CHARGE_TICKS)
     return min(max(aim, STRAIGHT - AIM_LIMIT), STRAIGHT + AIM_LIMIT), min(max(ticks, 1), CHARGE_TICKS)
 ```
 
-- **A direção:** o `atan2` dá o ângulo do círculo ao alvo. O `% math.tau` leva-o para o lado mais perto de «a direito». Sem isso, um alvo à esquerda e um pouco abaixo do círculo dava +3 rad em vez de −3, e a mira ia para o lado errado.
-- **A mira em passos inteiros:** a IA roda 1/60 rad por tick. O alvo arredonda-se para um número inteiro de ticks a partir da mira que tem agora, e fica dentro do limite da mira.
-- **A carga em ticks inteiros:** o `charge_for` ([`ai.md`](ai.md)) dá a carga que faz a bola parar naquela distância; arredonda-se a ticks, pelo menos 1.
+- **A mira em passos inteiros:** a IA roda 1/60 rad por tick. A mira arredonda-se para um número inteiro de ticks a partir da que tem agora, e fica dentro do limite.
+- **A carga em ticks inteiros:** arredonda-se a ticks, pelo menos 1.
 - **Porquê:** com mira e carga em passos inteiros, a bola do jogo para onde a bola simulada parou, a menos de 0,001 unidades (teste).
 
 ### `throws`: os operadores
@@ -163,6 +175,7 @@ def voids(table: Table) -> bool:
 - **`set_table`** põe a mesa, **`start_throw`** lança, **`roll`** corre um tick com o `_play` da partida, e **`table`** lê a mesa no fim ([`simulation.md`](simulation.md)).
 - **É um gerador** ([bases: Geradores](../../../../bases.md#geradores-yield-e-yield-from)): pausa a cada 60 ticks simulados, contados de lançamento em lançamento. Um passo nunca é maior do que isso, mesmo com um lançamento longo.
 - **`throws` e `ticks`** contam o trabalho: são o custo da procura.
+- **`inverse`** é como esta procura passa um ponto a lançamento: a fórmula, ou a rede nos níveis do jogo. O `minimax`, o `best_throw` e o MCTS pedem os operadores com ele (`throws(table, look.inverse)`).
 
 ### `minimax`: a árvore de jogo
 

@@ -80,19 +80,20 @@ class RandomThrowTest(unittest.TestCase):
 
 
 class NodeTest(unittest.TestCase):
-    def test_a_node_waits_to_try_every_throw_and_a_round_over_has_none(self) -> None:
-        self.assertEqual(Node(START).untried, list(throws(START)))
-        self.assertEqual(Node(replace(START, thrower=None)).untried, [])
+    def test_the_root_waits_to_try_every_operator_and_a_round_over_has_none(self) -> None:
+        root = _finish(grow(LookAhead(), START, 0, random.Random(SEED)))
+        self.assertEqual(root.untried, list(throws(START)))
+        self.assertEqual(Node(START, ()).untried, [])
 
     def test_ucb1_is_the_mean_for_whoever_throws_plus_the_exploration(self) -> None:
-        node = Node(START)
+        node = Node(START, ())
         node.visits, node.total = 4, 3.0
         bonus = EXPLORATION * math.sqrt(math.log(10) / 4)
         self.assertAlmostEqual(node.ucb(10, True), 0.75 + bonus)
         self.assertAlmostEqual(node.ucb(10, False), 0.25 + bonus)
 
     def test_a_child_tried_less_gets_a_larger_bonus(self) -> None:
-        seldom, often = Node(START), Node(START)
+        seldom, often = Node(START, ()), Node(START, ())
         seldom.visits, seldom.total = 1, 0.5
         often.visits, often.total = 9, 4.5
         self.assertGreater(seldom.ucb(10, True), often.ucb(10, True))

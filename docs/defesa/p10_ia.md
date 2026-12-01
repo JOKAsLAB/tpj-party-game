@@ -1,6 +1,6 @@
 # P10 IA, no nosso código
 
-**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019), o NPC simples da petanca, que calcula a força do lançamento invertendo a física, e a procura da petanca: um agente que experimenta lançamentos numa cópia do jogo e escolhe com o MINIMAX (ADR 0050) ou com o MCTS (ADR 0051). A geração procedural e o A* são da Pinta; a rede neuronal é da petanca.
+**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019), o NPC simples da petanca, que calcula a força do lançamento invertendo a física, e a procura da petanca: um agente que experimenta lançamentos numa cópia do jogo e escolhe com o MINIMAX (ADR 0050) ou com o MCTS (ADR 0051). A rede neuronal da petanca diz à procura com que mira e força pôr a bola num ponto (ADR 0052). A geração procedural e o A* são da Pinta.
 
 Os slides são os da P10, "Artificial Intelligence in Games", de Diogo Gomes (15 páginas).
 
@@ -267,3 +267,61 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por c
 3. **Porque é que o difícil perde ao médio?** Porque a qualidade do MCTS depende dos rollouts. Rollouts ao calhas são jogadores maus, e o MINIMAX tem uma avaliação que conhece o jogo.
 4. **Como se tornava o MCTS mais forte?** Com rollouts mais parecidos com o jogo (por exemplo, o lançamento do fácil em vez de um ao calhas), ou cortando o rollout e avaliando a mesa com a avaliação do MINIMAX. Medimos a segunda: fica ao nível do médio.
 5. **A IA é ao acaso?** Os sorteios vêm de um gerador com semente: a mesma partida repete-se.
+
+## Redes neuronais: a mira e a força da petanca (p.14)
+
+### O conceito
+
+- **Um neurónio artificial** soma as entradas, cada uma multiplicada por um **peso**, mais um número fixo, o **viés**, e passa a soma por uma **função de ativação**. Aqui é o `tanh`, uma curva em S entre −1 e 1. A ativação é o que deixa a rede aprender curvas; sem ela, a rede inteira seria uma reta.
+- **Uma rede** (P10 p.14) põe neurónios em **camadas**: a de entrada, uma ou mais escondidas, e a de saída. Cada camada recebe tudo o que a anterior dá. Chama-se perceptrão multicamada (MLP).
+- **Treinar** é ajustar os pesos com exemplos. Para cada exemplo, mede-se o erro entre a saída e o alvo, e cada peso anda um passo pequeno no sentido que baixa o erro: a **descida do gradiente**. A **retropropagação** é a forma de saber esse sentido para todos os pesos de uma vez, levando o erro da saída para trás, camada a camada.
+
+Um exemplo pequeno, fora do nosso código (testado): um neurónio só, sem ativação, aprende y = 2x + 1 pela descida do gradiente.
+
+```python
+weight, bias, rate = 0.0, 0.0, 0.1
+for _ in range(200):
+    for x in (0.0, 0.5, 1.0):
+        error = (weight * x + bias) - (2 * x + 1)   # a saída menos o alvo
+        weight -= rate * error * x                  # a inclinação do erro em relação ao peso
+        bias -= rate * error
+print(round(weight, 3), round(bias, 3))             # 2.0 1.0
+```
+
+### Onde está no nosso código
+
+`party/minigames/petanque/net.py`, explicado em [`codigo/party/minigames/petanque/net.md`](codigo/party/minigames/petanque/net.md); o treino em `tools/train_petanque_net.py` ([`train_petanque_net.md`](codigo/tools/train_petanque_net.md)).
+
+```python
+            sums = [sum(w * x for w, x in zip(row, before)) + bias for row, bias in zip(weights, biases)]
+            values.append(sums if index == last else [math.tanh(total) for total in sums])
+```
+
+- **A rede:** 2 entradas (o ponto onde se quer a bola), duas camadas escondidas de 12 com `tanh`, e 2 saídas (a mira e a força). 218 pesos e vieses, escritos à mão em Python, sem NumPy.
+- **Os exemplos:** 3000 lançamentos ao calhas, simulados na física do jogo; para cada um, onde a bola parou. A rede aprende o caminho inverso: do ponto para o lançamento.
+- **O treino:** 600 épocas de SGD com retropropagação, na ferramenta. Os pesos ficam no `net.json`, e o jogo só corre a passagem para a frente.
+- **Na IA:** a procura (MINIMAX e MCTS) escolhe onde pôr a bola, e pergunta à rede com que mira e força (`NET_INVERSE`, que toma o lugar da fórmula).
+
+### Porquê assim, e o que ficou de fora
+
+- **À mão, sem NumPy** (a issue pedia): 218 números, uma passagem de 28 µs, e o treino corre uma vez, em 2,5 minutos.
+- **A rede contra a fórmula:** para um só lançamento num campo vazio, a física tem solução exata (`charge_for` e `atan2`). A rede aproxima-a com exemplos, e é por isso que se compara com ela. Seria a escolha certa se não houvesse fórmula: com vento, ou com um chão irregular.
+- **A forma da rede** saiu de quatro treinos medidos (`net.md`). A primeira errava 10 unidades no percentil 90; a final, 3,3.
+
+### Números
+
+Medido a 2026-12-01 com `python -m tools.train_petanque_net`, em 500 lançamentos que a rede nunca viu: a bola para a 1,61 unidades do ponto pedido em média com a rede (3,26 no percentil 90, 9,2 no máximo), e a 1,17 com a fórmula (2,49; 4,11). Nenhuma bola sai do campo. Uma passagem custa 28,5 µs.
+
+Com a rede nos três níveis (#37), medido com `python -m tools.measure_petanque_ai` no mesmo dia: os três ganham 10–0 ao NPC simples, o médio ganha 8–2 ao fácil (10–0 com a fórmula) e o difícil perde 0–10 ao médio (1–9). A rede erra um pouco mais, e os lançamentos da procura ficam um pouco menos certos.
+
+### O que dizer na defesa
+
+- "A rede é um perceptrão multicamada da P10 p.14, escrito à mão: 2 entradas, duas camadas de 12 com tanh, 2 saídas. Treinámo-la com retropropagação e descida do gradiente, em 3000 lançamentos simulados."
+- "A procura escolhe onde pôr a bola, e a rede diz como lá chegar. Em 500 lançamentos novos, erra 1,6 unidades em média, contra 1,2 da fórmula exata."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é a retropropagação?** É levar o erro da saída para trás, camada a camada, para saber quanto cada peso contribuiu para ele. Cada peso anda então um passo contra essa contribuição.
+2. **Porque é que a rede precisa do tanh?** Sem uma função de ativação, várias camadas somadas são uma só soma, uma reta. O tanh dobra-a, e a rede aprende a curva da travagem.
+3. **Porque é que a rede é pior do que a fórmula?** Porque a fórmula é a física exata. A rede aprende-a a partir de exemplos, e só a aproxima.
+4. **Como sabem que a rede aprendeu e não decorou?** Medimos com 500 lançamentos que ela nunca viu no treino.

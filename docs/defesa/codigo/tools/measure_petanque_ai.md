@@ -68,6 +68,23 @@ médio: 79 throws looked ahead a plan (110 at most), thinking 1.73 s on average 
 difícil: 153 throws looked ahead a plan (307 at most), thinking 3.24 s on average and 6.67 s at most, over 338 plans
 ```
 
+Com a rede neuronal nos três níveis (#37, ADR 0052), a mesma ferramenta deu:
+
+```text
+one throw looked ahead: 3878 us (fastest of 5)
+fácil against NPC simples: 10-0 in 10 matches; tick 4.7 ms at the 99th percentile, 15.7 ms at most
+médio against NPC simples: 10-0 in 10 matches; tick 6.4 ms at the 99th percentile, 21.9 ms at most
+médio against fácil: 8-2 in 10 matches; tick 6.0 ms at the 99th percentile, 28.6 ms at most
+difícil against NPC simples: 10-0 in 10 matches; tick 6.4 ms at the 99th percentile, 18.8 ms at most
+difícil against fácil: 0-10 in 10 matches; tick 5.8 ms at the 99th percentile, 12.9 ms at most
+difícil against médio: 0-10 in 10 matches; tick 6.9 ms at the 99th percentile, 38.0 ms at most
+fácil: 10 throws looked ahead a plan (10 at most), thinking 0.21 s on average and 0.25 s at most, over 412 plans
+médio: 81 throws looked ahead a plan (110 at most), thinking 1.76 s on average and 2.53 s at most, over 391 plans
+difícil: 153 throws looked ahead a plan (307 at most), thinking 3.26 s on average and 6.52 s at most, over 389 plans
+```
+
+Os níveis da ferramenta são os do menu: desde a #37, com a rede. A rede erra um pouco mais do que a fórmula, e o médio passa a perder duas partidas em dez com o fácil.
+
 Na corrida da #35, com o PC menos carregado, um lançamento custava 3,4 ms e o tick do médio ficava nos 5,4 ms no percentil 99. Os confrontos e as contagens de lançamentos deram o mesmo nas duas corridas: o jogo não tem nada ao calhas, e o MCTS tem semente fixa.
 
 - **Os três níveis ganham sempre ao NPC simples**, e o médio ganha sempre ao fácil.

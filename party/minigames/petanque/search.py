@@ -1,7 +1,7 @@
 """The petanque AI's search: the throws it can try, how good a table is, and MINIMAX over them."""
 
 import math
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 
 from party.core.loop import TICK_RATE
 from party.minigames.petanque.ai import Thinking, charge_for
@@ -39,24 +39,34 @@ SHOOT_PAST: float = 60.0  # world units past the ball it shoots at, so it rolls 
 FAR: float = math.hypot(FIELD_WIDTH, FIELD_HEIGHT)  # no ball is farther than this from the jack
 
 type Throw = tuple[float, int]  # an aim, in radians, and a charge, in ticks of holding
+type Inverse = Callable[[float, float], tuple[float, float]]  # a point → the aim and charge that stop a ball there
 
 
-def throw_toward(aim_now: float, x: float, y: float) -> Throw:
-    """The throw that stops a ball at (x, y), as near as the controls allow: the aim a whole
-    number of ticks of turning from `aim_now`, within AIM_LIMIT of STRAIGHT, and the charge
-    (`charge_for`) a whole number of ticks of holding, at least one. So the AI can play exactly
-    the throw the search simulated."""
+def formula_inverse(x: float, y: float) -> tuple[float, float]:
+    """The aim and the charge that stop a ball at (x, y), worked out: the aim along the line from
+    the circle, the short way round from STRAIGHT, and the charge by `charge_for`, the inverse of
+    the braking (P6 p.2)."""
     dx, dy = x - CIRCLE_X, y - CIRCLE_Y
-    wanted = STRAIGHT + (math.atan2(dy, dx) - STRAIGHT + math.pi) % math.tau - math.pi  # the short way round
+    aim = STRAIGHT + (math.atan2(dy, dx) - STRAIGHT + math.pi) % math.tau - math.pi
+    return aim, charge_for(math.hypot(dx, dy))
+
+
+def throw_toward(aim_now: float, x: float, y: float, inverse: Inverse = formula_inverse) -> Throw:
+    """The throw that stops a ball at (x, y), as near as the controls allow: `inverse` gives the
+    aim and the charge, then the aim goes to a whole number of ticks of turning from `aim_now`,
+    within AIM_LIMIT of STRAIGHT, and the charge to a whole number of ticks of holding, at least
+    one. So the AI can play exactly the throw the search simulated."""
+    wanted, charge = inverse(x, y)
     aim = aim_now + round((wanted - aim_now) / AIM_STEP) * AIM_STEP
-    ticks = round(charge_for(math.hypot(dx, dy)) * CHARGE_TICKS)
+    ticks = round(charge * CHARGE_TICKS)
     return min(max(aim, STRAIGHT - AIM_LIMIT), STRAIGHT + AIM_LIMIT), min(max(ticks, 1), CHARGE_TICKS)
 
 
-def throws(table: Table) -> tuple[Throw, ...]:
+def throws(table: Table, inverse: Inverse = formula_inverse) -> tuple[Throw, ...]:
     """The operators (P10 p.9): the throws the thrower may try from `table`. Nine draws, to stop
     round the jack (DRAW_ALONG by DRAW_ACROSS), and, if the other seat has a ball in play, one
-    shot at its ball nearest the jack, to stop SHOOT_PAST beyond it: on the way, it hits it."""
+    shot at its ball nearest the jack, to stop SHOOT_PAST beyond it: on the way, it hits it. The
+    search picks the points; `inverse` says how to throw to each."""
     jack = table.jack
     dx, dy = jack.x - CIRCLE_X, jack.y - CIRCLE_Y
     length = math.hypot(dx, dy) or 1.0  # a jack on the circle's centre: any line will do
@@ -71,7 +81,7 @@ def throws(table: Table) -> tuple[Throw, ...]:
         bx, by = ball.x - CIRCLE_X, ball.y - CIRCLE_Y
         reach = math.hypot(bx, by) or 1.0
         targets.append((ball.x + SHOOT_PAST * bx / reach, ball.y + SHOOT_PAST * by / reach))
-    return tuple(throw_toward(table.aim, x, y) for x, y in targets)
+    return tuple(throw_toward(table.aim, x, y, inverse) for x, y in targets)
 
 
 def last_word(table: Table, seat: int) -> int:
@@ -123,13 +133,15 @@ def voids(table: Table) -> bool:
 class LookAhead:
     """The successor function (P10 p.9): the table after a throw, played by a simulation of its
     own with the match's rules, physics and stones (`PetanqueSimulation.start_throw` and `roll`).
-    Built once; each throw only sets the table. `throws` and `ticks` count the throws and the
-    ticks it has played: the cost of a search (P10 p.9)."""
+    Built once; each throw only sets the table. `inverse` is how the AI turns a point into a
+    throw: the formula, or the neural network (ADR 0052). `throws` and `ticks` count the throws
+    and the ticks it has played: the cost of a search (P10 p.9)."""
 
-    __slots__ = ("_simulation", "throws", "ticks")
+    __slots__ = ("_simulation", "inverse", "throws", "ticks")
 
-    def __init__(self, stones: Sequence[Stone] = STONES) -> None:
+    def __init__(self, stones: Sequence[Stone] = STONES, inverse: Inverse = formula_inverse) -> None:
         self._simulation: PetanqueSimulation = PetanqueSimulation(stones=stones)
+        self.inverse: Inverse = inverse
         self.throws: int = 0
         self.ticks: int = 0
 
@@ -159,7 +171,7 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
         return evaluate(table, seat)
     values: list[float] = []
     after = table
-    for throw in throws(table):
+    for throw in throws(table, look.inverse):
         after = yield from look.throw(table, throw)
         if not voids(after):
             values.append((yield from minimax(look, after, seat, depth - 1)))
@@ -175,7 +187,7 @@ def best_throw(look: LookAhead, table: Table, depth: int) -> Generator[None, Non
     seat = table.thrower
     if seat is None:
         raise ValueError("the round is over: there is no throw to choose")
-    options = throws(table)
+    options = throws(table, look.inverse)
     best, best_value = options[0], -math.inf
     for throw in options:
         after = yield from look.throw(table, throw)
@@ -201,8 +213,8 @@ class SearchPlanner:
 
     __slots__ = ("_look", "_starter")
 
-    def __init__(self, stones: Sequence[Stone] = STONES) -> None:
-        self._look: LookAhead = LookAhead(stones)
+    def __init__(self, stones: Sequence[Stone] = STONES, inverse: Inverse = formula_inverse) -> None:
+        self._look: LookAhead = LookAhead(stones, inverse)
         self._starter: int = 0  # the seat that threw first in this round, worked out on its first throw of it
 
     @property
@@ -231,10 +243,10 @@ class MinimaxPlanner(SearchPlanner):
 
     __slots__ = ("_depth",)
 
-    def __init__(self, depth: int, stones: Sequence[Stone] = STONES) -> None:
+    def __init__(self, depth: int, stones: Sequence[Stone] = STONES, inverse: Inverse = formula_inverse) -> None:
         if depth < 1:
             raise ValueError(f"the search must look at least one throw ahead, got depth {depth}")
-        super().__init__(stones)
+        super().__init__(stones, inverse)
         self._depth: int = depth
 
     def plan(self, state: PetanqueState) -> Thinking:

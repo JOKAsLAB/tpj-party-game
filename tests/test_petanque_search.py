@@ -94,6 +94,14 @@ class ThrowTowardTest(unittest.TestCase):
         self.assertEqual(throw_toward(STRAIGHT, CIRCLE_X, CIRCLE_Y - 1.0)[1], 1)  # never a throw with no charge
 
 
+    def test_the_aim_and_charge_come_from_the_inverse_it_is_given(self) -> None:
+        def fixed(x: float, y: float) -> tuple[float, float]:
+            return STRAIGHT + 10 * AIM_STEP, 0.5
+
+        self.assertEqual(throw_toward(STRAIGHT, JACK.x, JACK.y, fixed), (STRAIGHT + 10 * AIM_STEP, CHARGE_TICKS // 2))
+        self.assertEqual(set(throws(BEHIND, fixed)), {(STRAIGHT + 10 * AIM_STEP, CHARGE_TICKS // 2)})
+
+
 class ThrowsTest(unittest.TestCase):
     def test_with_no_ball_of_the_other_seat_there_are_only_the_draws(self) -> None:
         self.assertEqual(len(throws(START)), len(DRAW_ALONG) * len(DRAW_ACROSS))
