@@ -3,7 +3,7 @@ from collections.abc import Sequence
 
 import pygame
 
-from party.core.commands import Aim, Charge, Command, Move, Neutral, PlayerIntent, Release
+from party.core.commands import Aim, Charge, Command, Move, Neutral, PlayerIntent, Release, Undo
 from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyBindings, KeyboardController
 from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
@@ -100,6 +100,20 @@ class KeyboardControllerTest(unittest.TestCase):
         self.keyboard.release(pygame.K_SPACE)  # pressed before the window had focus
         self.keyboard.release(pygame.K_w)
         self.assertEqual(self.poll(), [])
+
+    def test_u_asks_to_undo_once_on_the_way_down(self) -> None:
+        self.keyboard.press(pygame.K_u)
+        self.assertEqual(self.poll(1), [Undo(1)])
+        self.keyboard.press(pygame.K_u)  # a repeat while held
+        self.keyboard.release(pygame.K_u)
+        self.assertEqual(self.poll(2), [])
+
+    def test_an_undo_key_held_as_play_starts_does_not_undo(self) -> None:
+        self.keyboard.hold_pressed({pygame.K_u}.__contains__)
+        self.assertEqual(self.poll(1), [])
+        self.keyboard.release(pygame.K_u)
+        self.keyboard.press(pygame.K_u)
+        self.assertEqual(self.poll(2), [Undo(2)])
 
     def test_keys_without_an_action_are_ignored(self) -> None:
         self.keyboard.press(pygame.K_x)

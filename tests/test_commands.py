@@ -10,6 +10,7 @@ from party.core.commands import (
     Neutral,
     PlayerIntent,
     Release,
+    Undo,
     unpack_command,
 )
 from party.core.state import MAX_TICK
@@ -18,7 +19,7 @@ from party.core.state import MAX_TICK
 class PackTest(unittest.TestCase):
     def test_every_command_survives_pack_and_unpack(self) -> None:
         commands: list[Command] = [
-            Move(7, -1.0, 0.5), Aim(8, 0.25), Charge(9), Release(10), Neutral(11),
+            Move(7, -1.0, 0.5), Aim(8, 0.25), Charge(9), Release(10), Neutral(11), Undo(12),
         ]
         for command in commands:
             with self.subTest(command=command):
@@ -103,8 +104,17 @@ class ExecuteTest(unittest.TestCase):
         Aim(0, -1.0).execute(intent)
         Release(0).execute(intent)
         Charge(1).execute(intent)
+        Undo(1).execute(intent)
         Neutral(2).execute(intent)
         self.assertEqual(intent, PlayerIntent())
+
+    def test_undo_lasts_until_edges_clear_and_touches_nothing_else(self) -> None:
+        intent = PlayerIntent()
+        Charge(0).execute(intent)
+        Undo(1).execute(intent)
+        self.assertEqual(intent, PlayerIntent(charging=True, undo=True))
+        intent.clear_edges()
+        self.assertEqual(intent, PlayerIntent(charging=True))
 
 
 if __name__ == "__main__":
