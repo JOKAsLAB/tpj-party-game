@@ -615,3 +615,48 @@ A leitura vazia e o `sendto` mediram-se no Windows 11, neste portátil, a 2026-1
 6. **O que é o `ConnectionResetError` no UDP, se não há ligação?** É o Windows a contar que um envio anterior chegou a uma porta fechada: o outro PC respondeu com um ICMP "porta inalcançável". Chega na leitura seguinte, um por envio, e os datagramas que vêm atrás chegam na mesma. Conta em `resets`, e a leitura continua. Medido neste portátil a 2026-11-27.
 7. **Porque é que a partida continua depois do fim?** Para o fim chegar ao convidado mesmo que se percam estados: o anfitrião continua a mandar o estado final em cada tick, por baixo do ecrã de fim, até à revanche ou à saída (ADR 0031 e 0032).
 8. **Há pausa em rede?** Não. O relógio do outro PC não para, e uma pausa só de um lado deixava o outro à espera. O Esc, ou a janela perder o foco, abre «Continuar / Sair da sala» por cima da partida, que continua; o teclado larga as teclas, e o taco de quem abriu o menu fica parado (ADR 0031 e 0032).
+
+## A petanca em rede: os lançamentos por TCP (pp.11, 14–17 e 20)
+
+### O conceito
+
+- **UDP ou TCP, conforme o que se manda.** O UDP (P8 p.11) é rápido mas pode perder ou trocar pacotes: serve para o que se repete e envelhece depressa, como a posição do disco ou uma tecla premida. O TCP (pp.14–17) entrega tudo, uma vez e pela ordem, mas espera pelo que se perdeu: serve para o que tem de chegar e só acontece uma vez.
+- **Um lançamento é dos segundos.** Na petanca, a vez fica parada até o lançamento chegar. Perdê-lo deixava a partida presa; atrasá-lo mudava a força, que sobe a cada tick enquanto se carrega.
+- Uma imagem do dia a dia: ao telefone, «estou a apontar… mais à esquerda…» pode falhar uma palavra, que a seguinte corrige. Mas «lancei, com esta força» manda-se por escrito, para não haver dúvidas.
+
+### Onde está no nosso código
+
+- **A mensagem `Throw`** (`party/net/lobby.py`): 10 bytes, com o tipo, o número da partida, a mira e a carga. Vai pela ligação TCP do lobby, a mesma do `Ready` e do `Start`. O anfitrião guarda os da partida em curso numa `ThrowInbox` ([`codigo/party/net/lobby.md`](codigo/party/net/lobby.md)).
+- **No convidado**, o `ThrowSender` embrulha o teclado: os comandos seguem todos por UDP, e ao largar manda também o `Throw`, com a mira e a carga do estado que está a desenhar ([`codigo/party/minigames/petanque/room.md`](codigo/party/minigames/petanque/room.md)).
+- **No anfitrião**, a simulação tira da caixa um lançamento por tick e lança-o, se for a vez do convidado ([`codigo/party/minigames/petanque/simulation.md`](codigo/party/minigames/petanque/simulation.md)).
+
+```python
+        if self._throws is None:
+            return None
+        thrown = self._throws.take()
+        if thrown is None or self._phase is not Phase.AIMING or self._thrower != self._remote_seat:
+            return None
+```
+
+- **O estado** (110 bytes) vai por UDP, inteiro, como o do hóquei. O rodar e o carregar do convidado também: os dois PCs veem a mira a mexer.
+
+### Porquê assim, e o que ficou de fora
+
+- **Ficou de lado o `Release` por UDP, como no hóquei** (ADR 0054): o anfitrião lançava com a carga que tivesse quando o `Release` chegasse, e não com a que o convidado viu.
+- **Ficou de lado a petanca toda por TCP:** um segmento perdido atrasava todos os estados seguintes, e as bolas a rolar davam saltos no convidado.
+- **O que o convidado vê é o que lança:** a mira e a carga vão tal como o ecrã dele as mostra. O anfitrião, que é a autoridade, só confere que é a vez do convidado.
+
+### Números
+
+- O `Throw` tem 10 bytes, uma vez por lançamento. Os estados, 111 bytes por datagrama (1 do número da partida e 110 do estado), 60 por segundo.
+- Nos dois PCs de mentira dos testes, que entregam o TCP no mesmo frame, a bola sai no anfitrião no frame a seguir ao convidado largar a tecla. Na rede verdadeira junta-se meia ida e volta (60 a 277 ms medidos no hotspot, ADR 0007).
+
+### O que dizer na defesa
+
+- "Na petanca, o lançamento do convidado vai por TCP: tem de chegar, uma vez, e com a força que ele viu. O resto, o estado e o rodar da mira, vai por UDP como no hóquei, porque se repete e envelhece."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque não tudo por TCP, se a petanca é por turnos?** Porque as bolas rolam em tempo real depois de cada lançamento, e um segmento perdido no TCP atrasava todos os estados a seguir.
+2. **E se o convidado largar duas vezes?** O `ThrowSender` só manda uma por vez, e o anfitrião deita fora um lançamento que chegue fora de vez.
+3. **O convidado pode fazer batota com a força?** Pode mandar a força que quiser entre 0 e 1, como o jogador do anfitrião pode carregar o que quiser. O anfitrião confere a vez e o limite da mira, que são as regras.

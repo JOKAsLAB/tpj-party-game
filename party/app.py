@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 import pygame
 
+from party.core.controller import Controller
 from party.core.events import GOAL_SCORED, MATCH_OVER, GameEvents
 from party.core.flow import Flow, FlowEvent, ScreenId
 from party.core.hud import Hud
@@ -30,14 +31,15 @@ from party.minigames.petanque.ai import PetanqueAI, ThrowPlanner
 from party.minigames.petanque.mcts import MctsPlanner
 from party.minigames.petanque.net import NET_INVERSE
 from party.minigames.petanque.renderer import PetanqueRenderer
+from party.minigames.petanque.room import ThrowSender
 from party.minigames.petanque.search import EASY_DEPTH, MEDIUM_DEPTH, MinimaxPlanner
 from party.minigames.petanque.simulation import PetanqueSimulation
 from party.minigames.petanque.state import PetanqueState
 from party.net.datagrams import open_port
 from party.net.link import connect, open_listener
-from party.net.lobby import MatchNumbers
+from party.net.lobby import GuestLobby, HostLobby, MatchNumbers
 from party.net.match import MATCH_NUMBERS
-from party.net.remote_match import GuestMatch, HostMatch
+from party.net.remote_match import GUEST_SEAT, GuestMatch, HostMatch
 from party.net.remote_state import StateCodec
 from party.net.rooms import RoomAnnouncer, RoomFinder, open_announcer, open_finder
 from party.net.session import Listener, RoomSession
@@ -114,7 +116,7 @@ AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
         AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=HARD_PLANNER)),
     ),
 }
-NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT})  # the petanque is issue #39
+NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT, MinigameId.PETANQUE})
 
 
 class MinigameChoice:
@@ -216,7 +218,7 @@ class MinigameRenderers:
 
 
 def match_in_room[S: State[Any]](
-    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: KeyboardController,
+    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: Controller[S],
     make_codec: Callable[[], StateCodec[S]] | None = None,
 ) -> RoomMatch[S]:
     """A room's match, number `number` (ADR 0031): the host runs the minigame, with its keyboard on
@@ -248,10 +250,26 @@ def paint_in_room(session: RoomSession, number: int, keyboard: KeyboardControlle
     return match_in_room(partial(PaintSimulation, lobby.match_seed), session, number, keyboard, PaintCodec)
 
 
+def petanque_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[PetanqueState]:
+    """The petanque between two PCs (ADR 0054). The state goes by UDP, whole, as the hockey's; the
+    guest's turning and charging too, so the host shows them. But the guest's throw goes by TCP,
+    with the aim and the charge the guest saw: on the guest, its keyboard is wrapped in a
+    `ThrowSender`, which sends it through the lobby; on the host, the simulation takes the guest's
+    throws from the lobby's inbox and not from its Release. No undo: the two would have to agree."""
+    lobby = session.lobby
+    if isinstance(lobby, HostLobby):
+        simulation = partial(PetanqueSimulation, remote_seat=GUEST_SEAT, throws=lobby.throws)
+        return match_in_room(simulation, session, number, keyboard)
+    if isinstance(lobby, GuestLobby):
+        return match_in_room(PetanqueSimulation, session, number, ThrowSender(keyboard, lobby.throw, GUEST_SEAT))
+    raise RuntimeError("no room: a match starts only in one")
+
+
 RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[Any]]
 ROOM_MATCHES: dict[MinigameId, RoomFactory] = {  # every minigame in NETWORKED
     MinigameId.HOCKEY: hockey_in_room,
     MinigameId.PAINT: paint_in_room,
+    MinigameId.PETANQUE: petanque_in_room,
 }
 
 

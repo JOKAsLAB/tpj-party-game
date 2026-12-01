@@ -37,11 +37,11 @@ from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.arena import OPEN_SEED
 from party.minigames.paint.renderer import PaintRenderer
-from party.minigames.petanque.state import PetanqueState
+from party.minigames.petanque.state import PetanqueState, Phase
 from party.minigames.paint.simulation import ARENA_HEIGHT as PAINT_HEIGHT
 from party.minigames.paint.simulation import ARENA_WIDTH as PAINT_WIDTH
 from party.minigames.paint.state import PaintState, paint_of
-from party.net.lobby import LobbyEvent, MatchNumbers
+from party.net.lobby import LobbyEvent, MatchNumbers, Throw
 from party.net.remote_match import PEER_SILENCE_NS, GuestMatch, HostMatch
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder, pack_announcement, unpack_announcement
 from party.net.session import RoomSession
@@ -60,6 +60,9 @@ FOCUS_LOST: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSLOST)
 FOCUS_GAINED: pygame.event.Event = pygame.event.Event(pygame.WINDOWFOCUSGAINED)
 WINDOW_CLOSED: pygame.event.Event = pygame.event.Event(pygame.QUIT)
 PINTA_SPLAT_FRAMES: int = 70  # a tap's ball flies 49 ticks, and the guest draws a few ticks behind
+PETANQUE_HOST_OPTION: int = 3  # the petanque's mode menu: its three levels, then "Criar sala"
+PETANQUE_SETTLE_FRAMES: int = 20 * 60  # far longer than a throw takes to come to rest on both PCs
+PETANQUE_CHARGE_FRAMES: int = 20  # the guest holds the charge this long
 WATCHED_TICKS: int = 10  # the AI sees each state a tick late; ten ticks leave it time to answer
 SOUND_TICK: int = 300  # any tick of a match: the sounds do not read it
 # A game event reaches its handlers at the start of the frame after the one that published it (P7 p.13).
@@ -323,9 +326,9 @@ class AppTest(unittest.TestCase):
         mode = self.flow.screens[ScreenId.CHOOSE_MODE]
         if not isinstance(mode, MenuScreen):
             raise AssertionError("the mode screen is not a menu")
-        self.assertEqual(
-            [item.label for item in mode.items], ["Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil"]
-        )
+        self.assertEqual([item.label for item in mode.items], [
+            "Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil", "Criar sala", "Procurar sala",
+        ])  # the levels first, then the rooms (#39)
         _tap(self.flow, pygame.K_DOWN)
         _tap(self.flow, pygame.K_RETURN)  # médio
         self.assertIs(self.flow.current, ScreenId.PLAYING)
@@ -445,6 +448,7 @@ class _Pc:
         self.choice: MinigameChoice = MinigameChoice({
             MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
             MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
+            MinigameId.PETANQUE: AGAINST_AI[MinigameId.PETANQUE],
         }, NETWORKED)
         choice = self.choice
         playing: PlayingScreen[Any] = PlayingScreen(
@@ -576,6 +580,56 @@ class PintaOnTwoPcsTest(_TwoPcsInARoom):
         on_host, on_guest = self.host.match().current, self.guest.match().current
         self.assertGreater(on_host.floor.count(paint_of(1)), 0)
         self.assertGreater(on_guest.floor.count(paint_of(1)), 0)  # the cells came over the network
+
+
+class PetanqueOnTwoPcsTest(_TwoPcsInARoom):
+    """The petanque in a room (issue #39): the host made a room for the petanque, and the guest
+    picked it. The guest's throws go by TCP, through the lobby (ADR 0054)."""
+
+    def _make_room(self) -> RoomFactory:
+        return room_match
+
+    def setUp(self) -> None:
+        self.lan_up = True
+        self.host = _Pc(FIRST_NUMBER, self._make_room())
+        self.guest = _Pc(OTHER_FIRST_NUMBER, self._make_room())
+        self.host.choose_mode(PETANQUE_HOST_OPTION, minigame=2)  # Petanca, Criar sala, after the three levels
+        self.guest.choose_mode(2)  # Procurar sala
+        announced = self.host.sockets[0]
+        self._frames(1)
+        _card, datagram, _address = announced.sent[-1]
+        self.assertIs(unpack_announcement(datagram), MinigameId.PETANQUE)
+        self.guest.sockets[0].inbox.append((datagram, (HOST_IP, HOST_PORT)))
+        self._frames(1)
+        _tap(self.guest.flow, pygame.K_RETURN)  # the room heard
+        self.host.net.listeners[0].arrived.append(self.guest.net.far_ends[0])
+
+    def _frames_until(self, done: Callable[[], bool]) -> None:
+        for _ in range(PETANQUE_SETTLE_FRAMES):
+            if done():
+                return
+            self._frames(1)
+        raise AssertionError("not done in time")
+
+    def _guests_turn_on_both(self) -> bool:
+        states = [pc.match().current for pc in (self.host, self.guest)]
+        return all(state.phase is Phase.AIMING and state.thrower == 1 for state in states)
+
+    def test_both_pcs_play_the_petanque_and_the_guests_throw_goes_by_tcp(self) -> None:
+        self._start()
+        self.assertEqual(self._screens(), [ScreenId.ROOM_MATCH, ScreenId.ROOM_MATCH])
+        self.assertIsInstance(self.host.match().current, PetanqueState)
+        _tap(self.host.flow, pygame.K_SPACE)  # the host's seat throws first: a tap
+        self._frames_until(self._guests_turn_on_both)
+        handle_event(_key(pygame.KEYDOWN, pygame.K_SPACE), self.guest.flow)
+        self._frames(PETANQUE_CHARGE_FRAMES)
+        handle_event(_key(pygame.KEYUP, pygame.K_SPACE), self.guest.flow)
+        self._frames(1)
+        throws = [message for message in self.guest.net.links[0].sent if isinstance(message, Throw)]
+        self.assertEqual(len(throws), 1)
+        self.assertGreater(throws[0].charge, 0.0)  # the charge the guest's screen showed
+        self._frames_until(lambda: all(len(pc.match().current.balls) == 2 for pc in (self.host, self.guest)))
+        self.assertEqual(self.host.match().current.balls[-1].seat, 1)
 
 
 class RoomOnTwoPcsTest(_TwoPcsInARoom):

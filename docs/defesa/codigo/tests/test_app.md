@@ -473,9 +473,9 @@ class AppTest(unittest.TestCase):
 **Problema:** a petanca tem três níveis contra a IA (#35 e #36). O menu dos modos tem de os mostrar, o escolhido tem de ser o que joga, e a escolha não pode ficar presa de um minijogo para outro.
 
 ```python
-        self.assertEqual(
-            [item.label for item in mode.items], ["Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil"]
-        )
+        self.assertEqual([item.label for item in mode.items], [
+            "Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil", "Criar sala", "Procurar sala",
+        ])  # the levels first, then the rooms (#39)
         _tap(self.flow, pygame.K_DOWN)
         _tap(self.flow, pygame.K_RETURN)  # médio
         self.assertIs(self.flow.current, ScreenId.PLAYING)
@@ -484,7 +484,7 @@ class AppTest(unittest.TestCase):
 ```
 
 - O jogo montado nos testes passou a ter a petanca, com as opções verdadeiras dela (`AGAINST_AI[MinigameId.PETANQUE]`). O hóquei e a Pinta continuam com uma opção cada (`AIOption`).
-- **Os três níveis, sem salas:** a petanca ainda não se joga em rede. O fácil vem primeiro, para o smoke test continuar a entrar com as mesmas teclas.
+- **Os três níveis, e depois as salas (#39):** desde a #39, a petanca também se joga em rede. O fácil vem primeiro, para o smoke test continuar a entrar com as mesmas teclas.
 - **O escolhido joga:** depois de uma seta e um Enter, a partida é da petanca e a escolha guardada é o nível 1, o médio.
 - **O `MinigameChoiceTest`** testa a escolha sozinha, com as opções do jogo: a petanca tem «fácil», «médio» e «difícil», os outros uma opção; escolher um minijogo volta ao primeiro nível; um nível que não existe e um minijogo sem opções são recusados.
 
@@ -531,6 +531,26 @@ class AppTest(unittest.TestCase):
 - **A mesma arena:** com a partida a começar, o estado do anfitrião e o do convidado têm a semente que o anfitrião sorteou no `Start`. O do convidado ainda é o seu estado do tick 0, feito com a mesma semente.
 - **O tiro do convidado pinta nos dois:** um toque no Espaço do convidado e 70 frames depois (a bola voa 49 ticks, e o convidado desenha uns ticks atrás), o chão dos dois PCs tem casas do lugar 1. No convidado, essas casas chegaram pelo `PaintCodec`, só como as casas que mudaram.
 - Escritos antes do código, falhavam: o `room_match` ainda não existia.
+
+### A petanca em dois PCs: `PetanqueOnTwoPcsTest` (#39)
+
+**Problema:** a petanca em rede tem de passar pelo caminho das outras salas, e o lançamento do convidado tem de ir por TCP e aparecer nos dois PCs.
+
+```python
+        _tap(self.host.flow, pygame.K_SPACE)  # the host's seat throws first: a tap
+        self._frames_until(self._guests_turn_on_both)
+        handle_event(_key(pygame.KEYDOWN, pygame.K_SPACE), self.guest.flow)
+        self._frames(PETANQUE_CHARGE_FRAMES)
+        handle_event(_key(pygame.KEYUP, pygame.K_SPACE), self.guest.flow)
+        self._frames(1)
+        throws = [message for message in self.guest.net.links[0].sent if isinstance(message, Throw)]
+        self.assertEqual(len(throws), 1)
+```
+
+- **A preparação** é a da Pinta: o anfitrião escolhe a petanca e «Criar sala», que vem depois dos três níveis (`PETANQUE_HOST_OPTION`), e o anúncio diz «petanca». O `_Pc` ganhou a petanca no menu.
+- **O anfitrião lança primeiro**, com um toque, e os frames correm até os dois PCs mostrarem a vez do convidado.
+- **O convidado carrega 20 frames e larga:** saiu um `Throw`, e só um, pela ligação TCP do convidado, com uma carga maior do que 0, a que o seu ecrã mostrava.
+- **A bola aparece nos dois:** os frames correm até os dois PCs terem duas bolas, e a última, no anfitrião, é do lugar 1.
 
 ### Dois PCs, do anúncio ao fim: `RoomOnTwoPcsTest` e `RoomMatchToTheEndTest`
 

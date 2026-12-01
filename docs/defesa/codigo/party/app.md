@@ -83,7 +83,7 @@ AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
         AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=HARD_PLANNER)),
     ),
 }
-NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT})  # the petanque is issue #39
+NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT, MinigameId.PETANQUE})
 ```
 
 - **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)). A arena sai de uma semente sorteada com `random.randint`, de 1 a 2³²−1: nunca a 0, que é o chão sem blocos (#30; [`arena.md`](minigames/paint/arena.md)). Cada partida, e cada revanche, tem outra arena. O `paths` é onde a IA escreve o caminho que planeia (#31); sem ele, a IA guarda-o só para si.
@@ -91,7 +91,7 @@ NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAIN
 - **`AIOption`** é uma opção do menu dos modos contra a IA: as palavras e a função que monta a partida. O hóquei e a Pinta têm uma; a petanca tem uma por nível (#35). Uma dataclass congelada não se muda depois de criada ([bases: Dataclasses](../../bases.md#dataclasses)).
 - **`partial(petanque_against_ai, planner=…)`** faz uma função nova que só recebe o teclado, com o planeador já escolhido. Assim os três níveis têm a forma de um `MatchMaker`, como as outras partidas. `EASY_PLANNER`, `MEDIUM_PLANNER` e `HARD_PLANNER` são, da mesma maneira, funções que criam o planeador de cada nível. Os três apontam com a rede neuronal (`inverse=NET_INVERSE`, [`net.md`](minigames/petanque/net.md), #37): a procura escolhe onde pôr a bola, e a rede diz com que mira e força.
 - **`AGAINST_AI`** liga cada minijogo às suas opções. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro. A primeira opção de cada minijogo é a que o smoke test joga, por isso o fácil vem antes do médio.
-- **`NETWORKED`** são os minijogos que já se jogam numa sala: o hóquei e, desde a #32, a Pinta. A petanca entra com a #39. Um `frozenset` é um conjunto que não se muda.
+- **`NETWORKED`** são os minijogos que já se jogam numa sala: o hóquei, a Pinta (#32) e a petanca (#39). São os três. Um `frozenset` é um conjunto que não se muda.
 - `MatchMaker` é só um nome para o tipo "função que recebe o teclado e devolve uma partida", para não o repetir.
 
 ### `MinigameChoice`: o minijogo escolhido
@@ -134,13 +134,13 @@ class MinigameRenderers:
 - **`debug`** é uma propriedade: lê-la dá o valor; mudá-la muda o de todos os desenhos ([bases: property](../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Assim o debug ligado no hóquei continua ligado na Pinta.
 - **`Debuggable`** e **`DebugRenderer`** são `Protocol`: dizem o que um objeto tem de ter (um `debug`, e um `draw`), sem herança ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)). O `HockeyRenderer` e o `PaintRenderer` servem sem dizerem nada.
 
-### `match_in_room`, `hockey_in_room` e `paint_in_room`: montar a partida em rede
+### `match_in_room`, `hockey_in_room`, `paint_in_room` e `petanque_in_room`: montar a partida em rede
 
 **Problema:** quando o lobby começa uma partida, cada PC tem de montar a sua ponta: o anfitrião corre o jogo, e o convidado só manda as teclas e desenha. Os testes precisam de montar a mesma coisa com um minijogo que acaba logo.
 
 ```python
 def match_in_room[S: State[Any]](
-    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: KeyboardController,
+    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: Controller[S],
     make_codec: Callable[[], StateCodec[S]] | None = None,
 ) -> RoomMatch[S]:
     port = session.port
@@ -163,6 +163,16 @@ def paint_in_room(session: RoomSession, number: int, keyboard: KeyboardControlle
     if lobby is None or lobby.match_seed is None:
         raise RuntimeError("no match started: its seed comes in the lobby's Start")
     return match_in_room(partial(PaintSimulation, lobby.match_seed), session, number, keyboard, PaintCodec)
+
+
+def petanque_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[PetanqueState]:
+    lobby = session.lobby
+    if isinstance(lobby, HostLobby):
+        simulation = partial(PetanqueSimulation, remote_seat=GUEST_SEAT, throws=lobby.throws)
+        return match_in_room(simulation, session, number, keyboard)
+    if isinstance(lobby, GuestLobby):
+        return match_in_room(PetanqueSimulation, session, number, ThrowSender(keyboard, lobby.throw, GUEST_SEAT))
+    raise RuntimeError("no room: a match starts only in one")
 ```
 
 - **O anfitrião é a autoridade** (P8 Expanded p.30): é o único que corre o minijogo. O `HostMatch` recebe a simulação, o teclado deste PC (lugar 0), a porta UDP da sala e o número da partida, e o jogador do outro PC entra como mais um controlador ([`remote_match.md`](net/remote_match.md)).
@@ -171,19 +181,22 @@ def paint_in_room(session: RoomSession, number: int, keyboard: KeyboardControlle
 - **O número da partida** vem do lobby. Vai à frente de cada datagrama, para os de uma partida anterior não entrarem nesta ([`match.md`](net/match.md)).
 - **`make_codec`** faz o codec deste lado: o que escreve ou lê os estados nos datagramas ([`remote_state.md`](net/remote_state.md)). Sem ele, o estado vai inteiro, como no hóquei. Cada lado faz o seu, porque o da Pinta se lembra do que mandou ou leu.
 - **`paint_in_room`** é a Pinta em rede (#32). A semente da arena vem do `Start` do lobby, que o anfitrião sorteou ([`lobby.md`](net/lobby.md)): os dois PCs montam a `PaintSimulation` com a mesma semente, e por isso o estado do tick 0, e a arena, são iguais nos dois. O `partial` faz uma função sem argumentos que cria a simulação com essa semente. Os estados vão pelo `PaintCodec`: só as casas que mudaram ([`codec.md`](minigames/paint/codec.md)).
+- **`petanque_in_room`** é a petanca em rede (#39, ADR 0054). O estado vai inteiro por UDP, como no hóquei, e o lançamento do convidado vai por TCP. No anfitrião, a simulação recebe o lugar do convidado como remoto, e a caixa dos lançamentos do lobby (`lobby.throws`). No convidado, o teclado vai embrulhado num `ThrowSender`, que manda o lançamento pelo `lobby.throw` ([`room.md`](minigames/petanque/room.md)). O `isinstance` diz de que lado está este PC, e dá ao verificador de tipos o lobby certo. Sem desfazer em rede (ADR 0053).
+- **O teclado é um `Controller`**, e não só o `KeyboardController`: o convidado da petanca dá o `ThrowSender`, que embrulha o teclado.
 - **Duas funções, e não uma.** O `match_in_room` serve qualquer minijogo, e recebe a função que o cria (`make_simulation`). O `hockey_in_room` é a partida do M2, com o hóquei. Os testes usam o `match_in_room` com um hóquei que a esquerda ganha no primeiro tick, e montam assim exatamente o caminho do jogo ([`test_app.md`](../tests/test_app.md)).
 - `match_in_room[S: State[Any]]` é uma função genérica: o `S` é o tipo do estado do minijogo, e o verificador de tipos confirma que a simulação e a partida falam do mesmo estado ([bases: Genéricos](../../bases.md#genéricos)).
 - O ecrã da partida em rede chama o `room_match` (a seguir) quando o lobby começa uma partida ([`screens.md`](screens.md)). Tem a mesma forma que o ecrã espera: sala, número e teclado.
 
 ### `ROOM_MATCHES` e `room_match`: a partida do minijogo da sala
 
-**Problema:** o ecrã da partida em rede é um só, mas a sala pode ser do hóquei ou da Pinta.
+**Problema:** o ecrã da partida em rede é um só, mas a sala pode ser do hóquei, da Pinta ou da petanca.
 
 ```python
 RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[Any]]
 ROOM_MATCHES: dict[MinigameId, RoomFactory] = {  # every minigame in NETWORKED
     MinigameId.HOCKEY: hockey_in_room,
     MinigameId.PAINT: paint_in_room,
+    MinigameId.PETANQUE: petanque_in_room,
 }
 
 

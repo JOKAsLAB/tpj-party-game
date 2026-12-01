@@ -3,6 +3,7 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from party.core.commands import PlayerIntent
 from party.core.loop import TICK_RATE
@@ -126,6 +127,13 @@ class Table:
     starter: int
 
 
+class ThrowSource(Protocol):
+    """Where a seat played from another PC gets its throws: each one the aim and the charge its
+    player saw, or None while none has come (the host's lobby, ADR 0054)."""
+
+    def take(self) -> tuple[float, float] | None: ...
+
+
 _NO_INTENTS: tuple[PlayerIntent, PlayerIntent] = (PlayerIntent(), PlayerIntent())  # nobody aims while a ball moves
 
 
@@ -150,18 +158,19 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 
     __slots__ = (
         "_spots", "_round", "_jack", "_jack_in", "_balls", "_thrown", "_phase", "_thrower", "_starter",
-        "_aims", "_charged", "_pause", "_undo_seat", "_history",
+        "_aims", "_charged", "_pause", "_undo_seat", "_history", "_remote_seat", "_throws",
     )
 
     def __init__(
         self, jack_spots: Sequence[tuple[float, float]] = JACK_SPOTS, stones: Sequence[Stone] = STONES,
-        undo_seat: int | None = None,
+        undo_seat: int | None = None, remote_seat: int | None = None, throws: ThrowSource | None = None,
     ) -> None:
         """`jack_spots` are where the jack waits, a spot a round, in turn; each must be on the field.
         `stones` lie on the field all match, static: each must be on it, with STONE_CLEARANCE round
         the circle and every jack spot (`_place_stones`). `undo_seat` is the seat whose Undo takes
         back its last throw: the keyboard's, against the AI; None, as over the network, and Undo
-        does nothing."""
+        does nothing. `remote_seat` is a seat played from another PC, whose throws come whole from
+        `throws`, by TCP, and not from its Release: on the host, the guest's (ADR 0054)."""
         super().__init__(PetanqueEvent(0), POINTS_TO_WIN)
         if not jack_spots:
             raise ValueError("the jack needs at least one spot")
@@ -183,6 +192,12 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
             raise ValueError(f"undo_seat must be None or in [0, {PLAYERS - 1}], got {undo_seat}")
         self._undo_seat: int | None = undo_seat
         self._history: list[Table] = []  # the table before each throw of this round, oldest first
+        if (remote_seat is None) != (throws is None):
+            raise ValueError("a remote seat needs a source of throws, and a source of throws a seat")
+        if remote_seat is not None and not 0 <= remote_seat < PLAYERS:
+            raise ValueError(f"remote_seat must be None or in [0, {PLAYERS - 1}], got {remote_seat}")
+        self._remote_seat: int | None = remote_seat
+        self._throws: ThrowSource | None = throws
         self._add_body(self._jack)
         self._place_stones(stones)
 
@@ -264,10 +279,13 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         and the other seat's does nothing; the physics moves everything; a ball that lands keeps only
         part of its speed; whatever has left the field is out; and once everything has stopped, the
         turn passes or the round ends. At the end of a round, the pause counts down to the next one."""
+        remote = self._remote_throw()
         if self._phase is Phase.AIMING:
             undo_seat = self._undo_seat
             if undo_seat is not None and intents[undo_seat].undo:
                 self._undo(undo_seat)
+            elif remote is not None:
+                self.start_throw(*remote)
             else:
                 self._aim(intents[self._thrower], dt)
         self._step_physics(dt)
@@ -293,7 +311,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         self._aims[seat] = min(max(turned, STRAIGHT - AIM_LIMIT), STRAIGHT + AIM_LIMIT)
         if intent.charging:
             self._charged = min(self._charged + dt, CHARGE_SECONDS)
-        if intent.released:
+        if intent.released and seat != self._remote_seat:  # the remote seat's throws come by TCP
             if self._undo_seat is not None:
                 self._history.append(self.table())
             self._throw(seat, self._charged / CHARGE_SECONDS)
@@ -314,6 +332,18 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         self._add_body(ball)
         self._phase = Phase.MOVING
         self._emit(PetanqueEvent.THROW)
+
+    def _remote_throw(self) -> tuple[float, float] | None:
+        """The remote seat's throw that came, if it is that seat's turn to throw: its aim and its
+        charge. One that came out of turn is dropped, and taking one a tick keeps the source empty
+        between turns, so a throw never waits for the next turn."""
+        if self._throws is None:
+            return None
+        thrown = self._throws.take()
+        if thrown is None or self._phase is not Phase.AIMING or self._thrower != self._remote_seat:
+            return None
+        aim, charge = thrown
+        return aim, min(max(charge, 0.0), 1.0)
 
     def _undo(self, seat: int) -> None:
         """The undo of the Command pattern (P4 p.7), done by keeping the state, not by reversing
