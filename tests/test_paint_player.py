@@ -77,6 +77,14 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(launcher.update(PlayerIntent(released=True), DT), 1.0)
         self.assertEqual(launcher.charge, 0.0)
 
+    def test_a_charge_let_go_of_without_a_shot_is_lost(self) -> None:
+        launcher = Launcher(USUAL)
+        for _ in range(TICK_RATE // 2):
+            launcher.update(PlayerIntent(charging=True), DT)
+        launcher.update(PlayerIntent(), DT)  # a pause or a lost focus sends the neutral intent
+        self.assertEqual(launcher.charge, 0.0)
+        self.assertEqual(launcher.update(PlayerIntent(released=True), DT), 0.0)  # the tap that follows
+
     def test_a_release_during_the_cooldown_is_lost(self) -> None:
         launcher = Launcher(USUAL)
         launcher.update(PlayerIntent(released=True), DT)
