@@ -39,7 +39,7 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 - Com o fluxo, quem a chama é o ecrã do jogo, quando o jogador escolhe «Contra a IA» ou «Revanche». O ecrã recebe-a como a função que cria uma partida (bloco seguinte).
 - Até aqui, os dois lugares eram ocupados por um `IdleController`, que nunca dava comandos. Saiu, porque já não o usava ninguém.
 
-### `paint_against_ai`, `AGAINST_AI` e `NETWORKED`: os minijogos que há
+### `paint_against_ai`, `petanque_against_ai`, `AGAINST_AI` e `NETWORKED`: os minijogos que há
 
 **Problema:** o menu tem de saber que minijogos existem, como se monta a partida de cada um contra a IA, e quais já se jogam numa sala.
 
@@ -49,16 +49,24 @@ def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
     return GameLoop(PaintSimulation(), (keyboard, PaintAI(seat=1)), FixedStep())
 
 
+def petanque_against_ai(keyboard: KeyboardController) -> GameLoop[PetanqueState]:
+    """The petanque against the AI: this PC's keyboard plays the left seat, which throws first, and
+    the AI the right one."""
+    return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(seat=1)), FixedStep())
+
+
 MatchMaker = Callable[[KeyboardController], GameLoop[Any]]  # makes a match against the AI
 AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
     MinigameId.HOCKEY: hockey_against_ai,
     MinigameId.PAINT: paint_against_ai,
+    MinigameId.PETANQUE: petanque_against_ai,
 }
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
 ```
 
 - **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)).
-- **`AGAINST_AI`** liga cada minijogo à função que monta a sua partida. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei.
+- **`petanque_against_ai`** faz o mesmo para a petanca ([`ai.md`](minigames/petanque/ai.md)). O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
+- **`AGAINST_AI`** liga cada minijogo à função que monta a sua partida. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro.
 - **`NETWORKED`** são os minijogos que já se jogam numa sala. A Pinta entra com a #32. Um `frozenset` é um conjunto que não se muda.
 - `MatchMaker` é só um nome para o tipo "função que recebe o teclado e devolve uma partida", para não o repetir.
 
@@ -78,7 +86,7 @@ class MinigameChoice:
 
 ### `Debuggable`, `DebugRenderer` e `MinigameRenderers`: um desenho por minijogo
 
-**Problema:** o ecrã do jogo tem um só objeto que desenha, mas o hóquei e a Pinta desenham-se de maneiras diferentes, e o F3 tem de ligar o debug dos dois.
+**Problema:** o ecrã do jogo tem um só objeto que desenha, mas cada minijogo se desenha de maneira diferente, e o F3 tem de ligar o debug de todos.
 
 ```python
 class MinigameRenderers:
@@ -347,7 +355,10 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
-        renderer = MinigameRenderers({MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer()})
+        renderer = MinigameRenderers({
+            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(),
+            MinigameId.PETANQUE: PetanqueRenderer(),
+        })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         choice = MinigameChoice(AGAINST_AI, NETWORKED)
@@ -459,4 +470,4 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 20. **Porque é que os sons pedem o áudio a um locator, se a `app.py` monta tudo e podia entregá-lo?** Para estes dois handlers, podia. Mas os sons do M4 vão ser pedidos da transição da FSM da IA e dos menus, que estão longe da `app.py`. Entregar o áudio pelo construtor obrigava a passá-lo por objetos que não o usam. O locator dá-o a quem o pede, e a `app.py` só escolhe o provider (ADR 0034).
 21. **O golo ouve-se hoje?** Não. Os handlers já pedem o som do golo e do fim, mas o locator ainda tem o `NullAudio`, porque os sons só existem no M4. Os testes provam que os pedidos chegam ao provider; quando o provider verdadeiro entrar, estes handlers não mudam.
 22. **Porque não há um estado do fluxo para cada minijogo?** Porque o DFA só se lembra do estado em que está (P5 p.7), e o minijogo é uma escolha do jogador, não um passo do fluxo. Com um estado por minijogo, a tabela duplicava a cada minijogo novo. O escolhido fica no `MinigameChoice`, fora do DFA, e o menu dos modos e o ecrã do jogo leem-no.
-23. **Como é que o mesmo ecrã do jogo desenha o hóquei e a Pinta?** Recebe um `MinigameRenderers`, que olha para o id que cada estado traz (`MINIGAME`) e chama o desenho desse minijogo. O ecrã continua a só conhecer um objeto com `draw`.
+23. **Como é que o mesmo ecrã do jogo desenha os três minijogos?** Recebe um `MinigameRenderers`, que olha para o id que cada estado traz (`MINIGAME`) e chama o desenho desse minijogo. O ecrã continua a só conhecer um objeto com `draw`.

@@ -72,6 +72,27 @@ O atrito fica no `_apply_friction`, antes de o corpo andar (Euler semi-implícit
 
 - Tira `friction × dt` à rapidez e mantém a direção. O `max` faz o corpo parar em 0, em vez de andar para trás.
 
+#### Na petanca: onde a bola para e quem é empurrado
+
+A petanca usa as três leis com mais cuidado do que o hóquei, porque o jogo é decidir onde as bolas param ([`simulation.md`](codigo/party/minigames/petanque/simulation.md)).
+
+**A travagem, em fórmula.** Uma travagem constante f tira f × dt à velocidade em cada passo. Quem vai a v para ao fim de v ÷ f segundos, e anda entretanto v²/2f. Vem da cinemática da aceleração constante, v² = v₀² − 2·f·d, com a velocidade final 0. A fórmula não está nos slides; é física do secundário. No código, é o `stop_distance`:
+
+```python
+    reach = throw_range(charge)
+    speed = LANDING_KEEP * reach / FLIGHT_SECONDS
+    return reach + speed * speed / (2.0 * GROUND_FRICTION)
+```
+
+- A bola cai a `reach` do círculo. Todas voam 0,78 s, por isso a velocidade ao longo do chão é `reach` ÷ 0,78; ao cair, fica 35% dela (`LANDING_KEEP`). Se cair mesmo em cima de outra bola ou do bolim, o impulso vem antes desse corte, à velocidade do voo: é o tiro (ADR 0045).
+- Rola mais v²/2f, com f = 300. Uma carga cheia cai a 440 e para a 505,7; meia carga cai a 250 e para a 271,2.
+- A física anda em passos de 1/60 s, por isso a bola real para até meio passo antes da conta. Os testes medem essa diferença (`test_petanque_simulation.md`).
+- A IA usa a conta ao contrário: resolve d = r + a·r² em r com a fórmula resolvente, para saber que carga faz a bola parar onde quer ([`ai.md`](codigo/party/minigames/petanque/ai.md)).
+
+**Os impulsos, com massas diferentes.** O bolim pesa 0,3 e uma bola 1. No choque, os dois levam o mesmo impulso (3.ª lei), mas o bolim muda de velocidade 1 ÷ 0,3 ≈ 3,3 vezes mais (2.ª lei). Por isso, num choque de frente, o bolim sai a cerca de 1,23 vezes a velocidade da bola (1,6 × 1 ÷ 1,3), e a bola segue com cerca de 63% da sua (1 − 1,6 × 0,3 ÷ 1,3): o bolim vai para longe e a bola continua a rolar. A restituição 0,6 faz as bolas de metal afastarem-se a 60% da velocidade com que se aproximaram.
+
+**Parar mesmo.** A vez só passa quando tudo está parado, com velocidade exatamente 0. Com o atrito constante e o `max(…, 0.0)`, isso chega sempre, e a petanca não precisa de um tempo máximo por jogada (ADR 0012).
+
 ### Porquê assim, e o que ficou de fora
 
 - **Impulsos, e não forças de mola.** Uma alternativa é empurrar os corpos sobrepostos com uma força proporcional à sobreposição. Precisa de passos muito pequenos para não ficar a vibrar ou a atravessar. O impulso resolve o choque num passo.
@@ -104,6 +125,8 @@ Medido com `python -m tools.measure_tick` a 2026-11-02, no mesmo PC antes e depo
 4. **Como provam que o choque está certo?** Com testes que verificam o momento linear para várias massas e restituições, a energia num choque elástico, e que duas bolas iguais trocam de velocidade num choque de frente.
 5. **Porque é que o corpo trava antes de andar?** É o Euler semi-implícito: anda com a velocidade já atualizada. É mais estável do que o Euler explícito. Na altura do voo em arco usa-se outra coisa, a fórmula exata da aceleração constante (secção da balística, abaixo).
 6. **E com mil corpos?** Testar todos os pares é O(n²), quase meio milhão de pares. Por isso há uma broad phase, com AABB e uma grelha (P6 pp.4–8): com mil bolas espalhadas, a narrow phase recebe 614 pares (secção abaixo).
+7. **Onde é que uma bola da petanca para?** Cai onde a carga diz e rola v²/2f, com v a velocidade que lhe fica ao cair e f a travagem. A IA inverte esta conta para escolher a carga.
+8. **Porque é que o bolim foge quando uma bola lhe bate?** Pesa 0,3 contra 1: com o mesmo impulso, muda de velocidade 3,3 vezes mais (2.ª lei).
 
 ## Broad phase: AABB e grelha uniforme (pp.4–8)
 

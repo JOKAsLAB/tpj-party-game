@@ -17,8 +17,8 @@ mesmo PC. Controlo por teclado. O tema é livre; na defesa avaliam-se os tópico
 - Vista de cima, arena fechada, câmara fixa.
 - A física do motor: corpos circulares com atrito e impulsos (hóquei e petanca) e voo em arco com
   sombra no chão (Pinta e petanca).
-- Controlos: mover e apontar nos três; carregar a força enquanto a tecla está premida na Pinta e na
-  petanca.
+- Controlos: mover no hóquei e na Pinta; apontar e carregar a força enquanto a tecla está premida
+  na Pinta e na petanca. Na petanca lança-se sempre do círculo, por isso não se anda.
 - Modo em rede e modo contra a IA em todos, com a mesma arquitetura: o anfitrião simula, o estado
   e os comandos de tempo real seguem por UDP, e o lobby, a revanche e os turnos da petanca por TCP
   (ADR 0026); a IA entra como mais um controlador.
@@ -63,10 +63,12 @@ paredes e os obstáculos da arena são gerados a partir de uma semente.
 
 ## 3. Petanca (por turnos, TCP)
 
-Vista de cima, num campo de terra com pedras. Cada jogador tem três bolas e lança-as à vez, em arco,
-para ficarem o mais perto possível do bolim. Depois de cair, a bola rola com atrito e choca com as
-outras. No fim da ronda, pontua quem tem bolas mais perto do bolim do que a melhor do adversário.
-Ganha quem chegar primeiro a 5 pontos.
+Vista de cima, num campo de terra com pedras. Cada jogador tem três bolas por ronda e lança-as do
+círculo, em arco, para ficarem o mais perto possível do bolim. Depois de cair, a bola fica com 35%
+da velocidade, rola com atrito e choca com as outras. Lança quem não tem o ponto (a bola mais perto
+do bolim), até o tomar ou ficar sem bolas. No fim da ronda, pontua quem tem bolas mais perto do
+bolim do que a melhor do adversário, e começa a ronda seguinte. O campo não tem paredes: uma bola
+que sai está morta, e o bolim fora anula a ronda. Ganha quem chegar primeiro a 5 pontos (ADR 0045).
 
 | Matéria | Como entra |
 |---|---|
