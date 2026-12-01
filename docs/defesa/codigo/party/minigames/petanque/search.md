@@ -1,0 +1,274 @@
+# `party/minigames/petanque/search.py`
+
+**Em resumo:** é aqui que a IA da petanca pensa. Antes de lançar, experimenta dez lançamentos numa cópia do jogo e vê onde cada bola para. No nível médio, para cada um deles, experimenta também as respostas do adversário, e fica com o lançamento cuja pior resposta é a menos má. Chama-se MINIMAX. A IA pensa um bocadinho em cada tick, para o jogo nunca parar.
+
+## A ideia, sem código
+
+Um jogador de xadrez pensa: «se eu jogar isto, ele responde aquilo, e fico assim». Faz o mesmo para cada jogada que tem, e escolhe a que o deixa melhor depois da melhor resposta do outro. Na petanca é igual. As jogadas são lançamentos: pôr a bola à frente do bolim, ao lado, atrás, ou tirar a bola do adversário. Para saber onde a bola para, a IA não adivinha: lança-a numa cópia do jogo, com a física verdadeira e as pedras.
+
+No fácil, a IA só olha para os seus lançamentos. No médio, olha também para a resposta do adversário.
+
+## O agente da P10 p.9
+
+A P10 p.9 diz como se descreve um agente que resolve um problema. Na petanca:
+
+| Peça (P10 p.9) | Na petanca | No código |
+|---|---|---|
+| Estado | a mesa parada à espera de um lançamento: bolim, bolas, quem lança e com que mira, bolas que faltam, quem começou a ronda | `Table` ([`simulation.md`](simulation.md)) |
+| Operadores | 9 lançamentos para parar à volta do bolim, e 1 tiro à bola do adversário mais perto dele | `throws` |
+| Sucessor | a mesa depois do lançamento, pela física e pelas regras do jogo | `LookAhead.throw` |
+| Custo | os lançamentos simulados | `LookAhead.throws`, `MinimaxPlanner.cost` |
+| Objetivo | a ronda acabar com os pontos do nosso lado | `evaluate`, no fim da procura |
+
+## O código, bloco a bloco
+
+### Constantes
+
+**Problema:** a procura precisa de saber o tamanho de cada passo, a profundidade de cada nível e como passar de um alvo a teclas.
+
+```python
+ROLL_TICKS: int = 60
+EASY_DEPTH: int = 1  # the AI's throws only
+MEDIUM_DEPTH: int = 2  # its throws, and the other seat's answer to each
+CHARGE_TICKS: int = round(CHARGE_SECONDS * TICK_RATE)  # ticks of holding that make a full charge: 72
+AIM_STEP: float = AIM_SPEED / TICK_RATE  # radians a tick of turning moves the aim
+RELEASE_EARLY: float = 0.5
+```
+
+- **`ROLL_TICKS`:** um passo da procura são 60 ticks de um lançamento simulado, 3,5 a 7 ms medidos. Um lançamento leva 56 a 150 ticks. A IA dá um passo por tick do jogo (`THINK_STEPS`, [`ai.md`](ai.md)), e o frame tem 16,7 ms.
+- **`EASY_DEPTH` e `MEDIUM_DEPTH`:** a profundidade de cada nível, em lançamentos. É a única diferença entre os dois, como diz a issue #35.
+- **`CHARGE_TICKS` e `AIM_STEP`:** a carga cheia leva 72 ticks a carregar, e cada tick a rodar move a mira 1/60 rad. A IA só consegue dar cargas e miras que são números inteiros destes passos.
+- **`RELEASE_EARLY`:** a IA larga meio tick antes da carga planeada. A carga soma-se tick a tick em `float`, e uma soma um nada abaixo não pode custar um tick a mais.
+
+```python
+DRAW_ALONG: tuple[float, ...] = (-25.0, 0.0, 25.0)
+DRAW_ACROSS: tuple[float, ...] = (-20.0, 0.0, 20.0)
+SHOOT_PAST: float = 60.0
+FAR: float = math.hypot(FIELD_WIDTH, FIELD_HEIGHT)
+```
+
+- **Os 9 alvos à volta do bolim** são 3 × 3: antes, em cima e depois dele, na linha do círculo ao bolim; à esquerda, no meio e à direita. Um alvo em cima do bolim quer dizer que a bola bate nele e o empurra.
+- **`SHOOT_PAST`:** o tiro aponta 60 unidades para lá da bola do adversário. Se apontasse à bola, chegava sem força e só lhe encostava. Assim chega a rolar depressa e tira-a.
+- **`FAR`:** a diagonal do campo. Nenhuma bola está mais longe do bolim do que isto.
+
+### `throw_toward`: de um alvo às teclas
+
+**Problema:** a procura pensa em sítios do campo, mas a IA só carrega em teclas. O lançamento simulado tem de ser exatamente o que a IA consegue dar.
+
+```python
+    dx, dy = x - CIRCLE_X, y - CIRCLE_Y
+    wanted = STRAIGHT + (math.atan2(dy, dx) - STRAIGHT + math.pi) % math.tau - math.pi  # the short way round
+    aim = aim_now + round((wanted - aim_now) / AIM_STEP) * AIM_STEP
+    ticks = round(charge_for(math.hypot(dx, dy)) * CHARGE_TICKS)
+    return min(max(aim, STRAIGHT - AIM_LIMIT), STRAIGHT + AIM_LIMIT), min(max(ticks, 1), CHARGE_TICKS)
+```
+
+- **A direção:** o `atan2` dá o ângulo do círculo ao alvo. O `% math.tau` leva-o para o lado mais perto de «a direito». Sem isso, um alvo à esquerda e um pouco abaixo do círculo dava +3 rad em vez de −3, e a mira ia para o lado errado.
+- **A mira em passos inteiros:** a IA roda 1/60 rad por tick. O alvo arredonda-se para um número inteiro de ticks a partir da mira que tem agora, e fica dentro do limite da mira.
+- **A carga em ticks inteiros:** o `charge_for` ([`ai.md`](ai.md)) dá a carga que faz a bola parar naquela distância; arredonda-se a ticks, pelo menos 1.
+- **Porquê:** com mira e carga em passos inteiros, a bola do jogo para onde a bola simulada parou, a menos de 0,001 unidades (teste).
+
+### `throws`: os operadores
+
+**Problema:** a procura precisa de uma lista pequena de lançamentos que valha a pena experimentar.
+
+```python
+    along_x, along_y = dx / length, dy / length
+    targets = [
+        (jack.x + along * along_x - across * along_y, jack.y + along * along_y + across * along_x)
+        for along in DRAW_ALONG for across in DRAW_ACROSS
+    ]
+```
+
+- **`along_x, along_y`** é a direção do círculo para o bolim, com comprimento 1. **`(-along_y, along_x)`** é a perpendicular, a direção «para o lado».
+- Cada alvo é o bolim mais `along` na direção dele e `across` para o lado. Duas listas de 3 dão 9 alvos.
+
+```python
+    theirs = [ball for ball in table.balls if ball.seat != table.thrower]
+    if theirs:
+        ball = min(theirs, key=lambda ball: math.hypot(ball.x - jack.x, ball.y - jack.y))
+```
+
+- **O tiro:** se o adversário tem bolas em jogo, junta-se um alvo para lá da dele mais perto do bolim. O `key=lambda …` diz ao `min` que compare as bolas pela distância ao bolim ([bases: Funções](../../../../bases.md#funções)).
+- São 9 ou 10 operadores. Mais alvos davam uma IA mais fina, mas o médio corre o quadrado: 10 × 10 = 100 lançamentos por jogada.
+
+### `last_word` e `evaluate`: quanto vale uma mesa
+
+**Problema:** a procura acaba numa mesa a meio da ronda, e tem de dizer se ela é boa ou má (a função de avaliação, «board evaluation», P10 p.10). A issue pedia «os pontos que a ronda daria se acabasse agora». Não chega, e as medições mostraram porquê.
+
+```python
+    holder, points = score_round(table.jack, table.balls)
+    left = list(table.balls_left)
+    if holder is None:
+        if table.thrower is None:
+            return 0
+        holder, points = table.thrower, 1  # its ball takes the point nobody holds
+        left[holder] -= 1
+    while left[1 - holder] > 0:
+        left[1 - holder] -= 1
+        holder, points = 1 - holder, 1
+    value = points + left[holder]
+    return value if holder == seat else -value
+```
+
+- **A ideia:** na petanca lança quem não tem o ponto (ADR 0045). Se toda a gente acertar, cada bola nova tira o ponto ao outro. O ponto vai trocando de lado, e fica com quem lança a última bola.
+- **Linha a linha:** começa em quem tem o ponto agora. Enquanto o outro tiver bolas, o outro lança uma e passa a ter o ponto, com 1 ponto. Quando o outro fica sem bolas, quem tem o ponto lança as que lhe restam, e cada uma é mais um ponto.
+- **Uma ronda do início**, com três bolas cada, vai para quem lança em segundo: A, B, A, B, A, B, e B tem a última.
+- **Sem bolas por lançar**, o ciclo não corre, e o valor é o resultado verdadeiro da ronda (`score_round`).
+
+```python
+    if not table.jack.in_play:
+        again = Table(table.jack, (), table.starter, table.aim, (BALLS_PER_SEAT, BALLS_PER_SEAT), table.starter)
+        return float(last_word(again, seat))
+    value = float(last_word(table, seat))
+    ...
+    return value + (nearest[1] - nearest[0]) / (2 * FAR)
+```
+
+- **O bolim fora** anula a ronda, e a mesma pessoa começa outra. Por isso vale o que vale uma ronda nova começada por ela: −1 para quem começa, +1 para o outro.
+- **O desempate:** a diferença entre a bola mais perto de cada um, dividida por duas diagonais do campo, vale sempre menos de meio ponto. Entre duas mesas com o mesmo `last_word`, ganha a que tem a nossa bola mais perto, ou a do adversário mais longe.
+- **É de soma zero:** o valor para um lugar é o simétrico do valor para o outro. O MINIMAX precisa disto: o MIN do adversário é o MAX dele.
+
+### `voids`: o bolim fora não se joga
+
+**Problema:** com a avaliação de cima, quem não começa a ronda acha que anular vale +1, tanto como jogar. Anulava, a ronda recomeçava igual, e anulava outra vez.
+
+```python
+def voids(table: Table) -> bool:
+    return not table.jack.in_play
+```
+
+- A procura salta os lançamentos que atiram o bolim para fora, a não ser que todos o façam. Numa partida de ensaio sem isto, o médio anulou 18 rondas em 19, e a partida ficou parada em 0–1.
+- As duas IAs seguem a mesma regra, por isso o MINIMAX continua a prever bem o adversário.
+
+### `LookAhead`: o sucessor
+
+**Problema:** para saber onde a bola para, a IA tem de correr o jogo verdadeiro, sem tocar na partida e sem parar o frame.
+
+```python
+    def throw(self, table: Table, throw: Throw) -> Generator[None, None, Table]:
+        aim, ticks = throw
+        self.throws += 1
+        simulation = self._simulation
+        simulation.set_table(table)
+        simulation.start_throw(aim, ticks / CHARGE_TICKS)
+        while simulation.roll():
+            self.ticks += 1
+            if self.ticks % ROLL_TICKS == 0:
+                yield
+        return simulation.table()
+```
+
+- **Uma simulação só sua**, criada uma vez, com as mesmas regras, a mesma física e as mesmas pedras. É a ideia do `LookAhead` do hóquei ([`hockey/ai.md`](../hockey/ai.md)), aqui com a petanca inteira.
+- **`set_table`** põe a mesa, **`start_throw`** lança, **`roll`** corre um tick com o `_play` da partida, e **`table`** lê a mesa no fim ([`simulation.md`](simulation.md)).
+- **É um gerador** ([bases: Geradores](../../../../bases.md#geradores-yield-e-yield-from)): pausa a cada 60 ticks simulados, contados de lançamento em lançamento. Um passo nunca é maior do que isso, mesmo com um lançamento longo.
+- **`throws` e `ticks`** contam o trabalho: são o custo da procura.
+
+### `minimax`: a árvore de jogo
+
+**Problema:** escolher o lançamento sabendo que o adversário vai responder o melhor que puder (P10 p.11).
+
+```python
+    if depth == 0 or table.thrower is None:
+        return evaluate(table, seat)
+    values: list[float] = []
+    after = table
+    for throw in throws(table):
+        after = yield from look.throw(table, throw)
+        if not voids(after):
+            values.append((yield from minimax(look, after, seat, depth - 1)))
+    if not values:  # every throw voids the round
+        return evaluate(after, seat)
+    return max(values) if table.thrower == seat else min(values)
+```
+
+- **Uma folha** é uma mesa à profundidade 0, ou com a ronda acabada. Vale a avaliação.
+- **Um nó** experimenta cada lançamento, vê a mesa seguinte (`yield from look.throw`) e pergunta o valor dela com menos um de profundidade.
+- **MAX ou MIN:** se quem lança é a IA, fica com o maior valor. Se é o adversário, com o menor, porque ele escolhe o que é pior para a IA.
+- **A vez vem das regras, não por turnos:** é a simulação que diz quem lança a seguir. Quem não tem o ponto lança outra vez, por isso pode haver dois MAX seguidos. O MINIMAX dos slides alterna sempre MAX e MIN; aqui alterna quando as regras alternam.
+- **`yield from`** passa para fora as pausas do sucessor e das chamadas mais fundas. A procura inteira pausa a cada 60 ticks simulados, por mais funda que esteja.
+
+### `best_throw`: a raiz
+
+```python
+    options = throws(table)
+    best, best_value = options[0], -math.inf
+    for throw in options:
+        after = yield from look.throw(table, throw)
+        if voids(after):
+            continue
+        value = yield from minimax(look, after, seat, depth - 1)
+        if value > best_value:
+            best, best_value = throw, value
+    return best
+```
+
+- A raiz é um nó MAX que guarda o lançamento, e não só o valor. Num empate, fica o primeiro: a procura não tem nada ao calhas, e a mesma mesa dá sempre o mesmo lançamento.
+- O fácil (profundidade 1) avalia a mesa logo depois do seu lançamento: 10 lançamentos. O médio avalia depois da resposta: até 10 + 10 × 10 = 110.
+
+### `MinimaxPlanner`: a procura como planeador da IA
+
+**Problema:** a IA da petanca recebe um planeador pelo construtor ([`ai.md`](ai.md)). Este é o que procura.
+
+```python
+    def plan(self, state: PetanqueState) -> Thinking:
+        seat = state.thrower
+        if state.balls_left[seat] == BALLS_PER_SEAT:
+            self._starter = seat if state.balls_left[1 - seat] == BALLS_PER_SEAT else 1 - seat
+        table = Table(state.jack, state.balls, seat, state.aim, state.balls_left, self._starter)
+        aim, ticks = yield from best_throw(self._look, table, self._depth)
+        return aim, (ticks - RELEASE_EARLY) / CHARGE_TICKS
+```
+
+- **Quem começou a ronda** não vem no estado. A IA descobre-o no seu primeiro lançamento de cada ronda: se o outro ainda não lançou, começou ela; se já lançou, começou ele. Nos lançamentos seguintes da ronda, guarda o que descobriu.
+- **Do estado à mesa:** a IA só lê o estado, como o jogador vê o ecrã (ADR 0008).
+- **O plano** é a mira e a carga a que largar, meio tick abaixo da planeada (`RELEASE_EARLY`).
+- **`cost`** dá os lançamentos simulados; a ferramenta de medição lê-o.
+
+## Números
+
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai` ([`measure_petanque_ai.md`](../../../tools/measure_petanque_ai.md)):
+
+| | Fácil | Médio |
+|---|---|---|
+| Lançamentos simulados por jogada | 10 | 79 em média, 110 no máximo |
+| Tempo a pensar | 0,21 s (0,25 s no máximo) | 1,73 s (2,57 s no máximo) |
+| Contra o NPC simples | 10–0 | 10–0 |
+| Médio contra fácil | | 10–0 |
+
+- Um lançamento simulado custa 3,4 ms, num campo só com o bolim.
+- O tick do jogo, com a IA a pensar, fica nos 5,4 ms no percentil 99 (99 ticks em 100 ficam abaixo).
+- **A avaliação mudou por causa das medições.** Com «os pontos se a ronda acabasse agora», o médio perdeu 0–10 ao fácil: anulava a ronda ou desperdiçava bolas para ser ele a lançar outra vez. Com um valor por cada bola que falta, o resultado dependia do lugar, e não do nível. Com a «última palavra» e sem o bolim fora, o médio ganha 10–0.
+
+## Porquê assim, e o que ficou de fora
+
+- **Simular, e não fazer contas à mão:** os choques entre bolas, o bolim que foge e as pedras não têm fórmula simples. Correr o jogo verdadeiro dá a resposta exata.
+- **Sem alpha-beta:** cortava ramos que não podem mudar a escolha, e o médio ficaria mais rápido. Não está nos slides. Sem ele, o médio pensa 1,7 s, o que se aguenta.
+- **Um gerador, e não uma thread:** a procura corre no mesmo fio do jogo, um passo por tick. Uma thread obrigava a proteger a simulação partilhada, e o Python só corre uma thread de cada vez (o GIL).
+- **Operadores fixos:** 10 jogadas por mesa. Uma grelha mais fina, ou tiros a todas as bolas, multiplicavam o custo do médio pelo quadrado.
+
+## Matéria usada
+
+| Tópico | Slides | No código |
+|---|---|---|
+| Agente que resolve problemas: estado, operadores, sucessor, custo | P10 p.9 | `Table`, `throws`, `LookAhead`, `cost` |
+| Árvore de jogo e MINIMAX | P10 p.11 | `minimax`, `best_throw` |
+| Função de avaliação | P10 p.10 | `evaluate`, `last_word` |
+| Leis de Newton, GJK | P6 p.2, p.16 | a física do sucessor, com as pedras |
+| Update Method | P4 pp.25–26 | um passo de procura por tick |
+
+## O que dizer na defesa
+
+- "A IA da petanca é um agente da P10 p.9: o estado é a mesa, os operadores são dez lançamentos, o sucessor é a física do próprio jogo e o custo são os lançamentos simulados. O fácil olha um lançamento à frente; o médio faz MINIMAX com a resposta do adversário."
+- "A avaliação não podia ser só os pontos de agora: quem não tem o ponto lança a seguir. Avaliamos pela última palavra, e medimos: com os pontos de agora o médio perdia 0–10 ao fácil, com a última palavra ganha 10–0."
+- "A procura é um gerador: a IA dá-lhe 60 ticks simulados por tick do jogo, e o frame nunca para."
+
+## Perguntas que o docente pode fazer
+
+1. **Porque é que o MINIMAX não alterna MAX e MIN?** Porque na petanca a vez não alterna: lança quem não tem o ponto. A simulação diz quem lança, e o nó é MAX ou MIN conforme quem é.
+2. **O que é a função de avaliação, aqui?** É a `evaluate`. Estima o resultado da ronda se todas as bolas que faltam forem bem lançadas, mais um desempate pela bola mais perto.
+3. **Porque não os pontos de agora, como dizia a issue?** Medimos. A profundidade 2 acaba sempre na resposta do adversário, e com os pontos de agora essa resposta parece sempre um desastre. O médio preferia anular a ronda ou gastar bolas, e perdeu 0–10 ao fácil. Chama-se efeito de horizonte.
+4. **Quanto custa o médio?** 79 lançamentos por jogada em média, até 110, cerca de 1,7 s a pensar. O tick fica nos 5,4 ms no percentil 99.
+5. **Porque não usaram alpha-beta?** Não está nos slides. Dava o mesmo lançamento com menos nós, e é a melhoria seguinte se o médio for lento.
+6. **A IA faz batota?** Lê só o estado, o mesmo que o ecrã mostra. Mas simula a física com exatidão, e nisso é mais certeira do que uma pessoa.
+7. **Porque é que a IA nunca atira o bolim para fora?** Porque recomeçar a ronda valia tanto como jogá-la, e a IA anulava rondas sem fim. A procura salta esses lançamentos.

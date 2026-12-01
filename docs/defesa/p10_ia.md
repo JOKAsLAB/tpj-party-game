@@ -1,6 +1,6 @@
 # P10 IA, no nosso código
 
-**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019) e o NPC simples da petanca, que calcula a força do lançamento invertendo a física. A geração procedural e o A* são da Pinta; o MINIMAX, o MCTS e a rede neuronal são da petanca.
+**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019), o NPC simples da petanca, que calcula a força do lançamento invertendo a física, e a procura da petanca: um agente que experimenta lançamentos numa cópia do jogo e escolhe com o MINIMAX (ADR 0050). A geração procedural e o A* são da Pinta; o MCTS e a rede neuronal são da petanca.
 
 Os slides são os da P10, "Artificial Intelligence in Games", de Diogo Gomes (15 páginas).
 
@@ -96,7 +96,7 @@ print(round(crossing(0, 10, 10, -10, 30, 0.1), 1))   # 20.0: desce 10, ressalta 
 
 ### Porquê assim, e o que ficou de fora
 
-- **Uma fórmula, e não uma procura:** para um só lançamento, a física tem solução exata. A procura (MINIMAX, MCTS, P10 pp.10–15) entra quando a IA tiver de escolher entre jogadas, por exemplo entre apontar e tirar uma bola do adversário.
+- **Uma fórmula, e não uma procura:** para um só lançamento, a física tem solução exata. A procura (secção seguinte) entra quando a IA escolhe entre jogadas, por exemplo entre apontar e tirar uma bola do adversário. O NPC simples ficou como adversário de referência nas medições.
 - **A rede neuronal (P10 p.14)** vai aprender a mesma relação entre carga e distância a partir de lançamentos simulados. Esta fórmula serve de referência para a medir.
 
 ### Números
@@ -109,5 +109,89 @@ Medido a 30 nov (`tests/test_petanque_ai.py`). A 1.ª bola para a 27,5 do bolim,
 
 ### Perguntas que o júri pode fazer
 
-1. **Porque não usaram já o MINIMAX?** Com uma só jogada possível não há nada a escolher. A procura entra quando houver jogadas diferentes, cada uma avaliada pela pontuação que a ronda daria (P10 p.10).
+1. **Porque é que o NPC simples não usa o MINIMAX?** Com uma só jogada possível não há nada a escolher. Os níveis do menu usam a procura (secção seguinte); o NPC simples serve de referência.
 2. **Os erros são ao acaso?** Não: vêm de uma lista que roda, para o mesmo jogo correr igual nos testes.
+
+## Agente que resolve problemas, árvore de jogo e MINIMAX: a petanca nos níveis fácil e médio (pp.9–11)
+
+### O conceito
+
+- **Um agente que resolve problemas** (P10 p.9) descreve-se em quatro peças: o **estado** (como está o mundo), os **operadores** (o que pode fazer), a **função sucessora** (em que estado fica depois de cada operador) e o **custo** (quanto lhe custa). Procurar é experimentar operadores a partir do estado e ver onde se chega.
+- **Num jogo a dois** (P10 p.11), o outro também joga, e joga contra nós. A **árvore de jogo** tem, em cada nível, as jogadas de quem joga. O **MINIMAX** sobe a árvore das folhas para a raiz: num nó nosso fica com o maior valor (MAX), num nó do adversário com o menor (MIN), porque ele escolhe o que é pior para nós.
+- **A função de avaliação** (P10 p.10, «board evaluation») dá um valor a uma folha sem jogar até ao fim. É uma estimativa: quanto melhor, mais forte a IA.
+- **O horizonte:** a árvore para numa profundidade. Uma avaliação que ignora o que vem depois da última jogada vista engana a procura. Isto não está nos slides.
+
+Um exemplo pequeno, fora do nosso código (testado): duas jogadas para nós (MAX), e para cada uma duas respostas do adversário (MIN).
+
+```python
+def minimax(node, maximising: bool) -> int:
+    if isinstance(node, int):              # uma folha: já tem valor
+        return node
+    values = [minimax(child, not maximising) for child in node]
+    return max(values) if maximising else min(values)
+
+tree = [[3, 12], [8, 2]]                   # a nossa jogada A dá 3 ou 12; a B dá 8 ou 2
+print(minimax(tree, True))                 # 3: em A ele responde 3, em B responde 2; A é melhor
+```
+
+- A jogada A tem a folha mais alta (12), mas o adversário nunca a deixa: responde 3. O MINIMAX escolhe a jogada cuja pior resposta é a menos má.
+
+### Onde está no nosso código
+
+`party/minigames/petanque/search.py`, explicado em [`codigo/party/minigames/petanque/search.md`](codigo/party/minigames/petanque/search.md), com a mesa da `simulation.py` e o planeador da `ai.py`.
+
+| Peça (P10 p.9) | Na petanca |
+|---|---|
+| Estado | a `Table`: bolim, bolas, quem lança e a mira, bolas que faltam, quem começou a ronda |
+| Operadores | `throws`: 9 lançamentos para parar à volta do bolim e 1 tiro à bola do adversário mais perto |
+| Sucessor | `LookAhead.throw`: o lançamento numa `PetanqueSimulation` só da IA, com a física, as pedras e as regras verdadeiras |
+| Custo | os lançamentos simulados: 10 por jogada no fácil, 79 em média no médio |
+
+```python
+    if depth == 0 or table.thrower is None:
+        return evaluate(table, seat)
+    values: list[float] = []
+    after = table
+    for throw in throws(table):
+        after = yield from look.throw(table, throw)
+        if not voids(after):
+            values.append((yield from minimax(look, after, seat, depth - 1)))
+    if not values:  # every throw voids the round
+        return evaluate(after, seat)
+    return max(values) if table.thrower == seat else min(values)
+```
+
+- É o exemplo de cima, com lançamentos no lugar dos números. O fácil olha 1 lançamento à frente; o médio 2, com a resposta do adversário.
+- **A vez vem das regras:** na petanca lança quem não tem o ponto (ADR 0045). O nó é MAX ou MIN conforme quem lança nessa mesa, e pode haver dois MAX seguidos.
+- **A avaliação é a «última palavra»** (`last_word`): o resultado da ronda se todas as bolas que faltam forem bem lançadas. O ponto troca de lado a cada bola, e fica com quem tem a última. Desempata pela bola mais perto do bolim.
+- **A procura é um gerador** ([bases: Geradores](bases.md#geradores-yield-e-yield-from)): pausa a cada 60 ticks simulados, e a IA dá-lhe um passo por tick do jogo. O jogo não para enquanto ela pensa.
+
+### Porquê assim, e o que ficou de fora
+
+- **Simular, e não calcular:** os choques, o bolim que foge e as pedras não têm fórmula simples. O sucessor é o próprio jogo.
+- **A avaliação da issue não chegava** (ADR 0050). Com «os pontos que a ronda daria se acabasse agora», o médio perdeu 0–10 ao fácil: a sua árvore acaba na resposta do adversário, e essa resposta parece sempre um desastre. Preferia anular a ronda ou gastar bolas para lançar outra vez. É o efeito de horizonte. A «última palavra» vê para lá da folha sem custar mais simulações.
+- **Sem anular a ronda:** com a nova avaliação, quem não começou achava que recomeçar valia tanto como jogar, e anulava a ronda sem fim (18 rondas em 19). A procura salta os lançamentos que atiram o bolim para fora.
+- **Sem alpha-beta:** não está nos slides. Dava o mesmo lançamento com menos nós.
+- **Operadores fixos e poucos:** 10 por mesa. O médio corre o quadrado, até 110 lançamentos por jogada.
+
+### Números
+
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](codigo/tools/measure_petanque_ai.md)):
+
+- O fácil ganha 10–0 ao NPC simples, o médio 10–0 ao NPC simples, e o médio 10–0 ao fácil.
+- O fácil simula 10 lançamentos por jogada e pensa 0,21 s. O médio simula 79 em média (110 no máximo) e pensa 1,73 s (2,57 s no máximo).
+- Um lançamento simulado custa 3,4 ms. O tick do jogo, com a IA a pensar, fica nos 5,4 ms no percentil 99.
+
+### O que dizer na defesa
+
+- "A IA da petanca é um agente da P10 p.9: o estado é a mesa, os operadores são dez lançamentos, o sucessor é a física do jogo e o custo são os lançamentos simulados."
+- "O médio faz MINIMAX com profundidade 2: escolhe o lançamento cuja melhor resposta do adversário o deixa menos mal. A vez vem das regras, por isso os nós MAX e MIN não alternam sempre."
+- "A avaliação dos pontos de agora deu efeito de horizonte, e o médio perdia 0–10 ao fácil. Com a última palavra ganha 10–0."
+
+### Perguntas que o júri pode fazer
+
+1. **O que é o estado, aqui?** A mesa parada: bolim, bolas, quem lança e com que mira, bolas que faltam e quem começou a ronda.
+2. **Porque é que o sucessor é uma simulação?** Porque é a única forma exata de saber onde a bola para depois de bater noutras e nas pedras.
+3. **O que é o efeito de horizonte?** A procura para numa profundidade, e a avaliação não vê o que vem depois. Aqui, a profundidade 2 acabava sempre na resposta do adversário.
+4. **Como é que a IA não congela o jogo?** A procura é um gerador: 60 ticks simulados por tick do jogo, cerca de 3,5 a 7 ms.
+5. **Porque não alpha-beta?** Não está nos slides. Era a melhoria seguinte: o mesmo lançamento, com menos lançamentos simulados.

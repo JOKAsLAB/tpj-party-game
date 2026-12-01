@@ -7,8 +7,11 @@ from unittest import mock
 import pygame
 
 from party.app import (
+    AGAINST_AI,
+    AGAINST_AI_LABEL,
     NETWORKED,
     WINDOW_SIZE,
+    AIOption,
     MinigameChoice,
     MinigameRenderers,
     build_flow,
@@ -32,6 +35,7 @@ from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.renderer import PaintRenderer
+from party.minigames.petanque.state import PetanqueState
 from party.minigames.paint.simulation import ARENA_HEIGHT as PAINT_HEIGHT
 from party.minigames.paint.simulation import ARENA_WIDTH as PAINT_WIDTH
 from party.minigames.paint.state import PaintState
@@ -105,9 +109,11 @@ class AppTest(unittest.TestCase):
         self.renderer: MinigameRenderers = _renderers()
         self.queue: EventQueue = EventQueue()
         self.events: GameEvents = self.queue.events if events is None else events
-        self.choice: MinigameChoice = MinigameChoice(
-            {MinigameId.HOCKEY: make_match, MinigameId.PAINT: paint_against_ai}, NETWORKED
-        )
+        self.choice: MinigameChoice = MinigameChoice({
+            MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, make_match),),
+            MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
+            MinigameId.PETANQUE: AGAINST_AI[MinigameId.PETANQUE],
+        }, NETWORKED)
         self.playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, self.choice.against_ai, self.renderer, Hud(), self.events, self.down.__contains__
         )
@@ -305,6 +311,21 @@ class AppTest(unittest.TestCase):
         self._tick(2)
         self.assertEqual(self._match().current.tick, 2)
 
+    def test_the_petanque_offers_its_two_levels_and_plays_the_one_picked(self) -> None:
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # Petanca
+        mode = self.flow.screens[ScreenId.CHOOSE_MODE]
+        if not isinstance(mode, MenuScreen):
+            raise AssertionError("the mode screen is not a menu")
+        self.assertEqual([item.label for item in mode.items], ["Contra a IA: fácil", "Contra a IA: médio"])
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # médio
+        self.assertIs(self.flow.current, ScreenId.PLAYING)
+        self.assertIsInstance(self._match().current, PetanqueState)
+        self.assertEqual(self.choice.level, 1)
+
     def test_going_back_from_the_pinta_to_the_hockey_brings_the_rooms_back(self) -> None:
         _tap(self.flow, pygame.K_RETURN)  # Jogar
         _tap(self.flow, pygame.K_DOWN)
@@ -415,7 +436,10 @@ class _Pc:
         keyboard = KeyboardController()
         self.renderer: MinigameRenderers = _renderers()
         self.queue: EventQueue = EventQueue()  # this PC's game events
-        choice = MinigameChoice({MinigameId.HOCKEY: hockey_against_ai, MinigameId.PAINT: paint_against_ai}, NETWORKED)
+        choice = MinigameChoice({
+            MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
+            MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
+        }, NETWORKED)
         playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, choice.against_ai, self.renderer, Hud(), self.queue.events, self.down.__contains__
         )
@@ -622,6 +646,32 @@ class RoomMatchToTheEndTest(_TwoPcsInARoom):
         self._frames(1)
         self.assertIs(self.guest.flow.current, ScreenId.LOBBY)
         self.assertIs(self.guest.session.ended, LobbyEvent.OTHER_LEFT)
+
+
+class MinigameChoiceTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.choice: MinigameChoice = MinigameChoice(AGAINST_AI, NETWORKED)
+
+    def test_the_petanque_has_an_easy_and_a_medium_level_and_the_others_one_option(self) -> None:
+        labels = {minigame: [option.label for option in self.choice.options(minigame)] for minigame in AGAINST_AI}
+        self.assertEqual(labels[MinigameId.PETANQUE], ["Contra a IA: fácil", "Contra a IA: médio"])
+        self.assertEqual(labels[MinigameId.HOCKEY], [AGAINST_AI_LABEL])
+        self.assertEqual(labels[MinigameId.PAINT], [AGAINST_AI_LABEL])
+
+    def test_picking_a_minigame_goes_back_to_its_first_level(self) -> None:
+        self.choice.choose(MinigameId.PETANQUE)
+        self.choice.choose_level(1)
+        self.choice.choose(MinigameId.PETANQUE)
+        self.assertEqual(self.choice.level, 0)
+
+    def test_a_level_the_minigame_does_not_have_is_refused(self) -> None:
+        for level in (-1, 1):  # the hockey has one option
+            with self.subTest(level=level), self.assertRaises(ValueError):
+                self.choice.choose_level(level)
+
+    def test_a_minigame_with_no_option_against_the_ai_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            MinigameChoice({MinigameId.HOCKEY: ()}, NETWORKED)
 
 
 class SwitchDebugTest(unittest.TestCase):
