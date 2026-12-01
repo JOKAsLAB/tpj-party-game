@@ -4,6 +4,7 @@ import unittest
 from dataclasses import replace
 
 from party.core.state import PERCENT_MAX, Outcome, ScoreKind
+from party.minigames.paint.arena import MAX_SEED, OPEN_SEED
 from party.minigames.paint.shots import SHOTS
 from party.minigames.paint.state import (
     CELLS,
@@ -21,7 +22,7 @@ from party.minigames.paint.state import (
 )
 
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers
-PAINT_STATE_BYTES: int = 1463  # 10 of header and 1453 of body; changing the format changes this
+PAINT_STATE_BYTES: int = 1467  # 10 of header and 1457 of body; changing the format changes this
 FIRST_FLOAT_OFFSET: int = 10  # the first player's x, right after the header
 
 
@@ -38,12 +39,13 @@ def _state(
     floor: bytes | None = None,
     drops: tuple[DropState, ...] = (DropState(0, 412, 98, 7),),
     pickup: PickupState | None = PickupState(1, 400, 120),
+    seed: int = 4_000_000_000,
 ) -> PaintState:
     """Every number different, so that two swapped fields give a different state."""
     return PaintState(
         1234, PaintEvent.SHOT | PaintEvent.SPLAT | PaintEvent.DRIP, (12, 7), Outcome.PLAYING,
         (PlayerState(100.0, 250.5, 0.5, 0.25, 1), PlayerState(700.0, 350.75, -2.0, 0.0, 2)),
-        3456, balls, drops, _floor() if floor is None else floor, pickup,
+        3456, balls, drops, _floor() if floor is None else floor, pickup, seed,
     )
 
 
@@ -69,6 +71,17 @@ class PaintStateTest(unittest.TestCase):
     def test_survives_with_no_pick_up_on_the_floor(self) -> None:
         state = _state(pickup=None)
         self.assertEqual(PaintState.unpack(state.pack()), state)
+
+    def test_survives_with_the_smallest_and_the_largest_seed(self) -> None:
+        for seed in (OPEN_SEED, MAX_SEED):
+            with self.subTest(seed=seed):
+                state = _state(seed=seed)
+                self.assertEqual(PaintState.unpack(state.pack()), state)
+
+    def test_a_seed_out_of_32_bits_is_rejected(self) -> None:
+        for seed in (-1, MAX_SEED + 1):
+            with self.subTest(seed=seed), self.assertRaises(ValueError):
+                _state(seed=seed)
 
     def test_a_kind_of_shot_that_does_not_exist_is_rejected(self) -> None:
         unknown = len(SHOTS.prototypes)

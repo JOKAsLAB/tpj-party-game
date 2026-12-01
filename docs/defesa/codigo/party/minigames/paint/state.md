@@ -23,10 +23,13 @@ MAX_BALLS_PER_SEAT: int = 4  # balls of one seat in the air at once
 MAX_BALLS: int = MAX_BALLS_PER_SEAT * PLAYERS  # the state has a slot for each
 MAX_DROPS: int = 16  # drops in the air at once; with them, the kinds of shot and the pick-up the state fits one datagram
 NO_PICKUP: int = 255  # the kind byte of the pick-up slot when the floor has none
+OPEN_SEED: int = 0  # the seed of the arena with no blocks: the tests' floor, and a plain one
+MAX_SEED: int = 2**32 - 1  # a seed travels in four bytes
 
 _PLAYER: str = "4fB"  # x, y, aim, charge, kind of shot
 _BALL: str = "B3fB"  # seat, x, y, z, kind of shot
 _PICKUP: str = "B2H"  # kind of shot (NO_PICKUP if none), x, y in whole world units
+_SEED: str = "I"  # the arena's seed: the blocks come from it, so they never travel (ADR 0046)
 _DROP: str = "B2HB"  # seat, x, y, z, in whole world units: 6 bytes, where floats would take 13
 
 
@@ -38,7 +41,8 @@ def paint_of(seat: int) -> int:
 - **A grelha:** 40 × 30 = 1200 casas. Cada casa tem 20 × 20 unidades do mundo, por isso a grelha cobre a arena de 800 × 600, a mesma janela do hóquei (`simulation.py`).
 - **Um byte por casa:** 0 é limpa, 1 é a tinta do lugar 0, 2 a do lugar 1. `paint_of` faz a conta num sítio só.
 - **As bolas no ar:** no máximo 4 por jogador. O `simulation.py` garante-o com o intervalo entre disparos, e um teste prende essa relação.
-- **As gotas no ar:** no máximo 16. É o que cabe: com 16 gotas de 6 bytes, os tipos de disparo e a marca no chão (#29), o estado fica em 1463 bytes, abaixo dos 1472 de um datagrama (bloco do `PaintState`). A simulação não faz mais do que isto ([`simulation.md`](simulation.md)).
+- **As gotas no ar:** no máximo 16. É o que cabe: com 16 gotas de 6 bytes, os tipos de disparo e a marca no chão (#29), o estado fica em 1463 bytes; com a semente da arena (#30), em 1467, abaixo dos 1472 de um datagrama (bloco do `PaintState`).
+- **A semente:** `OPEN_SEED` (0) é o chão sem blocos; `MAX_SEED` é o maior número que cabe em 4 bytes (`I`, 2³²−1). Estão aqui, e não no `arena.py`, porque é este ficheiro que a leva pela rede, e o `arena.py` importa-as daqui. A simulação não faz mais do que isto ([`simulation.md`](simulation.md)).
 - `_PLAYER`, `_BALL` e `_DROP` são pedaços do formato `struct` ([bases: Bytes e struct](../../../../bases.md#bytes-e-struct)): `4f` são quatro números de vírgula de 4 bytes; `B3f` é um byte e três números; `B2HB` é um byte, dois inteiros sem sinal de 2 bytes (0 a 65 535) e outro byte.
 
 ### Os eventos e as partes do estado
@@ -134,15 +138,17 @@ class PaintState(State[PaintEvent]):
     drops: tuple[DropState, ...]
     floor: bytes
     pickup: PickupState | None = None
+    seed: int = OPEN_SEED
 
     MINIGAME = MinigameId.PAINT
     EVENT_BITS = PaintEvent.SHOT | PaintEvent.SPLAT | PaintEvent.DRIP
     # two players, the ticks left, the count of balls and every ball's slot, the same for the drops, then the floor
-    BODY = struct.Struct(f"!{_PLAYER * PLAYERS}IB{_BALL * MAX_BALLS}B{_DROP * MAX_DROPS}{_PICKUP}{CELLS}s")
+    BODY = struct.Struct(f"!{_PLAYER * PLAYERS}IB{_BALL * MAX_BALLS}B{_DROP * MAX_DROPS}{_PICKUP}{_SEED}{CELLS}s")
     SCORE_KIND = ScoreKind.PERCENT
 ```
 
-- **O corpo, em bytes:** os dois jogadores (2 × 17), os ticks que faltam (`I`, 4), quantas bolas há (`B`, 1), os 8 lugares das bolas (8 × 14), quantas gotas há (`B`, 1), os 16 lugares das gotas (16 × 6), a marca no chão (5) e o chão (`1200s`, uma fila de 1200 bytes). Dá 1453 bytes; com os 10 do cabeçalho, 1463. Antes das gotas (#24) eram 1351; com as gotas (#25), 1460.
+- **O corpo, em bytes:** os dois jogadores (2 × 17), os ticks que faltam (`I`, 4), quantas bolas há (`B`, 1), os 8 lugares das bolas (8 × 14), quantas gotas há (`B`, 1), os 16 lugares das gotas (16 × 6), a marca no chão (5) e o chão (`1200s`, uma fila de 1200 bytes). Depois da marca vem a semente da arena (`I`, 4 bytes). Dá 1457 bytes; com os 10 do cabeçalho, 1467. Antes das gotas (#24) eram 1351; com as gotas (#25), 1460; com os tipos de disparo (#29), 1463.
+- **A semente, e não os blocos:** os blocos saem da semente ([`arena.md`](arena.md)), por isso 4 bytes dizem a arena toda. Mandar os blocos eram 6 retângulos, ou 1200 bytes de casas bloqueadas, que não cabiam (ADR 0046).
 - **A marca vem a seguir às gotas**, antes do chão, e no `PaintState` é o último campo, com `None` por omissão: quem cria um estado sem marca não a tem de escrever.
 - **Cabe num datagrama:** o máximo sem fragmentar é 1472 bytes (MTU de 1500, P8 p.7, menos os cabeçalhos IP e UDP). Um teste confirma-o. Mandar só as casas que mudaram é a #32 (P8 p.20).
 - **`1200s`** é o campo de bytes que o contrato passou a aceitar (ADR 0038). Com 1200 números `B`, cada estado teria 1200 valores para validar e empacotar um a um; assim, o `struct` copia-os de uma vez.
@@ -170,13 +176,15 @@ class PaintState(State[PaintEvent]):
             kinds.append(self.pickup.kind)
         if not all(0 <= kind < len(SHOTS.prototypes) for kind in kinds):
             raise ValueError(f"every kind of shot must be in [0, {len(SHOTS.prototypes) - 1}], got {kinds}")
+        if not OPEN_SEED <= self.seed <= MAX_SEED:
+            raise ValueError(f"the seed must be in [{OPEN_SEED}, {MAX_SEED}], got {self.seed}")
         if len(self.floor) != CELLS:
             raise ValueError(f"the floor has {CELLS} cells, got {len(self.floor)}")
         if max(self.floor) > paint_of(PLAYERS - 1):
             raise ValueError(f"unknown paint {max(self.floor)} on the floor")
 ```
 
-- O tick, os eventos, o marcador e os NaN já os verifica a base. Aqui ficam as regras da Pinta: relógio não negativo, bolas ou gotas a mais, bolas ou gotas de um lugar que não existe, um tipo de disparo que não existe (que o desenho não saberia desenhar), chão com o tamanho errado ou com uma tinta que não existe (3 ou mais).
+- O tick, os eventos, o marcador e os NaN já os verifica a base. Aqui ficam as regras da Pinta: relógio não negativo, bolas ou gotas a mais, bolas ou gotas de um lugar que não existe, um tipo de disparo que não existe (que o desenho não saberia desenhar), uma semente que não cabe em 4 bytes, chão com o tamanho errado ou com uma tinta que não existe (3 ou mais).
 - `max(self.floor)` percorre os 1200 bytes em C, numa só chamada: é barato, mesmo em cada tick.
 
 ### `_body_values` e `_from_body`: para bytes e de volta
@@ -198,11 +206,12 @@ class PaintState(State[PaintEvent]):
             values += (drop.seat, drop.x, drop.y, drop.z)
         pickup = self.pickup
         values += (NO_PICKUP, 0, 0) if pickup is None else (pickup.kind, pickup.x, pickup.y)
+        values.append(self.seed)
         values.append(self.floor)
         return tuple(values)
 ```
 
-- A ordem é a do `BODY`: jogadores, relógio, contagem das bolas e os 8 lugares (os vazios com `EMPTY_BALL`), contagem das gotas e os 16 lugares (os vazios com `EMPTY_DROP`), a marca (o tipo 255, `NO_PICKUP`, quando não há), e o chão.
+- A ordem é a do `BODY`: jogadores, relógio, contagem das bolas e os 8 lugares (os vazios com `EMPTY_BALL`), contagem das gotas e os 16 lugares (os vazios com `EMPTY_DROP`), a marca (o tipo 255, `NO_PICKUP`, quando não há), a semente, e o chão.
 - **Cada lugar vazio também conta:** a base confere todos estes valores à procura de NaN em cada estado. As vagas das gotas (16 desde a #29) são mais 64 valores, e o estado ficou 6 a 7 µs mais caro de criar (medido; [`simulation.md`](simulation.md)).
 - É o Template Method do `state.md`: a base tem o `pack` e o `unpack`, e cada minijogo preenche estes dois passos.
 
@@ -231,6 +240,7 @@ class PaintState(State[PaintEvent]):
         at += 4 * (MAX_DROPS - count)
         kind, x, y = (int(value) for value in numbers[at:at + 3])
         pickup = None if kind == NO_PICKUP else PickupState(kind, x, y)
+        seed = int(numbers[at + 3])
 ```
 
 - Lê os números por ordem, com um índice (`at`) que avança. Das bolas, só lê as `count` que existem, e salta os lugares vazios (`at += 4 * (MAX_BALLS - count)`) para chegar à contagem das gotas. Com as gotas é igual, e depois lê a marca: o tipo 255 quer dizer que não há. Antes das gotas, os lugares vazios das bolas eram os últimos números e não era preciso saltá-los; agora, sem o salto, as gotas liam-se do sítio errado, e o teste com uma bola e uma gota falhava.
@@ -243,14 +253,15 @@ class PaintState(State[PaintEvent]):
 | Double Buffer: um estado imutável por tick | P4 p.23 | `PaintState` com `frozen=True` |
 | Flyweight | P4 pp.8–11 | `Ink` e `INKS`: a casa guarda o byte, o índice do objeto partilhado |
 | Protocolo binário | P8 p.20 | `BODY` com `struct`, o chão em `1200s` |
-| MTU | P8 p.7 | 1463 bytes, abaixo dos 1472 de um datagrama; as gotas em inteiros e 16 no máximo para caberem |
+| MTU | P8 p.7 | 1467 bytes, abaixo dos 1472 de um datagrama; as gotas em inteiros e 16 no máximo para caberem |
+| PCG: só a semente viaja | P10 | `seed`, 4 bytes, em vez dos blocos |
 | Balística: a sombra e a altura | ficha da UC | `BallState` com x, y da sombra e z |
 
 Fora dos slides: Template Method (`_body_values` e `_from_body`), `IntFlag`, o campo de bytes (ADR 0038).
 
 ## O que dizer na defesa
 
-- "O estado da Pinta é a fotografia de um tick: os jogadores, o relógio, as bolas e as gotas no ar e o chão, uma casa por byte. Tem sempre 1463 bytes, por isso cabe num datagrama, abaixo dos 1472 de um MTU de 1500. As gotas vão em inteiros, 6 bytes cada, para caberem."
+- "O estado da Pinta é a fotografia de um tick: os jogadores, o relógio, as bolas e as gotas no ar e o chão, uma casa por byte. Tem sempre 1467 bytes, por isso cabe num datagrama, abaixo dos 1472 de um MTU de 1500. As gotas vão em inteiros, 6 bytes cada, para caberem."
 - "O marcador é uma percentagem do chão. O estado di-lo com `SCORE_KIND`, e por isso nenhuma subida conta como golo."
 
 ## Perguntas que o docente pode fazer
@@ -264,5 +275,6 @@ Fora dos slides: Template Method (`_body_values` e `_from_body`), `IntFlag`, o c
 7. **Porque é que só cabem 18 gotas?** Porque o chão inteiro já ocupa 1200 bytes. Quando a #32 mandar só as casas que mudaram, sobra espaço, e o `MAX_DROPS` pode crescer.
 8. **Onde está o Flyweight?** No `INKS`: três objetos `Ink`, um por tinta, e o chão guarda em cada casa só o byte que aponta para um deles. No desenho, cada tinta tem também um ladrilho partilhado ([`renderer.md`](renderer.md)).
 9. **Porque baixaram as gotas de 18 para 16?** Para caberem os tipos de disparo (2 jogadores e 8 bolas, 1 byte cada) e a marca no chão (5 bytes). Com 18 gotas, o estado passava 1 byte dos 1472.
+10. **Porque é que o estado leva a semente e não os blocos?** Porque a mesma semente dá a mesma arena em qualquer PC: 4 bytes chegam. Os blocos em casas seriam mais 1200 bytes, e o estado deixava de caber num datagrama (ADR 0046).
 
 Testes: [`tests/test_paint_state.py`](../../../tests/test_paint_state.md).

@@ -57,9 +57,11 @@ from party.net.match import MATCH_NUMBERS
 
 ```python
 MAGIC: bytes = b"TPJL"  # first in the guest's first message: a connection from another program is dropped
-VERSION: int = 2  # a guest of another version is dropped, since the two could not play together
+VERSION: int = 3  # a guest of another version is dropped, since the two could not play together (3: the seed in Start)
 MIN_PORT: int = 1  # port 0 means "any" to the system, so it is never where the other PC sends
 MAX_PORT: int = 65535  # a port has 16 bits
+NO_SEED: int = 0  # the seed of a match that draws nothing from one; a drawn seed is never it
+MAX_SEED: int = 2**32 - 1  # a seed has 32 bits
 # From the connection to the join. Connecting and one message took 60 to 277 ms on the hotspot
 # (ADR 0007); 5 s, like the guest's connect, leave TCP room to resend a lost segment.
 JOIN_TIMEOUT_NS: int = 5 * NANOSECONDS_PER_SECOND
@@ -98,7 +100,7 @@ class MessageType(IntEnum):
 # One fixed layout per type, in network byte order, the type byte included (P8 p.20: binary).
 JOIN: struct.Struct = struct.Struct("!B4sBH")  # type, magic, version, guest's UDP port: 8 bytes
 WELCOME: struct.Struct = struct.Struct("!BBH")  # type, minigame, host's UDP port: 4 bytes
-START: struct.Struct = struct.Struct("!BB")  # type, match number: 2 bytes
+START: struct.Struct = struct.Struct("!BBI")  # type, match number, seed: 6 bytes
 ONLY_TYPE: struct.Struct = struct.Struct("!B")  # READY and LEAVE: the type says it all, 1 byte
 SIZES: dict[int, int] = {
     MessageType.JOIN: JOIN.size,
@@ -168,9 +170,12 @@ class Ready:
 
 @dataclass(frozen=True, slots=True)
 class Start:
-    """Both said yes: the match begins, and all its datagrams start with this number (ADR 0026)."""
+    """Both said yes: the match begins, and all its datagrams start with this number (ADR 0026).
+    The seed is the match's, the same on both PCs: the Pinta makes its arena from it, so only the
+    seed travels, once, and never the arena (ADR 0046, ADR 0048)."""
 
     match_number: int
+    seed: int = NO_SEED
 
     def __post_init__(self) -> None:
         _check_match_number(self.match_number)
@@ -207,7 +212,7 @@ def pack(message: Message) -> bytes:
             return JOIN.pack(MessageType.JOIN, MAGIC, VERSION, udp_port)
         case Welcome(minigame, udp_port):
             return WELCOME.pack(MessageType.WELCOME, minigame, udp_port)
-        case Start(match_number):
+        case Start(match_number, seed):
             return START.pack(MessageType.START, match_number)
         case Ready():
             return READY_BYTES
@@ -249,7 +254,8 @@ def unpack_from(data: Buffer, offset: int) -> Message:
         _, minigame, udp_port = WELCOME.unpack_from(data, offset)
         return Welcome(MinigameId(minigame), udp_port)
     if kind == MessageType.START:
-        return Start(START.unpack_from(data, offset)[1])
+        _, match_number, seed = START.unpack_from(data, offset)
+        return Start(match_number, seed)
     return Ready() if kind == MessageType.READY else Leave()
 ```
 
@@ -422,6 +428,7 @@ class Lobby(ABC):
         "local_ready",
         "remote_ready",
         "match_number",
+        "match_seed",
         "closed",
     )
 
@@ -441,6 +448,7 @@ class Lobby(ABC):
         self.local_ready: bool = False  # this player said yes to the next match
         self.remote_ready: bool = False  # the other player did
         self.match_number: int | None = None  # the number of the last match that started
+        self.match_seed: int | None = None  # and its seed
         self.closed: bool = False
 ```
 
@@ -599,8 +607,9 @@ class Lobby(ABC):
         self._waited_ns = None  # from now on silence is normal: a player may take long to say yes
         self._events.append(LobbyEvent.JOINED)
 
-    def _begin(self, match_number: int) -> None:
+    def _begin(self, match_number: int, seed: int) -> None:
         self.match_number = match_number
+        self.match_seed = seed
         self.local_ready = self.remote_ready = False  # the next match needs two new yeses
         self._events.append(LobbyEvent.STARTED)
 
@@ -643,16 +652,20 @@ class HostLobby(Lobby):
     guest in, and starts each match, with a new number, once it has both yeses. Neither side
     decides alone, and the two never disagree on the number."""
 
-    __slots__ = ("_room",)
+    __slots__ = ("_room", "_draw_seed")
 
-    def __init__(self, link: Link, udp_port: int, minigame: MinigameId, numbers: MatchNumbers) -> None:
-        """Made once the guest's connection is accepted, so the clock of the join starts now."""
+    def __init__(
+        self, link: Link, udp_port: int, minigame: MinigameId, numbers: MatchNumbers,
+        draw_seed: Callable[[], int] = lambda: random.randint(NO_SEED + 1, MAX_SEED),
+    ) -> None:
         super().__init__(link, udp_port, minigame, numbers)
         self._room: MinigameId = minigame
+        self._draw_seed: Callable[[], int] = draw_seed
 ```
 
 - O anfitrião é quem corre a simulação (ADR 0026), por isso também é o árbitro do lobby. Nenhum lado começa sozinho, e os dois nunca discordam do número, porque só um o escolhe.
 - O lobby do anfitrião nasce com a ligação já feita, logo a seguir ao `accept`. Por isso o relógio do prazo começa aqui, a zero, como a base o deixa.
+- **`_draw_seed`** sorteia a semente de cada partida (#32): de 1 a 2³²−1, nunca a 0 (a arena sem blocos). Um teste pode dar a sua função, para saber a semente.
 - `_room` é o minijogo da sala, que vai no `Welcome`. Fica guardado à parte com o tipo `MinigameId`, sem o `None` do atributo da base.
 
 ```python
@@ -683,13 +696,13 @@ class HostLobby(Lobby):
 
     def _start_if_both(self) -> None:
         if self.local_ready and self.remote_ready:
-            number = self._numbers.next()
-            if self._send(Start(number)):
-                self._begin(number)
+            number, seed = self._numbers.next(), self._draw_seed()
+            if self._send(Start(number, seed)):
+                self._begin(number, seed)
 ```
 
 - A partida pode começar em dois momentos: quando chega o sim do convidado, ou quando o anfitrião diz o seu. Os dois caminhos acabam no `_start_if_both`.
-- Com os dois sins, tira o número seguinte, manda o `Start` e começa a partida deste lado. O convidado começa a sua quando o `Start` lhe chegar.
+- Com os dois sins, tira o número seguinte e sorteia a semente, manda o `Start` com os dois e começa a partida deste lado. A semente é o que faz os dois PCs jogarem na mesma arena da Pinta: o anfitrião sorteia-a, e o convidado recebe-a (ADR 0046 e 0048). O convidado começa a sua quando o `Start` lhe chegar.
 - Como o TCP entrega pela ordem (P8 Expanded p.11), o convidado recebe sempre o `Ready` do anfitrião antes do `Start`. Por isso pode exigir os dois sins antes de aceitar o `Start`.
 
 ### `GuestLobby`: o lado do convidado
@@ -731,9 +744,11 @@ class GuestLobby(Lobby):
             case Ready() if self.joined and not self.remote_ready:
                 self.remote_ready = True
                 self._events.append(LobbyEvent.OTHER_READY)
-            case Start(match_number) if self.local_ready and self.remote_ready and match_number != self.match_number:
+            case Start(match_number, seed) if (
+                self.local_ready and self.remote_ready and match_number != self.match_number
+            ):
                 self._numbers.follow(match_number)
-                self._begin(match_number)
+                self._begin(match_number, seed)
             case Leave() if self.joined:
                 self._other_left()
             case _:  # out of place: the host is not this game
@@ -797,3 +812,5 @@ Fora dos slides: o `match` com padrões de classe e guardas (PEP 634), o `type` 
 16. **Porque é que o `update` reutiliza a sua lista e o `ready` cria uma nova?** O `update` corre em todos os frames, e uma lista nova por frame é lixo que se evita. O `ready` é uma tecla, e um ecrã pode chamá-lo depois do `update`, ou duas vezes, no mesmo frame. Com uma lista partilhada, cada chamada esvaziava a que a anterior devolveu, e perdiam-se eventos, como o `STARTED`.
 17. **Porque é que o frame da ligação não conta para o prazo?** O relógio do convidado arranca com o `CONNECTED`, que chega a meio de um frame. Num frame comprido, esse tempo passou quase todo antes de haver ligação, e o anfitrião ficava sem prazo: o convidado mandava o `Join` e desistia no mesmo frame. Por isso um frame só conta se o relógio já andava quando ele começou.
 18. **Se a partida fica calada 3 s, porque é que o lobby fecha sem mandar o `Leave`?** Porque o `Leave` quer dizer «saí por vontade», e o outro PC mostrava «O outro jogador saiu.». Foi a rede, ou o outro PC, que ficou calado. Sem `Leave`, o outro lado lê o fim da ligação e diz «A ligação caiu.», que é o que aconteceu (`drop`, ADR 0032).
+- **Porque é que a semente vai no `Start` e não em cada estado?** Porque é uma por partida, e o TCP entrega-a de certeza, antes da partida começar. Assim, os dois PCs montam a mesma arena já no tick 0, antes do primeiro estado chegar.
+- **Porque subiram a versão para 3?** Porque o `Start` passou de 2 para 6 bytes. Um jogo da versão 2 leria o `Start` com o tamanho errado; com a versão nova, o anfitrião recusa-o logo no `Join`.

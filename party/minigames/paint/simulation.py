@@ -7,6 +7,7 @@ from party.core.commands import PlayerIntent
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS, Minigame
 from party.core.state import PERCENT_MAX
+from party.minigames.paint.arena import ARENA_HEIGHT, ARENA_WIDTH, CELL_SIZE, START, Arena, Block, generate_arena
 from party.minigames.paint.drops import Drops, Paint, fly, land
 from party.minigames.paint.player import PLAYER_RADIUS, Painter
 from party.minigames.paint.shots import SHOTS, Shot
@@ -15,6 +16,7 @@ from party.minigames.paint.state import (
     COLUMNS,
     INKS,
     MAX_DROPS,
+    OPEN_SEED,
     ROWS,
     BallState,
     DropState,
@@ -24,12 +26,9 @@ from party.minigames.paint.state import (
     PlayerState,
     paint_of,
 )
-from party.physics.body import Body, Circle
+from party.physics.body import Body, Circle, Polygon
 from party.physics.world import GRAVITY, time_to_land
 
-CELL_SIZE: float = 20.0  # world units per cell of the floor's grid
-ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # 800, as the hockey's: the same window
-ARENA_HEIGHT: float = ROWS * CELL_SIZE  # 600
 MATCH_SECONDS: int = 60  # design.md: after 60 s the larger area wins
 MATCH_TICKS: int = MATCH_SECONDS * TICK_RATE  # the time counts ticks, which the loop keeps at TICK_RATE
 MIN_RANGE: float = 80.0  # world units a tap reaches: past the player's own feet
@@ -43,11 +42,6 @@ DROP_LAUNCH_SPEED: float = 160.0  # world units per second upwards: a short hop,
 DROP_FLIGHT_SECONDS: float = time_to_land(0.0, DROP_LAUNCH_SPEED, GRAVITY)  # 0.33 s
 DROP_SPEED: float = DROP_REACH / DROP_FLIGHT_SECONDS  # along the floor, to land DROP_REACH away
 DROP_SPLAT_RADIUS: float = 15.0  # a drop paints the 1 to 4 cells whose centre is this close
-# Where each seat starts, and where it aims: x, y and the angle (radians, clockwise on screen from the right).
-START: tuple[tuple[float, float, float], tuple[float, float, float]] = (
-    (ARENA_WIDTH / 4, ARENA_HEIGHT / 2, 0.0),
-    (ARENA_WIDTH * 3 / 4, ARENA_HEIGHT / 2, math.pi),
-)
 
 
 def cell_at(x: float, y: float) -> int:
@@ -68,6 +62,16 @@ def landing_point(player: PlayerState) -> tuple[float, float]:
     return player.x + reach * math.cos(player.aim), player.y + reach * math.sin(player.aim)
 
 
+def _block_body(block: Block) -> Body:
+    """A block as a static rectangle of the physics world, centred on the block."""
+    half_width, half_height = block.width * CELL_SIZE / 2, block.height * CELL_SIZE / 2
+    corners = (
+        (-half_width, -half_height), (half_width, -half_height), (half_width, half_height), (-half_width, half_height),
+    )
+    x, y = block.column * CELL_SIZE + half_width, block.row * CELL_SIZE + half_height
+    return Body(Polygon(corners), x, y, is_static=True)
+
+
 def _inside(x: float, y: float) -> bool:
     """Whether (x, y) is on the arena's floor, its edges included."""
     return 0.0 <= x <= ARENA_WIDTH and 0.0 <= y <= ARENA_HEIGHT
@@ -78,19 +82,23 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
     Sandbox, P4 pp.28-29). The players move, aim and charge; a shot is a ball that flies in an arc
     in the physics world (ballistics, ficha; ADR 0036) and paints the floor round the spot where it
     lands, over any paint already there, and splashes drops that fly a short arc each and paint
-    where they land. The score is each seat's share of the floor in percent, and after
-    MATCH_SECONDS the match ends: the larger share wins, and level shares draw (ADR 0037). Each ball
+    where they land. The arena's blocks come from a seed (`generate_arena`, PCG, P10; ADR 0046):
+    they stop the players, as static bodies of the physics world, while the balls and the drops fly
+    over them, and no paint covers them. The score is each seat's share of the floor that can be
+    painted, in percent, and after MATCH_SECONDS the match ends: the larger share wins, and level shares draw (ADR 0037). Each ball
     is an object of its own, a Body of the physics world; the drops, many more and all alike, are an
     Entity Component System of arrays, `Drops`, run by its systems `fly` and `land` (P9 pp.7-8,
     ADR 0040)."""
 
     __slots__ = (
         "_painters", "_flying", "_drops", "_drip", "_floor", "_painted", "_floor_bytes", "_ticks_left",
-        "_pickup", "_pickup_wait", "_pickups_made",
+        "_pickup", "_pickup_wait", "_pickups_made", "_arena",
     )
 
-    def __init__(self) -> None:
+    def __init__(self, seed: int = OPEN_SEED) -> None:
+        """`seed` gives the arena's blocks: the same seed, the same arena on every PC."""
         super().__init__(PaintEvent(0))
+        self._arena: Arena = generate_arena(seed)
         self._painters: tuple[Painter, Painter] = (
             Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
             Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
@@ -107,6 +115,8 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         self._pickups_made: int = 0  # the next one's spot and kind follow, in turn
         for painter in self._painters:
             self._add_body(painter.body)
+        for block in self._arena.blocks:
+            self._add_body(_block_body(block))
 
     def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
         """One tick of the Pinta: the players follow their intents and may shoot, the physics moves
@@ -132,7 +142,8 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
             painter.confine()
         self._offer_pickup()
         first, second = self._painted
-        self._set_score(first * PERCENT_MAX // CELLS, second * PERCENT_MAX // CELLS)
+        paintable = self._arena.paintable
+        self._set_score(first * PERCENT_MAX // paintable, second * PERCENT_MAX // paintable)
         self._ticks_left -= 1
         if self._ticks_left == 0:
             self._end_match()
@@ -195,10 +206,10 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
     def _splat(self, x: float, y: float, seat: int, radius: float) -> None:
         """Paint with `seat`'s colour every cell of the arena whose centre is within `radius` of
         (x, y), and keep each seat's count of cells right: a cell taken from the other seat is one
-        less for its owner, which the cell's Ink says (Flyweight, P4 pp.8-11). Only the cells in the
-        square round the circle are looked at."""
+        less for its owner, which the cell's Ink says (Flyweight, P4 pp.8-11). A cell under a block
+        is skipped. Only the cells in the square round the circle are looked at."""
         paint = paint_of(seat)
-        floor, painted = self._floor, self._painted
+        floor, painted, blocked = self._floor, self._painted, self._arena.blocked
         radius_squared = radius * radius
         first_column = max(0, int((x - radius) // CELL_SIZE))
         last_column = min(COLUMNS - 1, int((x + radius) // CELL_SIZE))
@@ -212,7 +223,7 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
                     continue
                 cell = row * COLUMNS + column
                 before = floor[cell]
-                if before == paint:
+                if before == paint or blocked[cell]:
                     continue
                 owner = INKS[before].owner
                 if owner is not None:
@@ -233,4 +244,5 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         return PaintState(
             tick, events, self._score, self._outcome,
             (left.snapshot(), right.snapshot()), self._ticks_left, balls, drops, self._floor_bytes, self._pickup,
+            self._arena.seed,
         )

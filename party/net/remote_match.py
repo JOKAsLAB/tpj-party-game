@@ -11,7 +11,7 @@ from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulat
 from party.core.state import State
 from party.net.match import match_header
 from party.net.remote_commands import CommandSender, NetworkController
-from party.net.remote_state import RemoteStates, StateSender
+from party.net.remote_state import RemoteStates, StateCodec, StateSender
 
 # This long with nothing from the other PC, and the connection fell: both PCs send 60 datagrams
 # per second, so 3 s is 180 lost in a row (ADR 0031).
@@ -62,12 +62,16 @@ class HostMatch[S: State[Any]]:
 
     __slots__ = ("_port", "_guest", "_loop", "_sender", "_silence")
 
-    def __init__(self, simulation: Simulation[S], keyboard: Controller[S], port: MatchPort, match_number: int) -> None:
+    def __init__(
+        self, simulation: Simulation[S], keyboard: Controller[S], port: MatchPort, match_number: int,
+        codec: StateCodec[S] | None = None,
+    ) -> None:
+        """`codec` writes each state into its datagram; with none, the whole state goes (ADR 0048)."""
         self._port: MatchPort = port
         self._guest: NetworkController = NetworkController(match_number)
         # The controllers in seat order: HOST_SEAT first, then GUEST_SEAT.
         self._loop: GameLoop[S] = GameLoop(simulation, (keyboard, self._guest), FixedStep())
-        self._sender: StateSender = StateSender(match_number)
+        self._sender: StateSender = StateSender(match_number, codec)
         self._silence: PeerSilence = PeerSilence()
 
     @property
@@ -119,11 +123,15 @@ class GuestMatch[S: State[Any]]:
         "_frame_states", "_silence",
     )
 
-    def __init__(self, keyboard: Controller[S], initial: S, port: MatchPort, match_number: int) -> None:
+    def __init__(
+        self, keyboard: Controller[S], initial: S, port: MatchPort, match_number: int,
+        codec: StateCodec[S] | None = None,
+    ) -> None:
+        """`codec` reads each state from its datagram, as the host's wrote it (ADR 0048)."""
         self._port: MatchPort = port
         self._keyboard: Controller[S] = keyboard
         self._sender: CommandSender = CommandSender(match_number)
-        self._states: RemoteStates[S] = RemoteStates(type(initial), match_number)
+        self._states: RemoteStates[S] = RemoteStates(type(initial), match_number, codec)
         self._step: FixedStep = FixedStep()
         self._alive: bytes = match_header(match_number)  # the datagram of a tick with nothing to say
         self._tick: int = initial.tick  # this PC's last tick: its commands carry the next ones

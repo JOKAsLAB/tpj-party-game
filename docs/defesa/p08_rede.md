@@ -413,6 +413,62 @@ O atraso do taco do convidado são contas com as medianas do RTT do hotspot (8,7
 6. **E se um dos PCs parar?** Se for o convidado, os estados acumulam-se e o mais recente fica muito à frente; se for o anfitrião, os estados voltam muito atrasados. Nos dois casos o convidado recomeça 3 ticks atrás do mais recente e fica parado no resto desse frame, e os eventos dos estados velhos não se tocam, porque um som atrasado é pior do que nenhum. Se o anfitrião parar 17 a 21 ticks e voltar com uma rajada, ou se a rede atrasar os estados 3 a 21 ticks, sem rajada, não recomeça: a imagem fica parada mais 0,50 a 1,05 s com rajada, e até 1,28 s sem ela, até a verificação esperar. É a zona morta, e o ensaio da #23 diz se pede mais.
 7. **Isto está nos slides?** O UDP e o protocolo binário estão (pp.11 e 20). A reserva e a interpolação dos estados recebidos não: vêm de Fiedler e de Gambetta, citados no ADR 0027. O acerto da reserva e os recomeços são nossos. A previsão no cliente, que esconderia o atraso do taco, também não entra, e a p.21 só lista os "predictive state updates" entre os temas de investigação.
 
+## A Pinta em rede: só as casas que mudaram, abaixo do MTU (pp.7 e 20)
+
+### O conceito
+
+- **O MTU** (*maximum transmission unit*, P8 p.7) é o maior pacote que uma rede leva de uma vez: 1500 bytes em Ethernet. Um datagrama maior parte-se em bocados (fragmenta-se), e basta perder um bocado para se perder o datagrama inteiro. Tirando os cabeçalhos IP (20 bytes) e UDP (8), cabem 1472 bytes de conteúdo.
+- **Mandar só as diferenças** é uma das regras dos protocolos de jogos da P8 p.20 («Optimize data transferred (send only differences)»): em vez do mundo todo em cada pacote, só o que mudou.
+- Uma imagem do dia a dia: ditar por telefone um quadro que vais pintando. Não repetes o quadro todo a cada minuto; dizes o que mudou. Como a linha corta, repetes cada novidade algumas vezes, e de vez em quando ditas o quadro todo.
+- **O que não vem do slide:** com UDP, uma diferença só serve a quem recebeu a anterior. Por isso, cada mudança vai em vários pacotes seguidos, com o valor que tem (e não o que mudou), e de tempos a tempos vai o quadro inteiro, a que o vídeo chama *keyframe*.
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/codec.py`:** o `PaintCodec` escreve e lê os estados da Pinta. Cada datagrama leva o estado sem o chão (267 bytes) e, ou o chão inteiro (de 60 em 60 ticks e no primeiro), ou as casas que mudaram nos últimos 8 ticks, 3 bytes cada (o índice e a tinta). Explicação em [`codigo/party/minigames/paint/codec.md`](codigo/party/minigames/paint/codec.md).
+
+```python
+        if self._last_keyframe is None or tick - self._last_keyframe >= KEYFRAME_TICKS or len(cells) > MAX_CHANGES:
+            self._last_keyframe = tick
+            return _KIND.pack(KEYFRAME) + head + floor
+        changes = b"".join(_CHANGE.pack(cell, floor[cell]) for cell in cells)
+        return _KIND.pack(CHANGES) + head + _COUNT.pack(len(cells)) + changes
+```
+
+- **O convidado** junta as casas ao chão que já sabe, e cada casa guarda o tick do seu valor: um datagrama atrasado não desfaz tinta mais nova.
+- **`party/net/remote_state.py`:** a rede passou a falar de **codecs** (`StateCodec`). O hóquei e a petanca usam o `PackCodec`, o estado inteiro, como antes; a Pinta dá o seu a cada lado da partida ([`codigo/party/net/remote_state.md`](codigo/party/net/remote_state.md)).
+- **A semente da arena** vai uma vez, no `Start` do lobby, por TCP, e os dois PCs montam a mesma arena ([`codigo/party/net/lobby.md`](codigo/party/net/lobby.md)). A Pinta escolhe-se no menu para criar uma sala, e a sala anuncia-se como da Pinta ([`codigo/party/app.md`](codigo/party/app.md)).
+
+### Porquê assim, e o que ficou de fora
+
+- **Ficou de lado a diferença para o último estado que o convidado confirmou:** era mais pequena, mas o convidado tinha de confirmar o que recebeu nos seus datagramas, o que mudava o formato dos comandos da rede e enchia o anfitrião de estado por convidado. A repetição de 8 ticks não precisa de nada do convidado.
+- **Ficou de lado comprimir o chão** (por exemplo, contar casas seguidas da mesma cor): no pior caso, com as cores às riscas, ficava maior do que o chão, e passava o MTU.
+- **O estado inteiro ainda cabia** (1467 bytes), mas no limite: qualquer campo novo o fazia passar. Com as diferenças sobra espaço.
+
+### Números
+
+Medido a 2026-12-01 com `python -m tools.measure_paint_network`, uma partida de 60 s, IA contra IA ([`codigo/tools/measure_paint_network.md`](codigo/tools/measure_paint_network.md)):
+
+| | O estado inteiro em cada tick | Só as casas que mudaram |
+|---|---|---|
+| Datagrama médio | 1468 bytes | 300 bytes |
+| Datagrama maior | 1468 bytes | 1469 bytes (um keyframe), abaixo dos 1472 |
+| Por segundo | 88 kB/s | 18 kB/s |
+
+- Com 10%, 30% e 50% dos datagramas perdidos ao calhas, o chão do convidado ficou sempre igual ao do anfitrião.
+- O anfitrião escreve um datagrama em 14 µs, e o convidado lê-o em 62 µs.
+
+### O que dizer na defesa
+
+- "Na Pinta em rede mandamos só as diferenças, da P8 p.20: as casas que mudaram nos últimos 8 ticks, e o chão inteiro uma vez por segundo. Cada datagrama tem 300 bytes em média em vez de 1468, e nenhum passa os 1472 do MTU da p.7."
+- "Como o UDP perde pacotes, cada casa vai em 8 seguidos, com a cor que tem e não com o que mudou. Medimos com metade dos pacotes perdidos, e o chão do convidado ficou sempre certo."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque é que importa ficar abaixo do MTU?** Porque um datagrama maior parte-se em bocados, e perder um bocado é perder tudo. Abaixo dos 1472 bytes de conteúdo, cada estado vai num só pacote.
+2. **Porque não mandar só o que mudou desde o tick anterior?** Porque se esse pacote se perdesse, o convidado nunca sabia da mudança. Por isso cada mudança vai em 8 pacotes, e o chão inteiro vai uma vez por segundo.
+3. **E o hóquei, porque não manda diferenças?** Porque o estado inteiro tem 51 bytes: as diferenças poupavam quase nada e complicavam. A rede deixa cada minijogo escolher o seu codec.
+4. **Como é que os dois PCs têm a mesma arena?** A semente vai no `Start` do lobby, por TCP, uma vez por partida. Os dois montam a simulação com ela.
+
 ## Partida em rede (p.11; Expanded pp.27–28, 30 e 43)
 
 ### O conceito
