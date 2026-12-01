@@ -467,12 +467,14 @@ class AppTest(unittest.TestCase):
 - **A Pinta é a segunda opção:** uma seta para baixo e um Enter escolhem-na. O menu dos modos só tem «Contra a IA», e o Enter abre uma partida cujo estado é um `PaintState`. Dois ticks depois, o estado está no tick 2: a partida anda.
 - **Voltar ao hóquei devolve as salas:** o menu dos modos lê as opções em cada visita ([`screens.md`](../party/screens.md), o `ChangingMenuScreen`). Sem isso, as opções da Pinta ficavam presas e o hóquei perdia as salas. O mesmo teste confirma que a partida aberta a seguir é do hóquei: a escolha guardada mudou.
 
-### Os níveis da petanca: `test_the_petanque_offers_its_two_levels_and_plays_the_one_picked` e `MinigameChoiceTest`
+### Os níveis da petanca: `test_the_petanque_offers_its_three_levels_and_plays_the_one_picked` e `MinigameChoiceTest`
 
-**Problema:** a petanca tem dois níveis contra a IA (#35). O menu dos modos tem de os mostrar, o escolhido tem de ser o que joga, e a escolha não pode ficar presa de um minijogo para outro.
+**Problema:** a petanca tem três níveis contra a IA (#35 e #36). O menu dos modos tem de os mostrar, o escolhido tem de ser o que joga, e a escolha não pode ficar presa de um minijogo para outro.
 
 ```python
-        self.assertEqual([item.label for item in mode.items], ["Contra a IA: fácil", "Contra a IA: médio"])
+        self.assertEqual(
+            [item.label for item in mode.items], ["Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil"]
+        )
         _tap(self.flow, pygame.K_DOWN)
         _tap(self.flow, pygame.K_RETURN)  # médio
         self.assertIs(self.flow.current, ScreenId.PLAYING)
@@ -481,9 +483,9 @@ class AppTest(unittest.TestCase):
 ```
 
 - O jogo montado nos testes passou a ter a petanca, com as opções verdadeiras dela (`AGAINST_AI[MinigameId.PETANQUE]`). O hóquei e a Pinta continuam com uma opção cada (`AIOption`).
-- **Os dois níveis, sem salas:** a petanca ainda não se joga em rede. O fácil vem primeiro, para o smoke test continuar a entrar com as mesmas teclas.
+- **Os três níveis, sem salas:** a petanca ainda não se joga em rede. O fácil vem primeiro, para o smoke test continuar a entrar com as mesmas teclas.
 - **O escolhido joga:** depois de uma seta e um Enter, a partida é da petanca e a escolha guardada é o nível 1, o médio.
-- **O `MinigameChoiceTest`** testa a escolha sozinha, com as opções do jogo: a petanca tem «fácil» e «médio», os outros uma opção; escolher um minijogo volta ao primeiro nível; um nível que não existe e um minijogo sem opções são recusados.
+- **O `MinigameChoiceTest`** testa a escolha sozinha, com as opções do jogo: a petanca tem «fácil», «médio» e «difícil», os outros uma opção; escolher um minijogo volta ao primeiro nível; um nível que não existe e um minijogo sem opções são recusados.
 
 ```python
     def test_each_minigame_is_drawn_by_its_own_renderer_and_f3_switches_both(self) -> None:

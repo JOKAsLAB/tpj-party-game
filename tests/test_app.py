@@ -311,7 +311,7 @@ class AppTest(unittest.TestCase):
         self._tick(2)
         self.assertEqual(self._match().current.tick, 2)
 
-    def test_the_petanque_offers_its_two_levels_and_plays_the_one_picked(self) -> None:
+    def test_the_petanque_offers_its_three_levels_and_plays_the_one_picked(self) -> None:
         _tap(self.flow, pygame.K_RETURN)  # Jogar
         _tap(self.flow, pygame.K_DOWN)
         _tap(self.flow, pygame.K_DOWN)
@@ -319,7 +319,9 @@ class AppTest(unittest.TestCase):
         mode = self.flow.screens[ScreenId.CHOOSE_MODE]
         if not isinstance(mode, MenuScreen):
             raise AssertionError("the mode screen is not a menu")
-        self.assertEqual([item.label for item in mode.items], ["Contra a IA: fácil", "Contra a IA: médio"])
+        self.assertEqual(
+            [item.label for item in mode.items], ["Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil"]
+        )
         _tap(self.flow, pygame.K_DOWN)
         _tap(self.flow, pygame.K_RETURN)  # médio
         self.assertIs(self.flow.current, ScreenId.PLAYING)
@@ -652,9 +654,11 @@ class MinigameChoiceTest(unittest.TestCase):
     def setUp(self) -> None:
         self.choice: MinigameChoice = MinigameChoice(AGAINST_AI, NETWORKED)
 
-    def test_the_petanque_has_an_easy_and_a_medium_level_and_the_others_one_option(self) -> None:
+    def test_the_petanque_has_three_levels_and_the_others_one_option(self) -> None:
         labels = {minigame: [option.label for option in self.choice.options(minigame)] for minigame in AGAINST_AI}
-        self.assertEqual(labels[MinigameId.PETANQUE], ["Contra a IA: fácil", "Contra a IA: médio"])
+        self.assertEqual(
+            labels[MinigameId.PETANQUE], ["Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil"]
+        )
         self.assertEqual(labels[MinigameId.HOCKEY], [AGAINST_AI_LABEL])
         self.assertEqual(labels[MinigameId.PAINT], [AGAINST_AI_LABEL])
 

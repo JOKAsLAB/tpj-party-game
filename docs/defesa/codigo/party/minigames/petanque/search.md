@@ -206,24 +206,30 @@ def voids(table: Table) -> bool:
 - A raiz é um nó MAX que guarda o lançamento, e não só o valor. Num empate, fica o primeiro: a procura não tem nada ao calhas, e a mesma mesa dá sempre o mesmo lançamento.
 - O fácil (profundidade 1) avalia a mesa logo depois do seu lançamento: 10 lançamentos. O médio avalia depois da resposta: até 10 + 10 × 10 = 110.
 
-### `MinimaxPlanner`: a procura como planeador da IA
+### `release_plan`, `SearchPlanner` e `MinimaxPlanner`: a procura como planeador da IA
 
-**Problema:** a IA da petanca recebe um planeador pelo construtor ([`ai.md`](ai.md)). Este é o que procura.
+**Problema:** a IA da petanca recebe um planeador pelo construtor ([`ai.md`](ai.md)). Os dois que procuram, o MINIMAX e o MCTS ([`mcts.md`](mcts.md)), precisam das mesmas coisas: a mesa a partir do estado, a cópia do jogo e o plano no fim.
 
 ```python
-    def plan(self, state: PetanqueState) -> Thinking:
+    def _table(self, state: PetanqueState) -> Table:
         seat = state.thrower
         if state.balls_left[seat] == BALLS_PER_SEAT:
             self._starter = seat if state.balls_left[1 - seat] == BALLS_PER_SEAT else 1 - seat
-        table = Table(state.jack, state.balls, seat, state.aim, state.balls_left, self._starter)
-        aim, ticks = yield from best_throw(self._look, table, self._depth)
-        return aim, (ticks - RELEASE_EARLY) / CHARGE_TICKS
+        return Table(state.jack, state.balls, seat, state.aim, state.balls_left, self._starter)
 ```
 
+- **`SearchPlanner`** é a base dos dois: guarda o `LookAhead`, dá o `cost` (os lançamentos simulados, que a ferramenta de medição lê) e faz a mesa.
 - **Quem começou a ronda** não vem no estado. A IA descobre-o no seu primeiro lançamento de cada ronda: se o outro ainda não lançou, começou ela; se já lançou, começou ele. Nos lançamentos seguintes da ronda, guarda o que descobriu.
 - **Do estado à mesa:** a IA só lê o estado, como o jogador vê o ecrã (ADR 0008).
-- **O plano** é a mira e a carga a que largar, meio tick abaixo da planeada (`RELEASE_EARLY`).
-- **`cost`** dá os lançamentos simulados; a ferramenta de medição lê-o.
+
+```python
+    def plan(self, state: PetanqueState) -> Thinking:
+        throw = yield from best_throw(self._look, self._table(state), self._depth)
+        return release_plan(throw)
+```
+
+- **`MinimaxPlanner`** só junta a profundidade e chama o `best_throw`.
+- **`release_plan`** passa o lançamento ao plano da IA: a mira, e a carga a que largar, meio tick abaixo da planeada (`RELEASE_EARLY`).
 
 ## Números
 

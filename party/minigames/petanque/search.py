@@ -187,18 +187,21 @@ def best_throw(look: LookAhead, table: Table, depth: int) -> Generator[None, Non
     return best
 
 
-class MinimaxPlanner:
-    """A planner for `PetanqueAI` that searches (P10 pp.9-11; ADR 0050): the agent's state is the
-    `Table`, its operators the `throws`, its successor function the `LookAhead`, and the cost is
-    the throws simulated. `depth` is the level: EASY_DEPTH or MEDIUM_DEPTH. Each step is
-    ROLL_TICKS ticks looked ahead."""
+def release_plan(throw: Throw) -> tuple[float, float]:
+    """The plan `PetanqueAI` plays for `throw`: its aim, and the charge at which to let go,
+    RELEASE_EARLY ticks under the one planned."""
+    aim, ticks = throw
+    return aim, (ticks - RELEASE_EARLY) / CHARGE_TICKS
 
-    __slots__ = ("_depth", "_look", "_starter")
 
-    def __init__(self, depth: int, stones: Sequence[Stone] = STONES) -> None:
-        if depth < 1:
-            raise ValueError(f"the search must look at least one throw ahead, got depth {depth}")
-        self._depth: int = depth
+class SearchPlanner:
+    """What the planners that search share: the `LookAhead`, its cost, and the table they search
+    from. The state does not say who started the round, so a planner works it out on its own first
+    throw of each: if the other seat has thrown, the other seat started."""
+
+    __slots__ = ("_look", "_starter")
+
+    def __init__(self, stones: Sequence[Stone] = STONES) -> None:
         self._look: LookAhead = LookAhead(stones)
         self._starter: int = 0  # the seat that threw first in this round, worked out on its first throw of it
 
@@ -212,13 +215,29 @@ class MinimaxPlanner:
         """The throws it has looked ahead so far, in all its plans."""
         return self._look.throws
 
-    def plan(self, state: PetanqueState) -> Thinking:
-        """The best throw from the tick's state, with the charge at which to let go RELEASE_EARLY
-        ticks under the one planned. The state does not say who started the round, so it works it
-        out on its own first throw of each: if the other seat has thrown, the other seat started."""
+    def _table(self, state: PetanqueState) -> Table:
+        """The table to search from, for the thrower of a state waiting for a throw."""
         seat = state.thrower
         if state.balls_left[seat] == BALLS_PER_SEAT:
             self._starter = seat if state.balls_left[1 - seat] == BALLS_PER_SEAT else 1 - seat
-        table = Table(state.jack, state.balls, seat, state.aim, state.balls_left, self._starter)
-        aim, ticks = yield from best_throw(self._look, table, self._depth)
-        return aim, (ticks - RELEASE_EARLY) / CHARGE_TICKS
+        return Table(state.jack, state.balls, seat, state.aim, state.balls_left, self._starter)
+
+
+class MinimaxPlanner(SearchPlanner):
+    """A planner for `PetanqueAI` that searches (P10 pp.9-11; ADR 0050): the agent's state is the
+    `Table`, its operators the `throws`, its successor function the `LookAhead`, and the cost is
+    the throws simulated. `depth` is the level: EASY_DEPTH or MEDIUM_DEPTH. Each step is
+    ROLL_TICKS ticks looked ahead."""
+
+    __slots__ = ("_depth",)
+
+    def __init__(self, depth: int, stones: Sequence[Stone] = STONES) -> None:
+        if depth < 1:
+            raise ValueError(f"the search must look at least one throw ahead, got depth {depth}")
+        super().__init__(stones)
+        self._depth: int = depth
+
+    def plan(self, state: PetanqueState) -> Thinking:
+        """The best throw from the tick's state, by MINIMAX."""
+        throw = yield from best_throw(self._look, self._table(state), self._depth)
+        return release_plan(throw)
