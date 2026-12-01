@@ -4,6 +4,7 @@ the time of impact of a fast circle (P6 pp.17-18): when, in this step, it will f
 import math
 
 from party.physics.body import Body, Circle, Compound, Point, Polygon, Shape
+from party.physics.gjk import gjk_point
 
 Hit = tuple[float, float, float]  # normal x, normal y (a unit vector from a to b), depth
 
@@ -82,18 +83,24 @@ def _winding(points: tuple[Point, ...]) -> float:
 
 def _polygon_circle(body: Body, polygon: Polygon, circle: Body, radius: float) -> Hit | None:
     """Circle against a convex polygon (P6 pp.9-10): they overlap when the centre is closer to the
-    polygon than the radius. The normal goes from the polygon to the circle."""
-    normal_x, normal_y, distance = _polygon_point(body, polygon, circle.x, circle.y)
+    polygon than the radius. The distance and the closest point come from GJK (P6 p.16; ADR 0049);
+    the normal goes from that point to the centre. GJK only says that a centre inside overlaps, not
+    by how much, so then the nearest edge gives the normal and the depth (`_polygon_point`)."""
+    distance, (closest_x, closest_y) = gjk_point(body, polygon, circle.x, circle.y)
     if distance >= radius:
         return None
-    return normal_x, normal_y, radius - distance
+    if distance == 0.0:
+        normal_x, normal_y, inside = _polygon_point(body, polygon, circle.x, circle.y)
+        return normal_x, normal_y, radius - inside
+    return (circle.x - closest_x) / distance, (circle.y - closest_y) / distance, radius - distance
 
 
 def _polygon_point(body: Body, polygon: Polygon, x: float, y: float) -> Hit:
     """How far the point (x, y) is from a convex polygon, signed (below 0 inside), and the unit
     normal from the polygon to it. The closest point of the polygon gives both; a point inside
     leaves through the nearest edge. It works in the polygon's own frame: only the point is
-    turned, never the corners."""
+    turned, never the corners. Since GJK (ADR 0049) the physics asks it only about a point
+    inside, for the depth, and the tests compare GJK with it."""
     cos, sin = math.cos(body.angle), math.sin(body.angle)
     dx, dy = x - body.x, y - body.y
     centre_x, centre_y = dx * cos + dy * sin, dy * cos - dx * sin
@@ -257,4 +264,7 @@ def _circle_distance(x: float, y: float, radius: float, body: Body, shape: Circl
     0 apart, below 0 overlapping."""
     if isinstance(shape, Circle):
         return math.hypot(x - body.x, y - body.y) - radius - shape.radius
-    return _polygon_point(body, shape, x, y)[2] - radius
+    distance = gjk_point(body, shape, x, y)[0]  # GJK, P6 p.16
+    if distance == 0.0:
+        distance = _polygon_point(body, shape, x, y)[2]  # inside: how deep, from the nearest edge
+    return distance - radius

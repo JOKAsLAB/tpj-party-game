@@ -1,6 +1,6 @@
 # P6 e ficha, física e colisões, no nosso código
 
-**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), a peça em L, com o convex hull e a decomposição (ADR 0014), a deteção contínua, que impede o disco de atravessar paredes finas (ADR 0015), e a broad phase com uma grelha, que evita testar todos os pares quando há centenas de corpos (ADR 0041).
+**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), a peça em L, com o convex hull e a decomposição (ADR 0014), a deteção contínua, que impede o disco de atravessar paredes finas (ADR 0015), a broad phase com uma grelha, que evita testar todos os pares quando há centenas de corpos (ADR 0041), e o GJK, que mede a distância de uma bola às pedras da petanca (ADR 0049).
 
 **Para ver no ecrã:** no jogo, o F3 liga o modo de debug (ADR 0016), que desenha por cima as hitboxes, o hull e as partes do L, as normais das arestas (os eixos do SAT), a velocidade do disco e a broad phase: a caixa (AABB) de cada corpo e as células da grelha onde há caixas. Serve para mostrar estes tópicos na defesa. Explicação em [`codigo/party/minigames/hockey/debug.md`](codigo/party/minigames/hockey/debug.md).
 
@@ -386,7 +386,7 @@ No hóquei de hoje, o SAT já não corre durante a partida. Os tacos passaram a 
 
 ### Porquê assim, e o que ficou de fora
 
-- **SAT e não GJK no hóquei.** O GJK (p.16) calcula distâncias entre convexos e fica para a petanca, para se comparar com o SAT com medições (`design.md`).
+- **SAT nos pares de polígonos, GJK no círculo-polígono.** O GJK (p.16) calcula distâncias entre convexos e entrou com as pedras da petanca (ADR 0049). O SAT ficou nos pares de polígonos, porque dá a normal e a profundidade; os dois comparam-se com medições (secção do GJK, abaixo).
 - **Só convexos.** Com côncavos, o SAT dá respostas erradas; o `Polygon` recusa-os, e o L decompõe-se em dois retângulos (pp.10–12).
 - **O eixo rodado para o polígono**, e não os cantos para o mundo: uma rotação por eixo, sem listas novas.
 - **Sentido da normal pelas sombras**, e não pelas posições dos corpos, para servir peças cuja origem não está dentro delas, como as partes do L.
@@ -402,7 +402,7 @@ No hóquei de hoje, o SAT já não corre durante a partida. Os tacos passaram a 
 1. **Porque é que basta testar as normais das arestas?** Para dois polígonos convexos, se houver um eixo separador, uma das normais das arestas também separa (P6 p.15).
 2. **Como sabem que funciona com peças rodadas?** Há um teste em que as caixas à volta das duas peças se sobrepõem, mas uma folga na diagonal as separa, e o SAT encontra essa folga no eixo da peça rodada.
 3. **Porque é que a normal tem de apontar de `a` para `b`?** Porque o impulso empurra `a` para um lado e `b` para o outro ao longo dela. Ao contrário, os corpos colavam-se em vez de se afastarem.
-4. **Qual é a diferença para o GJK?** O SAT diz se se sobrepõem e quanto; o GJK calcula a distância entre dois convexos e os pontos mais próximos (P6 p.16). Comparam-se na petanca.
+4. **Qual é a diferença para o GJK?** O SAT diz se se sobrepõem e quanto; o GJK calcula a distância entre dois convexos e os pontos mais próximos (P6 p.16). Dão a mesma resposta em 20 000 pares ao calhas; o SAT é mais rápido (secção do GJK, abaixo).
 
 ## Convexo e côncavo, convex hull e decomposição (pp.10–12)
 
@@ -484,6 +484,84 @@ Longe do L, que é quase sempre, o hull poupa 60%. No canto de dentro custa um t
 3. **Como decompõem o L, e quantos pedaços dá?** Corta-se no canto de dentro, a direito, até à borda. Cada canto de dentro dá no máximo mais um pedaço: o L dá dois retângulos.
 4. **Para que serve o hull, se as partes já dão a resposta?** Para não testar as partes quando a peça está longe. É um só teste em vez de dois, e mede-se: 4,4 contra 11,1 µs.
 5. **E quando o hull toca mas a peça não?** No canto de dentro: o hull diz que talvez, as partes dizem que não. Há um teste exatamente para isso.
+
+## GJK: a distância entre dois convexos (p.16)
+
+### O conceito
+
+- O SAT responde "tocam-se, e quanto?". O **GJK** (de Gilbert, Johnson e Keerthi) responde outra coisa: "a que distância estão, e onde estão mais perto?" (p.16). Serve só para formas **convexas**, como o SAT.
+- **A diferença de Minkowski:** juntam-se todos os pontos a − b, com a numa forma e b na outra. Dá uma forma nova. As duas formas tocam-se se e só se essa forma tiver o ponto (0, 0), a **origem**. A distância entre elas é a distância da origem a essa forma.
+- Exemplo do dia a dia: em vez de medir de cada canto de uma pedra a cada canto da outra, "encolhe-se" uma pedra até um ponto e "engorda-se" a outra com a sua forma. A pergunta passa a ser "a que distância está este ponto desta forma?".
+- **A função de suporte:** a forma nova nunca se constrói. Basta saber qual é o seu ponto mais longe numa direção: o ponto de A mais longe nessa direção, menos o ponto de B mais longe na direção contrária.
+- **O simplex:** o GJK guarda 1 a 3 pontos da forma nova (um ponto, um segmento, um triângulo). Em cada passo, pede o ponto mais longe na direção da origem, junta-o, e fica só com os pontos que estão mais perto dela. Se o triângulo tapar a origem, as formas sobrepõem-se. Se o ponto novo não se aproximar, a distância é a que tem.
+
+Um exemplo pequeno, fora do nosso código (testado): dois quadrados de lado 2, um 3 à direita do outro.
+
+```python
+def support(corners: list[tuple[float, float]], dx: float, dy: float) -> tuple[float, float]:
+    return max(corners, key=lambda c: c[0] * dx + c[1] * dy)
+
+a = [(0, 0), (2, 0), (2, 2), (0, 2)]
+b = [(5, 1), (7, 1), (7, 3), (5, 3)]              # 3 à direita de a
+for dx, dy in ((1, 0), (-1, 0)):
+    (ax, ay), (bx, by) = support(a, dx, dy), support(b, -dx, -dy)
+    print((dx, dy), (ax - bx, ay - by))
+# (1, 0) (-3, -1)   -> o ponto de A - B mais à direita está em x = -3
+# (-1, 0) (-7, -1)  -> e o mais à esquerda em x = -7: A - B fica entre -7 e -3,
+#                      não tapa a origem, e a distância é 3
+```
+
+### Onde está no nosso código
+
+- `party/physics/gjk.py`: a função de suporte de um polígono rodado (`polygon_support`), o passo do simplex (`_reduce`), a procura (`gjk`) e as duas perguntas da física: ponto contra polígono (`gjk_point`) e polígono contra polígono (`gjk_polygons`). Explicação linha a linha em [`codigo/party/physics/gjk.md`](codigo/party/physics/gjk.md).
+- `party/physics/collision.py`: o teste círculo contra polígono e a distância da deteção contínua passaram a usar o `gjk_point` (ADR 0049; [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md)). Vale para toda a física: as pedras da petanca e as paredes e barras do hóquei.
+
+```python
+    distance, (closest_x, closest_y) = gjk_point(body, polygon, circle.x, circle.y)
+    if distance >= radius:
+        return None
+    if distance == 0.0:
+        normal_x, normal_y, inside = _polygon_point(body, polygon, circle.x, circle.y)
+        return normal_x, normal_y, radius - inside
+    return (circle.x - closest_x) / distance, (circle.y - closest_y) / distance, radius - distance
+```
+
+- O GJK dá a distância do centro da bola ao polígono e o ponto mais perto. Há choque se a distância for menor do que o raio; a normal vai do ponto mais perto para o centro.
+- Com o centro lá dentro, o GJK só diz "sobrepõem-se". A profundidade vem da aresta mais perto, o teste que havia antes.
+- **As pedras da petanca** (`party/minigames/petanque/stones.py` e `stones.json`; [`codigo/party/minigames/petanque/stones.md`](codigo/party/minigames/petanque/stones.md)): quatro polígonos convexos irregulares, corpos parados no campo. As bolas e o bolim batem nelas; uma bola no ar passa por cima.
+
+### Porquê assim, e o que ficou de fora
+
+- **O GJK no círculo-polígono,** e não no polígono-polígono: na petanca, só as bolas se mexem, e são círculos. O SAT fica nos pares de polígonos porque dá a normal e a profundidade, que o impulso precisa; o GJK só dá a distância.
+- **Em toda a física,** e não só nas pedras: uma pergunta, um teste. Os testes provam que dá o mesmo que o anterior.
+- **Sem EPA:** para saber quanto duas formas se sobrepõem, o GJK precisa de um segundo algoritmo, o EPA, que não está nos slides. Para o caso raro do centro lá dentro, chega a aresta mais perto.
+- **Pedras fixas num JSON,** e não geradas: a geração procedural é tópico da Pinta (ADR 0046), e aqui o tópico é o GJK.
+
+### Números
+
+Medido com `python -m tools.measure_gjk` a 2026-12-01, 20 000 pares ao calhas com a semente 34, o mais rápido de 5 ([`codigo/tools/measure_gjk.md`](codigo/tools/measure_gjk.md)):
+
+| Teste | Antes | GJK | Dão o mesmo |
+|---|---|---|---|
+| Ponto contra polígono (o centro da bola) | aresta a aresta, 3,8 µs | 4,9 µs | 20 000 / 20 000 |
+| Polígono contra polígono ("tocam-se?") | SAT, 4,5 µs | 9,5 µs | 20 000 / 20 000 |
+
+- Em Python, com polígonos de 3 a 7 cantos, o GJK é mais lento: chama a função de suporte uma vez por passo, e cada chamada custa. Ganha com formas de muitos cantos ou curvas, que não temos.
+- O tick do hóquei ficou igual: 275 µs antes, 271 µs depois (`python -m tools.measure_tick`, lado a lado no mesmo PC).
+- As pedras dobram o tick da petanca: num jogo IA contra IA, de 43 para 88 µs (0,5% do frame), com um script à parte. A causa é a grelha, que volta a pôr os corpos parados em cada passo, como na Pinta. Fica anotada como otimização a medir, se for precisa.
+
+### O que dizer na defesa
+
+- "O GJK calcula a distância entre dois convexos pela diferença de Minkowski: tocam-se se ela tapar a origem. Nunca a constrói; só pergunta pelo ponto mais longe numa direção, a função de suporte (P6 p.16)."
+- "É o teste bola contra polígono de toda a física, com as pedras da petanca. O SAT fica nos pares de polígonos. Medimos os dois: dão o mesmo em 20 000 casos, e em Python o GJK é mais lento com polígonos pequenos."
+
+### Perguntas que o júri pode fazer
+
+1. **Qual é a diferença entre o GJK e o SAT?** O SAT procura um eixo que separe as sombras, e dá a profundidade. O GJK calcula a distância e os pontos mais próximos, mesmo com as formas afastadas, e serve qualquer forma convexa com uma função de suporte.
+2. **Porque só funciona com convexos?** Porque para quando nenhum ponto está mais perto na direção da origem. Numa forma côncava, pode haver um ponto mais perto escondido numa reentrância.
+3. **O que acontece quando a bola entra na pedra?** O GJK dá distância 0 e não diz quanto. A normal e a profundidade vêm da aresta mais perto; o EPA, que daria isso pelo GJK, não está nos slides.
+4. **Porque usam o GJK, se é mais lento?** Porque é a matéria pedida para a petanca, e mostramos com números o que custa. A diferença não se nota no jogo: o tick do hóquei ficou igual.
+5. **Uma bola no ar bate numa pedra?** Não. Só os corpos no chão entram na grelha da física (ADR 0036): passa por cima.
 
 ## Deteção contínua e time of impact (pp.17–18)
 
