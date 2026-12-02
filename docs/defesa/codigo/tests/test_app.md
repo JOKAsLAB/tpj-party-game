@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim. São 42 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim. São 49 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -119,7 +119,7 @@ class AppTest(unittest.TestCase):
     def _announcer(self) -> RoomAnnouncer:
         """The host's network, on a socket that never touches the real one."""
         self.sockets.append(FakeSocket())
-        return RoomAnnouncer(MinigameId.HOCKEY, self.sockets[-1], (LOCAL_IP,))
+        return RoomAnnouncer(self.choice.chosen, self.sockets[-1], (LOCAL_IP,))
 
     def _finder(self) -> RoomFinder:
         self.sockets.append(FakeSocket())
@@ -443,10 +443,11 @@ class AppTest(unittest.TestCase):
         mode = self.flow.screens[ScreenId.CHOOSE_MODE]
         if not isinstance(mode, MenuScreen):
             raise AssertionError("the mode screen is not a menu")
-        self.assertEqual([item.label for item in mode.items], ["Contra a IA"])  # no rooms before issue #32
+        self.assertEqual([item.label for item in mode.items], ["Contra a IA", "Criar sala", "Procurar sala"])
         _tap(self.flow, pygame.K_RETURN)
         self.assertIs(self.flow.current, ScreenId.PLAYING)
         self.assertIsInstance(self._match().current, PaintState)
+        self.assertNotEqual(self._match().current.seed, OPEN_SEED)  # an arena with blocks, drawn at random
         self._tick(2)
         self.assertEqual(self._match().current.tick, 2)
 
@@ -464,7 +465,7 @@ class AppTest(unittest.TestCase):
         self.assertIsInstance(self._match().current, HockeyState)
 ```
 
-- **A Pinta é a segunda opção:** uma seta para baixo e um Enter escolhem-na. O menu dos modos só tem «Contra a IA», e o Enter abre uma partida cujo estado é um `PaintState`. Dois ticks depois, o estado está no tick 2: a partida anda.
+- **A Pinta é a segunda opção:** uma seta para baixo e um Enter escolhem-na. Desde a #32, o menu dos modos da Pinta também tem as salas; o Enter em «Contra a IA» abre uma partida cujo estado é um `PaintState`, numa arena com blocos: a semente sorteada nunca é a 0 (#30). Dois ticks depois, o estado está no tick 2: a partida anda.
 - **Voltar ao hóquei devolve as salas:** o menu dos modos lê as opções em cada visita ([`screens.md`](../party/screens.md), o `ChangingMenuScreen`). Sem isso, as opções da Pinta ficavam presas e o hóquei perdia as salas. O mesmo teste confirma que a partida aberta a seguir é do hóquei: a escolha guardada mudou.
 
 ### Os níveis da petanca: `test_the_petanque_offers_its_three_levels_and_plays_the_one_picked` e `MinigameChoiceTest`
@@ -472,9 +473,9 @@ class AppTest(unittest.TestCase):
 **Problema:** a petanca tem três níveis contra a IA (#35 e #36). O menu dos modos tem de os mostrar, o escolhido tem de ser o que joga, e a escolha não pode ficar presa de um minijogo para outro.
 
 ```python
-        self.assertEqual(
-            [item.label for item in mode.items], ["Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil"]
-        )
+        self.assertEqual([item.label for item in mode.items], [
+            "Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil", "Criar sala", "Procurar sala",
+        ])  # the levels first, then the rooms (#39)
         _tap(self.flow, pygame.K_DOWN)
         _tap(self.flow, pygame.K_RETURN)  # médio
         self.assertIs(self.flow.current, ScreenId.PLAYING)
@@ -483,7 +484,7 @@ class AppTest(unittest.TestCase):
 ```
 
 - O jogo montado nos testes passou a ter a petanca, com as opções verdadeiras dela (`AGAINST_AI[MinigameId.PETANQUE]`). O hóquei e a Pinta continuam com uma opção cada (`AIOption`).
-- **Os três níveis, sem salas:** a petanca ainda não se joga em rede. O fácil vem primeiro, para o smoke test continuar a entrar com as mesmas teclas.
+- **Os três níveis, e depois as salas (#39):** desde a #39, a petanca também se joga em rede. O fácil vem primeiro, para o smoke test continuar a entrar com as mesmas teclas.
 - **O escolhido joga:** depois de uma seta e um Enter, a partida é da petanca e a escolha guardada é o nível 1, o médio.
 - **O `MinigameChoiceTest`** testa a escolha sozinha, com as opções do jogo: a petanca tem «fácil», «médio» e «difícil», os outros uma opção; escolher um minijogo volta ao primeiro nível; um nível que não existe e um minijogo sem opções são recusados.
 
@@ -506,6 +507,50 @@ class AppTest(unittest.TestCase):
 - **O F3 liga os dois:** pôr o `debug` dos `MinigameRenderers` a `True` põe-no nos dois desenhos.
 - **Cada estado vai ao seu desenho:** o `mock.patch.object` troca, só dentro do `with`, o `draw` do `PaintRenderer` por um objeto que regista as chamadas. Um estado da Pinta tem de chegar lá, com os mesmos argumentos, uma vez.
 - **A janela serve às duas arenas:** a janela tem o tamanho da arena do hóquei, uma unidade por píxel. A da Pinta tem de ter o mesmo, ou ficava cortada.
+
+### A Pinta em dois PCs: `PintaOnTwoPcsTest` (#32)
+
+**Problema:** a Pinta em rede tem de passar pelo mesmo caminho do hóquei, mas a sala tem de dizer que é da Pinta, os dois PCs têm de jogar na mesma arena, e a tinta tem de chegar ao convidado pelo codec.
+
+```python
+    def setUp(self) -> None:
+        ...
+        self.host.choose_mode(1, minigame=1)  # Pinta a arena, Criar sala
+        self.guest.choose_mode(2)  # Procurar sala: the guest's menu choice does not matter, the room's does
+        announced = self.host.sockets[0]
+        self._frames(1)
+        _card, datagram, _address = announced.sent[-1]
+        self.assertIs(unpack_announcement(datagram), MinigameId.PAINT)  # the room says what it plays
+        self.guest.sockets[0].inbox.append((datagram, (HOST_IP, HOST_PORT)))
+```
+
+- **A preparação** é a do hóquei (`_TwoPcsInARoom`, mais abaixo), com três diferenças: o anfitrião escolhe a Pinta antes de criar a sala; o convidado ouve o anúncio que o anfitrião mandou de verdade, e não um feito à mão, e o teste confirma que diz «Pinta»; e a partida monta-se com o `room_match`, que escolhe pelo minijogo do lobby.
+- O `choose_mode` do `_Pc` ganhou um `minigame`: quantas setas para baixo antes de escolher o minijogo. O `_announcer` anuncia o minijogo escolhido, como o `run`.
+
+- **A sala é da Pinta para os dois:** o lobby do anfitrião e o do convidado dizem `PAINT`. O convidado tinha ficado no hóquei no seu menu: o que conta é a sala.
+- **A mesma arena:** com a partida a começar, o estado do anfitrião e o do convidado têm a semente que o anfitrião sorteou no `Start`. O do convidado ainda é o seu estado do tick 0, feito com a mesma semente.
+- **O tiro do convidado pinta nos dois:** um toque no Espaço do convidado e 70 frames depois (a bola voa 49 ticks, e o convidado desenha uns ticks atrás), o chão dos dois PCs tem casas do lugar 1. No convidado, essas casas chegaram pelo `PaintCodec`, só como as casas que mudaram.
+- Escritos antes do código, falhavam: o `room_match` ainda não existia.
+
+### A petanca em dois PCs: `PetanqueOnTwoPcsTest` (#39)
+
+**Problema:** a petanca em rede tem de passar pelo caminho das outras salas, e o lançamento do convidado tem de ir por TCP e aparecer nos dois PCs.
+
+```python
+        _tap(self.host.flow, pygame.K_SPACE)  # the host's seat throws first: a tap
+        self._frames_until(self._guests_turn_on_both)
+        handle_event(_key(pygame.KEYDOWN, pygame.K_SPACE), self.guest.flow)
+        self._frames(PETANQUE_CHARGE_FRAMES)
+        handle_event(_key(pygame.KEYUP, pygame.K_SPACE), self.guest.flow)
+        self._frames(1)
+        throws = [message for message in self.guest.net.links[0].sent if isinstance(message, Throw)]
+        self.assertEqual(len(throws), 1)
+```
+
+- **A preparação** é a da Pinta: o anfitrião escolhe a petanca e «Criar sala», que vem depois dos três níveis (`PETANQUE_HOST_OPTION`), e o anúncio diz «petanca». O `_Pc` ganhou a petanca no menu.
+- **O anfitrião lança primeiro**, com um toque, e os frames correm até os dois PCs mostrarem a vez do convidado.
+- **O convidado carrega 20 frames e larga:** saiu um `Throw`, e só um, pela ligação TCP do convidado, com uma carga maior do que 0, a que o seu ecrã mostrava.
+- **A bola aparece nos dois:** os frames correm até os dois PCs terem duas bolas, e a última, no anfitrião, é do lugar 1.
 
 ### Dois PCs, do anúncio ao fim: `RoomOnTwoPcsTest` e `RoomMatchToTheEndTest`
 
@@ -909,4 +954,5 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver 
 18. **O que acontece se o foco sair entre o fim e o frame que o ouve?** A pausa abre primeiro, e depois chega o fim. A tabela tem a regra (pausa, fim) → fim, por isso o jogo vai para o fim. Sem ela, o fim, que só se publica uma vez, perdia-se, e «Continuar» voltava a uma partida acabada. Um teste joga exatamente esse caso.
 19. **Como testam um som que não se ouve?** Dão ao locator do jogo um provider que anota os sons que lhe pedem, em vez de os tocar. O handler não sabe a diferença, porque só conhece a interface `Audio`. No fim de cada teste, o `addCleanup` repõe o `NullAudio`, e os outros testes correm em silêncio.
 20. **Como sabem que a Pinta não abre uma sala?** Um teste escolhe a Pinta no menu e confirma que o menu dos modos só tem «Contra a IA». Outro volta ao hóquei e confirma que as três opções voltam: o menu lê as opções do minijogo escolhido em cada visita.
+21. **Como testam a Pinta em rede sem dois PCs?** Como o hóquei: dois jogos inteiros no mesmo teste, com uma rede de mentira que passa os datagramas de um para o outro. O teste confirma que a sala diz «Pinta», que os dois jogam na mesma arena e que o tiro do convidado pinta o chão nos dois, com o chão a chegar aos bocados pelo codec.
 21. **Como sabem que a revanche da petanca joga no mesmo nível?** O nível fica no `MinigameChoice`, e a revanche chama o mesmo `against_ai`. Só escolher outro minijogo o volta ao primeiro, e um teste confirma-o.

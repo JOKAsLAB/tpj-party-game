@@ -335,6 +335,32 @@ class Table:
 - **Só na ronda:** o `_new_round` esvazia o `_history`. Uma ronda acabada já deu pontos, e desfazê-la mexia no placar.
 - **`undo_seat`** vem do construtor: o teclado (0), contra a IA. Por omissão é `None`, e o `Undo` não faz nada; é o que um jogo em rede terá.
 
+### `_remote_throw`: o lançamento que chega pela rede (#39)
+
+**Problema:** na petanca em rede, o anfitrião corre a simulação, e o lançamento do convidado chega por TCP, com a mira e a força que o convidado viu (ADR 0054). O `Release` do convidado, que vem por UDP com atraso, não pode lançar.
+
+```python
+class ThrowSource(Protocol):
+    def take(self) -> tuple[float, float] | None: ...
+```
+
+- **`ThrowSource`** é o que a simulação precisa de saber de onde vêm os lançamentos: algo com `take`. No jogo é a `ThrowInbox` do lobby do anfitrião ([`lobby.md`](../../net/lobby.md)); a simulação não conhece a rede ([bases: Protocol](../../../../bases.md#protocol-contrato-sem-herança)).
+- **`remote_seat`** e **`throws`** vêm juntos pelo construtor; sozinhos dão `ValueError`. Contra a IA não se passam.
+
+```python
+        remote = self._remote_throw()
+        if self._phase is Phase.AIMING:
+            ...
+            elif remote is not None:
+                self.start_throw(*remote)
+            else:
+                self._aim(intents[self._thrower], dt)
+```
+
+- **Um lançamento por tick:** o `_remote_throw` tira um da caixa. Se é a vez do lugar remoto, lança-o com o `start_throw`, o mesmo que a procura usa, que prende a mira ao limite.
+- **Fora de vez, deita-o fora:** tirar sempre um por tick mantém a caixa vazia entre as vezes. Um lançamento atrasado não fica à espera para sair sozinho na vez seguinte.
+- **No `_aim`**, o `Release` do lugar remoto só larga a carga (`intent.released and seat != self._remote_seat`). A carga do convidado sobe na mesma, por UDP, e os dois PCs veem-na a subir.
+
 ### `_take_out`: bolas e bolim fora
 
 **Problema:** o campo não tem paredes; o que sai fica fora.
@@ -448,5 +474,6 @@ class Table:
 4. **Porque é que uma bola no ar não sai logo que passa a borda?** Julga-se onde cai, como na Pinta (ADR 0036): o que conta é o chão, e vê-se a bola cair fora antes de sair. Não há bolas que passem a borda no ar e voltem a cair dentro: vista de cima, o voo é uma reta que parte de dentro de um retângulo.
 5. **O que impede uma pedra de tapar o bolim?** O `_place_stones` recusa-a ao arrancar: cada pedra fica a 48 do círculo e de cada sítio do bolim, medido com o GJK.
 6. **Como é que a IA usa as regras sem as copiar?** Tem uma `PetanqueSimulation` só sua. Põe-lhe a mesa com o `set_table`, lança com o `start_throw` e corre o `_play` verdadeiro com o `roll`, até tudo parar.
+7. **Em rede, quem lança a bola do convidado?** O anfitrião, com a mira e a força que chegam por TCP. O `Release` do convidado só larga a carga; o lançamento vem da caixa do lobby, e só na vez dele.
 
 Testes: [`tests/test_petanque_simulation.py`](../../../tests/test_petanque_simulation.md).

@@ -17,10 +17,13 @@ MAX_BALLS_PER_SEAT: int = 4  # balls of one seat in the air at once
 MAX_BALLS: int = MAX_BALLS_PER_SEAT * PLAYERS  # the state has a slot for each
 MAX_DROPS: int = 16  # drops in the air at once; with them, the kinds of shot and the pick-up the state fits one datagram
 NO_PICKUP: int = 255  # the kind byte of the pick-up slot when the floor has none
+OPEN_SEED: int = 0  # the seed of the arena with no blocks: the tests' floor, and a plain one
+MAX_SEED: int = 2**32 - 1  # a seed travels in four bytes
 
 _PLAYER: str = "4fB"  # x, y, aim, charge, kind of shot
 _BALL: str = "B3fB"  # seat, x, y, z, kind of shot
 _PICKUP: str = "B2H"  # kind of shot (NO_PICKUP if none), x, y in whole world units
+_SEED: str = "I"  # the arena's seed: the blocks come from it, so they never travel (ADR 0046)
 _DROP: str = "B2HB"  # seat, x, y, z, in whole world units: 6 bytes, where floats would take 13
 
 
@@ -118,11 +121,12 @@ class PaintState(State[PaintEvent]):
     drops: tuple[DropState, ...]
     floor: bytes
     pickup: PickupState | None = None
+    seed: int = OPEN_SEED
 
     MINIGAME = MinigameId.PAINT
     EVENT_BITS = PaintEvent.SHOT | PaintEvent.SPLAT | PaintEvent.DRIP
     # two players, the ticks left, the count of balls and every ball's slot, the same for the drops, then the floor
-    BODY = struct.Struct(f"!{_PLAYER * PLAYERS}IB{_BALL * MAX_BALLS}B{_DROP * MAX_DROPS}{_PICKUP}{CELLS}s")
+    BODY = struct.Struct(f"!{_PLAYER * PLAYERS}IB{_BALL * MAX_BALLS}B{_DROP * MAX_DROPS}{_PICKUP}{_SEED}{CELLS}s")
     SCORE_KIND = ScoreKind.PERCENT
 
     def _validate(self) -> None:
@@ -141,6 +145,8 @@ class PaintState(State[PaintEvent]):
             kinds.append(self.pickup.kind)
         if not all(0 <= kind < len(SHOTS.prototypes) for kind in kinds):
             raise ValueError(f"every kind of shot must be in [0, {len(SHOTS.prototypes) - 1}], got {kinds}")
+        if not OPEN_SEED <= self.seed <= MAX_SEED:
+            raise ValueError(f"the seed must be in [{OPEN_SEED}, {MAX_SEED}], got {self.seed}")
         if len(self.floor) != CELLS:
             raise ValueError(f"the floor has {CELLS} cells, got {len(self.floor)}")
         if max(self.floor) > paint_of(PLAYERS - 1):
@@ -160,6 +166,7 @@ class PaintState(State[PaintEvent]):
             values += (drop.seat, drop.x, drop.y, drop.z)
         pickup = self.pickup
         values += (NO_PICKUP, 0, 0) if pickup is None else (pickup.kind, pickup.x, pickup.y)
+        values.append(self.seed)
         values.append(self.floor)
         return tuple(values)
 
@@ -193,7 +200,8 @@ class PaintState(State[PaintEvent]):
         at += 4 * (MAX_DROPS - count)
         kind, x, y = (int(value) for value in numbers[at:at + 3])
         pickup = None if kind == NO_PICKUP else PickupState(kind, x, y)
+        seed = int(numbers[at + 3])
         return cls(
             header.tick, PaintEvent(header.events), header.score, header.outcome,
-            (players[0], players[1]), ticks_left, tuple(balls), tuple(drops), floor, pickup,
+            (players[0], players[1]), ticks_left, tuple(balls), tuple(drops), floor, pickup, seed,
         )

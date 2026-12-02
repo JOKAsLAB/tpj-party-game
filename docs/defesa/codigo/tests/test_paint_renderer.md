@@ -2,7 +2,7 @@
 
 **Em resumo:** desenha estados da Pinta numa imagem fora do ecrã e confirma a cor de alguns píxeis: a tinta onde há tinta, o chão onde não há, os jogadores onde estão, a sombra por baixo da bola e da gota, o relógio em baixo e a grelha em debug.
 
-Os testes do desenho da Pinta (`party/minigames/paint/renderer.py`, [explicação](../party/minigames/paint/renderer.md)). Comando: `python -m unittest tests.test_paint_renderer`, na raiz e com o `.venv` ativo. São 12 testes.
+Os testes do desenho da Pinta (`party/minigames/paint/renderer.py`, [explicação](../party/minigames/paint/renderer.md)). Comando: `python -m unittest tests.test_paint_renderer`, na raiz e com o `.venv` ativo. São 14 testes.
 
 ## O código, bloco a bloco
 
@@ -23,8 +23,10 @@ Os testes do desenho da Pinta (`party/minigames/paint/renderer.py`, [explicaçã
 - **A bola do tamanho do seu tipo** (#29): um píxel entre o raio da bola normal e o da larga tem a cor do chão com a normal, e a do jogador com a larga.
 - **A marca no chão** tem a cor do seu tipo, no anel (o meio é um buraco da cor do chão).
 - **O anel do jogador:** por baixo do jogador (a pontaria aponta para a direita), dentro do anel, está a cor do chão sem disparo apanhado e a cor do largo com ele.
+- **Os blocos da semente** (#30): com a semente 5, o centro de uma casa bloqueada tem a cor dos blocos; no chão sem blocos, não. Prova que o desenho gera a arena a partir da semente do estado.
 - **O relógio:** a faixa de baixo, ao centro, tem mais cores do que o chão.
 - **O debug** muda o desenho (a grelha e os anéis dos alvos).
+- **O caminho da IA em debug** (#31): com um `AIPaths` com um caminho na linha 3, um ponto entre dois centros tem a cor do lugar 1 com o F3 ligado, e não a tem sem ele. Escrito antes do código, falhava: o desenho ainda não recebia o `AIPaths`.
 
 ## Matéria usada
 

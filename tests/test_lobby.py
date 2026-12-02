@@ -4,6 +4,8 @@ import unittest
 from party.core.loop import TICK_NS
 from party.core.state import MinigameId
 from party.minigames.hockey.state import HockeyState
+from party.minigames.paint.state import MAX_SEED, PaintState
+from party.minigames.petanque.state import PetanqueState
 from party.net.lobby import (
     JOIN,
     JOIN_TIMEOUT_NS,
@@ -21,6 +23,8 @@ from party.net.lobby import (
     MessageType,
     Ready,
     Start,
+    Throw,
+    ThrowInbox,
     Welcome,
     pack,
     unpack_from,
@@ -34,10 +38,15 @@ FIRST_NUMBER: int = 41  # the host's first match number; the game draws it at ra
 GUEST_FIRST_NUMBER: int = 200  # the guest PC's own first number, which it would give if it hosted
 FRAME_NS: int = TICK_NS  # a frame as long as one tick of the game loop
 LONG_SILENCE_NS: int = 10 * JOIN_TIMEOUT_NS  # a player who takes long to say yes
-EVERY_MESSAGE: tuple[Message, ...] = (Join(UDP_PORT), Welcome(MinigameId.HOCKEY, UDP_PORT), Ready(), Start(7), Leave())
-EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 2, Leave: 1}
+EVERY_MESSAGE: tuple[Message, ...] = (
+    Join(UDP_PORT), Welcome(MinigameId.HOCKEY, UDP_PORT), Ready(), Start(7, 4_000_000_000), Leave(), Throw(7, -1.5, 0.5),
+)
+EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 6, Leave: 1, Throw: 10}
+AIM, CHARGE = -1.25, 0.5  # a throw's values that float32 keeps exact, so they come back equal
 UNKNOWN_TYPE: int = 0  # no message starts with it
-STATE_BYTES_AND_VERSION: tuple[int, int] = (51, 2)  # a new state format raises VERSION: change both here
+# The hockey's, the Pinta's and the petanque's states, and the version: a new format of a state or
+# of a message raises VERSION, so change them here together (4: the petanque's Throw).
+STATE_BYTES_AND_VERSION: tuple[int, int, int, int] = (51, 1467, 110, 4)
 
 
 class MessageTest(unittest.TestCase):
@@ -62,7 +71,8 @@ class MessageTest(unittest.TestCase):
 
     def test_a_new_state_format_comes_with_a_new_version(self) -> None:
         """With the same version, an old game would join and drop every state of the new size."""
-        self.assertEqual((HockeyState.packed_size(), VERSION), STATE_BYTES_AND_VERSION)
+        sizes = (HockeyState.packed_size(), PaintState.packed_size(), PetanqueState.packed_size())
+        self.assertEqual((*sizes, VERSION), STATE_BYTES_AND_VERSION)
 
     def test_unknown_type_is_refused(self) -> None:
         with self.assertRaises(ValueError):
@@ -83,11 +93,39 @@ class MessageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             unpack_from(JOIN.pack(MessageType.JOIN, MAGIC, VERSION, 0), 0)
 
+    def test_a_start_carries_the_seed_of_the_matchs_arena(self) -> None:
+        self.assertEqual(unpack_from(pack(Start(3, MAX_SEED)), 0), Start(3, MAX_SEED))
+        self.assertEqual(Start(3).seed, 0)  # a match that draws nothing from a seed
+        for seed in (-1, MAX_SEED + 1):
+            with self.subTest(seed=seed), self.assertRaises(ValueError):
+                Start(3, seed)
+
     def test_match_numbers_out_of_one_byte_are_refused(self) -> None:
         self.assertEqual(Start(255).match_number, 255)
         for number in (-1, 256):
             with self.subTest(number=number), self.assertRaises(ValueError):
                 Start(number)
+
+
+    def test_a_throw_with_an_aim_or_charge_that_is_not_one_is_refused(self) -> None:
+        for aim, charge in ((float("nan"), 0.5), (float("inf"), 0.5), (AIM, -0.1), (AIM, 1.1), (AIM, float("nan"))):
+            with self.subTest(aim=aim, charge=charge), self.assertRaises(ValueError):
+                Throw(7, aim, charge)
+
+
+class ThrowInboxTest(unittest.TestCase):
+    def test_throws_come_out_oldest_first_once(self) -> None:
+        inbox = ThrowInbox()
+        self.assertIsNone(inbox.take())
+        inbox.put(AIM, CHARGE)
+        inbox.put(0.0, 1.0)
+        self.assertEqual((inbox.take(), inbox.take(), inbox.take()), ((AIM, CHARGE), (0.0, 1.0), None))
+
+    def test_clearing_drops_what_was_not_taken(self) -> None:
+        inbox = ThrowInbox()
+        inbox.put(AIM, CHARGE)
+        inbox.clear()
+        self.assertIsNone(inbox.take())
 
 
 class MessageReaderTest(unittest.TestCase):
@@ -194,6 +232,9 @@ class LobbyTest(unittest.TestCase):
         self.assertEqual(self.host.update(FRAME_NS), [LobbyEvent.OTHER_READY, LobbyEvent.STARTED])
         self.assertEqual(self.guest.update(FRAME_NS), [LobbyEvent.STARTED])
         self.assertEqual((self.host.match_number, self.guest.match_number), (FIRST_NUMBER, FIRST_NUMBER))
+        self.assertIsNotNone(self.host.match_seed)
+        self.assertEqual(self.guest.match_seed, self.host.match_seed)  # the same arena on both PCs
+        self.assertNotEqual(self.host.match_seed, 0)  # never the open arena
 
     def test_both_yeses_start_the_same_match_guest_first(self) -> None:
         self._join()
@@ -393,6 +434,48 @@ class LobbyTest(unittest.TestCase):
     def test_invalid_udp_port_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             GuestLobby(FakeLink(), 0, MatchNumbers(FIRST_NUMBER))
+
+    def test_a_throw_of_the_match_reaches_the_hosts_inbox_as_the_guest_sent_it(self) -> None:
+        self._join()
+        self._start()
+        self.guest.throw(AIM, CHARGE)
+        self.assertEqual(self.guest_link.sent[-1], Throw(FIRST_NUMBER, AIM, CHARGE))
+        self.assertEqual(self.host.update(FRAME_NS), [])
+        self.assertEqual(self.host.throws.take(), (AIM, CHARGE))
+        self.assertFalse(self.host.closed)
+
+    def test_a_throw_of_a_match_before_is_dropped_and_the_room_stays(self) -> None:
+        self._join()
+        self._start()
+        self.guest_link.peer.inbox.append(Throw(FIRST_NUMBER - 1, AIM, CHARGE))
+        self.host.update(FRAME_NS)
+        self.assertIsNone(self.host.throws.take())
+        self.assertFalse(self.host.closed)
+
+    def test_a_throw_before_any_match_ends_the_lobby(self) -> None:
+        self._join()
+        self.host_link.inbox.append(Throw(FIRST_NUMBER, AIM, CHARGE))
+        self.assertEqual(self.host.update(FRAME_NS), [LobbyEvent.CONNECTION_LOST])
+
+    def test_a_throw_to_the_guest_ends_the_lobby(self) -> None:
+        """Only the guest throws by TCP: the host's throws are its own simulation's."""
+        self._join()
+        self._start()
+        self.guest_link.inbox.append(Throw(FIRST_NUMBER, AIM, CHARGE))
+        self.assertEqual(self.guest.update(FRAME_NS), [LobbyEvent.CONNECTION_LOST])
+
+    def test_outside_a_match_the_guest_sends_no_throw(self) -> None:
+        self._join()
+        sent = len(self.guest_link.sent)
+        self.guest.throw(AIM, CHARGE)
+        self.assertEqual(len(self.guest_link.sent), sent)
+
+    def test_a_new_match_starts_with_an_empty_inbox(self) -> None:
+        self._join()
+        self._start()
+        self.host.throws.put(AIM, CHARGE)  # taken by nobody: the match ended first
+        self._start()
+        self.assertIsNone(self.host.throws.take())
 
 
 class MatchNumbersTest(unittest.TestCase):

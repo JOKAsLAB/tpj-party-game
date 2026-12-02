@@ -3,9 +3,12 @@ say who they are, and every match, the first and each rematch, starts only when 
 yes (ADR 0029). Pure Python, with no socket: the connection is in `party.net.link`, so these rules
 are tested without the network."""
 
+import math
+import random
 import struct
+from collections import deque
 from abc import ABC, abstractmethod
-from collections.abc import Buffer, Sequence
+from collections.abc import Buffer, Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum, IntEnum, auto
 from typing import Protocol
@@ -15,9 +18,13 @@ from party.core.state import MinigameId
 from party.net.match import MATCH_NUMBERS
 
 MAGIC: bytes = b"TPJL"  # first in the guest's first message: a connection from another program is dropped
-VERSION: int = 2  # a guest of another version is dropped, since the two could not play together
+# A guest of another version is dropped, since the two could not play together (3: the seed in
+# Start; 4: the petanque's throws).
+VERSION: int = 4
 MIN_PORT: int = 1  # port 0 means "any" to the system, so it is never where the other PC sends
 MAX_PORT: int = 65535  # a port has 16 bits
+NO_SEED: int = 0  # the seed of a match that draws nothing from one; a drawn seed is never it
+MAX_SEED: int = 2**32 - 1  # a seed has 32 bits
 # From the connection to the join. Connecting and one message took 60 to 277 ms on the hotspot
 # (ADR 0007); 5 s, like the guest's connect, leave TCP room to resend a lost segment.
 JOIN_TIMEOUT_NS: int = 5 * NANOSECONDS_PER_SECOND
@@ -29,14 +36,16 @@ class MessageType(IntEnum):
     JOIN = 1  # guest to host: who is connecting, and where it takes the host's datagrams
     WELCOME = 2  # host to guest: the guest is in; what the room plays, and where to send datagrams
     READY = 3  # both ways: this player said yes ("Começar", or "Revanche")
-    START = 4  # host to guest: both said yes; the number of the match that begins
+    START = 4  # host to guest: both said yes; the number and the seed of the match that begins
     LEAVE = 5  # both ways: this player left the room
+    THROW = 6  # guest to host: the petanque's guest let go of a throw, with the aim and charge it saw
 
 
 # One fixed layout per type, in network byte order, the type byte included (P8 p.20: binary).
 JOIN: struct.Struct = struct.Struct("!B4sBH")  # type, magic, version, guest's UDP port: 8 bytes
 WELCOME: struct.Struct = struct.Struct("!BBH")  # type, minigame, host's UDP port: 4 bytes
-START: struct.Struct = struct.Struct("!BB")  # type, match number: 2 bytes
+START: struct.Struct = struct.Struct("!BBI")  # type, match number, seed: 6 bytes
+THROW: struct.Struct = struct.Struct("!BBff")  # type, match number, aim, charge: 10 bytes
 ONLY_TYPE: struct.Struct = struct.Struct("!B")  # READY and LEAVE: the type says it all, 1 byte
 SIZES: dict[int, int] = {
     MessageType.JOIN: JOIN.size,
@@ -44,6 +53,7 @@ SIZES: dict[int, int] = {
     MessageType.READY: ONLY_TYPE.size,
     MessageType.START: START.size,
     MessageType.LEAVE: ONLY_TYPE.size,
+    MessageType.THROW: THROW.size,
 }
 
 
@@ -86,12 +96,17 @@ class Ready:
 
 @dataclass(frozen=True, slots=True)
 class Start:
-    """Both said yes: the match begins, and all its datagrams start with this number (ADR 0026)."""
+    """Both said yes: the match begins, and all its datagrams start with this number (ADR 0026).
+    The seed is the match's, the same on both PCs: the Pinta makes its arena from it, so only the
+    seed travels, once, and never the arena (ADR 0046, ADR 0048)."""
 
     match_number: int
+    seed: int = NO_SEED
 
     def __post_init__(self) -> None:
         _check_match_number(self.match_number)
+        if not NO_SEED <= self.seed <= MAX_SEED:
+            raise ValueError(f"a seed must be in [{NO_SEED}, {MAX_SEED}], got {self.seed}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +114,25 @@ class Leave:
     """This player left the room."""
 
 
-type Message = Join | Welcome | Ready | Start | Leave
+@dataclass(frozen=True, slots=True)
+class Throw:
+    """The petanque's guest let go of a throw in match `match_number`, with the aim (radians) and
+    the charge (0 to 1) its screen showed. It goes by TCP, so it arrives once and whole, and the
+    ball leaves the host as the guest saw it (ADR 0054)."""
+
+    match_number: int
+    aim: float
+    charge: float
+
+    def __post_init__(self) -> None:
+        _check_match_number(self.match_number)
+        if not math.isfinite(self.aim):
+            raise ValueError(f"an aim must be a finite number, got {self.aim}")
+        if not 0.0 <= self.charge <= 1.0:  # a NaN fails this too
+            raise ValueError(f"a charge must be in [0, 1], got {self.charge}")
+
+
+type Message = Join | Welcome | Ready | Start | Leave | Throw
 
 READY_BYTES: bytes = ONLY_TYPE.pack(MessageType.READY)
 LEAVE_BYTES: bytes = ONLY_TYPE.pack(MessageType.LEAVE)
@@ -112,8 +145,10 @@ def pack(message: Message) -> bytes:
             return JOIN.pack(MessageType.JOIN, MAGIC, VERSION, udp_port)
         case Welcome(minigame, udp_port):
             return WELCOME.pack(MessageType.WELCOME, minigame, udp_port)
-        case Start(match_number):
-            return START.pack(MessageType.START, match_number)
+        case Start(match_number, seed):
+            return START.pack(MessageType.START, match_number, seed)
+        case Throw(match_number, aim, charge):
+            return THROW.pack(MessageType.THROW, match_number, aim, charge)
         case Ready():
             return READY_BYTES
         case Leave():
@@ -145,7 +180,11 @@ def unpack_from(data: Buffer, offset: int) -> Message:
         _, minigame, udp_port = WELCOME.unpack_from(data, offset)
         return Welcome(MinigameId(minigame), udp_port)
     if kind == MessageType.START:
-        return Start(START.unpack_from(data, offset)[1])
+        _, match_number, seed = START.unpack_from(data, offset)
+        return Start(match_number, seed)
+    if kind == MessageType.THROW:
+        _, match_number, aim, charge = THROW.unpack_from(data, offset)
+        return Throw(match_number, aim, charge)
     return Ready() if kind == MessageType.READY else Leave()
 
 
@@ -176,6 +215,27 @@ class MessageReader:
             offset += size
         del pending[:offset]
         return messages
+
+
+class ThrowInbox:
+    """The guest's throws the host's lobby took and the petanque has not yet: a queue the lobby
+    fills, once a frame, and the simulation empties, a throw a tick, both in the game loop's thread
+    (Event Queue, P4 pp.34-35). One lives as long as the room, and a new match empties it."""
+
+    __slots__ = ("_throws",)
+
+    def __init__(self) -> None:
+        self._throws: deque[tuple[float, float]] = deque()
+
+    def put(self, aim: float, charge: float) -> None:
+        self._throws.append((aim, charge))
+
+    def take(self) -> tuple[float, float] | None:
+        """The oldest throw not yet taken, its aim and charge; None if there is none."""
+        return self._throws.popleft() if self._throws else None
+
+    def clear(self) -> None:
+        self._throws.clear()
 
 
 class LinkEvent(Enum):
@@ -257,6 +317,7 @@ class Lobby(ABC):
         "local_ready",
         "remote_ready",
         "match_number",
+        "match_seed",
         "closed",
     )
 
@@ -276,6 +337,7 @@ class Lobby(ABC):
         self.local_ready: bool = False  # this player said yes to the next match
         self.remote_ready: bool = False  # the other player did
         self.match_number: int | None = None  # the number of the last match that started
+        self.match_seed: int | None = None  # and its seed
         self.closed: bool = False
 
     def update(self, frame_ns: int) -> list[LobbyEvent]:
@@ -367,8 +429,9 @@ class Lobby(ABC):
         self._waited_ns = None  # from now on silence is normal: a player may take long to say yes
         self._events.append(LobbyEvent.JOINED)
 
-    def _begin(self, match_number: int) -> None:
+    def _begin(self, match_number: int, seed: int) -> None:
         self.match_number = match_number
+        self.match_seed = seed
         self.local_ready = self.remote_ready = False  # the next match needs two new yeses
         self._events.append(LobbyEvent.STARTED)
 
@@ -395,12 +458,18 @@ class HostLobby(Lobby):
     guest in, and starts each match, with a new number, once it has both yeses. Neither side
     decides alone, and the two never disagree on the number."""
 
-    __slots__ = ("_room",)
+    __slots__ = ("_room", "_draw_seed", "throws")
 
-    def __init__(self, link: Link, udp_port: int, minigame: MinigameId, numbers: MatchNumbers) -> None:
-        """Made once the guest's connection is accepted, so the clock of the join starts now."""
+    def __init__(
+        self, link: Link, udp_port: int, minigame: MinigameId, numbers: MatchNumbers,
+        draw_seed: Callable[[], int] = lambda: random.randint(NO_SEED + 1, MAX_SEED),
+    ) -> None:
+        """Made once the guest's connection is accepted, so the clock of the join starts now.
+        `draw_seed` gives each match its seed, at random unless a test says otherwise."""
         super().__init__(link, udp_port, minigame, numbers)
         self._room: MinigameId = minigame
+        self._draw_seed: Callable[[], int] = draw_seed
+        self.throws: ThrowInbox = ThrowInbox()  # the petanque's guest's throws, for the simulation
 
     def _on_message(self, message: Message) -> None:
         match message:
@@ -413,6 +482,9 @@ class HostLobby(Lobby):
                 self._start_if_both()
             case Leave() if self.joined:
                 self._other_left()
+            case Throw(match_number, aim, charge) if self.joined and self.match_number is not None:
+                if match_number == self.match_number:  # one of a match before is late, and harmless
+                    self.throws.put(aim, charge)
             case _:  # out of place: the guest is not this game
                 self._fall()
 
@@ -421,9 +493,10 @@ class HostLobby(Lobby):
 
     def _start_if_both(self) -> None:
         if self.local_ready and self.remote_ready:
-            number = self._numbers.next()
-            if self._send(Start(number)):
-                self._begin(number)
+            number, seed = self._numbers.next(), self._draw_seed()
+            if self._send(Start(number, seed)):
+                self.throws.clear()  # nothing of the match before carries into this one
+                self._begin(number, seed)
 
 
 class GuestLobby(Lobby):
@@ -452,10 +525,18 @@ class GuestLobby(Lobby):
             case Ready() if self.joined and not self.remote_ready:
                 self.remote_ready = True
                 self._events.append(LobbyEvent.OTHER_READY)
-            case Start(match_number) if self.local_ready and self.remote_ready and match_number != self.match_number:
+            case Start(match_number, seed) if (
+                self.local_ready and self.remote_ready and match_number != self.match_number
+            ):
                 self._numbers.follow(match_number)
-                self._begin(match_number)
+                self._begin(match_number, seed)
             case Leave() if self.joined:
                 self._other_left()
-            case _:  # out of place: the host is not this game
+            case _:  # out of place, a Throw too, which only the guest sends: the host is not this game
                 self._fall()
+
+    def throw(self, aim: float, charge: float) -> None:
+        """The petanque's player on this PC let go of a throw: tell the host, by TCP (ADR 0054).
+        Outside a match, or after the room ended, it sends nothing."""
+        if self.joined and not self.closed and self.match_number is not None:
+            self._send(Throw(self.match_number, aim, charge))

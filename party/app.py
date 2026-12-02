@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 import pygame
 
+from party.core.controller import Controller
 from party.core.events import GOAL_SCORED, MATCH_OVER, GameEvents
 from party.core.flow import Flow, FlowEvent, ScreenId
 from party.core.hud import Hud
@@ -20,7 +21,9 @@ from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
 from party.minigames.hockey.state import HockeyState
-from party.minigames.paint.ai import PaintAI
+from party.minigames.paint.arena import MAX_SEED, OPEN_SEED
+from party.minigames.paint.ai import AIPaths, PaintAI
+from party.minigames.paint.codec import PaintCodec
 from party.minigames.paint.renderer import PaintRenderer
 from party.minigames.paint.simulation import PaintSimulation
 from party.minigames.paint.state import PaintState
@@ -28,14 +31,16 @@ from party.minigames.petanque.ai import PetanqueAI, ThrowPlanner
 from party.minigames.petanque.mcts import MctsPlanner
 from party.minigames.petanque.net import NET_INVERSE
 from party.minigames.petanque.renderer import PetanqueRenderer
+from party.minigames.petanque.room import ThrowSender
 from party.minigames.petanque.search import EASY_DEPTH, MEDIUM_DEPTH, MinimaxPlanner
 from party.minigames.petanque.simulation import PetanqueSimulation
 from party.minigames.petanque.state import PetanqueState
 from party.net.datagrams import open_port
 from party.net.link import connect, open_listener
-from party.net.lobby import MatchNumbers
+from party.net.lobby import GuestLobby, HostLobby, MatchNumbers
 from party.net.match import MATCH_NUMBERS
-from party.net.remote_match import GuestMatch, HostMatch
+from party.net.remote_match import GUEST_SEAT, GuestMatch, HostMatch
+from party.net.remote_state import StateCodec
 from party.net.rooms import RoomAnnouncer, RoomFinder, open_announcer, open_finder
 from party.net.session import Listener, RoomSession
 from party.screens import (
@@ -69,9 +74,12 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
     return GameLoop(HockeySimulation(), (keyboard, HockeyAI(seat=1)), FixedStep())
 
 
-def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
-    """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one."""
-    return GameLoop(PaintSimulation(), (keyboard, PaintAI(seat=1)), FixedStep())
+def paint_against_ai(keyboard: KeyboardController, paths: AIPaths | None = None) -> GameLoop[PaintState]:
+    """The Pinta against the AI: this PC's keyboard plays the left seat, the AI the right one, in an
+    arena from a seed drawn at random, never the open one (ADR 0046). The AI writes the path it
+    plans into `paths`, for the debug view (ADR 0047)."""
+    seed = random.randint(OPEN_SEED + 1, MAX_SEED)
+    return GameLoop(PaintSimulation(seed), (keyboard, PaintAI(1, paths)), FixedStep())
 
 
 def petanque_against_ai(keyboard: KeyboardController, planner: Callable[[], ThrowPlanner]) -> GameLoop[PetanqueState]:
@@ -108,7 +116,7 @@ AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
         AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=HARD_PLANNER)),
     ),
 }
-NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
+NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT, MinigameId.PETANQUE})
 
 
 class MinigameChoice:
@@ -210,19 +218,22 @@ class MinigameRenderers:
 
 
 def match_in_room[S: State[Any]](
-    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: KeyboardController
+    make_simulation: Callable[[], Simulation[S]], session: RoomSession, number: int, keyboard: Controller[S],
+    make_codec: Callable[[], StateCodec[S]] | None = None,
 ) -> RoomMatch[S]:
     """A room's match, number `number` (ADR 0031): the host runs the minigame, with its keyboard on
     seat 0; the guest runs none, sends its keyboard's commands and draws the host's states, from the
     tick-0 state, the same on both PCs. `make_simulation` makes the minigame, so a test can give one
-    that ends at once."""
+    that ends at once. `make_codec` makes the codec of this side, if the states do not go whole
+    (ADR 0048)."""
     port = session.port
     if port is None:
         raise RuntimeError("no room: a match starts only in one")
     simulation = make_simulation()
+    codec = None if make_codec is None else make_codec()
     if session.hosting:
-        return HostMatch(simulation, keyboard, port, number)
-    return GuestMatch(keyboard, simulation.initial_state(), port, number)
+        return HostMatch(simulation, keyboard, port, number, codec)
+    return GuestMatch(keyboard, simulation.initial_state(), port, number, codec)
 
 
 def hockey_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[HockeyState]:
@@ -230,9 +241,50 @@ def hockey_in_room(session: RoomSession, number: int, keyboard: KeyboardControll
     return match_in_room(HockeySimulation, session, number, keyboard)
 
 
+def paint_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[PaintState]:
+    """The Pinta between two PCs, in the arena of the seed the host drew and sent in the lobby's
+    Start, the same on both (ADR 0046). Only the cells that changed travel (PaintCodec, ADR 0048)."""
+    lobby = session.lobby
+    if lobby is None or lobby.match_seed is None:
+        raise RuntimeError("no match started: its seed comes in the lobby's Start")
+    return match_in_room(partial(PaintSimulation, lobby.match_seed), session, number, keyboard, PaintCodec)
+
+
+def petanque_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[PetanqueState]:
+    """The petanque between two PCs (ADR 0054). The state goes by UDP, whole, as the hockey's; the
+    guest's turning and charging too, so the host shows them. But the guest's throw goes by TCP,
+    with the aim and the charge the guest saw: on the guest, its keyboard is wrapped in a
+    `ThrowSender`, which sends it through the lobby; on the host, the simulation takes the guest's
+    throws from the lobby's inbox and not from its Release. No undo: the two would have to agree."""
+    lobby = session.lobby
+    if isinstance(lobby, HostLobby):
+        simulation = partial(PetanqueSimulation, remote_seat=GUEST_SEAT, throws=lobby.throws)
+        return match_in_room(simulation, session, number, keyboard)
+    if isinstance(lobby, GuestLobby):
+        return match_in_room(PetanqueSimulation, session, number, ThrowSender(keyboard, lobby.throw, GUEST_SEAT))
+    raise RuntimeError("no room: a match starts only in one")
+
+
+RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[Any]]
+ROOM_MATCHES: dict[MinigameId, RoomFactory] = {  # every minigame in NETWORKED
+    MinigameId.HOCKEY: hockey_in_room,
+    MinigameId.PAINT: paint_in_room,
+    MinigameId.PETANQUE: petanque_in_room,
+}
+
+
+def room_match(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[Any]:
+    """The room's match, of the minigame the room plays: the host chose it on the menu, and the
+    guest learnt it from the lobby's Welcome."""
+    lobby = session.lobby
+    if lobby is None or lobby.minigame is None:
+        raise RuntimeError("no room: a match starts only in one")
+    return ROOM_MATCHES[lobby.minigame](session, number, keyboard)
+
+
 def build_flow(
     playing: PlayingScreen[Any],
-    room: RoomMatchScreen[HockeyState],
+    room: RoomMatchScreen[Any],
     announce: Callable[[], RoomAnnouncer],
     find: Callable[[], RoomFinder],
     listen: Callable[[], Listener],
@@ -245,7 +297,7 @@ def build_flow(
     the AI and `room` the match between two PCs, each with the screens over it. The mode menu has
     an option for each of the minigame's options against the AI (the petanque's levels), which
     writes it into `choice` too; rooms are offered
-    only for a minigame already played over the network, the hockey. `announce`, `find` and
+    only for a minigame already played over the network (NETWORKED). `announce`, `find` and
     `listen` open the network of the room screens, so the tests give them a network of their own.
     `session` is the room this PC is in, which the screens of a room share. "Contra a IA" stays
     first: it plays with no network. `events` carries the game events: the end of a match, which
@@ -261,7 +313,9 @@ def build_flow(
         )
         for minigame in choice.minigames
     }
-    rooms = (MenuItem("Criar sala", FlowEvent.HOST), MenuItem("Procurar sala", FlowEvent.FIND))
+    # The room plays what was picked.
+    host = MenuItem("Criar sala", FlowEvent.HOST, lambda: session.choose(choice.chosen))
+    rooms = (host, MenuItem("Procurar sala", FlowEvent.FIND))
 
     def modes() -> tuple[MenuItem, ...]:
         options = against_ai[choice.chosen]
@@ -379,17 +433,19 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
+        paths = AIPaths()  # the Pinta AI's plan, which its renderer draws in debug
         renderer = MinigameRenderers({
-            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(),
+            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(paths),
             MinigameId.PETANQUE: PetanqueRenderer(),
         })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
-        choice = MinigameChoice(AGAINST_AI, NETWORKED)
+        paint = (AIOption(AGAINST_AI_LABEL, partial(paint_against_ai, paths=paths)),)  # its path in F3
+        choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: paint}, NETWORKED)
         playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
-        room = RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events)
+        room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events)
         flow = build_flow(
-            playing, room, lambda: open_announcer(MinigameId.HOCKEY), open_finder, open_listener, session, events,
+            playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,
             choice,
         )
         subscribe_sounds(events)

@@ -103,12 +103,15 @@ class HostMatch[S: State[Any]]:
 
     __slots__ = ("_port", "_guest", "_loop", "_sender", "_silence")
 
-    def __init__(self, simulation: Simulation[S], keyboard: Controller[S], port: MatchPort, match_number: int) -> None:
+    def __init__(
+        self, simulation: Simulation[S], keyboard: Controller[S], port: MatchPort, match_number: int,
+        codec: StateCodec[S] | None = None,
+    ) -> None:
         self._port: MatchPort = port
         self._guest: NetworkController = NetworkController(match_number)
         # The controllers in seat order: HOST_SEAT first, then GUEST_SEAT.
         self._loop: GameLoop[S] = GameLoop(simulation, (keyboard, self._guest), FixedStep())
-        self._sender: StateSender = StateSender(match_number)
+        self._sender: StateSender = StateSender(match_number, codec)
         self._silence: PeerSilence = PeerSilence()
 ```
 
@@ -185,11 +188,14 @@ class GuestMatch[S: State[Any]]:
         "_frame_states", "_silence",
     )
 
-    def __init__(self, keyboard: Controller[S], initial: S, port: MatchPort, match_number: int) -> None:
+    def __init__(
+        self, keyboard: Controller[S], initial: S, port: MatchPort, match_number: int,
+        codec: StateCodec[S] | None = None,
+    ) -> None:
         self._port: MatchPort = port
         self._keyboard: Controller[S] = keyboard
         self._sender: CommandSender = CommandSender(match_number)
-        self._states: RemoteStates[S] = RemoteStates(type(initial), match_number)
+        self._states: RemoteStates[S] = RemoteStates(type(initial), match_number, codec)
         self._step: FixedStep = FixedStep()
         self._alive: bytes = match_header(match_number)  # the datagram of a tick with nothing to say
         self._tick: int = initial.tick  # this PC's last tick: its commands carry the next ones
@@ -306,3 +312,4 @@ Fora dos slides: a composição em vez de herança, a segregação de interfaces
 7. **Porque é que a partida continua depois de alguém ganhar?** Para o fim chegar ao convidado mesmo que o primeiro estado com o resultado se perca: o seguinte leva-o outra vez.
 8. **Porque mandam um estado em cada tick, se a P8 Expanded p.31 diz que se pode mandar menos?** Um estado do hóquei tem 52 bytes, cerca de 4,8 kB/s a 60 por segundo (contas). Mandar todos simplifica o buffer do convidado e tapa as perdas mais depressa.
 9. **O que é que o convidado desenha antes de chegar o primeiro estado?** O estado do tick 0, que é igual nos dois PCs. O ecrã nunca fica sem nada para desenhar.
+- **O que é o `codec` das duas partidas?** O que escreve e lê os estados nos datagramas (#32; [`remote_state.md`](remote_state.md)). Sem ele, o estado vai inteiro, como no hóquei. A Pinta dá um `PaintCodec` a cada lado, porque o do anfitrião se lembra do que mandou e o do convidado do chão que leu.

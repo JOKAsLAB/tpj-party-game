@@ -42,27 +42,55 @@ MAX_READ_PER_TICK: int = 2 * JUMP_LAG_TICKS  # more come only after a stop, and 
 - `MAX_READ_PER_TICK` são 2 × 18 = 36: o máximo de datagramas que um `advance` lê. Explica-se no `advance`.
 - As quatro são constantes com nome, para o ensaio da #23 as afinar num sítio só.
 
+### `StateCodec` e `PackCodec`: como um estado vira bytes, e de volta
+
+**Problema:** o hóquei e a petanca mandam o estado inteiro em cada datagrama, mas a Pinta, com 1200 casas de chão, manda só as casas que mudaram (#32). A rede tem de servir os dois sem saber de que minijogo é.
+
+```python
+class StateCodec[S: State[Any]](Protocol):
+    def encode(self, state: S) -> bytes: ...
+
+    def decode(self, payload: bytes) -> S:
+        """The state back, or ValueError if the payload is not one."""
+        ...
+
+
+class PackCodec[S: State[Any]]:
+    __slots__ = ("_state_type",)
+
+    def __init__(self, state_type: type[S]) -> None:
+        self._state_type: type[S] = state_type
+
+    def encode(self, state: S) -> bytes:
+        return state.pack()
+
+    def decode(self, payload: bytes) -> S:
+        return self._state_type.unpack(payload)
+```
+
+- **Um codec** (de *codificador/descodificador*) diz como um estado vira o conteúdo de um datagrama (`encode`) e como volta (`decode`). É um `Protocol`: qualquer objeto com estes dois métodos serve ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)).
+- **Pode lembrar-se do que mandou ou leu.** O da Pinta lembra-se, por isso cada lado de uma partida precisa do seu ([`codec.md`](../minigames/paint/codec.md); ADR 0048).
+- **`PackCodec`** é o de antes: o estado inteiro, como o `pack` o escreve (P8 p.20). É o que o hóquei e a petanca usam, e o que se usa quando ninguém dá outro.
+
 ### `StateSender`: o lado do anfitrião
 
 **Problema:** o anfitrião tem de mandar cada estado novo num pacote que o convidado reconheça como desta partida.
 
 ```python
 class StateSender:
-    """Host side: each new state in one UDP datagram, after the match number (P8 pp.11 and 20).
-    Nothing is resent: the guest draws a few ticks late, so the next state covers a lost one."""
+    __slots__ = ("_header", "_codec")
 
-    __slots__ = ("_header",)
-
-    def __init__(self, match_number: int) -> None:
+    def __init__(self, match_number: int, codec: StateCodec[Any] | None = None) -> None:
         self._header: bytes = match_header(match_number)
+        self._codec: StateCodec[Any] | None = codec
 
     def datagram(self, state: State[Any]) -> bytes:
-        """The match number, then the state as `pack` writes it (P8 p.20). The join makes a new
-        object per tick, against the rule of no new objects per tick: 0.3 µs, so not worth avoiding."""
-        return self._header + state.pack()
+        codec = self._codec
+        return self._header + (state.pack() if codec is None else codec.encode(state))
 ```
 
-- O datagrama é o número da partida (1 byte) seguido do estado em binário (`pack`, o protocolo binário da P8 p.20). No hóquei são 52 bytes.
+- O datagrama é o número da partida (1 byte) seguido do estado em binário: o `pack`, o protocolo binário da P8 p.20, ou o que o codec escrever. No hóquei são 52 bytes; na Pinta, 300 em média ([`p08_rede.md`](../../../p08_rede.md)).
+- **Sem codec, o estado vai inteiro**, como antes: os testes e o hóquei não mudaram.
 - Juntar os bytes com `+` cria um objeto novo em cada tick. As regras do projeto pedem que não se criem objetos a cada tick nos caminhos quentes, mas aqui custa 0,3 µs, de um tick de 16,7 ms, e evitá-lo complicava o código sem ganho que se meça (números no [`p08_rede.md`](../../../p08_rede.md)).
 - O número da partida passa para bytes uma vez, ao criar o objeto. Um número que não cabe num byte dá `ValueError` logo aí.
 - Ao contrário dos comandos, **nada se repete**. Um comando de um só toque, como um `Release`, tem de contar exatamente uma vez, e por isso repete-se durante um segundo. Um estado diz tudo o que o jogo é naquele tick: o estado seguinte substitui-o por inteiro. Se um se perder, o convidado passa do anterior para o seguinte.
@@ -93,8 +121,8 @@ class RemoteStates[S: State[Any]]:
         "_resume", "other_match", "dropped", "late", "holds", "waits", "skips",
     )
 
-    def __init__(self, state_type: type[S], match_number: int) -> None:
-        self._state_type: type[S] = state_type
+    def __init__(self, state_type: type[S], match_number: int, codec: StateCodec[S] | None = None) -> None:
+        self._codec: StateCodec[S] = PackCodec(state_type) if codec is None else codec
         self._header: bytes = match_header(match_number)
         self._inbox: queue.SimpleQueue[bytes] = queue.SimpleQueue()
         self._buffer: deque[S] = deque()  # in tick order: the one at or before the drawn moment, then those ahead
@@ -396,7 +424,7 @@ Com 3 perdidos seguidos, no tick 23 o desenho chegava ao 20, o mais recente, e a
             self.other_match += 1
             return None
         try:
-            state = self._state_type.unpack(datagram[MATCH_HEADER.size:])
+            state = self._codec.decode(datagram[MATCH_HEADER.size:])
         except ValueError:
             self.dropped += 1
             return None
@@ -494,3 +522,4 @@ Fora dos slides: a reserva de reprodução (o "playout" atrasado) e a interpola�
 16. **E depois de o convidado ficar parado muito tempo?** A fila pode juntar mais do que um tick consome: a porta lê até 30 datagramas por frame, e há frames sem tick. O `advance` lê só os 36 mais novos: medido com 3600 datagramas na fila, custa 0,2 ms em vez de 11,4 ms. Os outros seriam saltados pelo recomeço na mesma. Teste `test_after_a_long_pause_only_the_newest_datagrams_are_read`.
 17. **Isto é matéria dos slides?** O UDP, o protocolo binário, o Event Queue e o Double Buffer são. A reserva com atraso e a interpolação entre estados recebidos não estão nos slides: vêm de Fiedler e de Gambetta, citados no ADR 0027. Os ticks em atraso de um frame lento também não: são do acumulador do passo fixo, de Nystrom e de Fiedler. O acerto da reserva e os recomeços são nossos.
 18. **Porquê um `begin_frame` à parte, e não um booleano no `advance`?** Um `advance(first_in_frame)` era control coupling (P3 p.9): o `GuestMatch` passava uma flag que decide o que o `advance` faz por dentro. E num frame sem ticks não havia `advance` para a levar, e o `alpha` ficava parado. O `begin_frame` também tem preço, o acoplamento temporal: tem de ser chamado antes dos ticks de cada frame, e esquecê-lo para o desenho. Fica num sítio só, o `GuestMatch.advance`, e os testes de integração falham se a chamada sair de lá ou mudar de lugar.
+- **Um estado com o chão aos bocados ainda é um estado?** Sim: o codec da Pinta junta as casas que chegaram ao chão que já tinha e devolve um `PaintState` inteiro. Daí em diante, o `RemoteStates` trata-o como os outros.
