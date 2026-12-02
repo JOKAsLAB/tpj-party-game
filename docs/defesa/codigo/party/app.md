@@ -52,8 +52,9 @@ def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
 def petanque_against_ai(keyboard: KeyboardController, planner: Callable[[], ThrowPlanner]) -> GameLoop[PetanqueState]:
     """The petanque against the AI: this PC's keyboard plays the left seat, which throws first, and
     the AI the right one, with the planner `planner` makes: MINIMAX (ADR 0050) or MCTS (ADR 0051),
-    each aiming with the neural network (ADR 0052)."""
-    return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(1, planner())), FixedStep())
+    each aiming with the neural network (ADR 0052). The keyboard's seat may undo its last throw
+    with U (ADR 0053)."""
+    return GameLoop(PetanqueSimulation(undo_seat=0), (keyboard, PetanqueAI(1, planner())), FixedStep())
 
 
 MatchMaker = Callable[[KeyboardController], GameLoop[Any]]  # makes a match against the AI
@@ -83,7 +84,7 @@ NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta i
 ```
 
 - **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)).
-- **`petanque_against_ai`** faz o mesmo para a petanca, com a IA que procura. O `planner` é uma função que cria o planeador do nível: o MINIMAX com 1 ou 2 lançamentos de profundidade ([`search.md`](minigames/petanque/search.md)) ou o MCTS ([`mcts.md`](minigames/petanque/mcts.md)). Recebe-se a função, e não o planeador feito, porque cada partida, e cada revanche, precisa de um planeador novo, com a sua semente e a sua memória de quem começou a ronda. O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
+- **`petanque_against_ai`** faz o mesmo para a petanca, com a IA que procura. O `planner` é uma função que cria o planeador do nível: o MINIMAX com 1 ou 2 lançamentos de profundidade ([`search.md`](minigames/petanque/search.md)) ou o MCTS ([`mcts.md`](minigames/petanque/mcts.md)). Contra a IA, o teclado pode desfazer o seu último lançamento com U (`undo_seat=0`, #38). Recebe-se a função, e não o planeador feito, porque cada partida, e cada revanche, precisa de um planeador novo, com a sua semente e a sua memória de quem começou a ronda. O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
 - **`AIOption`** é uma opção do menu dos modos contra a IA: as palavras e a função que monta a partida. O hóquei e a Pinta têm uma; a petanca tem uma por nível (#35). Uma dataclass congelada não se muda depois de criada ([bases: Dataclasses](../../bases.md#dataclasses)).
 - **`partial(petanque_against_ai, planner=…)`** faz uma função nova que só recebe o teclado, com o planeador já escolhido. Assim os três níveis têm a forma de um `MatchMaker`, como as outras partidas. `EASY_PLANNER`, `MEDIUM_PLANNER` e `HARD_PLANNER` são, da mesma maneira, funções que criam o planeador de cada nível. Os três apontam com a rede neuronal (`inverse=NET_INVERSE`, [`net.md`](minigames/petanque/net.md), #37): a procura escolhe onde pôr a bola, e a rede diz com que mira e força.
 - **`AGAINST_AI`** liga cada minijogo às suas opções. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro. A primeira opção de cada minijogo é a que o smoke test joga, por isso o fácil vem antes do médio.

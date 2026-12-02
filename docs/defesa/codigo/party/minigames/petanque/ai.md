@@ -131,6 +131,7 @@ class ThrowPlanner(Protocol):
 ```
 
 - **Não é a sua vez:** não faz nada e esquece o plano. Quando a vez voltar, faz um plano novo, porque as bolas podem ter empurrado o bolim.
+- **Se a vez lhe foi tirada a meio** (o jogador desfez o seu lançamento enquanto a IA rodava ou carregava, #38), manda um `Neutral`: a intenção dela tinha a carga ou a rotação ligadas, e ficavam ligadas até à vez seguinte. Quando a vez acaba com o seu próprio lançamento, já não está a carregar nem a rodar, e não manda nada.
 - **Chegou a sua vez:** pede o plano ao planeador e marca a espera de meio segundo.
 - **Enquanto pensa:** o `_think` corre `THINK_STEPS` passos por tick. Só joga quando o plano está pronto e a espera passou. O fácil acaba antes da espera; o médio pensa 1,7 s em média.
 

@@ -35,6 +35,7 @@ class PetanqueEvent(IntFlag):
     THROW = 1  # a ball left the throwing circle
     LAND = 2  # a ball touched the ground and started to roll
     OUT = 4  # a ball or the jack left the field and is out of the round
+    UNDO = 8  # the field went back to before a throw (#38)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +79,7 @@ class PetanqueState(State[PetanqueEvent]):
     balls: tuple[BallState, ...]
 
     MINIGAME = MinigameId.PETANQUE
-    EVENT_BITS = PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT
+    EVENT_BITS = PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT | PetanqueEvent.UNDO
     BODY = struct.Struct(f"!{_TURN}{_JACK}B{_BALL * MAX_BALLS}")
 
     def _validate(self) -> None:

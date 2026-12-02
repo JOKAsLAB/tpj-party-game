@@ -61,6 +61,7 @@ No jogo:
 | W, A, S, D | mover o taco (hóquei) ou o jogador (Pinta) |
 | Q, E | rodar a pontaria (Pinta e petanca); no hóquei não fazem nada, porque o taco é redondo |
 | Espaço | carregar a força enquanto está premido e lançar ao largar (Pinta e petanca) |
+| U | na petanca contra a IA, desfazer o último lançamento, e a resposta da IA com ele |
 | F3 | ligar e desligar o modo de debug: no hóquei, hitboxes, hull e partes do L, normais das arestas, velocidade do disco; na Pinta, a grelha do chão e o alvo de cada jogador; na petanca, onde a bola cai, mesmo sem carga |
 | Esc | pausa; em rede, o menu por cima, sem pausa: a partida continua |
 

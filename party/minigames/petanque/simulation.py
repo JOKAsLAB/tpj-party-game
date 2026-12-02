@@ -145,19 +145,23 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
     without the point throws (`next_thrower`); after the last ball, the round gives its points
     (`score_round`) and, after a pause, the next round starts with the jack at the next spot. The
     base ends the match when a seat reaches POINTS_TO_WIN (ADR 0045). The round goes through three
-    phases, a small state machine, a DFA (P5 p.8): AIMING, MOVING and ROUND_OVER."""
+    phases, a small state machine, a DFA (P5 p.8): AIMING, MOVING and ROUND_OVER. Against the AI,
+    one seat may take back its last throw of the round (`_undo`, P4 p.7; ADR 0053)."""
 
     __slots__ = (
         "_spots", "_round", "_jack", "_jack_in", "_balls", "_thrown", "_phase", "_thrower", "_starter",
-        "_aims", "_charged", "_pause",
+        "_aims", "_charged", "_pause", "_undo_seat", "_history",
     )
 
     def __init__(
-        self, jack_spots: Sequence[tuple[float, float]] = JACK_SPOTS, stones: Sequence[Stone] = STONES
+        self, jack_spots: Sequence[tuple[float, float]] = JACK_SPOTS, stones: Sequence[Stone] = STONES,
+        undo_seat: int | None = None,
     ) -> None:
         """`jack_spots` are where the jack waits, a spot a round, in turn; each must be on the field.
         `stones` lie on the field all match, static: each must be on it, with STONE_CLEARANCE round
-        the circle and every jack spot (`_place_stones`)."""
+        the circle and every jack spot (`_place_stones`). `undo_seat` is the seat whose Undo takes
+        back its last throw: the keyboard's, against the AI; None, as over the network, and Undo
+        does nothing."""
         super().__init__(PetanqueEvent(0), POINTS_TO_WIN)
         if not jack_spots:
             raise ValueError("the jack needs at least one spot")
@@ -175,6 +179,10 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         self._aims: list[float] = [STRAIGHT] * PLAYERS  # each seat's aim, kept between its throws
         self._charged: float = 0.0  # seconds the thrower has held the charge, up to CHARGE_SECONDS
         self._pause: int = 0  # ticks left of the end of the round
+        if undo_seat is not None and not 0 <= undo_seat < PLAYERS:
+            raise ValueError(f"undo_seat must be None or in [0, {PLAYERS - 1}], got {undo_seat}")
+        self._undo_seat: int | None = undo_seat
+        self._history: list[Table] = []  # the table before each throw of this round, oldest first
         self._add_body(self._jack)
         self._place_stones(stones)
 
@@ -257,7 +265,11 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         part of its speed; whatever has left the field is out; and once everything has stopped, the
         turn passes or the round ends. At the end of a round, the pause counts down to the next one."""
         if self._phase is Phase.AIMING:
-            self._aim(intents[self._thrower], dt)
+            undo_seat = self._undo_seat
+            if undo_seat is not None and intents[undo_seat].undo:
+                self._undo(undo_seat)
+            else:
+                self._aim(intents[self._thrower], dt)
         self._step_physics(dt)
         for ball in self._landings():
             ball.vx *= LANDING_KEEP
@@ -282,6 +294,8 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         if intent.charging:
             self._charged = min(self._charged + dt, CHARGE_SECONDS)
         if intent.released:
+            if self._undo_seat is not None:
+                self._history.append(self.table())
             self._throw(seat, self._charged / CHARGE_SECONDS)
             self._charged = 0.0
         elif not intent.charging:
@@ -300,6 +314,21 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         self._add_body(ball)
         self._phase = Phase.MOVING
         self._emit(PetanqueEvent.THROW)
+
+    def _undo(self, seat: int) -> None:
+        """The undo of the Command pattern (P4 p.7), done by keeping the state, not by reversing
+        each command: every throw of the round left the table before it in `_history`, and this
+        puts back the last one that `seat` threw from, with the throws after it (the AI's answer)
+        gone too. The balls, the jack, the balls left, who throws and its aim come back as they
+        were; the other seat aims straight ahead. Only while waiting for a throw, and only within
+        the round: a round over has given its points. With no throw of `seat` this round, nothing."""
+        history = self._history
+        if not any(table.thrower == seat for table in history):
+            return
+        while history[-1].thrower != seat:
+            history.pop()
+        self.set_table(history.pop())
+        self._emit(PetanqueEvent.UNDO)
 
     def _take_out(self) -> None:
         """A ball or the jack on the ground whose centre has left the field is out of the round, and
@@ -370,6 +399,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         self._aims = [STRAIGHT] * PLAYERS
         self._thrower = self._starter
         self._phase = Phase.AIMING
+        self._history.clear()
 
     def _make_jack(self) -> Body:
         x, y = self._spots[self._round % len(self._spots)]

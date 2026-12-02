@@ -77,8 +77,9 @@ def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
 def petanque_against_ai(keyboard: KeyboardController, planner: Callable[[], ThrowPlanner]) -> GameLoop[PetanqueState]:
     """The petanque against the AI: this PC's keyboard plays the left seat, which throws first, and
     the AI the right one, with the planner `planner` makes: MINIMAX (ADR 0050) or MCTS (ADR 0051),
-    each aiming with the neural network (ADR 0052)."""
-    return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(1, planner())), FixedStep())
+    each aiming with the neural network (ADR 0052). The keyboard's seat may undo its last throw
+    with U (ADR 0053)."""
+    return GameLoop(PetanqueSimulation(undo_seat=0), (keyboard, PetanqueAI(1, planner())), FixedStep())
 
 
 MatchMaker = Callable[[KeyboardController], GameLoop[Any]]  # makes a match against the AI

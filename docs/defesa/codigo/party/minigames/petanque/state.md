@@ -50,9 +50,11 @@ class PetanqueEvent(IntFlag):
     THROW = 1  # a ball left the throwing circle
     LAND = 2  # a ball touched the ground and started to roll
     OUT = 4  # a ball or the jack left the field and is out of the round
+    UNDO = 8  # the field went back to before a throw (#38)
 ```
 
 - Um bit por acontecimento, como no hóquei e na Pinta: no mesmo tick podem acontecer vários, e somam-se com `|`.
+- **`UNDO`** (#38): o jogador desfez o seu último lançamento, e o campo voltou atrás ([`simulation.md`](simulation.md)). Cabe no mesmo byte dos eventos, e o tamanho do estado não muda.
 
 ### `JackState` e `BallState`
 
@@ -84,7 +86,7 @@ class JackState:
     balls: tuple[BallState, ...]
 
     MINIGAME = MinigameId.PETANQUE
-    EVENT_BITS = PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT
+    EVENT_BITS = PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT | PetanqueEvent.UNDO
     BODY = struct.Struct(f"!{_TURN}{_JACK}B{_BALL * MAX_BALLS}")
 ```
 
