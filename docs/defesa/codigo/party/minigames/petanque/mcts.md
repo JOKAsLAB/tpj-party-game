@@ -1,0 +1,180 @@
+# `party/minigames/petanque/mcts.py`
+
+**Em resumo:** é o nível difícil da IA da petanca. Em vez de avaliar cada mesa com uma regra, como o MINIMAX, joga a ronda até ao fim muitas vezes, com lançamentos ao calhas, e vê quantas vezes ganha. Os lançamentos que dão mais vitórias são experimentados mais vezes, e no fim escolhe o que foi experimentado mais vezes. Chama-se MCTS (Monte Carlo Tree Search).
+
+## A ideia, sem código
+
+Imagina que não sabes avaliar uma posição de xadrez. Podes, ainda assim, jogar a partida até ao fim cem vezes, com jogadas ao calhas, e contar quantas ganhaste. Se uma jogada dá mais vitórias, é provavelmente melhor. É o método de Monte Carlo: estimar um valor pela média de muitas tentativas ao acaso (P10 p.15).
+
+O MCTS junta isto a uma árvore. As jogadas que parecem boas recebem mais tentativas, mas as pouco experimentadas também recebem algumas, para não se perder uma boa por azar.
+
+## O código, bloco a bloco
+
+### Constantes
+
+```python
+ITERATIONS: int = 60
+EXPLORATION: float = 0.7
+ROLLOUT_SPREAD: float = 60.0
+SEED: int = 36
+WIN: float = 1.0
+LOSS: float = 0.0
+DRAW: float = 0.5
+```
+
+- **`ITERATIONS`:** quantas vezes por jogada a IA faz as quatro fases. Cada uma simula 1 a 6 lançamentos; 60 dão 3,2 s a pensar em média (medido).
+- **`EXPLORATION`:** a constante do UCB1 (em baixo). O valor habitual é √2 ≈ 1,4. Com 60 iterações para 10 lançamentos, explorar muito dava a cada lançamento quase o mesmo número de tentativas, e a árvore não se aprofundava.
+- **`ROLLOUT_SPREAD`:** os lançamentos ao calhas apontam a um ponto até 60 unidades do bolim.
+- **`SEED`:** os números ao calhas vêm de um gerador com esta semente. O mesmo jogo corre sempre igual, e os testes repetem-se.
+- **`WIN`, `LOSS`, `DRAW`:** o prémio de uma ronda: ganha, perdida, ou sem pontos para ninguém.
+
+### `reward`: quanto vale uma ronda acabada
+
+```python
+    if not table.jack.in_play:
+        return DRAW
+    holder, _ = score_round(table.jack, table.balls)
+    if holder is None:
+        return DRAW
+    return WIN if holder == seat else LOSS
+```
+
+- 1 se a ronda acabou com os pontos do lado da IA, 0 se do outro, meio se ninguém pontuou (o bolim fora, ou duas bolas à mesma distância).
+- Só conta quem ganha, e não por quanto. Com o prémio pela fração de pontos (0,5 ± 1/6 por ponto), as diferenças eram pequenas e a exploração abafava-as: perdeu as duas partidas de ensaio contra o médio.
+
+### `random_throw`: um lançamento ao calhas
+
+**Problema:** uma jogada até ao fim da ronda (rollout) precisa de lançamentos ao acaso, mas ao calhas a sério (qualquer mira, qualquer força) quase nunca chega perto do bolim, e a ronda simulada não diria nada sobre a mesa.
+
+```python
+    reach = ROLLOUT_SPREAD * math.sqrt(chance.random())
+    angle = chance.uniform(0.0, math.tau)
+    return throw_toward(table.aim, table.jack.x + reach * math.cos(angle), table.jack.y + reach * math.sin(angle))
+```
+
+- Sorteia um ponto num disco de raio 60 à volta do bolim, e o `throw_toward` ([`search.md`](search.md)) passa-o a mira e carga.
+- **Porquê a raiz quadrada:** um disco tem mais área longe do centro. Sortear a distância direto punha metade dos pontos a menos de 30, numa área que é um quarto do disco. Com `√u`, os pontos ficam espalhados por igual.
+- **`chance`** é um `random.Random` com semente, e não o `random` do módulo: cada IA tem o seu, e o jogo repete-se.
+
+### `Node`: um nó da árvore
+
+```python
+    def __init__(self, table: Table) -> None:
+        self.table: Table = table
+        self.untried: list[Throw] = [] if table.thrower is None else list(throws(table))
+        self.children: list[tuple[Throw, Node]] = []
+        self.visits: int = 0
+        self.total: float = 0.0
+```
+
+- Cada nó é uma mesa. Guarda os lançamentos ainda por experimentar (os mesmos operadores do MINIMAX, `throws`), os filhos com o lançamento que leva a cada um, quantas jogadas passaram por ele (`visits`) e a soma dos prémios (`total`), sempre do ponto de vista da IA.
+- Uma mesa com a ronda acabada não tem lançamentos: é uma folha.
+
+```python
+        mean = self.total / self.visits
+        return (mean if for_seat else 1.0 - mean) + EXPLORATION * math.sqrt(math.log(parent_visits) / self.visits)
+```
+
+- **UCB1** (não está nos slides): a média dos prémios, mais um bónus que cresce para um filho pouco experimentado. É o equilíbrio entre aproveitar o que já parece bom e explorar o resto.
+- **Do ponto de vista de quem lança:** num nó onde lança o adversário, ele quer o prémio baixo, por isso conta `1 − média`. É o MIN do MINIMAX, dito em médias.
+
+### `grow`: as quatro fases (P10 p.12)
+
+```python
+    for _ in range(iterations):
+        node, path = root, [root]
+        while not node.untried and node.children:
+            parent, for_seat = node, node.table.thrower == seat
+            node = max((child for _, child in parent.children), key=lambda child: child.ucb(parent.visits, for_seat))
+            path.append(node)
+```
+
+1. **Seleção:** desce a árvore pelo filho com maior UCB1, enquanto o nó já experimentou todos os seus lançamentos.
+
+```python
+        if node.untried:
+            throw = node.untried.pop(0)
+            after = yield from look.throw(node.table, throw)
+            if voids(after) and (node.untried or node.children):
+                continue
+            child = Node(after)
+            node.children.append((throw, child))
+            node = child
+            path.append(node)
+```
+
+2. **Expansão:** experimenta um lançamento novo do nó, pela física verdadeira (`LookAhead`), e junta o filho. Um lançamento que atira o bolim para fora não entra, como no MINIMAX (ADR 0050), a não ser que seja o único que resta.
+
+```python
+        end = node.table
+        while end.thrower is not None:
+            end = yield from look.throw(end, random_throw(end, chance))
+        value = reward(end, seat)
+        for visited in path:
+            visited.visits += 1
+            visited.total += value
+```
+
+3. **Simulação (rollout):** joga a ronda até ao fim, com lançamentos ao calhas, pelas regras de quem lança. Cada lançamento é simulado pela física.
+4. **Retropropagação:** soma o prémio da ronda a cada nó do caminho, da folha à raiz.
+
+- É um gerador, como o MINIMAX ([bases: Geradores](../../../../bases.md#geradores-yield-e-yield-from)): a IA dá-lhe 60 ticks simulados por tick do jogo.
+
+### `mcts`: a escolha
+
+```python
+    root = yield from grow(look, table, iterations, chance)
+    if not root.children:
+        return throws(table)[0]
+    throw, _ = max(root.children, key=lambda pair: pair[1].visits)
+    return throw
+```
+
+- Escolhe o filho da raiz **mais experimentado**, e não o de melhor média. Uma média alta com 2 tentativas pode ser sorte; o UCB1 já mandou mais tentativas para onde valia a pena.
+
+### `MctsPlanner`: o MCTS dentro da IA
+
+- É um planeador da `PetanqueAI` ([`ai.md`](ai.md)), como o `MinimaxPlanner`. Herda do `SearchPlanner` ([`search.md`](search.md)) o `LookAhead`, o custo e a mesa a partir do estado.
+- Tem o seu gerador de números ao calhas, com a semente fixa, criado uma vez por partida.
+
+## Números
+
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](../../../tools/measure_petanque_ai.md)):
+
+| Difícil contra | Resultado |
+|---|---|
+| NPC simples | 10–0 |
+| Fácil (MINIMAX, 1 lançamento) | 0–10 |
+| Médio (MINIMAX, 2 lançamentos) | 1–9 |
+
+- Simula 153 lançamentos por jogada em média, 307 no máximo, e pensa 3,2 s (6,7 s no máximo). O médio simula 79 e pensa 1,7 s.
+- Nos ensaios, nenhuma afinação dos rollouts ao calhas chegou ao médio: o prémio pela fração de pontos, C = √2 e 150 iterações perderam todos.
+- Entre IAs que quase não falham, ganha o lugar que lança em segundo: nas duas partidas de ensaio do médio contra o médio, ganhou o lugar 1. O difícil, com os seus rollouts, nem isso aproveita contra o médio.
+
+## Porquê assim, e o que ficou de fora
+
+- **O MCTS dos slides, com rollouts até acabarem as bolas** (ADR 0051, escolhido pelo António): é o que a issue pede. Contra o médio perde, porque os rollouts ao calhas avaliam as mesas como se os jogadores falhassem muito, e as IAs quase não falham. Uma variante que avalia a mesa ao fim de um lançamento ao calhas ficava ao nível do médio, mas sai dos slides.
+- **Os mesmos operadores e o mesmo sucessor do MINIMAX:** a comparação entre os dois mede o método, e não a lista de lançamentos.
+- **Semente fixa:** a IA não é previsível para o jogador (os sorteios mudam de jogada para jogada), mas a mesma partida repete-se, e os testes também.
+
+## Matéria usada
+
+| Tópico | Slides | No código |
+|---|---|---|
+| MCTS: seleção, expansão, simulação, retropropagação | P10 p.12 | `grow` |
+| Monte Carlo: estimar pela média de amostras ao acaso | P10 p.15 | os rollouts e a média em cada nó |
+| Agente: estado, operadores, sucessor | P10 p.9 | `Table`, `throws`, `LookAhead` |
+| UCB1 | fora dos slides | `Node.ucb` |
+
+## O que dizer na defesa
+
+- "O difícil é MCTS: 60 vezes por jogada, desce a árvore pelo UCB1, experimenta um lançamento novo, joga a ronda até ao fim ao calhas e soma o resultado de volta. Escolhe o lançamento mais experimentado."
+- "Usa os mesmos operadores e a mesma física do MINIMAX, por isso a comparação mede o método. Os rollouts ao calhas subestimam jogadores que quase não falham, e por isso perde para o médio."
+
+## Perguntas que o docente pode fazer
+
+1. **Quais são as quatro fases?** Seleção pelo UCB1, expansão de um lançamento novo, simulação ao calhas até ao fim da ronda, retropropagação do prémio pelo caminho.
+2. **O que é o UCB1?** A média dos prémios mais um bónus `C·√(ln N / n)` que cresce para um filho pouco experimentado. Equilibra aproveitar e explorar. Não está nos slides.
+3. **Porque escolhe o mais experimentado e não o de melhor média?** Porque uma média com poucas tentativas pode ser sorte. O número de tentativas já resume onde a procura confia.
+4. **Porque é que o difícil perde para o médio?** Os rollouts ao calhas estimam a mesa para jogadores que falham. O médio avalia como se todos acertassem, que é o que as IAs fazem. Entre IAs que acertam, ganha quem lança a última bola.
+5. **A IA é ao calhas?** Os sorteios vêm de um gerador com semente: a mesma partida repete-se, e os testes também.

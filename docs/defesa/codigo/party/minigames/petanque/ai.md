@@ -1,6 +1,6 @@
 # `party/minigames/petanque/ai.py`
 
-**Em resumo:** o jogador do computador na petanca. Quando chega a sua vez, pergunta a um «planeador» que lançamento fazer, espera pelo menos meio segundo, roda a mira e carrega até à força planeada. Há dois planeadores. O simples só aponta para um pouco antes do bolim, e erra um bocadinho em cada lançamento, sempre pela mesma ordem. O que procura (MINIMAX, [`search.md`](search.md)) é o que joga nos níveis do menu. Os dois dão os mesmos comandos do teclado.
+**Em resumo:** o jogador do computador na petanca. Quando chega a sua vez, pergunta a um «planeador» que lançamento fazer, espera pelo menos meio segundo, roda a mira e carrega até à força planeada. Há dois planeadores. O simples só aponta para um pouco antes do bolim, e erra um bocadinho em cada lançamento, sempre pela mesma ordem. Os que procuram (MINIMAX, [`search.md`](search.md), e MCTS, [`mcts.md`](mcts.md)) são os que jogam nos níveis do menu. Os dois dão os mesmos comandos do teclado.
 
 ## A ideia, sem código
 
@@ -109,7 +109,7 @@ class ThrowPlanner(Protocol):
 
 - É um **controlador** (Command, P4 pp.3–7): o game loop pede-lhe os comandos de cada tick, como ao teclado. O minijogo não sabe se joga uma pessoa ou a IA.
 - É um **NPC** (P10 pp.4–5): percebe o mundo (o estado), decide (o planeador) e age (os comandos).
-- **O planeador entra pelo construtor.** Sem nenhum, é o `PointingPlanner`. A app dá-lhe um `MinimaxPlanner` com a profundidade do nível ([`app.md`](../../app.md)).
+- **O planeador entra pelo construtor.** Sem nenhum, é o `PointingPlanner`. A app dá-lhe um `MinimaxPlanner` com a profundidade do nível, ou um `MctsPlanner` no difícil ([`app.md`](../../app.md)).
 - Guarda o plano a ser pensado, o plano pronto, o tick a partir do qual joga, se está a carregar e o último `Aim` que mandou.
 
 ### `poll`: os comandos de um tick
@@ -189,7 +189,7 @@ Medido a 30 nov (`tests/test_petanque_ai.py` e uma corrida à parte):
 - **A inversa exata, e não tentativa e erro:** a física do lançamento tem uma fórmula fechada, por isso a IA calcula a carga de uma vez. A rede neuronal do `design.md` (P10 p.14) vai aprender esta mesma relação a partir de lançamentos simulados, e esta fórmula serve para a comparar.
 - **Erros num ciclo fixo, e não ao acaso:** os testes e as medições repetem-se. Com `random`, a IA contra IA dava um resultado diferente em cada corrida.
 - **O NPC simples só aponta:** não escolhe entre apontar e atirar às bolas do outro, nem vê bolas no caminho. Escolher a jogada é a procura ([`search.md`](search.md)).
-- **Um planeador pelo construtor, e não uma subclasse por nível:** a parte das mãos (rodar, carregar, largar) é a mesma em todos os níveis, e só a cabeça muda. O MCTS da #36 será outro planeador.
+- **Um planeador pelo construtor, e não uma subclasse por nível:** a parte das mãos (rodar, carregar, largar) é a mesma em todos os níveis, e só a cabeça muda. O MCTS do difícil é outro planeador ([`mcts.md`](mcts.md)).
 - **Pensar aos bocados, e não de uma vez:** o médio simula até 110 lançamentos, perto de 0,5 s de CPU. De uma vez, o jogo parava esse tempo.
 
 ## Matéria usada

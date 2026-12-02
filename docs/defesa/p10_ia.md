@@ -1,6 +1,6 @@
 # P10 IA, no nosso código
 
-**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019), o NPC simples da petanca, que calcula a força do lançamento invertendo a física, e a procura da petanca: um agente que experimenta lançamentos numa cópia do jogo e escolhe com o MINIMAX (ADR 0050). A geração procedural e o A* são da Pinta; o MCTS e a rede neuronal são da petanca.
+**Em resumo:** a inteligência artificial nos jogos serve, entre outras coisas, para dar vida aos adversários controlados pelo computador. No nosso jogo, o primeiro é o do hóquei: decide o que fazer com uma máquina de estados e, para defender, imagina para onde o disco vai, correndo a física do jogo para a frente. Para atacar, olha para onde está o taco do jogador e remata para o lado da baliza que ele deixa livre. Este ficheiro explica a matéria da P10 tal como está no código. Cada tópico entra quando o código entra; por agora há o NPC do hóquei (ADR 0019), o NPC simples da petanca, que calcula a força do lançamento invertendo a física, e a procura da petanca: um agente que experimenta lançamentos numa cópia do jogo e escolhe com o MINIMAX (ADR 0050) ou com o MCTS (ADR 0051). A geração procedural e o A* são da Pinta; a rede neuronal é da petanca.
 
 Os slides são os da P10, "Artificial Intelligence in Games", de Diogo Gomes (15 páginas).
 
@@ -195,3 +195,75 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por c
 3. **O que é o efeito de horizonte?** A procura para numa profundidade, e a avaliação não vê o que vem depois. Aqui, a profundidade 2 acabava sempre na resposta do adversário.
 4. **Como é que a IA não congela o jogo?** A procura é um gerador: 60 ticks simulados por tick do jogo, cerca de 3,5 a 7 ms.
 5. **Porque não alpha-beta?** Não está nos slides. Era a melhoria seguinte: o mesmo lançamento, com menos lançamentos simulados.
+
+## MCTS e Monte Carlo: a petanca no nível difícil, comparada com o MINIMAX (p.12, p.15)
+
+### O conceito
+
+- **Monte Carlo** (P10 p.15) é estimar um valor pela média de muitas tentativas ao acaso. Para saber quanto vale uma posição, joga-se até ao fim ao calhas muitas vezes e conta-se quantas se ganham.
+- **O MCTS** (P10 p.12) junta isto a uma árvore, em quatro fases, repetidas muitas vezes:
+  1. **Seleção:** desce a árvore pelos ramos que prometem.
+  2. **Expansão:** junta um nó novo.
+  3. **Simulação (rollout):** joga dali até ao fim, ao calhas.
+  4. **Retropropagação:** soma o resultado a cada nó do caminho.
+- **Ao contrário do MINIMAX, não precisa de uma função de avaliação:** o fim do jogo diz quem ganhou. Em troca, as estimativas são ruidosas, e só ficam boas com muitas tentativas e rollouts parecidos com o jogo a sério.
+- **A seleção** usa normalmente o UCB1, que não está nos slides: a média dos prémios mais um bónus `C·√(ln N / n)`, maior para um ramo pouco experimentado.
+
+Um exemplo pequeno, fora do nosso código (testado): estimar a probabilidade de tirar mais de 4 num dado, por Monte Carlo.
+
+```python
+import random
+
+chance = random.Random(1)
+wins = sum(chance.randint(1, 6) > 4 for _ in range(10_000))
+print(wins / 10_000)                       # 0.3342: perto de 2/6 = 0.333, sem fazer a conta
+```
+
+### Onde está no nosso código
+
+`party/minigames/petanque/mcts.py`, explicado em [`codigo/party/minigames/petanque/mcts.md`](codigo/party/minigames/petanque/mcts.md).
+
+```python
+        end = node.table
+        while end.thrower is not None:
+            end = yield from look.throw(end, random_throw(end, chance))
+        value = reward(end, seat)
+        for visited in path:
+            visited.visits += 1
+            visited.total += value
+```
+
+- **O rollout** joga a ronda até acabarem as bolas, com lançamentos a pontos ao acaso perto do bolim, cada um pela física verdadeira. **A retropropagação** soma 1, 0 ou 0,5 (ronda ganha, perdida ou sem pontos) a cada nó do caminho.
+- **Os mesmos operadores, o mesmo sucessor e a mesma mesa do MINIMAX** (secção anterior): a comparação mede o método, e não a lista de lançamentos.
+- 60 iterações por jogada, com semente fixa; escolhe o lançamento da raiz mais experimentado.
+
+### Porquê assim, e o que ficou de fora
+
+- **O MCTS dos slides** (ADR 0051, escolha do António): rollouts ao calhas até ao fim. Uma variante com rollouts de um lançamento e depois a avaliação do MINIMAX ficava ao nível do médio, mas sai dos slides.
+- **Lançamentos ao acaso perto do bolim**, e não ao acaso a sério: uma mira e uma força quaisquer quase nunca chegam perto do bolim, e o rollout não diria nada.
+- **Prémio por vitória, e C = 0,7:** com o prémio pela fração de pontos e o C habitual (√2), a exploração abafava as diferenças, e 60 iterações espalhavam-se quase por igual pelos 10 lançamentos.
+
+### Números
+
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](codigo/tools/measure_petanque_ai.md)):
+
+| | NPC simples | Fácil (MINIMAX 1) | Médio (MINIMAX 2) |
+|---|---|---|---|
+| Difícil (MCTS) | 10–0 | 0–10 | 1–9 |
+| Médio (MINIMAX 2) | 10–0 | 10–0 | |
+
+- O difícil simula 153 lançamentos por jogada (até 307) e pensa 3,2 s (até 6,7 s); o médio, 79 e 1,7 s.
+- **Porque perde:** os rollouts ao calhas estimam cada mesa para jogadores que falham muito. As IAs quase não falham, e o MINIMAX avalia como se ninguém falhasse (a última palavra). Entre jogadores assim, ganha quem tem a última bola, e o MCTS não o vê.
+
+### O que dizer na defesa
+
+- "O difícil é MCTS: 60 iterações das quatro fases da P10 p.12, com rollouts de Monte Carlo até acabarem as bolas. Usa os mesmos operadores e a mesma física do MINIMAX, por isso comparamos só o método."
+- "Medimos: ganha 10–0 ao NPC simples, mas perde 1–9 ao médio. Os rollouts ao calhas simulam jogadores que falham; o MINIMAX, com uma avaliação feita para o nosso jogo, sabe que ganha quem tem a última bola."
+
+### Perguntas que o júri pode fazer
+
+1. **Quais são as quatro fases do MCTS?** Seleção pelo UCB1, expansão de um lançamento novo, rollout ao calhas até ao fim da ronda e retropropagação do resultado.
+2. **Onde está o Monte Carlo?** Nos rollouts: cada nó vale a média dos resultados de rondas jogadas ao acaso a partir dele.
+3. **Porque é que o difícil perde ao médio?** Porque a qualidade do MCTS depende dos rollouts. Rollouts ao calhas são jogadores maus, e o MINIMAX tem uma avaliação que conhece o jogo.
+4. **Como se tornava o MCTS mais forte?** Com rollouts mais parecidos com o jogo (por exemplo, o lançamento do fácil em vez de um ao calhas), ou cortando o rollout e avaliando a mesa com a avaliação do MINIMAX. Medimos a segunda: fica ao nível do médio.
+5. **A IA é ao acaso?** Os sorteios vêm de um gerador com semente: a mesma partida repete-se.

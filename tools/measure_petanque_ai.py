@@ -1,16 +1,26 @@
 """The petanque AI's search, measured: what a throw looked ahead costs, how much each level looks
-ahead and thinks, how long a tick takes while it thinks, and how often each level wins.
+ahead and thinks, how long a tick takes while it thinks, and how often each level wins: MINIMAX
+(easy and medium) and MCTS (hard), against each other and against the simple NPC.
 
-Run from the repository root: python -m tools.measure_petanque_ai (several minutes)
+Run from the repository root: python -m tools.measure_petanque_ai (about 20 minutes)
 """
 
 import math
 import time
+from collections.abc import Callable
+from functools import partial
 
 from party.core.loop import TICK_NS, TICK_RATE, FixedStep, GameLoop
 from party.core.state import Outcome
 from party.minigames.petanque.ai import THINK_STEPS, PetanqueAI, Thinking
-from party.minigames.petanque.search import EASY_DEPTH, MEDIUM_DEPTH, LookAhead, MinimaxPlanner, throws
+from party.minigames.petanque.mcts import MctsPlanner
+from party.minigames.petanque.search import (
+    EASY_DEPTH,
+    MEDIUM_DEPTH,
+    LookAhead,
+    MinimaxPlanner,
+    throws,
+)
 from party.minigames.petanque.simulation import JACK_SPOTS, PetanqueSimulation, Table
 from party.minigames.petanque.state import PetanqueState
 
@@ -18,21 +28,24 @@ REPEATS: int = 5  # the fastest repeat is the one least disturbed by the rest of
 NS_PER_US: int = 1_000
 NS_PER_MS: int = 1_000_000
 PERCENTILE: float = 0.99  # the tick time 99 ticks in 100 stay under
-type Level = tuple[str, int | None]  # a name, and the depth of its search (None: the simple NPC)
+type Level = tuple[str, Callable[[], MinimaxPlanner | MctsPlanner] | None]  # a name, and what makes its planner (None: the NPC)
 NPC: Level = ("NPC simples", None)
-EASY: Level = ("fácil", EASY_DEPTH)
-MEDIUM: Level = ("médio", MEDIUM_DEPTH)
-PAIRINGS: tuple[tuple[Level, Level], ...] = ((EASY, NPC), (MEDIUM, NPC), (MEDIUM, EASY))
+EASY: Level = ("fácil", partial(MinimaxPlanner, EASY_DEPTH))
+MEDIUM: Level = ("médio", partial(MinimaxPlanner, MEDIUM_DEPTH))
+HARD: Level = ("difícil", MctsPlanner)
+PAIRINGS: tuple[tuple[Level, Level], ...] = (
+    (EASY, NPC), (MEDIUM, NPC), (MEDIUM, EASY), (HARD, NPC), (HARD, EASY), (HARD, MEDIUM),
+)
 
 
 class CountingPlanner:
-    """A MINIMAX planner that writes down, for each plan, the steps it took (ticks of thinking, at
-    THINK_STEPS a tick) and the throws it looked ahead."""
+    """A planner that searches, and writes down, for each plan, the steps it took (ticks of
+    thinking, at THINK_STEPS a tick) and the throws it looked ahead."""
 
     __slots__ = ("_planner", "steps", "throws")
 
-    def __init__(self, depth: int) -> None:
-        self._planner: MinimaxPlanner = MinimaxPlanner(depth)
+    def __init__(self, planner: MinimaxPlanner | MctsPlanner) -> None:
+        self._planner: MinimaxPlanner | MctsPlanner = planner
         self.steps: list[int] = []
         self.throws: list[int] = []
 
@@ -70,7 +83,7 @@ def _throw_us() -> float:
 def _match(seats: tuple[Level, Level], spots: int) -> tuple[Outcome, list[CountingPlanner | None], list[int]]:
     """A match with the jack's spots starting at number `spots`: its outcome, each seat's planner
     (None for the NPC), and how long each tick took, in nanoseconds."""
-    planners = [None if depth is None else CountingPlanner(depth) for _, depth in seats]
+    planners = [None if make is None else CountingPlanner(make()) for _, make in seats]
     controllers = tuple(PetanqueAI(seat, planner) for seat, planner in enumerate(planners))
     jack_spots = JACK_SPOTS[spots:] + JACK_SPOTS[:spots]
     loop = GameLoop(PetanqueSimulation(jack_spots=jack_spots), controllers, FixedStep())
@@ -84,7 +97,7 @@ def _match(seats: tuple[Level, Level], spots: int) -> tuple[Outcome, list[Counti
 
 def main() -> None:
     print(f"one throw looked ahead: {_throw_us():.0f} us (fastest of {REPEATS})")
-    plans: dict[str, list[CountingPlanner]] = {EASY[0]: [], MEDIUM[0]: []}
+    plans: dict[str, list[CountingPlanner]] = {EASY[0]: [], MEDIUM[0]: [], HARD[0]: []}
     for first, second in PAIRINGS:
         wins = [0, 0]
         ticks: list[int] = []
