@@ -39,9 +39,9 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 - Com o fluxo, quem a chama é o ecrã do jogo, quando o jogador escolhe «Contra a IA» ou «Revanche». O ecrã recebe-a como a função que cria uma partida (bloco seguinte).
 - Até aqui, os dois lugares eram ocupados por um `IdleController`, que nunca dava comandos. Saiu, porque já não o usava ninguém.
 
-### `paint_against_ai`, `petanque_against_ai`, `AGAINST_AI` e `NETWORKED`: os minijogos que há
+### `paint_against_ai`, `petanque_against_ai`, `AIOption`, `AGAINST_AI` e `NETWORKED`: os minijogos que há
 
-**Problema:** o menu tem de saber que minijogos existem, como se monta a partida de cada um contra a IA, e quais já se jogam numa sala.
+**Problema:** o menu tem de saber que minijogos existem, como se monta a partida de cada um contra a IA (na petanca, em dois níveis), e quais já se jogam numa sala.
 
 ```python
 def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
@@ -49,40 +49,63 @@ def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
     return GameLoop(PaintSimulation(), (keyboard, PaintAI(seat=1)), FixedStep())
 
 
-def petanque_against_ai(keyboard: KeyboardController) -> GameLoop[PetanqueState]:
+def petanque_against_ai(keyboard: KeyboardController, depth: int) -> GameLoop[PetanqueState]:
     """The petanque against the AI: this PC's keyboard plays the left seat, which throws first, and
-    the AI the right one."""
-    return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(seat=1)), FixedStep())
+    the AI the right one, searching `depth` throws ahead with MINIMAX (ADR 0050)."""
+    return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(1, MinimaxPlanner(depth))), FixedStep())
 
 
 MatchMaker = Callable[[KeyboardController], GameLoop[Any]]  # makes a match against the AI
-AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
-    MinigameId.HOCKEY: hockey_against_ai,
-    MinigameId.PAINT: paint_against_ai,
-    MinigameId.PETANQUE: petanque_against_ai,
+
+
+@dataclass(frozen=True, slots=True)
+class AIOption:
+    label: str
+    make: MatchMaker
+
+
+AGAINST_AI_LABEL: str = "Contra a IA"
+# In the menu's order. Each minigame's first option is the one the smoke test plays (SMOKE_RUNS).
+AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
+    MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
+    MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
+    MinigameId.PETANQUE: (
+        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, depth=EASY_DEPTH)),
+        AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, depth=MEDIUM_DEPTH)),
+    ),
 }
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
 ```
 
 - **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)).
-- **`petanque_against_ai`** faz o mesmo para a petanca ([`ai.md`](minigames/petanque/ai.md)). O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
-- **`AGAINST_AI`** liga cada minijogo à função que monta a sua partida. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro.
+- **`petanque_against_ai`** faz o mesmo para a petanca, com a IA que procura com o MINIMAX ([`search.md`](minigames/petanque/search.md)). O `depth` é o nível: quantos lançamentos à frente ela olha. O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
+- **`AIOption`** é uma opção do menu dos modos contra a IA: as palavras e a função que monta a partida. O hóquei e a Pinta têm uma; a petanca tem uma por nível (#35). Uma dataclass congelada não se muda depois de criada ([bases: Dataclasses](../../bases.md#dataclasses)).
+- **`partial(petanque_against_ai, depth=EASY_DEPTH)`** faz uma função nova que só recebe o teclado, com o `depth` já posto. Assim os dois níveis têm a forma de um `MatchMaker`, como as outras partidas.
+- **`AGAINST_AI`** liga cada minijogo às suas opções. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro. A primeira opção de cada minijogo é a que o smoke test joga, por isso o fácil vem antes do médio.
 - **`NETWORKED`** são os minijogos que já se jogam numa sala. A Pinta entra com a #32. Um `frozenset` é um conjunto que não se muda.
 - `MatchMaker` é só um nome para o tipo "função que recebe o teclado e devolve uma partida", para não o repetir.
 
 ### `MinigameChoice`: o minijogo escolhido
 
-**Problema:** o menu dos minijogos escolhe, e o menu dos modos e a partida contra a IA precisam de saber o que foi escolhido. O fluxo é um DFA, e um DFA só se lembra do estado em que está.
+**Problema:** o menu dos minijogos escolhe, e o menu dos modos e a partida contra a IA precisam de saber o que foi escolhido, e com que nível. O fluxo é um DFA, e um DFA só se lembra do estado em que está.
 
 ```python
-class MinigameChoice:
-    """The minigame picked on the menu, which the mode menu and the match against the AI read. It
-    lives outside the flow's states, like the match of the playing screen: a DFA remembers only its
-    state (P5 p.7), and the minigame is a choice of the player, not a state of the flow."""
+    def choose(self, minigame: MinigameId) -> None:
+        """Pick `minigame`, with its first option against the AI until another is picked."""
+        if minigame not in self._against_ai:
+            raise ValueError(f"no minigame {minigame!r} to choose")
+        self._chosen = minigame
+        self._level = 0
+
+    def against_ai(self, keyboard: KeyboardController) -> GameLoop[Any]:
+        """A new match of the chosen minigame against the AI, with the chosen option: a rematch
+        keeps it."""
+        return self._against_ai[self._chosen][self._level].make(keyboard)
 ```
 
-- **Fica fora do DFA**, como a partida do ecrã do jogo: o estado do fluxo é «a escolher o modo», e não «a escolher o modo do hóquei». Com um estado por minijogo, a tabela de transições duplicava a cada minijogo novo (P5 p.7; ADR 0024).
-- **`choose`** é a ação de cada opção do menu dos minijogos; **`networked`** diz se o escolhido já se joga numa sala; **`against_ai`** monta a partida do escolhido, e é a função que o ecrã do jogo chama no «Contra a IA» e na «Revanche».
+- **Fica fora do DFA**, como a partida do ecrã do jogo: o estado do fluxo é «a escolher o modo», e não «a escolher o modo do hóquei». Com um estado por minijogo, a tabela de transições duplicava a cada minijogo novo (P5 p.7; ADR 0024). O nível também fica aqui, pela mesma razão: «a jogar a petanca no médio» não é um estado do fluxo.
+- **`choose`** é a ação de cada opção do menu dos minijogos, e volta ao primeiro nível; **`choose_level`** escolhe uma das opções contra a IA; **`options`** dá as opções de um minijogo, para o menu dos modos; **`networked`** diz se o escolhido já se joga numa sala; **`against_ai`** monta a partida do escolhido com o nível escolhido. É a função que o ecrã do jogo chama no «Contra a IA» e na «Revanche», por isso a revanche joga no mesmo nível.
+- Um minijogo sem nenhuma opção contra a IA é recusado ao criar: o menu dos modos ficava sem a primeira opção.
 
 ### `Debuggable`, `DebugRenderer` e `MinigameRenderers`: um desenho por minijogo
 
@@ -153,11 +176,22 @@ def build_flow(
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). Each option of the minigame menu writes its
     minigame into `choice`, which the mode menu and `playing` read. ..."""
-    against_ai = MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match)
-    every_mode = (against_ai, MenuItem("Criar sala", FlowEvent.HOST), MenuItem("Procurar sala", FlowEvent.FIND))
+    def play_level(level: int) -> None:
+        choice.choose_level(level)
+        playing.new_match()
+
+    against_ai = {  # made once, so the mode menu sees the same options on every visit
+        minigame: tuple(
+            MenuItem(option.label, FlowEvent.VS_AI, partial(play_level, level))
+            for level, option in enumerate(choice.options(minigame))
+        )
+        for minigame in choice.minigames
+    }
+    rooms = (MenuItem("Criar sala", FlowEvent.HOST), MenuItem("Procurar sala", FlowEvent.FIND))
 
     def modes() -> tuple[MenuItem, ...]:
-        return every_mode if choice.networked else (against_ai,)
+        options = against_ai[choice.chosen]
+        return options + rooms if choice.networked else options
 
     flow: Flow[Screen] = Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),
@@ -191,7 +225,8 @@ def build_flow(
 
 - É a lista dos objetos de estado da P5 pp.20–24: um por cada `ScreenId`. O `Flow` confirma que não falta nenhum ([`flow.md`](core/flow.md)).
 - **O menu dos minijogos** tem uma opção por minijogo da `choice`, pela ordem dela, com o nome do `MINIGAME_NAMES`, o mesmo que as salas mostram. A ação de cada opção é `partial(choice.choose, minigame)`: o `partial` (do módulo `functools`) faz uma função nova, sem argumentos, que chama o `choose` com aquele minijogo. A Petanca entra quando existir, para nenhuma opção ser um beco sem saída (ADR 0024).
-- **O menu dos modos muda com o minijogo** (`ChangingMenuScreen`, [`screens.md`](screens.md)). O hóquei tem as três opções: «Contra a IA» em primeiro, que se joga sem rede, e os três Enter do smoke test continuam a levar a uma partida; «Criar sala» e «Procurar sala» levam aos ecrãs das salas da #18. A Pinta só tem «Contra a IA» até se jogar em rede (#32): uma sala da Pinta abria um jogo que ainda não sabe ir pela rede (ADR 0039). A função `modes`, dentro do `build_flow`, dá as opções do minijogo escolhido; o menu pergunta-lhe em cada visita.
+- **O menu dos modos muda com o minijogo** (`ChangingMenuScreen`, [`screens.md`](screens.md)). O hóquei tem as três opções: «Contra a IA» em primeiro, que se joga sem rede, e os três Enter do smoke test continuam a levar a uma partida; «Criar sala» e «Procurar sala» levam aos ecrãs das salas da #18. A Pinta só tem «Contra a IA» até se jogar em rede (#32): uma sala da Pinta abria um jogo que ainda não sabe ir pela rede (ADR 0039). A petanca tem «Contra a IA: fácil» e «Contra a IA: médio» (#35). A função `modes`, dentro do `build_flow`, dá as opções do minijogo escolhido; o menu pergunta-lhe em cada visita.
+- **Uma opção por nível.** A ação de cada opção contra a IA é `partial(play_level, level)`: escreve o nível na `choice` e começa a partida. As opções fazem-se uma vez, ao montar o fluxo, e guardam-se por minijogo. O `ChangingMenuScreen` só refaz o painel quando as opções mudam, e compara-as com `==`. Um `partial` novo nunca é igual a outro, por isso, se as opções se fizessem em cada visita, o painel refazia-se sempre.
 - **Os quatro ecrãs de uma sala:** o anfitrião espera na sua sala (`HOST_ROOM`) até um convidado se ligar e dizer quem é, e passa ao lobby. O convidado escolhe uma sala da lista (`FIND_ROOM`), espera pela ligação (`JOINING`) e passa ao lobby (`LOBBY`) (ADR 0030).
 - **Os três ecrãs da partida em rede** (ADR 0032): a partida (`ROOM_MATCH`), o menu por cima dela (`ROOM_MENU`) e o fim (`ROOM_MATCH_OVER`). O lobby recebe o ecrã da partida (`room`), porque é ele que cria a partida quando o lobby a começa. O menu e o fim desenham-no por baixo e chamam o `update` dele, e assim a partida continua com o menu aberto. Os dois recebem a sala, porque «Sair da sala» e a revanche falam com ela.
 - **Os ecrãs das salas recebem uma função que abre a rede**, e não a rede aberta. O `announce`, o `find` e o `listen` vêm de fora, como o `playing`: o `run` dá-lhe as que abrem sockets verdadeiros, e os testes dão as que abrem um socket de mentira ([`test_app.md`](../tests/test_app.md)). `Callable[[], RoomAnnouncer]` é o tipo de uma função sem argumentos que devolve um `RoomAnnouncer` ([bases: Funções](../../bases.md#funções)). O `listen` abre a porta TCP onde o anfitrião espera a ligação do convidado ([`link.md`](net/link.md)).

@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from party.core.commands import PlayerIntent
 from party.core.loop import TICK_RATE
@@ -42,6 +43,7 @@ CHARGE_SECONDS: float = 1.2  # holding the charge this long reaches the full ran
 POINTS_TO_WIN: int = 5  # design.md
 ROUND_PAUSE_TICKS: int = 3 * TICK_RATE  # how long the end of a round shows its points
 FIRST_STARTER: int = 0  # the seat that throws first in the first round
+TICK_SECONDS: float = 1.0 / TICK_RATE  # the step the game loop gives every tick
 STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle and the jack's spots: two balls
 # Where the jack waits, a spot a round, in turn: all of them reachable, at different distances and sides.
 JACK_SPOTS: tuple[tuple[float, float], ...] = (
@@ -107,6 +109,26 @@ def next_thrower(holder: int | None, last: int, balls_left: tuple[int, int]) -> 
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class Table:
+    """A moment of a round with everything at rest: the jack, the balls, who throws now, with the
+    aim it holds, the balls each seat has left, and the seat that threw first in the round, which
+    starts it again if it is void. `thrower` None: the round is over. It is the
+    state a search plays throws from (P10 p.9; ADR 0050): `PetanqueSimulation.set_table` puts it
+    on the field, `start_throw` and `roll` play a throw with the match's own rules, and `table`
+    reads the next one."""
+
+    jack: JackState
+    balls: tuple[BallState, ...]
+    thrower: int | None
+    aim: float
+    balls_left: tuple[int, int]
+    starter: int
+
+
+_NO_INTENTS: tuple[PlayerIntent, PlayerIntent] = (PlayerIntent(), PlayerIntent())  # nobody aims while a ball moves
+
+
 def _inside(x: float, y: float) -> bool:
     """Whether (x, y) is on the field, its edges included."""
     return 0.0 <= x <= FIELD_WIDTH and 0.0 <= y <= FIELD_HEIGHT
@@ -155,6 +177,65 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         self._pause: int = 0  # ticks left of the end of the round
         self._add_body(self._jack)
         self._place_stones(stones)
+
+    def table(self) -> Table:
+        """The field as it is now, for a search. Read it when everything is at rest: a ball in
+        flight is not a table."""
+        thrower = self._thrower if self._phase is Phase.AIMING else None
+        return Table(
+            self._jack_state(), self._ball_states(), thrower, self._aims[self._thrower], self._balls_left(),
+            self._starter,
+        )
+
+    def set_table(self, table: Table) -> None:
+        """Put `table` on the field, in place of whatever is there, ready for its thrower to throw:
+        the jack and the balls at rest where it says, the thrower with its aim, and the other seat
+        aiming straight ahead. The score is not touched: a search reads only tables. A table with
+        the round over, with more balls than are left to throw, or with a seat that does not exist,
+        raises ValueError."""
+        if table.thrower is None:
+            raise ValueError("the round is over: there is no throw to play from this table")
+        if not (0 <= table.thrower < PLAYERS and 0 <= table.starter < PLAYERS):
+            raise ValueError(f"seats are 0 to {PLAYERS - 1}, got {table.thrower} and {table.starter}")
+        if any(not 0 <= left <= BALLS_PER_SEAT for left in table.balls_left):
+            raise ValueError(f"each seat has 0 to {BALLS_PER_SEAT} balls left, got {table.balls_left}")
+        for _, body in self._balls:
+            self._remove_body(body)
+        self._balls.clear()
+        if self._jack_in:
+            self._remove_body(self._jack)
+        self._jack = self._new_jack(table.jack.x, table.jack.y)
+        self._jack_in = table.jack.in_play
+        if self._jack_in:
+            self._add_body(self._jack)
+        for ball in table.balls:
+            body = self._new_ball(ball.x, ball.y)
+            self._balls.append((ball.seat, body))
+            self._add_body(body)
+        self._thrown = [BALLS_PER_SEAT - left for left in table.balls_left]
+        self._thrower = table.thrower
+        self._starter = table.starter
+        self._aims = [STRAIGHT] * PLAYERS
+        self._aims[table.thrower] = table.aim
+        self._charged = 0.0
+        self._phase = Phase.AIMING
+
+    def start_throw(self, aim: float, charge: float) -> None:
+        """The thrower throws now, with `aim` (kept within AIM_LIMIT, as a turn keeps it) and
+        `charge`; `roll` plays the ticks after it."""
+        if self._phase is not Phase.AIMING:
+            raise ValueError("a throw needs a table waiting for one")
+        seat = self._thrower
+        self._aims[seat] = min(max(aim, STRAIGHT - AIM_LIMIT), STRAIGHT + AIM_LIMIT)
+        self._throw(seat, charge)
+
+    def roll(self) -> bool:
+        """One tick of a throw with nobody aiming, the same `_play` as a match, so a search sees
+        what the match would do: whether something still moves. Once nothing does, `table` is the
+        table after the throw. It always comes, as `_at_rest` says."""
+        if self._phase is Phase.MOVING:
+            self._play(_NO_INTENTS, TICK_SECONDS)
+        return self._phase is Phase.MOVING
 
     def _place_stones(self, stones: Sequence[Stone]) -> None:
         """Each stone becomes a static body. One that would leave a corner off the field, or come
@@ -212,10 +293,8 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         the ground times that time (ballistics, ficha)."""
         speed = throw_range(charge) / FLIGHT_SECONDS
         aim = self._aims[seat]
-        ball = Body(
-            Circle(BALL_RADIUS), CIRCLE_X, CIRCLE_Y, vx=speed * math.cos(aim), vy=speed * math.sin(aim),
-            mass=BALL_MASS, restitution=RESTITUTION, friction=GROUND_FRICTION, vz=LAUNCH_SPEED,
-        )
+        ball = self._new_ball(CIRCLE_X, CIRCLE_Y)
+        ball.vx, ball.vy, ball.vz = speed * math.cos(aim), speed * math.sin(aim), LAUNCH_SPEED
         self._balls.append((seat, ball))
         self._thrown[seat] += 1
         self._add_body(ball)
@@ -294,7 +373,16 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 
     def _make_jack(self) -> Body:
         x, y = self._spots[self._round % len(self._spots)]
+        return self._new_jack(x, y)
+
+    @staticmethod
+    def _new_jack(x: float, y: float) -> Body:
         return Body(Circle(JACK_RADIUS), x, y, mass=JACK_MASS, restitution=RESTITUTION, friction=GROUND_FRICTION)
+
+    @staticmethod
+    def _new_ball(x: float, y: float) -> Body:
+        """A ball at rest on the ground at (x, y)."""
+        return Body(Circle(BALL_RADIUS), x, y, mass=BALL_MASS, restitution=RESTITUTION, friction=GROUND_FRICTION)
 
     def _balls_left(self) -> tuple[int, int]:
         first, second = self._thrown

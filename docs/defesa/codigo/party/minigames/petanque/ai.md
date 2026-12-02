@@ -1,10 +1,12 @@
 # `party/minigames/petanque/ai.py`
 
-**Em resumo:** o jogador do computador na petanca. Quando chega a sua vez, espera meio segundo, roda a mira para o bolim e carrega exatamente a força que faz a bola parar um pouco antes dele. Erra um bocadinho em cada lançamento, sempre pela mesma ordem. É uma IA simples, de propósito: a procura (MINIMAX, MCTS) e a rede neuronal do `design.md` são outras issues.
+**Em resumo:** o jogador do computador na petanca. Quando chega a sua vez, pergunta a um «planeador» que lançamento fazer, espera pelo menos meio segundo, roda a mira e carrega até à força planeada. Há dois planeadores. O simples só aponta para um pouco antes do bolim, e erra um bocadinho em cada lançamento, sempre pela mesma ordem. O que procura (MINIMAX, [`search.md`](search.md)) é o que joga nos níveis do menu. Os dois dão os mesmos comandos do teclado.
 
 ## A ideia, sem código
 
-Um jogador de petanca que só "aponta": olha para o bolim, calcula a força para a bola ficar mesmo à frente dele, e lança. Nunca tenta tirar as bolas do adversário com um tiro. Como ninguém acerta sempre, falha um pouco, umas vezes para a esquerda, outras para longe.
+Um jogador tem duas partes: a cabeça, que decide o lançamento, e as mãos, que rodam e carregam. Aqui as mãos são a `PetanqueAI`, e a cabeça é o planeador que ela recebe.
+
+O planeador simples é um jogador de petanca que só "aponta": olha para o bolim, calcula a força para a bola ficar mesmo à frente dele, e lança. Nunca tenta tirar as bolas do adversário com um tiro. Como ninguém acerta sempre, falha um pouco, umas vezes para a esquerda, outras para longe. O planeador que procura experimenta lançamentos numa cópia do jogo antes de escolher ([`search.md`](search.md)).
 
 ## O código, bloco a bloco
 
@@ -14,11 +16,13 @@ Um jogador de petanca que só "aponta": olha para o bolim, calcula a força para
 
 ```python
 THINK_TICKS: int = TICK_RATE // 2  # it waits this long when its turn comes, so the player sees whose turn it is
+THINK_STEPS: int = 1
 AIM_TOLERANCE: float = 0.6 * AIM_SPEED / TICK_RATE  # radians: a window 1.2 ticks of turning wide, so a tick never skips it
 SHORT_OF_JACK: float = BALL_RADIUS + JACK_RADIUS + 10.0
 ```
 
 - **`THINK_TICKS`:** 30 ticks, meio segundo. Sem esta espera, a bola da IA saía no mesmo instante em que a anterior parava, e o jogador não percebia de quem era a vez.
+- **`THINK_STEPS`:** quantos passos do planeador a IA corre por tick. Um passo da procura são 60 ticks de um lançamento simulado, 3,5 a 7 ms medidos; um por tick deixa o frame com folga para desenhar.
 - **`AIM_TOLERANCE`:** 0,01 rad. Num tick, a mira roda 1/60 ≈ 0,017 rad. A janela aceite tem 0,02 de largura, mais do que um passo, por isso a mira nunca a salta e não fica a oscilar.
 - **`SHORT_OF_JACK`:** 28 unidades do centro do bolim ao centro da bola. As duas tocam-se a 18 (12 + 6); a IA quer parar 10 antes. A carga sobe aos degraus de um tick, e um degrau a mais rola a bola 6 a 7 unidades mais longe: com 10 de folga, não toca no bolim.
 
@@ -64,17 +68,49 @@ MISTAKES: tuple[tuple[float, float], ...] = ((0.0, 0.0), (0.03, -15.0), (-0.02, 
 - **O limite da mira:** a simulação nunca deixa a mira passar 1,2 rad de "em frente". Se a IA quisesse um ângulo para lá disso, rodava para sempre sem lá chegar. Por isso o plano fica dentro do limite.
 - A distância é a do bolim menos os 28 de folga, mais o erro.
 
+### `Thinking` e `ThrowPlanner`: a cabeça que se troca
+
+**Problema:** a IA tem de jogar com o planeador simples e com a procura, e a procura demora: não pode parar o jogo enquanto pensa.
+
+```python
+type Thinking = Generator[None, None, tuple[float, float]]  # a plan being worked out: steps, then (aim, charge)
+
+
+class ThrowPlanner(Protocol):
+    def plan(self, state: PetanqueState) -> Thinking: ...
+```
+
+- **`Thinking`** é um plano a ser pensado: um gerador que pausa a cada passo e, no fim, dá a mira e a carga ([bases: Geradores](../../../../bases.md#geradores-yield-e-yield-from)). O `type … = …` dá um nome a um tipo comprido.
+- **`ThrowPlanner`** é um `Protocol` ([bases: Protocol](../../../../bases.md#protocol-contrato-sem-herança)): qualquer objeto com um `plan` assim serve. A IA não sabe qual recebeu.
+
+### `PointingPlanner`: o NPC simples
+
+```python
+    def plan(self, state: PetanqueState) -> Thinking:
+        mistake = MISTAKES[self._throws % len(MISTAKES)]
+        self._throws += 1
+        yield from ()  # no step: a generator that returns at once
+        return plan_throw(state.jack.x, state.jack.y, mistake)
+```
+
+- Escolhe o erro seguinte (`%` volta ao início da lista) e faz o plano com o `plan_throw`.
+- **`yield from ()`** faz da função um gerador sem nenhuma pausa: acaba no primeiro passo. Assim tem a mesma forma do planeador que procura.
+- Já não entra no menu: os níveis da petanca usam a procura. Fica como o adversário de referência nas medições e nos testes (o «NPC simples»), e como planeador por omissão.
+
 ### `PetanqueAI`: a classe
 
 **Problema:** a IA tem de jogar com as mesmas regras do teclado: ler só o estado e dar comandos.
 
 ```python
-    __slots__ = ("_seat", "_plan", "_ready_at", "_throws", "_charging", "_turn", "_commands")
+    __slots__ = ("_seat", "_planner", "_thinking", "_plan", "_ready_at", "_charging", "_turn", "_commands")
+
+    def __init__(self, seat: int, planner: ThrowPlanner | None = None) -> None:
 ```
 
 - É um **controlador** (Command, P4 pp.3–7): o game loop pede-lhe os comandos de cada tick, como ao teclado. O minijogo não sabe se joga uma pessoa ou a IA.
-- É um **NPC** (P10 pp.4–5): percebe o mundo (o estado), decide (o plano) e age (os comandos).
-- Guarda o plano desta vez, o tick a partir do qual joga, quantas bolas já lançou (para escolher o erro seguinte), se está a carregar e o último `Aim` que mandou.
+- É um **NPC** (P10 pp.4–5): percebe o mundo (o estado), decide (o planeador) e age (os comandos).
+- **O planeador entra pelo construtor.** Sem nenhum, é o `PointingPlanner`. A app dá-lhe um `MinimaxPlanner` com a profundidade do nível ([`app.md`](../../app.md)).
+- Guarda o plano a ser pensado, o plano pronto, o tick a partir do qual joga, se está a carregar e o último `Aim` que mandou.
 
 ### `poll`: os comandos de um tick
 
@@ -82,19 +118,34 @@ MISTAKES: tuple[tuple[float, float], ...] = ((0.0, 0.0), (0.03, -15.0), (-0.02, 
 
 ```python
         if state.phase is not Phase.AIMING or state.thrower != self._seat:
-            self._plan = None
+            self._thinking = self._plan = None
             return commands
-        plan = self._plan
-        if plan is None:
-            mistake = MISTAKES[self._throws % len(MISTAKES)]
-            plan = self._plan = plan_throw(state.jack.x, state.jack.y, mistake)
+        if self._thinking is None and self._plan is None:
+            self._thinking = self._planner.plan(state)
             self._ready_at = tick + THINK_TICKS
-        if tick < self._ready_at:
+        if self._thinking is not None:
+            self._plan = self._think(self._thinking)
+        plan = self._plan
+        if plan is None or tick < self._ready_at:
             return commands
 ```
 
 - **Não é a sua vez:** não faz nada e esquece o plano. Quando a vez voltar, faz um plano novo, porque as bolas podem ter empurrado o bolim.
-- **Chegou a sua vez:** escolhe o erro seguinte (`%` volta ao início da lista), faz o plano e marca a espera de meio segundo.
+- **Chegou a sua vez:** pede o plano ao planeador e marca a espera de meio segundo.
+- **Enquanto pensa:** o `_think` corre `THINK_STEPS` passos por tick. Só joga quando o plano está pronto e a espera passou. O fácil acaba antes da espera; o médio pensa 1,7 s em média.
+
+```python
+    def _think(self, thinking: Thinking) -> tuple[float, float] | None:
+        for _ in range(THINK_STEPS):
+            try:
+                next(thinking)
+            except StopIteration as done:
+                self._thinking = None
+                return done.value
+        return None
+```
+
+- **`next`** corre o gerador até à pausa seguinte. Quando ele acaba, o Python lança `StopIteration`, e o plano vem no `done.value` ([bases: Geradores](../../../../bases.md#geradores-yield-e-yield-from)).
 
 **Problema:** com o plano feito, rodar a mira até ao ângulo planeado, como um jogador com as teclas.
 
@@ -117,14 +168,13 @@ MISTAKES: tuple[tuple[float, float], ...] = ((0.0, 0.0), (0.03, -15.0), (-0.02, 
         if self._charging and state.charge >= charge:
             commands.append(Release(tick))
             self._charging = False
-            self._throws += 1
         elif not self._charging and aimed:
             commands.append(Charge(tick))
             self._charging = True
 ```
 
 - **Carregar:** só depois de apontada.
-- **Largar:** quando o estado mostra a carga planeada. O `Release` corre no tick seguinte, em que a carga já não sobe, por isso a bola sai com a carga que a IA viu: no máximo um degrau (1/72) acima da planeada.
+- **Largar:** quando o estado mostra a carga planeada. O `Release` corre no tick seguinte, em que a carga já não sobe, por isso a bola sai com a carga que a IA viu: no máximo um degrau (1/72) acima da planeada. O planeador que procura pede meio degrau abaixo do número inteiro de ticks que simulou, e a bola sai exatamente com ele.
 
 ## Números
 
@@ -138,14 +188,17 @@ Medido a 30 nov (`tests/test_petanque_ai.py` e uma corrida à parte):
 
 - **A inversa exata, e não tentativa e erro:** a física do lançamento tem uma fórmula fechada, por isso a IA calcula a carga de uma vez. A rede neuronal do `design.md` (P10 p.14) vai aprender esta mesma relação a partir de lançamentos simulados, e esta fórmula serve para a comparar.
 - **Erros num ciclo fixo, e não ao acaso:** os testes e as medições repetem-se. Com `random`, a IA contra IA dava um resultado diferente em cada corrida.
-- **Só aponta:** não escolhe entre apontar e atirar às bolas do outro, nem vê bolas no caminho. Escolher a jogada é a procura do `design.md` (MINIMAX, MCTS).
+- **O NPC simples só aponta:** não escolhe entre apontar e atirar às bolas do outro, nem vê bolas no caminho. Escolher a jogada é a procura ([`search.md`](search.md)).
+- **Um planeador pelo construtor, e não uma subclasse por nível:** a parte das mãos (rodar, carregar, largar) é a mesma em todos os níveis, e só a cabeça muda. O MCTS da #36 será outro planeador.
+- **Pensar aos bocados, e não de uma vez:** o médio simula até 110 lançamentos, perto de 0,5 s de CPU. De uma vez, o jogo parava esse tempo.
 
 ## Matéria usada
 
 | Tópico | Slides | No código |
 |---|---|---|
 | Command e controladores | P4 pp.3–7 | `PetanqueAI.poll` dá os mesmos comandos do teclado |
-| NPC | P10 pp.4–5 | perceber (estado), decidir (plano), agir (comandos) |
+| NPC | P10 pp.4–5 | perceber (estado), decidir (planeador), agir (comandos) |
+| Agente e procura | P10 pp.9–11 | o planeador que procura ([`search.md`](search.md)) |
 | Leis de Newton: atrito | P6 p.2 | a carga pela inversa da travagem, d = r + (k·r)²/2f |
 | Balística | ficha da UC | o voo de 0,78 s, igual em todos os lançamentos |
 
@@ -161,5 +214,6 @@ Medido a 30 nov (`tests/test_petanque_ai.py` e uma corrida à parte):
 3. **A IA faz batota?** Não: só lê o `PetanqueState`, o mesmo que o ecrã desenha, e só dá `Aim`, `Charge` e `Release`, como o teclado.
 4. **Porque espera meio segundo?** Para o jogador ver que a vez mudou. Sem a espera, a bola saía no tick em que a anterior parava.
 5. **O que faz se o bolim estiver fora do alcance da mira?** Aponta ao limite e lança na mesma; um teste prova que não fica a rodar para sempre.
+6. **Como é que a IA pensa sem parar o jogo?** O planeador é um gerador: em cada tick, a IA dá-lhe um passo e volta. O jogo continua a correr e a desenhar.
 
 Testes: [`tests/test_petanque_ai.py`](../../../tests/test_petanque_ai.md).

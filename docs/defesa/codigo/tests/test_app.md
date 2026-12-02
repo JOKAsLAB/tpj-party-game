@@ -467,6 +467,24 @@ class AppTest(unittest.TestCase):
 - **A Pinta é a segunda opção:** uma seta para baixo e um Enter escolhem-na. O menu dos modos só tem «Contra a IA», e o Enter abre uma partida cujo estado é um `PaintState`. Dois ticks depois, o estado está no tick 2: a partida anda.
 - **Voltar ao hóquei devolve as salas:** o menu dos modos lê as opções em cada visita ([`screens.md`](../party/screens.md), o `ChangingMenuScreen`). Sem isso, as opções da Pinta ficavam presas e o hóquei perdia as salas. O mesmo teste confirma que a partida aberta a seguir é do hóquei: a escolha guardada mudou.
 
+### Os níveis da petanca: `test_the_petanque_offers_its_two_levels_and_plays_the_one_picked` e `MinigameChoiceTest`
+
+**Problema:** a petanca tem dois níveis contra a IA (#35). O menu dos modos tem de os mostrar, o escolhido tem de ser o que joga, e a escolha não pode ficar presa de um minijogo para outro.
+
+```python
+        self.assertEqual([item.label for item in mode.items], ["Contra a IA: fácil", "Contra a IA: médio"])
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # médio
+        self.assertIs(self.flow.current, ScreenId.PLAYING)
+        self.assertIsInstance(self._match().current, PetanqueState)
+        self.assertEqual(self.choice.level, 1)
+```
+
+- O jogo montado nos testes passou a ter a petanca, com as opções verdadeiras dela (`AGAINST_AI[MinigameId.PETANQUE]`). O hóquei e a Pinta continuam com uma opção cada (`AIOption`).
+- **Os dois níveis, sem salas:** a petanca ainda não se joga em rede. O fácil vem primeiro, para o smoke test continuar a entrar com as mesmas teclas.
+- **O escolhido joga:** depois de uma seta e um Enter, a partida é da petanca e a escolha guardada é o nível 1, o médio.
+- **O `MinigameChoiceTest`** testa a escolha sozinha, com as opções do jogo: a petanca tem «fácil» e «médio», os outros uma opção; escolher um minijogo volta ao primeiro nível; um nível que não existe e um minijogo sem opções são recusados.
+
 ```python
     def test_each_minigame_is_drawn_by_its_own_renderer_and_f3_switches_both(self) -> None:
         hockey, paint = HockeyRenderer(), PaintRenderer()
@@ -863,6 +881,7 @@ Um teste do `AppTest` faz o mesmo caminho no jogo montado: o fim sai do ecrã da
 | Testar eventos com a fila injetada | P7 p.28 | cada jogo montado com a sua `EventQueue`; um teste com a fila verdadeira do pygame |
 | DFA completo: o fim tem regra na pausa | P5 p.8 | `test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause` |
 | Service Locator: o provider troca-se sem mexer em quem pede | P4 pp.36–37 | `SubscribeSoundsTest`: o provider que anota, dado ao `services` |
+| Níveis da IA: a profundidade da procura | P10 pp.10–11 | os níveis da petanca no menu e no `MinigameChoiceTest` |
 
 Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver de vídeo `dummy` do SDL e o `mock.patch.dict` para a fila verdadeira; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket`, `FakeRoomNetwork` e `RecordingAudio`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda.
 
@@ -888,3 +907,4 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver 
 18. **O que acontece se o foco sair entre o fim e o frame que o ouve?** A pausa abre primeiro, e depois chega o fim. A tabela tem a regra (pausa, fim) → fim, por isso o jogo vai para o fim. Sem ela, o fim, que só se publica uma vez, perdia-se, e «Continuar» voltava a uma partida acabada. Um teste joga exatamente esse caso.
 19. **Como testam um som que não se ouve?** Dão ao locator do jogo um provider que anota os sons que lhe pedem, em vez de os tocar. O handler não sabe a diferença, porque só conhece a interface `Audio`. No fim de cada teste, o `addCleanup` repõe o `NullAudio`, e os outros testes correm em silêncio.
 20. **Como sabem que a Pinta não abre uma sala?** Um teste escolhe a Pinta no menu e confirma que o menu dos modos só tem «Contra a IA». Outro volta ao hóquei e confirma que as três opções voltam: o menu lê as opções do minijogo escolhido em cada visita.
+21. **Como sabem que a revanche da petanca joga no mesmo nível?** O nível fica no `MinigameChoice`, e a revanche chama o mesmo `against_ai`. Só escolher outro minijogo o volta ao primeiro, e um teste confirma-o.

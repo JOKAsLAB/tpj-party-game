@@ -187,6 +187,55 @@ STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle
 - `*self._spots` espalha a lista de sítios dentro do tuplo ([`bases.md`](../../../../bases.md#funções)).
 - O estado não leva as pedras: nunca mudam, e os dois PCs leem o mesmo ficheiro.
 
+### `Table`, `table`, `set_table`, `start_throw` e `roll`: o jogo para a procura
+
+**Problema:** a IA que procura (MINIMAX, [`search.md`](search.md)) tem de experimentar lançamentos com as regras verdadeiras, a partir de uma mesa qualquer, sem as escrever outra vez.
+
+```python
+@dataclass(frozen=True, slots=True)
+class Table:
+    jack: JackState
+    balls: tuple[BallState, ...]
+    thrower: int | None
+    aim: float
+    balls_left: tuple[int, int]
+    starter: int
+```
+
+- **A mesa** é um momento da ronda com tudo parado: o bolim, as bolas, quem lança e com que mira, as bolas que faltam e quem começou a ronda. `thrower` a `None` quer dizer que a ronda acabou. É o «estado» do agente da P10 p.9.
+- **`starter`** importa porque, com o bolim fora, a ronda recomeça com o mesmo a começar, e isso muda quanto vale a mesa ([`search.md`](search.md)).
+
+```python
+    def set_table(self, table: Table) -> None:
+        ...
+        for _, body in self._balls:
+            self._remove_body(body)
+        self._balls.clear()
+        if self._jack_in:
+            self._remove_body(self._jack)
+        self._jack = self._new_jack(table.jack.x, table.jack.y)
+        ...
+        self._thrown = [BALLS_PER_SEAT - left for left in table.balls_left]
+        self._thrower = table.thrower
+        self._starter = table.starter
+```
+
+- **`set_table`** tira tudo do mundo e põe a mesa: o bolim, as bolas paradas, quem lança com a sua mira, o outro a apontar em frente. O placar não se toca, porque a procura só lê mesas.
+- Recusa uma mesa com a ronda acabada, com mais bolas do que as que há, ou com um lugar que não existe.
+- **`_new_ball` e `_new_jack`** fazem os corpos. O `_throw` e o `_make_jack` usam-nos também, por isso as bolas da procura são iguais às do jogo.
+
+```python
+    def roll(self) -> bool:
+        if self._phase is Phase.MOVING:
+            self._play(_NO_INTENTS, TICK_SECONDS)
+        return self._phase is Phase.MOVING
+```
+
+- **`start_throw`** lança já, com a mira (dentro do limite, como ao rodar) e a carga dadas.
+- **`roll`** corre um tick com o mesmo `_play` da partida, com intenções neutras, e diz se ainda há alguma coisa a mexer. Quando já nada se mexe, **`table`** dá a mesa seguinte.
+- **O mesmo `_play`:** a procura vê exatamente o que a partida faria, com o voo, a queda, os choques, as pedras e quem lança a seguir. Um teste confirma que um lançamento pela procura acaba igual ao mesmo lançamento jogado tick a tick.
+- Um tick de cada vez, e não o lançamento inteiro: a procura pausa a meio de um lançamento longo, e o frame não para.
+
 ### `_play`: um tick
 
 **Problema:** o game loop chama isto 60 vezes por segundo, com as intenções dos dois jogadores.
@@ -246,14 +295,12 @@ STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle
 ```python
         speed = throw_range(charge) / FLIGHT_SECONDS
         aim = self._aims[seat]
-        ball = Body(
-            Circle(BALL_RADIUS), CIRCLE_X, CIRCLE_Y, vx=speed * math.cos(aim), vy=speed * math.sin(aim),
-            mass=BALL_MASS, restitution=RESTITUTION, friction=GROUND_FRICTION, vz=LAUNCH_SPEED,
-        )
+        ball = self._new_ball(CIRCLE_X, CIRCLE_Y)
+        ball.vx, ball.vy, ball.vz = speed * math.cos(aim), speed * math.sin(aim), LAUNCH_SPEED
 ```
 
 - **Balística ao contrário:** todas as bolas voam o mesmo tempo, por isso a velocidade ao longo do chão é o alcance a dividir por esse tempo. `cos` e `sin` partem-na em x e y.
-- A bola nasce no círculo, com velocidade para cima (`vz`), e entra no mundo da física. A fase passa a MOVING e sai o evento THROW.
+- A bola nasce no círculo, parada (`_new_ball`), e recebe as velocidades: ao longo do chão e para cima (`vz`). Só depois entra no mundo da física. A fase passa a MOVING e sai o evento THROW.
 
 ### `_take_out`: bolas e bolim fora
 
@@ -340,7 +387,8 @@ STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle
 - **Bolim parado num sítio,** e não lançado: menos um lançamento a sincronizar, e os sítios testam-se.
 - **Sem paredes:** uma bola que sai do campo está morta. Com paredes, a petanca seria um bilhar.
 - **35% ao cair:** com mais, a bola rolava muito e a carga deixava de decidir onde fica.
-- **As pedras fixas num JSON,** e não geradas por semente: o tópico aqui é o GJK (ADR 0049). A IA ainda não as vê; a procura com MINIMAX (#35) simula-as.
+- **As pedras fixas num JSON,** e não geradas por semente: o tópico aqui é o GJK (ADR 0049). A procura com MINIMAX (#35) simula-as, porque corre esta mesma simulação.
+- **A procura usa esta classe, e não uma cópia das regras** (ADR 0050): o `set_table` e o `roll` deixam a IA correr o `_play` verdadeiro. Uma regra que mude aqui muda também na IA.
 
 ## Matéria usada
 
@@ -352,6 +400,7 @@ STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle
 | Balística e gravidade | ficha da UC | o voo de 0,78 s; a velocidade pelo alcance |
 | Máquina de estados (DFA) | P5 p.8 | AIMING, MOVING e ROUND_OVER |
 | GJK | P6 p.16 | a folga das pedras no `_place_stones`; a bola contra as pedras, na física |
+| Agente: estado e sucessor | P10 p.9 | a `Table`; o `set_table`, o `start_throw` e o `roll` |
 
 ## O que dizer na defesa
 
@@ -365,5 +414,6 @@ STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle
 3. **E se as duas melhores bolas estiverem à mesma distância?** Ninguém tem o ponto: lança outra vez quem lançou por último; no fim, a ronda não dá pontos.
 4. **Porque é que uma bola no ar não sai logo que passa a borda?** Julga-se onde cai, como na Pinta (ADR 0036): o que conta é o chão, e vê-se a bola cair fora antes de sair. Não há bolas que passem a borda no ar e voltem a cair dentro: vista de cima, o voo é uma reta que parte de dentro de um retângulo.
 5. **O que impede uma pedra de tapar o bolim?** O `_place_stones` recusa-a ao arrancar: cada pedra fica a 48 do círculo e de cada sítio do bolim, medido com o GJK.
+6. **Como é que a IA usa as regras sem as copiar?** Tem uma `PetanqueSimulation` só sua. Põe-lhe a mesa com o `set_table`, lança com o `start_throw` e corre o `_play` verdadeiro com o `roll`, até tudo parar.
 
 Testes: [`tests/test_petanque_simulation.py`](../../../tests/test_petanque_simulation.md).

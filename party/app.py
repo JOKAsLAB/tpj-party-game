@@ -3,6 +3,7 @@
 import random
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from functools import partial
 from typing import Any, Protocol
 
@@ -25,6 +26,7 @@ from party.minigames.paint.simulation import PaintSimulation
 from party.minigames.paint.state import PaintState
 from party.minigames.petanque.ai import PetanqueAI
 from party.minigames.petanque.renderer import PetanqueRenderer
+from party.minigames.petanque.search import EASY_DEPTH, MEDIUM_DEPTH, MinimaxPlanner
 from party.minigames.petanque.simulation import PetanqueSimulation
 from party.minigames.petanque.state import PetanqueState
 from party.net.datagrams import open_port
@@ -70,34 +72,58 @@ def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
     return GameLoop(PaintSimulation(), (keyboard, PaintAI(seat=1)), FixedStep())
 
 
-def petanque_against_ai(keyboard: KeyboardController) -> GameLoop[PetanqueState]:
+def petanque_against_ai(keyboard: KeyboardController, depth: int) -> GameLoop[PetanqueState]:
     """The petanque against the AI: this PC's keyboard plays the left seat, which throws first, and
-    the AI the right one."""
-    return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(seat=1)), FixedStep())
+    the AI the right one, searching `depth` throws ahead with MINIMAX (ADR 0050)."""
+    return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(1, MinimaxPlanner(depth))), FixedStep())
 
 
 MatchMaker = Callable[[KeyboardController], GameLoop[Any]]  # makes a match against the AI
-AGAINST_AI: dict[MinigameId, MatchMaker] = {  # in the menu's order
-    MinigameId.HOCKEY: hockey_against_ai,
-    MinigameId.PAINT: paint_against_ai,
-    MinigameId.PETANQUE: petanque_against_ai,
+
+
+@dataclass(frozen=True, slots=True)
+class AIOption:
+    """One way to play a minigame against the AI, an option of the mode menu: its words, and what
+    makes its match. A minigame with AI levels has one option for each."""
+
+    label: str
+    make: MatchMaker
+
+
+AGAINST_AI_LABEL: str = "Contra a IA"
+# In the menu's order. Each minigame's first option is the one the smoke test plays (SMOKE_RUNS).
+AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
+    MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
+    MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
+    MinigameId.PETANQUE: (
+        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, depth=EASY_DEPTH)),
+        AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, depth=MEDIUM_DEPTH)),
+    ),
 }
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
 
 
 class MinigameChoice:
-    """The minigame picked on the menu, which the mode menu and the match against the AI read. It
-    lives outside the flow's states, like the match of the playing screen: a DFA remembers only its
-    state (P5 p.7), and the minigame is a choice of the player, not a state of the flow."""
+    """The minigame picked on the menu, and its option against the AI, which the mode menu and the
+    match against the AI read. It lives outside the flow's states, like the match of the playing
+    screen: a DFA remembers only its state (P5 p.7), and the minigame is a choice of the player,
+    not a state of the flow."""
 
-    __slots__ = ("_against_ai", "_networked", "_chosen")
+    __slots__ = ("_against_ai", "_networked", "_chosen", "_level")
 
-    def __init__(self, against_ai: Mapping[MinigameId, MatchMaker], networked: frozenset[MinigameId]) -> None:
+    def __init__(
+        self, against_ai: Mapping[MinigameId, Sequence[AIOption]], networked: frozenset[MinigameId]
+    ) -> None:
         if not against_ai:
             raise ValueError("there must be a minigame to choose")
-        self._against_ai: dict[MinigameId, MatchMaker] = dict(against_ai)
+        if not all(against_ai.values()):
+            raise ValueError("every minigame needs an option against the AI")
+        self._against_ai: dict[MinigameId, tuple[AIOption, ...]] = {
+            minigame: tuple(options) for minigame, options in against_ai.items()
+        }
         self._networked: frozenset[MinigameId] = networked
         self._chosen: MinigameId = next(iter(self._against_ai))
+        self._level: int = 0  # the chosen minigame's option against the AI
 
     @property
     def minigames(self) -> tuple[MinigameId, ...]:
@@ -113,14 +139,31 @@ class MinigameChoice:
         """Whether the chosen minigame can be played in a room yet."""
         return self._chosen in self._networked
 
+    @property
+    def level(self) -> int:
+        """The chosen option against the AI, an index into `options`."""
+        return self._level
+
+    def options(self, minigame: MinigameId) -> tuple[AIOption, ...]:
+        """`minigame`'s options against the AI, in the menu's order."""
+        return self._against_ai[minigame]
+
     def choose(self, minigame: MinigameId) -> None:
+        """Pick `minigame`, with its first option against the AI until another is picked."""
         if minigame not in self._against_ai:
             raise ValueError(f"no minigame {minigame!r} to choose")
         self._chosen = minigame
+        self._level = 0
+
+    def choose_level(self, level: int) -> None:
+        if not 0 <= level < len(self._against_ai[self._chosen]):
+            raise ValueError(f"no option {level} against the AI for {self._chosen!r}")
+        self._level = level
 
     def against_ai(self, keyboard: KeyboardController) -> GameLoop[Any]:
-        """A new match of the chosen minigame against the AI."""
-        return self._against_ai[self._chosen](keyboard)
+        """A new match of the chosen minigame against the AI, with the chosen option: a rematch
+        keeps it."""
+        return self._against_ai[self._chosen][self._level].make(keyboard)
 
 
 class Debuggable(Protocol):
@@ -191,17 +234,30 @@ def build_flow(
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). Each option of the minigame menu writes its
     minigame into `choice`, which the mode menu and `playing` read. `playing` is the match against
-    the AI and `room` the match between two PCs, each with the screens over it; rooms are offered
+    the AI and `room` the match between two PCs, each with the screens over it. The mode menu has
+    an option for each of the minigame's options against the AI (the petanque's levels), which
+    writes it into `choice` too; rooms are offered
     only for a minigame already played over the network, the hockey. `announce`, `find` and
     `listen` open the network of the room screens, so the tests give them a network of their own.
     `session` is the room this PC is in, which the screens of a room share. "Contra a IA" stays
     first: it plays with no network. `events` carries the game events: the end of a match, which
     either match screen publishes, moves the flow (ADR 0033)."""
-    against_ai = MenuItem("Contra a IA", FlowEvent.VS_AI, playing.new_match)
-    every_mode = (against_ai, MenuItem("Criar sala", FlowEvent.HOST), MenuItem("Procurar sala", FlowEvent.FIND))
+    def play_level(level: int) -> None:
+        choice.choose_level(level)
+        playing.new_match()
+
+    against_ai = {  # made once, so the mode menu sees the same options on every visit
+        minigame: tuple(
+            MenuItem(option.label, FlowEvent.VS_AI, partial(play_level, level))
+            for level, option in enumerate(choice.options(minigame))
+        )
+        for minigame in choice.minigames
+    }
+    rooms = (MenuItem("Criar sala", FlowEvent.HOST), MenuItem("Procurar sala", FlowEvent.FIND))
 
     def modes() -> tuple[MenuItem, ...]:
-        return every_mode if choice.networked else (against_ai,)
+        options = against_ai[choice.chosen]
+        return options + rooms if choice.networked else options
 
     flow: Flow[Screen] = Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(),

@@ -73,7 +73,7 @@ que sai está morta, e o bolim fora anula a ronda. Ganha quem chegar primeiro a 
 | Matéria | Como entra |
 |---|---|
 | P6 p.16, GJK | bola contra as pedras do campo, que são polígonos convexos irregulares (ADR 0049). É o teste círculo-polígono de toda a física; o SAT fica nos pares de polígonos, e o README compara os dois com medições |
-| P10 pp.10–11, árvore de jogo e MINIMAX | cada jogada é um ponto-alvo numa grelha à volta do bolim; fácil e médio diferem na profundidade |
+| P10 pp.10–11, árvore de jogo e MINIMAX | cada jogada é um ponto-alvo numa grelha à volta do bolim, mais um tiro à bola do adversário; fácil e médio diferem na profundidade (1 e 2); a avaliação é o resultado da ronda se as bolas que faltam forem bem lançadas (ADR 0050) |
 | P10 p.10, avaliação | a pontuação que a ronda daria se acabasse agora |
 | P10 p.12 e p.15, MCTS e Monte Carlo | nível difícil: rollouts com lançamentos ao acaso até acabarem as bolas; comparar com o MINIMAX em jogos IA contra IA, taxa de vitórias no README |
 | P10 p.14, redes neuronais | uma rede pequena aprende, com lançamentos simulados, que direção e força põem a bola num ponto. A procura escolhe onde pôr a bola e a rede diz como lá chegar. Escrita à mão, sem numpy, salvo se as medições disserem o contrário |
