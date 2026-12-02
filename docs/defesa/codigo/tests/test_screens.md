@@ -1,6 +1,6 @@
 # `tests/test_screens.py`
 
-**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. Nos dois ecrãs da partida, testa que o fim sai uma vez como aviso, também na revanche, que o marcador só ouve os golos com a partida no ecrã, do lado de cada PC, e que uma sala que cai não avisa nada do último frame. São 115 testes.
+**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. Nos dois ecrãs da partida, testa que o fim sai uma vez como aviso, também na revanche, que o marcador só ouve os golos com a partida no ecrã, do lado de cada PC, e que uma sala que cai não avisa nada do último frame. Por fim, testa que cada tecla que muda alguma coisa num menu soa, e que as que não fazem nada não soam. São 129 testes.
 
 ## O código, bloco a bloco
 
@@ -1361,6 +1361,53 @@ class _TwoPCsInARoom(unittest.TestCase):
 - **Com os dois sins, a revanche começa nos dois.** O sim do anfitrião começa a partida dentro do `ready`, e um segundo Enter no mesmo frame não conta, pela mesma razão do lobby. No `update` seguinte, os dois ecrãs devolvem `STARTED`, e cada PC fez uma partida nova com o número seguinte.
 - Os outros testes da classe: no primeiro meio segundo, as teclas não contam (nem o Esc) e só se vê o resultado; depois, «Revanche» vem primeiro, e a linha de baixo diz se o outro já disse que sim, antes de este o dizer; «Sair da sala» avisa o outro PC; a partida continua por baixo (o anfitrião continua a mandar o estado final); cada visita ao fim volta a ignorar as teclas e põe a escolha na revanche; as linhas cabem na janela sem tapar o resultado; e o mesmo ecrã, já desenhado, volta a fazer o painel quando chega um sim (o anfitrião passa a ver «Outro jogador: a postos», e o convidado «Tu: a postos»). Este último prova a cache do painel: os outros testes desenhavam só depois da mudança, num ecrã que ainda não tinha painel.
 
+### Os sons da interface (#41)
+
+**Problema:** cada tecla que muda alguma coisa num menu tem de soar, e só essas. Um som numa tecla que não faz nada diz ao jogador que aconteceu alguma coisa, e é mentira. Os testes têm de ouvir os sons sem placa de som.
+
+```python
+def _listen(test: unittest.TestCase) -> RecordingAudio:
+    """Give the game's locator a provider that writes down the sounds, until the test ends."""
+    audio = RecordingAudio()
+    services.provide_audio(audio)
+    test.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
+    return audio
+```
+
+- **`_listen`** troca o som do jogo por um que só aponta. O `RecordingAudio` ([`doubles.md`](doubles.md)) cumpre a mesma interface `Audio` e guarda numa lista o que lhe pediram. É o Service Locator (P4 pp.36–37) a servir os testes: os ecrãs pedem ao `services` e não sabem quem responde.
+- O `addCleanup` volta a pôr o serviço nulo no fim do teste, mesmo que falhe. Sem isso, o teste seguinte ouvia os sons deste.
+
+```python
+    def test_moving_confirming_and_going_back_each_sound_and_other_keys_do_not(self) -> None:
+        audio = _listen(self)
+        for key in (pygame.K_DOWN, pygame.K_w, pygame.K_x, pygame.K_RETURN, BACK_KEY):
+            self.menu.key_down(key)
+        self.assertEqual(audio.played, [Sound.MENU_MOVE, Sound.MENU_MOVE, Sound.MENU_CONFIRM, Sound.MENU_BACK])
+```
+
+- Cinco teclas, quatro sons: a seta e o W mexem a escolha, o X não faz nada e não soa, o Enter confirma, o Esc volta. A lista compara-se inteira, por isso um som a mais ou fora de ordem também falha.
+
+```python
+    def test_the_yes_and_leaving_each_sound_and_a_second_yes_does_not(self) -> None:
+        audio = _listen(self)
+        self.here.key_down(pygame.K_RETURN)
+        self.here.key_down(pygame.K_RETURN)  # the yes is not taken back nor said again
+        self.here.key_down(BACK_KEY)
+        self.assertEqual(audio.played, [Sound.MENU_CONFIRM, Sound.MENU_BACK])
+```
+
+- **O segundo sim não soa.** No lobby, o segundo Enter não muda nada, porque o sim já foi dado. O ecrã só toca o `MENU_CONFIRM` se o jogador ainda não estava a postos.
+- **O sim a uma sala que acabou também não soa** (`test_a_yes_to_a_room_that_ended_says_nothing`): o convidado sai, e o Enter do anfitrião já não tem a quem dizer que sim.
+- Os outros testes seguem a mesma regra, ecrã a ecrã:
+  - Num menu de uma só opção, as setas não mexem nada e não soam.
+  - No menu principal, o Esc soa como a escolha a mexer (`MENU_MOVE`), porque só leva a escolha para Sair; com Sair já escolhido, não mexe nada e fica calado.
+  - No jogo, as teclas dos jogadores não fazem som de interface; o Esc faz o `MENU_BACK`.
+  - No fim, o Enter do primeiro meio segundo é ignorado e não soa; depois soa.
+  - Na procura de salas sem salas, só o Esc soa; com uma sala, o Enter também, mas as setas não, porque a escolha fica onde estava; com duas, as setas soam.
+  - Na partida em rede, só o Esc.
+  - No fim em rede, depois do sim só o Esc soa, porque só ele faz alguma coisa.
+- Os casos calados das setas com uma só opção, do segundo Esc no menu principal e do sim a uma sala acabada vieram da revisão: escrevemos primeiro os testes, que falharam com o código de então, e só depois a correção.
+
 ## Matéria usada
 
 | Tópico | Slides | No teste |
@@ -1380,6 +1427,7 @@ class _TwoPCsInARoom(unittest.TestCase):
 | Vida de um listener | P7 p.25 | o HUD ouve os golos do `enter` ao `exit`, e voltar da pausa não o inscreve duas vezes |
 | Testar eventos: fila injetada, handler focado | P7 p.28 | a `EventQueue` e os HUD espiões |
 | Scene graph | P9 p.16 | `MenuPanelTest`: o marcador é filho da linha escolhida e fica à esquerda dela, onde quer que o painel esteja |
+| Service Locator: trocar o provider sem os clientes saberem | P4 pp.36–37 | `_listen` dá aos ecrãs o `RecordingAudio`, e os sons da interface ficam numa lista |
 
 Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboard`, o `_Painted`, o `_StubMatch`, o `_Matches`, e o `won_at_once`, o `FakeSocket` e o `FakeRoomNetwork` de [`doubles.md`](doubles.md)), a classe base de testes `_TwoPCsInARoom`, o `__call__`, os prazos do lobby (ADR 0029), a regra de a sala só contar como entrada se ainda estiver aberta no fim do frame (ADR 0030), o princípio de substituição de Liskov (o ecrã em rede não é uma subclasse do da partida contra a IA, ADR 0032), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
 
@@ -1406,3 +1454,4 @@ Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboa
 19. **Se o ecrã já não devolve `MATCH_ENDED`, como testam que a partida acaba?** Olhando para a fila de eventos: uma partida ganha publica um `MATCH_OVER`, e só um, mesmo com mais frames depois do fim. Que esse evento muda de ecrã testa-se nos jogos inteiros, em [`test_app.md`](test_app.md), onde os eventos são entregues no início de cada frame, como no `run`.
 20. **Como sabem que voltar da pausa não inscreve o HUD duas vezes?** O teste publica um golo antes da pausa, um durante e um depois, e o HUD espião tem de ter ouvido dois. Se o `exit` não tirasse o handler, o `enter` seguinte dava erro, porque o `GameEvents` recusa a mesma inscrição duas vezes.
 21. **Como testam o menu dos modos sem montar o jogo?** Dão ao `ChangingMenuScreen` uma função de opções que depende de uma variável do teste. Mudar a variável faz de mudar de minijogo; o teste vê que as opções e o desenho só mudam no `enter` seguinte e que a escolha volta à primeira.
+22. **Como testam os sons dos menus sem os ouvir?** Pelo Service Locator: o teste dá ao `services` um provider que aponta os sons numa lista, carrega nas teclas e compara a lista inteira. Uma tecla que não faz nada não pode aparecer nela.

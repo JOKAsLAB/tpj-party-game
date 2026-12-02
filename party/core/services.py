@@ -10,6 +10,9 @@ class Sound(Enum):
 
     GOAL = auto()
     MATCH_OVER = auto()
+    MENU_MOVE = auto()  # the choice moved, in any menu or list
+    MENU_CONFIRM = auto()  # an option chosen, or a yes said
+    MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
 
 
 class Audio(ABC):
@@ -25,7 +28,7 @@ class Audio(ABC):
 
 class NullAudio(Audio):
     """The null service: a provider that does nothing, for when there is no real one (the tests, and
-    the game until the M4 sounds). Asking for the audio thus never gives None, and no caller checks
+    a PC with no mixer to give). Asking for the audio thus never gives None, and no caller checks
     for it. From the Service Locator chapter of the book P4 follows (Nystrom), not from the slides."""
 
     __slots__ = ()

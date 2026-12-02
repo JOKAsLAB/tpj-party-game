@@ -1,6 +1,6 @@
 # P4 Padrões, no nosso código
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041), o Flyweight (a tinta do chão da Pinta, ADR 0042), o Prototype (os tipos de disparo da Pinta, ADR 0043) e o Service Locator (o áudio, ADR 0034), com o Singleton, que não se usa, e porquê.
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018, e os sons, ADR 0055), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041), o Flyweight (a tinta do chão da Pinta, ADR 0042), o Prototype (os tipos de disparo da Pinta, ADR 0043) e o Service Locator (o áudio, ADR 0034, com o provider verdadeiro no ADR 0055), com o Singleton, que não se usa, e porquê.
 
 ## Command (pp.3–7)
 
@@ -516,6 +516,25 @@ assert pack[0].breed is pack[1].breed   # o mesmo tipo, partilhado
 - **A forma descobre-se do contorno**: convexo dá `Polygon`, côncavo dá `Compound` (P6 pp.10–12). Quem escreve o ficheiro não precisa de saber.
 - **Validação ao carregar**: um erro no ficheiro dá `ValueError` com a mensagem certa, não um choque estranho a meio do jogo.
 - **Os power-ups** também são Type Object (`PowerUpType`, em `powerups.json`), com uma diferença: o power-up no gelo aponta para o seu tipo por um número, e não pelo objeto, porque vai no estado pela rede, num byte (ADR 0018). O efeito de cada tipo é Bytecode (tópico seguinte).
+- **Os sons** são Type Object também (#41, ADR 0055). Cada som é um `SoundShape`, lido do `party/core/sounds.json`: a onda, o tom do início e do fim, o ataque, a sustentação, o decaimento, o volume e o grupo. O sintetizador (`party/core/synth.py`) faz as amostras a partir desses números, no arranque. Um som novo são umas linhas de JSON e um nome no `Sound`, sem código novo. Explicação em [`codigo/party/core/synth.md`](codigo/party/core/synth.md).
+
+```python
+@dataclass(frozen=True, slots=True)
+class SoundShape:
+    """Type Object (P4 pp.30-31): one sound as numbers, which the synthesizer turns into samples.
+    Adding a sound is a few lines of JSON and a name in `Sound`, not new code."""
+
+    wave: Wave
+    start_hz: float  # the pitch at the start; it slides in a straight line to end_hz
+    end_hz: float
+    attack: float  # seconds rising from silence to full volume
+    sustain: float  # seconds at full volume
+    decay: float  # seconds falling back to silence
+    volume: float  # share of PEAK, from 0 to 1
+    group: Group
+```
+
+- Aqui não há objeto com tipo à parte: cada `Sound` aponta para o seu `SoundShape` num dicionário (`SOUND_SHAPES`), e o que se toca são as amostras feitas a partir dele. A validação é a mesma dos obstáculos: um erro no ficheiro dá `ValueError` ao carregar.
 
 ### O que dizer na defesa
 
@@ -1089,14 +1108,28 @@ def play_goal(_event: pygame.event.Event) -> None:
     services.get_audio().play(Sound.GOAL)
 ```
 
-- **Hoje toca o nulo.** Os sons só existem no M4 (#41 a #44), e o provider verdadeiro, com o mixer do pygame, dá-se no `run` quando eles entrarem. Os handlers não mudam.
+- `party/core/mixer_audio.py`: o provider verdadeiro, `MixerAudio`, com o mixer do pygame (#41). Faz todos os sons no arranque, em três tons, e o `play` só começa um. A interface toca num canal só dela. Explicação em [`codigo/party/core/mixer_audio.md`](codigo/party/core/mixer_audio.md).
+- `party/app.py`: o `run` dá o provider ao locator logo ao arrancar, com o `start_audio`, e repõe o nulo ao sair. Num PC sem mixer, o `start_audio` devolve `None`, e o locator fica no nulo: o jogo corre mudo em vez de parar (ADR 0055).
+
+```python
+def start_audio() -> Audio | None:
+    """The real audio service, after pygame.init; None, which leaves the null service, when this PC
+    has no mixer to give: the game then runs silent instead of stopping (ADR 0055)."""
+    try:
+        return MixerAudio(SOUND_SHAPES)
+    except pygame.error:
+        return None
+```
+
+- `party/screens.py`: os menus pedem os seus sons pelo mesmo caminho, com o `interface_sound`, que é só `services.get_audio().play(sound)`. Os ecrãs não sabem se toca o `MixerAudio`, o nulo ou o que anota ([`codigo/party/screens.md`](codigo/party/screens.md)).
+- **Os handlers não mudaram** quando o provider verdadeiro entrou. O golo pedia o seu som desde a #16; só passou a ouvir-se.
 - **Nos testes:** um provider que anota os sons (`RecordingAudio`) prova que o golo pede o som do golo; à saída, cada teste repõe o nulo, e um teste confirma que a suite corre com ele ([`codigo/tests/test_services.md`](codigo/tests/test_services.md)).
 
 ### Porquê assim, e o que ficou de fora
 
 - **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som vai ser pedido da transição da FSM da IA (#42) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala ficou entregue, porque só quatro ecrãs a usam e abre e fecha com eles (ADR 0028).
 - **Ficou de fora a rede no locator**, que a issue #16 também pedia: a rede das salas não vive o jogo todo (ADR 0028). Como o locator é estado global, fica só com o áudio.
-- **O locator começa no nulo.** Por isso, os testes não fazem nada para correrem sem placa de som. Quando o provider verdadeiro entrar, um PC sem som pode recuar para o nulo, se esse provider o fizer. O custo: se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo sem aviso (Nystrom aponta-o no mesmo capítulo).
+- **O locator começa no nulo.** Por isso, os testes não fazem nada para correrem sem placa de som, e um PC sem som recua para o nulo (o `start_audio`). O custo: se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo sem aviso (Nystrom aponta-o no mesmo capítulo). Por isso, um teste corre o `run` até à janela e vê que o locator já tem o `MixerAudio`, e que o nulo volta no fim; outros dois provam que o `start_audio` dá o `MixerAudio` com mixer e nada sem ele ([`codigo/tests/test_app.md`](codigo/tests/test_app.md)).
 - **Ficou de fora o middleware da P9 p.6**, a outra alternativa ao Singleton nos slides: os atores inscrevem-se num middleware e leem dele o que é partilhado, sem nada global. Para o som, era um segundo mecanismo de inscrição ao lado do `GameEvents`, e os atores teriam de guardar o que subscrevem. O locator faz o mesmo com uma linha, pelo preço de um ponto global (P9 ainda não dada; sai explicada no `p09_engines.md`).
 - **O provider pede-se a cada som**, e não uma vez. Uma troca a meio do jogo, como uma opção para desligar o som, ouve-se logo no som seguinte.
 - **A forma é a do slide**: uma classe `ServiceLocator` e um objeto `services` ao nível do módulo, com `provide_audio` e `get_audio` no lugar do `set_monsters` e do `get_monsters`.
@@ -1109,10 +1142,10 @@ def play_goal(_event: pygame.event.Event) -> None:
 
 ### Perguntas que o júri pode fazer
 
-1. **Onde está o Service Locator?** No `party/core/services.py`. O golo e o fim, na `app.py`, pedem lá o som com `services.get_audio().play(...)`.
+1. **Onde está o Service Locator?** No `party/core/services.py`. O golo e o fim, na `app.py`, e os menus, no `screens.py`, pedem lá o som com `services.get_audio().play(...)`. O provider verdadeiro é o `MixerAudio`, em `party/core/mixer_audio.py`.
 2. **Que diferença há para uma variável global com o objeto do som?** A variável global prende quem toca à classe concreta. O locator entrega uma interface, e o provider troca-se (nulo, verdadeiro, um que anota) sem mexer em quem toca.
 3. **Porque não está a rede no locator, como dizia o plano?** Porque a rede das salas abre e fecha com o seu ecrã, e só quatro ecrãs a usam. A `app.py` entrega-a pelo construtor (ADR 0028). O locator é global, e por isso fica só com o que é mesmo de todos.
-4. **O que acontece se ninguém der o provider?** O locator devolve o `NullAudio`, e os sons não tocam. É o que acontece hoje no jogo, até os sons do M4 existirem, e sempre nos testes. É também o custo do nulo: um esquecimento no arranque não dá erro, só silêncio. Por isso, o provider verdadeiro entra com um teste de que o arranque o dá.
+4. **O que acontece se ninguém der o provider?** O locator devolve o `NullAudio`, e os sons não tocam. É o que acontece nos testes e num PC sem placa de som. É também o custo do nulo: um esquecimento no arranque não dá erro, só silêncio. Por isso, um teste corre o `run` até à janela e prova que o locator já tem o `MixerAudio`.
 
 ## Singleton (pp.18–19)
 

@@ -15,7 +15,9 @@ from party.core.flow import Flow, FlowEvent, ScreenId
 from party.core.hud import Hud
 from party.core.keyboard import DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulation
-from party.core.services import Sound, services
+from party.core.mixer_audio import MixerAudio, ask_for_mixer
+from party.core.services import Audio, Sound, services
+from party.core.synth import SOUND_SHAPES
 from party.core.state import MinigameId, State
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
@@ -371,6 +373,15 @@ def subscribe_sounds(events: GameEvents) -> None:
     events.subscribe(MATCH_OVER, play_match_over)
 
 
+def start_audio() -> Audio | None:
+    """The real audio service, after pygame.init; None, which leaves the null service, when this PC
+    has no mixer to give: the game then runs silent instead of stopping (ADR 0055)."""
+    try:
+        return MixerAudio(SOUND_SHAPES)
+    except pygame.error:
+        return None
+
+
 def switch_debug(event: pygame.event.Event, renderer: Debuggable) -> bool:
     """F3 is the game's, not a screen's: going down, it switches the debug drawing on this PC only,
     on any screen, the pause too. Neither its press nor its release reaches the flow, so it is
@@ -427,8 +438,10 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
     # The first match number is drawn, so a game opened again does not repeat the last one's (ADR 0029).
     numbers = MatchNumbers(random.randrange(MATCH_NUMBERS))
     session = RoomSession(MinigameId.HOCKEY, numbers, open_port, connect)
+    ask_for_mixer()
     pygame.init()
     try:
+        services.provide_audio(start_audio())
         window = pygame.display.set_mode(WINDOW_SIZE)
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
@@ -467,4 +480,5 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         return 0 if playing.match is None else playing.match.current.tick
     finally:
         session.leave()  # closing the window is a way out of a room too: the other side is told
+        services.provide_audio(None)  # the null service back: no sound of a closed mixer is left to play
         pygame.quit()

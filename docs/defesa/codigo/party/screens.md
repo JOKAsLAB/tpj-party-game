@@ -74,6 +74,22 @@ MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line
 - Do pacote da rede, o ficheiro importa só o que os ecrãs leem: o `LobbyEvent` ([`lobby.md`](net/lobby.md)), a `Room` e as duas redes das salas ([`rooms.md`](net/rooms.md)), o `Listener` e a `RoomSession` ([`session.md`](net/session.md)), e os lugares do anfitrião e do convidado, `HOST_SEAT` e `GUEST_SEAT` ([`remote_match.md`](net/remote_match.md)). Nenhum ecrã toca num socket.
 - **Os dois limites** (6 salas e 3 IPs) guardam o painel dentro da janela, com a letra de 48 px. Um teste confirma que cabe ([`test_screens.md`](../tests/test_screens.md)).
 
+### O som da interface: `interface_sound`
+
+**Problema:** cada tecla que mexe num menu tem de ter resposta no ouvido, não só no ecrã. Mas os ecrãs não podem saber que classe faz o som, nem precisar de uma placa de som nos testes.
+
+```python
+def interface_sound(sound: Sound) -> None:
+    """Play a sound of the interface through the Service Locator (P4 pp.36-37): the screens never
+    know which provider makes it, and the null service keeps the tests silent."""
+    services.get_audio().play(sound)
+```
+
+- **Service Locator (P4 pp.36–37):** o ecrã pede o áudio ao `services` e toca. No jogo, responde o `MixerAudio`; nos testes, o `NullAudio`, que não faz nada, ou o `RecordingAudio`, que anota ([`services.md`](core/services.md)). Os ecrãs não mudam entre os dois.
+- **Porque não pelo construtor:** os sons vêm de nove ecrãs. Pelo construtor, o áudio tinha de passar por todos, e pelos testes de todos, só para tocar um clique (ADR 0034).
+- **Três sons para a interface toda** (#41): `MENU_MOVE` quando a escolha mexe, `MENU_CONFIRM` quando se escolhe ou se diz «sim», `MENU_BACK` no Esc que volta atrás, sai de uma sala ou abre a pausa. Uma tecla que não faz nada não soa: o som diz que a tecla fez alguma coisa.
+- A função é uma linha, mas tem nome: lê-se `interface_sound(Sound.MENU_MOVE)` em vez de `services.get_audio().play(…)` em cada sítio, e a docstring diz o padrão uma vez.
+
 ### A base: `Screen`
 
 **Problema:** a janela quer chamar sempre os mesmos métodos, seja qual for o ecrã aberto, e a maior parte dos ecrãs só precisa de alguns.
@@ -179,10 +195,11 @@ class MenuScreen(Screen):
 ```python
     def key_down(self, key: int) -> FlowEvent | None:
         if key in UP_KEYS:
-            self._chosen = (self._chosen - 1) % len(self._items)
+            self._move(-1)
         elif key in DOWN_KEYS:
-            self._chosen = (self._chosen + 1) % len(self._items)
+            self._move(1)
         elif key in CONFIRM_KEYS:
+            interface_sound(Sound.MENU_CONFIRM)
             item = self._items[self._chosen]
             if item.action is not None:
                 item.action()
@@ -191,15 +208,24 @@ class MenuScreen(Screen):
             return self.back()
         return None
 
+    def _move(self, step: int) -> None:
+        """Move the choice `step` options, wrapping around. With one option nothing moves, so
+        nothing sounds: a sound says something changed."""
+        if len(self._items) > 1:
+            self._chosen = (self._chosen + step) % len(self._items)
+            interface_sound(Sound.MENU_MOVE)
+
     def back(self) -> FlowEvent | None:
-        """What Esc means on this menu: going back, unless a subclass says otherwise."""
+        """What Esc means on this menu, and how it sounds: going back, unless a subclass says otherwise."""
+        interface_sound(Sound.MENU_BACK)
         return FlowEvent.BACK
 ```
 
-- Para cima e para baixo, a escolha dá a volta: o `%` é o resto da divisão, e `(0 - 1) % 3` dá 2. Da primeira opção, para cima, vai-se à última.
+- Para cima e para baixo, o `_move` mexe a escolha, e ela dá a volta: o `%` é o resto da divisão, e `(0 - 1) % 3` dá 2. Da primeira opção, para cima, vai-se à última. Num menu de uma só opção, as setas não mexem nada, e por isso não soam. Hoje nenhum menu do jogo tem uma só opção; a regra fica no sítio onde se mexe a escolha, para valer em todos.
 - Confirmar corre a ação da opção, se tiver, e devolve o símbolo dela ao fluxo. A ação corre antes de o fluxo mudar de ecrã, e é por isso que a partida já existe quando o ecrã do jogo entra.
 - O Esc (`BACK_KEY`, de [`keyboard.md`](core/keyboard.md)) chama o `back`, que por omissão devolve `BACK`. Está num método à parte para o menu principal o poder redefinir.
-- Outras teclas não fazem nada e devolvem `None`.
+- Outras teclas não fazem nada, devolvem `None` e não soam.
+- **Os sons** ([`interface_sound`](#o-som-da-interface-interface_sound)): mexer soa a `MENU_MOVE`, confirmar a `MENU_CONFIRM`. O som do Esc está no `back`, e não no `key_down`, porque é o `back` que sabe o que o Esc fez: aqui volta atrás e soa a `MENU_BACK`; no menu principal só mexe a escolha, e soa a `MENU_MOVE`. A pausa e o fim contra a IA são menus, e herdam estes sons sem uma linha a mais.
 
 **Problema:** desenhar o menu em cada frame não pode criar imagens novas em cada frame.
 
@@ -371,12 +397,16 @@ class MainMenuScreen(MenuScreen):
         super().__init__(GAME_TITLE, (MenuItem("Jogar", FlowEvent.PLAY), MenuItem("Sair", FlowEvent.QUIT)))
 
     def back(self) -> FlowEvent | None:
-        self._chosen = len(self._items) - 1  # "Sair", the last option
+        quit_line = len(self._items) - 1  # "Sair", the last option
+        if self._chosen != quit_line:
+            self._chosen = quit_line
+            interface_sound(Sound.MENU_MOVE)  # the choice moved; nothing went back
         return None
 ```
 
 - É o q₀ do DFA, o ecrã onde o jogo abre.
 - Redefine só o `back`: o Esc leva a escolha para «Sair» e devolve `None`, ou seja, o fluxo não muda. Sair pede um Enter a seguir. É o padrão State num caso pequeno: o Esc faz uma coisa num submenu e outra aqui.
+- **O som segue o que aconteceu:** aqui o Esc só mexeu a escolha, por isso soa a `MENU_MOVE`, e não a `MENU_BACK`. Um som de «voltar» num ecrã que não voltou a lado nenhum enganava. Com «Sair» já escolhido, o Esc não mexe nada, e fica calado.
 - Por isso a tabela do fluxo não tem regra para (menu principal, voltar).
 - O `super().__init__` chama o construtor do `MenuScreen` com o título e as duas opções.
 
@@ -404,7 +434,10 @@ class PanelScreen(Screen, ABC):
         self._panel = None
 
     def key_down(self, key: int) -> FlowEvent | None:
-        return FlowEvent.BACK if key == BACK_KEY else None
+        if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
+            return FlowEvent.BACK
+        return None
 
     def draw(self, surface: pygame.Surface) -> None:
         surface.fill(MENU_BACKGROUND)
@@ -420,7 +453,7 @@ class PanelScreen(Screen, ABC):
 - Herda do `Screen` e do `ABC`: é uma classe abstrata, um molde incompleto de que não se cria nenhum objeto, só das filhas ([bases: Herança e classes abstratas](../../bases.md#herança-e-classes-abstratas)).
 - `hint` é a última linha, a que diz como sair. Por omissão é «Esc: voltar»; o lobby passa a sua.
 - O `enter` apaga o painel, e cada visita monta-o de novo.
-- Sem opções, só o Esc faz alguma coisa: devolve `BACK`, e a tabela diz para onde se volta.
+- Sem opções, só o Esc faz alguma coisa: soa a `MENU_BACK`, devolve `BACK`, e a tabela diz para onde se volta.
 - **O painel só se refaz quando o texto muda:** na primeira vez (`_panel` a `None`) ou quando a `_version` deixa de ser a que o painel mostra (`_shown`). Escrever texto cria imagens novas, como nos menus.
 - O `(*self._text(), self._hint)` faz um tuplo com as linhas e a dica no fim: o `*` espalha as linhas lá dentro, como espalha os argumentos de uma função ([bases: Funções](../../bases.md#funções)).
 - O `_choices()` diz ao painel quantas das primeiras linhas se escolhem. O `choose(self._chosen_line())`, em cada frame, passa-lhe a escolhida; sem linhas para escolher, não faz nada.
@@ -665,11 +698,12 @@ class FindRoomScreen(RoomScreen[RoomFinder]):
 
     def key_down(self, key: int) -> FlowEvent | None:
         if self._choices():
-            if key in UP_KEYS:
-                self._choose(self._chosen_line() - 1)
-            elif key in DOWN_KEYS:
-                self._choose(self._chosen_line() + 1)
+            if key in UP_KEYS or key in DOWN_KEYS:
+                if self._choices() > 1:  # with one room the choice stays, so it says nothing
+                    self._choose(self._chosen_line() + (-1 if key in UP_KEYS else 1))
+                    interface_sound(Sound.MENU_MOVE)
             elif key in CONFIRM_KEYS:
+                interface_sound(Sound.MENU_CONFIRM)
                 return self._join()
         return super().key_down(key)
 
@@ -687,7 +721,7 @@ class FindRoomScreen(RoomScreen[RoomFinder]):
 
 - **A escolha guarda-se como o IP da sala, e não como o número da linha.** A lista muda sozinha: se a sala de cima fechar, as outras sobem uma linha. Um número de linha passava a apontar para outra sala, e um Enter nesse instante entrava na sala errada. Um IP aponta sempre para a mesma sala.
 - `_chosen_ip` a `None`, ou com o IP de uma sala que já saiu da lista, quer dizer «a primeira sala».
-- **`key_down`** só olha para as setas e para o Enter se houver salas para escolher. As setas mexem a escolha; o Enter entra na sala escolhida. Tudo o resto vai para a base, onde o Esc volta atrás.
+- **`key_down`** só olha para as setas e para o Enter se houver salas para escolher. As setas mexem a escolha (`MENU_MOVE`); o Enter entra na sala escolhida (`MENU_CONFIRM`). Tudo o resto vai para a base, onde o Esc volta atrás. Sem salas, as setas e o Enter não fazem nada e não soam; com uma só sala, as setas também não, porque a escolha fica onde estava.
 - `_choose` guarda o IP da sala da linha pedida. O `% self._choices()` dá a volta: acima da primeira está a última.
 - **`_join`** pede à sala para começar a ligação ao IP escolhido e devolve `JOIN`; a tabela leva ao ecrã «A entrar». O `session.join` volta logo, sem esperar pela rede ([`session.md`](net/session.md)).
 - Se este PC não tiver porta UDP ou socket para ligar, o `join` dá `OSError`: o ecrã mostra «Sem rede» e fica onde está.
@@ -795,9 +829,13 @@ class LobbyScreen(PanelScreen):
 
     def key_down(self, key: int) -> FlowEvent | None:
         if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
             self._session.leave()  # every way out of a room leaves it, or the link stays open
             return FlowEvent.BACK
         if key in CONFIRM_KEYS and not self._match.start_pending():
+            lobby = self._session.lobby
+            if self._session.joined and lobby is not None and not lobby.local_ready:
+                interface_sound(Sound.MENU_CONFIRM)  # a new yes; a second one, or one to a room that ended, says nothing
             self._session.ready()
             self._changes += 1
         return None
@@ -811,6 +849,7 @@ class LobbyScreen(PanelScreen):
 ```
 
 - O anfitrião e o convidado veem o mesmo ecrã. A diferença entre os dois está no lobby de cada um ([`lobby.md`](net/lobby.md)), e o ecrã só lê a sala.
+- **O som do «sim» toca uma vez.** O «sim» não se desdiz, e um segundo Enter não muda nada; por isso só soa se este jogador ainda não tinha dito «sim». Numa sala que já acabou (o outro saiu, ou a ligação caiu), o Enter também não faz nada, e o `joined` da sala, falso, cala-o. Pergunta-se antes do `ready`, e não depois, porque o «sim» do anfitrião que começa a partida põe os dois «sim» a zero dentro do `ready`, para a revanche: depois dele, o ecrã já não saberia que houve um «sim» novo.
 - **O lobby recebe o ecrã da partida em rede** (`match`). Não o desenha: pede-lhe que veja se a partida começou e que a crie. Assim, a partida é criada antes de o fluxo mudar de ecrã, como contra a IA, onde a opção cria a partida antes de entrar (ADR 0024).
 - `_changes` é um contador que sobe sempre que as linhas podem ter mudado: uma tecla que conta, ou um frame em que o lobby disse alguma coisa. É a `_version` deste ecrã.
 - **O Esc sai da sala e volta atrás.** O `leave` avisa o outro PC e fecha a ligação e a porta. A tabela leva à escolha do modo.
@@ -951,6 +990,7 @@ class PlayingScreen[S: State[Any]](Screen):
 ```python
     def key_down(self, key: int) -> FlowEvent | None:
         if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
             return FlowEvent.BACK
         self._keyboard.press(key)
         return None
@@ -959,7 +999,7 @@ class PlayingScreen[S: State[Any]](Screen):
         self._keyboard.release(key)
 ```
 
-- O Esc devolve `BACK`, e a tabela leva à pausa. O Esc nunca chega ao teclado, e por isso o `KeyBindings` recusa-o como tecla de uma ação ([`keyboard.md`](core/keyboard.md)).
+- O Esc soa a `MENU_BACK`, devolve `BACK`, e a tabela leva à pausa. As teclas do jogo não fazem som de interface: os sons delas são os do minijogo (#42 a #44). O Esc nunca chega ao teclado, e por isso o `KeyBindings` recusa-o como tecla de uma ação ([`keyboard.md`](core/keyboard.md)).
 - As outras teclas vão para o controlador, que as põe na fila até ao próximo tick (Command e Event Queue, P4).
 - Nos menus, as teclas não chegam ao teclado: cada ecrã trata as suas. É isto que a issue pedia: com a pausa aberta, as teclas não vão para a fila do teclado.
 
@@ -1234,6 +1274,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
 
     def key_down(self, key: int) -> FlowEvent | None:
         if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
             return FlowEvent.BACK
         self._keyboard.press(key)
         return None
@@ -1369,15 +1410,19 @@ class RoomMatchOverScreen(Screen):
         if not self._ready() or self._under.start_pending():
             return None  # too soon, or the rematch already started: a second yes would be for the next one
         if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
             self._session.leave()
             return FlowEvent.BACK
         if self._said_yes():
             return None  # waiting for the other player: only Esc
         if key in UP_KEYS:
             self._chosen = (self._chosen - 1) % len(ROOM_END_OPTIONS)
+            interface_sound(Sound.MENU_MOVE)
         elif key in DOWN_KEYS:
             self._chosen = (self._chosen + 1) % len(ROOM_END_OPTIONS)
+            interface_sound(Sound.MENU_MOVE)
         elif key in CONFIRM_KEYS:
+            interface_sound(Sound.MENU_CONFIRM)
             if self._chosen == REMATCH_OPTION:
                 self._session.ready()
                 return FlowEvent.REMATCH  # the lobby changes, not the screen: the host's start moves the flow
@@ -1394,6 +1439,7 @@ class RoomMatchOverScreen(Screen):
 - **Com a revanche já começada, nada conta.** No anfitrião, o segundo «sim» começa a revanche dentro do `ready`, e o fluxo só muda no `update`. Um segundo Enter nesse frame seria o «sim» à partida a seguir.
 - **O Esc sai sempre**, mesmo depois do «sim»: avisa o outro PC, e a tabela leva à escolha do modo.
 - **Depois do «sim», só o Esc.** As setas e o Enter já não fazem nada, e o painel deixa de mostrar opções. Sem isto, um segundo Enter com a escolha em «Sair da sala» acabava a sala.
+- **Os sons** são os dos menus: mexer, confirmar e o Esc. Como as teclas cedo demais e as depois do «sim» saem antes de chegar aos sons, nenhuma tecla que não faz nada soa.
 - **A revanche é o «sim» deste jogador**, como o Enter do lobby. Devolve `REMATCH`, que na tabela não tem regra a partir deste estado: o ecrã fica. Quem muda o ecrã é o `STARTED`, quando o anfitrião junta os dois «sim».
 - **«Sair da sala»** sai e devolve `LEAVE`; a tabela leva à escolha do modo.
 - O `update` conta o tempo e passa ao ecrã da partida: a sala continua a ser lida, e é dali que vêm o `STARTED` da revanche e o `ROOM_ENDED` se o outro sair.
@@ -1465,6 +1511,8 @@ class RoomMatchOverScreen(Screen):
 | Observer, na forma funcional | P4 p.14 | o `hud.goal` e o `_goal` como handlers do `GOAL_SCORED` |
 | O fim chega ao fluxo como evento, no frame seguinte | P7 pp.12–13 | o `update` dos ecrãs da partida devolve `None`; o `MATCH_ENDED` vem do handler da `app.py` |
 | Scene graph | P9 p.16 | o `MenuPanel` é um ramo da árvore: o fundo é o pai das linhas, e a linha escolhida é o pai do marcador |
+| Service Locator: o ecrã pede o áudio sem saber quem o faz | P4 pp.36–37 | `interface_sound`, chamado nas teclas dos menus, das salas e do Esc das partidas |
+| Som no PyGame | PyGame 101 p.14 | os três sons da interface, tocados pelo `MixerAudio` ([`mixer_audio.md`](core/mixer_audio.md)) |
 
 Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, as posições relativas ao pai no painel, o painel feito uma vez (uma cache, como no HUD) e refeito só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos.
 
@@ -1501,3 +1549,6 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 29. **Um golo com o menu da sala aberto não pulsa. É um bug?** É uma escolha registada no ADR 0033. Com o menu aberto, o ecrã da partida saiu (`exit`), e o HUD deixou de ouvir. O marcador muda na mesma, porque o menu chama o mesmo `update`. Pulsar por baixo de um painel opaco quase não se via.
 30. **Como é que o marcador «>» segue a escolha sem ninguém lhe calcular a posição?** É filho da linha escolhida, com um deslocamento fixo à esquerda dela (P9 p.16). Escolher outra linha muda-o de pai, e a árvore soma os deslocamentos ao desenhar. Antes da #17 havia um painel inteiro por cada linha escolhida.
 31. **Porque é que a Pinta não mostra «Criar sala»?** Porque ainda não se joga em rede (é a #32). O menu dos modos é um `ChangingMenuScreen`: em cada visita pergunta que opções há para o minijogo escolhido, e a Pinta só tem «Contra a IA». Quando a #32 entrar, basta pôr a Pinta no `NETWORKED` da `app.py`.
+32. **Como é que os ecrãs tocam sons sem conhecer o pygame do som?** Pelo Service Locator (P4 pp.36–37): o `interface_sound` pede o áudio ao `services` e chama `play`. No jogo responde o `MixerAudio`; nos testes, o `NullAudio` ou um que anota os sons. Os ecrãs são os mesmos nos dois casos.
+33. **Porque é que o Esc do menu principal soa a «mexer» e não a «voltar»?** Porque ali o Esc só leva a escolha para «Sair», não volta a lado nenhum. O som está no `back` de cada menu, que é quem sabe o que o Esc fez, e diz o que aconteceu.
+34. **Uma tecla que não faz nada soa?** Não. O som diz que a tecla fez alguma coisa: as setas sem salas ou com uma só, o Esc com «Sair» já escolhido, o fim antes do meio segundo, as teclas depois do «sim», o segundo «sim» no lobby e o «sim» a uma sala que já acabou ficam calados. Os testes de cada ecrã confirmam-no ([`test_screens.md`](../tests/test_screens.md)).
