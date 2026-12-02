@@ -26,6 +26,7 @@ from party.minigames.paint.simulation import PaintSimulation
 from party.minigames.paint.state import PaintState
 from party.minigames.petanque.ai import PetanqueAI, ThrowPlanner
 from party.minigames.petanque.mcts import MctsPlanner
+from party.minigames.petanque.net import NET_INVERSE
 from party.minigames.petanque.renderer import PetanqueRenderer
 from party.minigames.petanque.search import EASY_DEPTH, MEDIUM_DEPTH, MinimaxPlanner
 from party.minigames.petanque.simulation import PetanqueSimulation
@@ -75,7 +76,8 @@ def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
 
 def petanque_against_ai(keyboard: KeyboardController, planner: Callable[[], ThrowPlanner]) -> GameLoop[PetanqueState]:
     """The petanque against the AI: this PC's keyboard plays the left seat, which throws first, and
-    the AI the right one, with the planner `planner` makes: MINIMAX (ADR 0050) or MCTS (ADR 0051)."""
+    the AI the right one, with the planner `planner` makes: MINIMAX (ADR 0050) or MCTS (ADR 0051),
+    each aiming with the neural network (ADR 0052)."""
     return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(1, planner())), FixedStep())
 
 
@@ -92,18 +94,17 @@ class AIOption:
 
 
 AGAINST_AI_LABEL: str = "Contra a IA"
+EASY_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, EASY_DEPTH, inverse=NET_INVERSE)
+MEDIUM_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, MEDIUM_DEPTH, inverse=NET_INVERSE)
+HARD_PLANNER: Callable[[], ThrowPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)
 # In the menu's order. Each minigame's first option is the one the smoke test plays (SMOKE_RUNS).
 AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
     MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
     MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
     MinigameId.PETANQUE: (
-        AIOption(
-            f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=partial(MinimaxPlanner, EASY_DEPTH))
-        ),
-        AIOption(
-            f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=partial(MinimaxPlanner, MEDIUM_DEPTH))
-        ),
-        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=MctsPlanner)),
+        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=EASY_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=MEDIUM_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=HARD_PLANNER)),
     ),
 }
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32

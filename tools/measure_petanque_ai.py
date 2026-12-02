@@ -14,6 +14,7 @@ from party.core.loop import TICK_NS, TICK_RATE, FixedStep, GameLoop
 from party.core.state import Outcome
 from party.minigames.petanque.ai import THINK_STEPS, PetanqueAI, Thinking
 from party.minigames.petanque.mcts import MctsPlanner
+from party.minigames.petanque.net import NET_INVERSE
 from party.minigames.petanque.search import (
     EASY_DEPTH,
     MEDIUM_DEPTH,
@@ -28,11 +29,12 @@ REPEATS: int = 5  # the fastest repeat is the one least disturbed by the rest of
 NS_PER_US: int = 1_000
 NS_PER_MS: int = 1_000_000
 PERCENTILE: float = 0.99  # the tick time 99 ticks in 100 stay under
-type Level = tuple[str, Callable[[], MinimaxPlanner | MctsPlanner] | None]  # a name, and what makes its planner (None: the NPC)
+# A name, and what makes its planner (None: the simple NPC).
+type Level = tuple[str, Callable[[], MinimaxPlanner | MctsPlanner] | None]
 NPC: Level = ("NPC simples", None)
-EASY: Level = ("fácil", partial(MinimaxPlanner, EASY_DEPTH))
-MEDIUM: Level = ("médio", partial(MinimaxPlanner, MEDIUM_DEPTH))
-HARD: Level = ("difícil", MctsPlanner)
+EASY: Level = ("fácil", partial(MinimaxPlanner, EASY_DEPTH, inverse=NET_INVERSE))
+MEDIUM: Level = ("médio", partial(MinimaxPlanner, MEDIUM_DEPTH, inverse=NET_INVERSE))
+HARD: Level = ("difícil", partial(MctsPlanner, inverse=NET_INVERSE))
 PAIRINGS: tuple[tuple[Level, Level], ...] = (
     (EASY, NPC), (MEDIUM, NPC), (MEDIUM, EASY), (HARD, NPC), (HARD, EASY), (HARD, MEDIUM),
 )

@@ -6,9 +6,11 @@ from collections.abc import Generator, Sequence
 
 from party.minigames.petanque.ai import Thinking
 from party.minigames.petanque.search import (
+    Inverse,
     LookAhead,
     SearchPlanner,
     Throw,
+    formula_inverse,
     release_plan,
     throw_toward,
     throws,
@@ -40,13 +42,14 @@ def reward(table: Table, seat: int) -> float:
     return WIN if holder == seat else LOSS
 
 
-def random_throw(table: Table, chance: random.Random) -> Throw:
+def random_throw(table: Table, chance: random.Random, inverse: Inverse = formula_inverse) -> Throw:
     """A throw at random for a rollout: at a point drawn evenly from a disc of ROLLOUT_SPREAD round
     the jack. Fully random aims and charges seldom come near the jack, and a rollout of such throws
     would say nothing about the table."""
     reach = ROLLOUT_SPREAD * math.sqrt(chance.random())  # the square root spreads the points evenly over the disc
     angle = chance.uniform(0.0, math.tau)
-    return throw_toward(table.aim, table.jack.x + reach * math.cos(angle), table.jack.y + reach * math.sin(angle))
+    x, y = table.jack.x + reach * math.cos(angle), table.jack.y + reach * math.sin(angle)
+    return throw_toward(table.aim, x, y, inverse)
 
 
 class Node:
@@ -56,9 +59,9 @@ class Node:
 
     __slots__ = ("table", "untried", "children", "visits", "total")
 
-    def __init__(self, table: Table) -> None:
+    def __init__(self, table: Table, untried: Sequence[Throw]) -> None:
         self.table: Table = table
-        self.untried: list[Throw] = [] if table.thrower is None else list(throws(table))
+        self.untried: list[Throw] = list(untried)
         self.children: list[tuple[Throw, Node]] = []
         self.visits: int = 0
         self.total: float = 0.0
@@ -82,25 +85,30 @@ def grow(look: LookAhead, table: Table, iterations: int, chance: random.Random) 
     seat = table.thrower
     if seat is None:
         raise ValueError("the round is over: there is no throw to choose")
-    root = Node(table)
+
+    def node(at: Table) -> Node:
+        """A node for `at`, with its operators to try; none once the round is over."""
+        return Node(at, () if at.thrower is None else throws(at, look.inverse))
+
+    root = node(table)
     for _ in range(iterations):
-        node, path = root, [root]
-        while not node.untried and node.children:
-            parent, for_seat = node, node.table.thrower == seat
-            node = max((child for _, child in parent.children), key=lambda child: child.ucb(parent.visits, for_seat))
-            path.append(node)
-        if node.untried:
-            throw = node.untried.pop(0)
-            after = yield from look.throw(node.table, throw)
-            if voids(after) and (node.untried or node.children):
+        leaf, path = root, [root]
+        while not leaf.untried and leaf.children:
+            parent, for_seat = leaf, leaf.table.thrower == seat
+            leaf = max((child for _, child in parent.children), key=lambda child: child.ucb(parent.visits, for_seat))
+            path.append(leaf)
+        if leaf.untried:
+            throw = leaf.untried.pop(0)
+            after = yield from look.throw(leaf.table, throw)
+            if voids(after) and (leaf.untried or leaf.children):
                 continue
-            child = Node(after)
-            node.children.append((throw, child))
-            node = child
-            path.append(node)
-        end = node.table
+            child = node(after)
+            leaf.children.append((throw, child))
+            leaf = child
+            path.append(leaf)
+        end = leaf.table
         while end.thrower is not None:
-            end = yield from look.throw(end, random_throw(end, chance))
+            end = yield from look.throw(end, random_throw(end, chance, look.inverse))
         value = reward(end, seat)
         for visited in path:
             visited.visits += 1
@@ -115,7 +123,7 @@ def mcts(look: LookAhead, table: Table, iterations: int, chance: random.Random) 
     first of `throws`. A generator, as `LookAhead.throw`."""
     root = yield from grow(look, table, iterations, chance)
     if not root.children:
-        return throws(table)[0]
+        return throws(table, look.inverse)[0]
     throw, _ = max(root.children, key=lambda pair: pair[1].visits)
     return throw
 
@@ -127,10 +135,13 @@ class MctsPlanner(SearchPlanner):
 
     __slots__ = ("_iterations", "_chance")
 
-    def __init__(self, iterations: int = ITERATIONS, seed: int = SEED, stones: Sequence[Stone] = STONES) -> None:
+    def __init__(
+        self, iterations: int = ITERATIONS, seed: int = SEED, stones: Sequence[Stone] = STONES,
+        inverse: Inverse = formula_inverse,
+    ) -> None:
         if iterations < 1:
             raise ValueError(f"the search needs at least one iteration, got {iterations}")
-        super().__init__(stones)
+        super().__init__(stones, inverse)
         self._iterations: int = iterations
         self._chance: random.Random = random.Random(seed)
 

@@ -51,7 +51,8 @@ def paint_against_ai(keyboard: KeyboardController) -> GameLoop[PaintState]:
 
 def petanque_against_ai(keyboard: KeyboardController, planner: Callable[[], ThrowPlanner]) -> GameLoop[PetanqueState]:
     """The petanque against the AI: this PC's keyboard plays the left seat, which throws first, and
-    the AI the right one, with the planner `planner` makes: MINIMAX (ADR 0050) or MCTS (ADR 0051)."""
+    the AI the right one, with the planner `planner` makes: MINIMAX (ADR 0050) or MCTS (ADR 0051),
+    each aiming with the neural network (ADR 0052)."""
     return GameLoop(PetanqueSimulation(), (keyboard, PetanqueAI(1, planner())), FixedStep())
 
 
@@ -65,18 +66,17 @@ class AIOption:
 
 
 AGAINST_AI_LABEL: str = "Contra a IA"
+EASY_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, EASY_DEPTH, inverse=NET_INVERSE)
+MEDIUM_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, MEDIUM_DEPTH, inverse=NET_INVERSE)
+HARD_PLANNER: Callable[[], ThrowPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)
 # In the menu's order. Each minigame's first option is the one the smoke test plays (SMOKE_RUNS).
 AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
     MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
     MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
     MinigameId.PETANQUE: (
-        AIOption(
-            f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=partial(MinimaxPlanner, EASY_DEPTH))
-        ),
-        AIOption(
-            f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=partial(MinimaxPlanner, MEDIUM_DEPTH))
-        ),
-        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=MctsPlanner)),
+        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=EASY_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=MEDIUM_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=HARD_PLANNER)),
     ),
 }
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta in a room is issue #32
@@ -85,7 +85,7 @@ NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY})  # the Pinta i
 - **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)).
 - **`petanque_against_ai`** faz o mesmo para a petanca, com a IA que procura. O `planner` é uma função que cria o planeador do nível: o MINIMAX com 1 ou 2 lançamentos de profundidade ([`search.md`](minigames/petanque/search.md)) ou o MCTS ([`mcts.md`](minigames/petanque/mcts.md)). Recebe-se a função, e não o planeador feito, porque cada partida, e cada revanche, precisa de um planeador novo, com a sua semente e a sua memória de quem começou a ronda. O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
 - **`AIOption`** é uma opção do menu dos modos contra a IA: as palavras e a função que monta a partida. O hóquei e a Pinta têm uma; a petanca tem uma por nível (#35). Uma dataclass congelada não se muda depois de criada ([bases: Dataclasses](../../bases.md#dataclasses)).
-- **`partial(petanque_against_ai, planner=…)`** faz uma função nova que só recebe o teclado, com o planeador já escolhido. Assim os três níveis têm a forma de um `MatchMaker`, como as outras partidas. `partial(MinimaxPlanner, EASY_DEPTH)` é, da mesma maneira, uma função que cria um MINIMAX de profundidade 1.
+- **`partial(petanque_against_ai, planner=…)`** faz uma função nova que só recebe o teclado, com o planeador já escolhido. Assim os três níveis têm a forma de um `MatchMaker`, como as outras partidas. `EASY_PLANNER`, `MEDIUM_PLANNER` e `HARD_PLANNER` são, da mesma maneira, funções que criam o planeador de cada nível. Os três apontam com a rede neuronal (`inverse=NET_INVERSE`, [`net.md`](minigames/petanque/net.md), #37): a procura escolhe onde pôr a bola, e a rede diz com que mira e força.
 - **`AGAINST_AI`** liga cada minijogo às suas opções. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro. A primeira opção de cada minijogo é a que o smoke test joga, por isso o fácil vem antes do médio.
 - **`NETWORKED`** são os minijogos que já se jogam numa sala. A Pinta entra com a #32. Um `frozenset` é um conjunto que não se muda.
 - `MatchMaker` é só um nome para o tipo "função que recebe o teclado e devolve uma partida", para não o repetir.

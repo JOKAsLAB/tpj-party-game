@@ -49,7 +49,8 @@ DRAW: float = 0.5
 ```python
     reach = ROLLOUT_SPREAD * math.sqrt(chance.random())
     angle = chance.uniform(0.0, math.tau)
-    return throw_toward(table.aim, table.jack.x + reach * math.cos(angle), table.jack.y + reach * math.sin(angle))
+    x, y = table.jack.x + reach * math.cos(angle), table.jack.y + reach * math.sin(angle)
+    return throw_toward(table.aim, x, y, inverse)
 ```
 
 - Sorteia um ponto num disco de raio 60 à volta do bolim, e o `throw_toward` ([`search.md`](search.md)) passa-o a mira e carga.
@@ -59,16 +60,16 @@ DRAW: float = 0.5
 ### `Node`: um nó da árvore
 
 ```python
-    def __init__(self, table: Table) -> None:
+    def __init__(self, table: Table, untried: Sequence[Throw]) -> None:
         self.table: Table = table
-        self.untried: list[Throw] = [] if table.thrower is None else list(throws(table))
+        self.untried: list[Throw] = list(untried)
         self.children: list[tuple[Throw, Node]] = []
         self.visits: int = 0
         self.total: float = 0.0
 ```
 
 - Cada nó é uma mesa. Guarda os lançamentos ainda por experimentar (os mesmos operadores do MINIMAX, `throws`), os filhos com o lançamento que leva a cada um, quantas jogadas passaram por ele (`visits`) e a soma dos prémios (`total`), sempre do ponto de vista da IA.
-- Uma mesa com a ronda acabada não tem lançamentos: é uma folha.
+- Os lançamentos a experimentar vêm de fora: o `grow` dá-lhos com o `inverse` da procura (a fórmula ou a rede, [`net.md`](net.md)). Uma mesa com a ronda acabada não tem nenhum: é uma folha.
 
 ```python
         mean = self.total / self.visits
@@ -81,34 +82,40 @@ DRAW: float = 0.5
 ### `grow`: as quatro fases (P10 p.12)
 
 ```python
+    def node(at: Table) -> Node:
+        return Node(at, () if at.thrower is None else throws(at, look.inverse))
+
+    root = node(table)
     for _ in range(iterations):
-        node, path = root, [root]
-        while not node.untried and node.children:
-            parent, for_seat = node, node.table.thrower == seat
-            node = max((child for _, child in parent.children), key=lambda child: child.ucb(parent.visits, for_seat))
-            path.append(node)
+        leaf, path = root, [root]
+        while not leaf.untried and leaf.children:
+            parent, for_seat = leaf, leaf.table.thrower == seat
+            leaf = max((child for _, child in parent.children), key=lambda child: child.ucb(parent.visits, for_seat))
+            path.append(leaf)
 ```
 
-1. **Seleção:** desce a árvore pelo filho com maior UCB1, enquanto o nó já experimentou todos os seus lançamentos.
+- **`node`** é uma função dentro do `grow`: faz um nó para uma mesa, com os operadores da procura (`throws`, com o `inverse` dela).
+
+1. **Seleção:** desce a árvore pelo filho com maior UCB1, enquanto o nó já experimentou todos os seus lançamentos. O `leaf` acaba no nó onde a descida parou, e o `path` guarda o caminho.
 
 ```python
-        if node.untried:
-            throw = node.untried.pop(0)
-            after = yield from look.throw(node.table, throw)
-            if voids(after) and (node.untried or node.children):
+        if leaf.untried:
+            throw = leaf.untried.pop(0)
+            after = yield from look.throw(leaf.table, throw)
+            if voids(after) and (leaf.untried or leaf.children):
                 continue
-            child = Node(after)
-            node.children.append((throw, child))
-            node = child
-            path.append(node)
+            child = node(after)
+            leaf.children.append((throw, child))
+            leaf = child
+            path.append(leaf)
 ```
 
 2. **Expansão:** experimenta um lançamento novo do nó, pela física verdadeira (`LookAhead`), e junta o filho. Um lançamento que atira o bolim para fora não entra, como no MINIMAX (ADR 0050), a não ser que seja o único que resta.
 
 ```python
-        end = node.table
+        end = leaf.table
         while end.thrower is not None:
-            end = yield from look.throw(end, random_throw(end, chance))
+            end = yield from look.throw(end, random_throw(end, chance, look.inverse))
         value = reward(end, seat)
         for visited in path:
             visited.visits += 1
