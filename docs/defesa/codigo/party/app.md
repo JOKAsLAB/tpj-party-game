@@ -295,7 +295,7 @@ def build_flow(
 
 ### `play_goal`, `play_match_over` e `subscribe_sounds`: os sons do golo e do fim
 
-**Problema:** o golo e o fim da partida vão ter som. Quem os ouve tem de pedir o som sem saber quem o faz: no jogo, o som verdadeiro (M4); nos testes, o silêncio ou um provider que anota.
+**Problema:** o golo e o fim da partida têm som. Quem os ouve tem de pedir o som sem saber quem o faz: no jogo, o `MixerAudio`; nos testes, o silêncio ou um provider que anota.
 
 ```python
 def play_goal(_event: pygame.event.Event) -> None:
@@ -322,10 +322,29 @@ def subscribe_sounds(events: GameEvents) -> None:
 - **Ficam ao nível do módulo, e não dentro do `subscribe_sounds`.** Uma função definida lá dentro seria um objeto novo a cada chamada, e um segundo `subscribe_sounds` inscrevia outra cópia sem erro: cada som tocava duas vezes. Ao nível do módulo, são sempre os mesmos objetos, e a guarda do `GameEvents.subscribe` (P7 p.25) recusa a segunda inscrição. O `end_match` fica dentro do `build_flow` porque precisa do `flow` de lá; estes não precisam de nada. O evento traz quem marcou e o marcador, mas o som não precisa disso, e por isso o parâmetro chama-se `_event`: o `_` diz que não se usa.
 - **Pedem o áudio ao Service Locator** (P4 pp.36–37): `services.get_audio()` devolve o provider que estiver no locator, e o `play` toca o som pelo nome ([`services.md`](core/services.md)). O handler só conhece a interface `Audio` e o nome do som.
 - **Pedem o provider a cada som, e não uma vez, ao inscrever.** Se o guardassem ao inscrever, um provider dado depois (o som verdadeiro, ou uma opção para o desligar) nunca chegava a eles. O teste `test_the_provider_is_asked_for_as_each_sound_plays` confirma-o: com o provider guardado ao inscrever, falha.
-- **Hoje ouve-se o nulo.** Ninguém dá provider ao locator no jogo, por isso o `get_audio` devolve o `NullAudio`, que não faz nada. O provider verdadeiro entra com os sons do M4 (#41 a #44), e estes handlers não mudam (ADR 0034).
+- **No jogo ouve-se o `MixerAudio`**, que o `run` dá ao locator no arranque (bloco seguinte). Estes handlers foram escritos com o nulo por trás e não mudaram quando o som verdadeiro entrou (#41): é o que o Service Locator promete (ADR 0034).
 - **Em qualquer ecrã e nos dois modos.** O golo e o fim publicam-se contra a IA e em rede, nos dois PCs (ADR 0033), e estes handlers não dependem do ecrã aberto. Ao contrário do HUD, que só ouve com a partida no ecrã, o som de um golo com o menu da sala aberto ouve-se.
 - **Inscrevem-se uma vez e nunca saem**, como o `end_match`: o jogo toca sons do arranque ao fecho.
 - **Porque não ficam no `build_flow`.** O `build_flow` monta o DFA, e o som não muda de ecrã. Com uma função à parte, cada uma faz uma coisa, e os testes do som não precisam de montar os ecrãs.
+
+### `start_audio`: o som verdadeiro, ou o silêncio
+
+**Problema:** o jogo tem de arrancar com o som verdadeiro quando o PC o tem, e jogar em silêncio quando não o tem, em vez de rebentar.
+
+```python
+def start_audio() -> Audio | None:
+    """The real audio service, after pygame.init; None, which leaves the null service, when this PC
+    has no mixer to give: the game then runs silent instead of stopping (ADR 0055)."""
+    try:
+        return MixerAudio(SOUND_SHAPES)
+    except pygame.error:
+        return None
+```
+
+- **Cria o provider verdadeiro** com as receitas do `sounds.json` ([`mixer_audio.md`](core/mixer_audio.md), [`synth.md`](core/synth.md)). É aqui que os 15 sons se fazem, uma vez: cerca de 20 ms numa placa mono, 30 ms numa estéreo.
+- **Num PC sem placa de som**, ou com uma que não dê 16 bits, o `MixerAudio` levanta `pygame.error`. O `start_audio` apanha-o e devolve `None`, e o `provide_audio(None)` deixa o `NullAudio`. O jogo joga igual, calado.
+- **Só apanha o `pygame.error`.** Um erro de outro tipo (um `ValueError` do sintetizador, por exemplo) é um bug nosso, e deve rebentar à vista, não ficar escondido num silêncio. Um `sounds.json` estragado nem chega aqui: rebenta ao importar o `synth.py`.
+- **O custo do nulo é o silêncio sem aviso** (Nystrom, capítulo «Service Locator»). Por isso, o `StartAudioTest` prova os dois caminhos: com o mixer aberto dá um `MixerAudio`; sem mixer, dá `None`. E o `RunAudioTest` corre o `run` até à janela, para provar que o locator já tem o `MixerAudio` e que o `finally` repõe o nulo ([`test_app.md`](../tests/test_app.md)).
 
 ### `switch_debug`: o F3
 
@@ -437,8 +456,10 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
     # The first match number is drawn, so a game opened again does not repeat the last one's (ADR 0029).
     numbers = MatchNumbers(random.randrange(MATCH_NUMBERS))
     session = RoomSession(MinigameId.HOCKEY, numbers, open_port, connect)
+    ask_for_mixer()
     pygame.init()
     try:
+        services.provide_audio(start_audio())
         window = pygame.display.set_mode(WINDOW_SIZE)
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
@@ -450,7 +471,8 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
-        choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: partial(paint_against_ai, paths=paths)}, NETWORKED)
+        paint = (AIOption(AGAINST_AI_LABEL, partial(paint_against_ai, paths=paths)),)  # its path in F3
+        choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: paint}, NETWORKED)
         playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
         room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events)
         flow = build_flow(
@@ -472,7 +494,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida do minijogo escolhido (`choice.against_ai`), o desenho de cada minijogo e o HUD. O ecrã da partida em rede recebe a sala, o mesmo teclado, a função que cria a partida em rede e o mesmo desenho; os seus dois HUD cria-os ele, um por lado ([`screens.md`](screens.md)). O `build_flow` faz os outros ecrãs à volta destes dois. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
 - **Um só teclado para as duas partidas.** Este PC tem um jogador e um teclado, e só uma partida está aberta de cada vez. Partilhar o objeto também quer dizer que as teclas (`KeyBindings`) são as mesmas contra a IA e em rede.
 - **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.
-- **Os sons:** o `subscribe_sounds` inscreve no mesmo `GameEvents` os handlers do golo e do fim, que pedem o áudio ao Service Locator. O `run` ainda não dá provider ao locator, por isso tocam o `NullAudio`. O provider verdadeiro dá-se aqui, antes do primeiro frame, quando os sons do M4 existirem (ADR 0034). Os sons não chegam por parâmetro como a sala: vão ser pedidos de muito longe, da IA e dos menus ([`services.md`](core/services.md)).
+- **O mixer pede-se antes do `pygame.init()`.** O `pygame.init()` abre o mixer, e o `ask_for_mixer` diz-lhe antes o formato das nossas amostras: 22 050 por segundo, 16 bits, mono, blocos de 512 ([`mixer_audio.md`](core/mixer_audio.md)). Depois do `init`, já não se podia mudar sem fechar e reabrir.
+- **O provider do áudio dá-se logo a seguir**, antes da janela e do primeiro frame: `services.provide_audio(start_audio())`. Com placa de som, o `MixerAudio`; sem ela, `None`, que deixa o nulo (bloco do `start_audio`). Está dentro do `try`, para o `finally` repor o nulo e fechar o pygame, aconteça o que acontecer.
+- **Os sons:** o `subscribe_sounds` inscreve no mesmo `GameEvents` os handlers do golo e do fim; os ecrãs tocam os da interface pelo mesmo locator ([`screens.md`](screens.md), `interface_sound`). Os sons não chegam por parâmetro como a sala: são pedidos de muito longe, dos menus, dos eventos e, no #42, da IA ([`services.md`](core/services.md)).
 - **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
 - Os desenhos ficam numa variável, `renderer`, porque o `switch_debug` liga o debug neles, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC. A sala é do minijogo escolhido no menu (#32): o «Criar sala» passa-o à sessão (`session.choose`), o anúncio leva-o (`open_announcer(choice.chosen)`), e o ecrã da partida em rede monta a partida dele (`room_match`).
 - **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. Para o hóquei, o smoke test passa três Enter (Jogar, Hóquei, Contra a IA); para a Pinta, Enter, seta para baixo, Enter e Enter ([`__main__.md`](__main__.md)). O primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
@@ -498,6 +522,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         return 0 if playing.match is None else playing.match.current.tick
     finally:
         session.leave()  # closing the window is a way out of a room too: the other side is told
+        services.provide_audio(None)  # the null service back: no sound of a closed mixer is left to play
         pygame.quit()
 ```
 
@@ -510,7 +535,8 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - `clock.tick(MAX_FPS)` espera o que falta para o frame durar pelo menos 1/120 s. É a segunda exigência do game loop: controlar o ritmo. O tempo da espera conta no frame seguinte, porque o `now` se mede antes do `update`. Assim, nada do tempo real se perde.
 - O `run` devolve o último tick da partida, ou 0 se nenhuma começou. Se o menu não levar o smoke test até à partida, o smoke falha com 0 ticks.
 - **Fechar a janela no lobby, ou numa partida em rede, também é sair da sala.** Em «Criar sala» e «A entrar», o `exit` do ecrã já sai, e o fluxo corre o `exit` em qualquer saída, até ao fechar da janela. O lobby e os três ecrãs da partida em rede saem pelas suas opções e pelo Esc, e nenhum sai da sala no `exit`, porque o fluxo passa de um para o outro com a sala aberta: fechar a janela leva o fluxo ao EXIT sem passar por essas opções. Por isso o `finally` chama o `session.leave()`: o outro PC recebe o aviso de saída, se a ligação ainda servir, e a ligação e a porta UDP fecham. Fora de uma sala, ou numa sala que um `exit` já fechou, o `leave` não faz nada.
-- Este caminho não tem teste, e a chamada do `subscribe_sounds` no `run` também não: tirá-la deixa a suite a passar, e o smoke test não ouve sons. Os testes chamam o `subscribe_sounds` diretamente, um deles num jogo montado, com uma partida até ao fim ([`test_app.md`](../tests/test_app.md)). O `run` cria a sala com o `open_port` e o `connect` verdadeiros, escritos lá dentro, e um teste não os consegue trocar pelos de mentira, como faz com o `build_flow`. O smoke test corre o `run` sem janela real, mas não entra numa sala. O `leave` testa-se sozinho ([`test_session.md`](../tests/test_session.md)), e o fecho da janela nos outros ecrãs da sala testa-se pelo `build_flow` ([`test_app.md`](../tests/test_app.md)).
+- **O nulo volta antes do `pygame.quit()`.** O `quit` fecha o mixer, e os sons do `MixerAudio` deixam de valer. O locator é global e dura mais do que o `run`: se ficasse com o `MixerAudio`, um `play` depois do fecho (um segundo `run` no mesmo processo, ou um teste a seguir) tocava num mixer fechado.
+- Este caminho não tem teste, e as chamadas do `subscribe_sounds` e do `provide_audio` no `run` também não: tirá-las deixa a suite a passar, e o smoke test não ouve sons. O `start_audio` tem os seus testes; o `run` só o liga ao locator. Os testes chamam o `subscribe_sounds` diretamente, um deles num jogo montado, com uma partida até ao fim ([`test_app.md`](../tests/test_app.md)). O `run` cria a sala com o `open_port` e o `connect` verdadeiros, escritos lá dentro, e um teste não os consegue trocar pelos de mentira, como faz com o `build_flow`. O smoke test corre o `run` sem janela real, mas não entra numa sala. O `leave` testa-se sozinho ([`test_session.md`](../tests/test_session.md)), e o fecho da janela nos outros ecrãs da sala testa-se pelo `build_flow` ([`test_app.md`](../tests/test_app.md)).
 - Sobre o alt-tab, há um pormenor do SDL2: pelo código dele, a perda de foco parece gerar `KEYUP` para as teclas premidas, mas não o confirmámos a correr. O `Neutral` do teclado não depende disso: se esses `KEYUP` chegarem antes da perda de foco, no mesmo frame, o `let_go` tira-os da fila; se chegarem depois, já é a pausa que os recebe, e o teclado nunca os vê.
 
 ## Matéria usada
@@ -530,6 +556,8 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 | Observer, na forma funcional | P4 p.14 | o `end_match`, inscrito no `MATCH_OVER` |
 | Um evento de jogo vira um símbolo do DFA | P5 p.23, P7 p.3 | o `end_match` dispara o `MATCH_ENDED` |
 | Service Locator: pedir o serviço sem conhecer o provider | P4 pp.36–37 | o `play_goal` e o `play_match_over`: `services.get_audio().play(...)` a cada som |
+| Service Locator: quem escolhe o provider | P4 pp.36–37 | o `run` dá o `start_audio()` ao locator no arranque e repõe o nulo no fecho |
+| Som no PyGame: abrir o mixer | PyGame 101 p.14 | `ask_for_mixer()` antes do `pygame.init()` |
 | Vida de um listener: inscrever duas vezes é um bug | P7 p.25 | os handlers dos sons ao nível do módulo, e o segundo `subscribe_sounds` dá erro |
 | TCP para o lobby, UDP para a partida | P8 pp.11 e 14–17 | o `connect` e o `open_listener` (TCP), o `open_port` (UDP), entregues à sala |
 | Cliente e servidor: o anfitrião é a autoridade | P8 Expanded p.30 | `match_in_room`: o anfitrião monta o `HostMatch`, o convidado o `GuestMatch` |
@@ -563,3 +591,5 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 23. **Como é que o mesmo ecrã do jogo desenha os três minijogos?** Recebe um `MinigameRenderers`, que olha para o id que cada estado traz (`MINIGAME`) e chama o desenho desse minijogo. O ecrã continua a só conhecer um objeto com `draw`.
 24. **Como é que o convidado sabe que a sala é da Pinta?** Pelo lobby: o anfitrião escolheu a Pinta no menu, e o «Criar sala» guardou-a na sessão; o `Welcome` leva-a ao convidado. O `room_match` monta a partida do minijogo do lobby, e não do que o convidado tinha escolhido.
 25. **E a arena da Pinta em rede?** A semente vem no `Start` do lobby, a mesma para os dois. Cada PC monta a simulação com ela, por isso o estado do tick 0 e a arena são iguais nos dois, antes de chegar o primeiro estado.
+26. **O que acontece num PC sem placa de som?** O `MixerAudio` levanta `pygame.error`, o `start_audio` devolve `None`, e o locator fica com o `NullAudio`. O jogo joga igual, em silêncio. Os testes provam os dois caminhos.
+27. **Porque é que o `start_audio` só apanha o `pygame.error`?** Porque é o erro de um PC sem som, que não é culpa nossa. Um erro de outro tipo é um bug nosso, e esconder um bug num silêncio era pior do que rebentar.

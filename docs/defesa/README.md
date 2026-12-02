@@ -52,8 +52,8 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `arena`, `pathfinding`, `codec`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `stones`, `simulation`, `ai`, `search`, `mcts`, `net`, `room`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `gjk`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor`, `tools/measure_broadphase`, `tools/measure_gjk`, `tools/measure_paint_network`, `tools/measure_petanque_ai` e `tools/train_petanque_net`.
-5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `arena`, `pathfinding`, `codec`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `stones`, `simulation`, `ai`, `search`, `mcts`, `net`, `room`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → o som (`services`, `synth`, `mixer_audio`) → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `gjk`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor`, `tools/measure_broadphase`, `tools/measure_gjk`, `tools/measure_paint_network`, `tools/measure_petanque_ai`, `tools/measure_sounds` e `tools/train_petanque_net`.
+5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md), [`multimedia.md`](multimedia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
 
@@ -81,7 +81,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | Módulo | O que faz | Tópicos |
 |---|---|---|
 | `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
-| `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; o golo e o fim pedem o seu som; janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer, Service Locator (P4); DFA (P5); event loop (P7) |
+| `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; dá o som verdadeiro ao arrancar, ou o nulo num PC sem placa; o golo e o fim pedem o seu som; janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer, Service Locator (P4); DFA (P5); event loop (P7) |
 | `party/core/commands.py` | comandos dos jogadores e o seu formato binário; o `Undo`, que pede para desfazer | Command, desfazer (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
 | `party/core/events.py` | eventos de jogo: o golo e o fim da partida, tirados da comparação de cada estado com o anterior, metidos na fila do pygame e entregues no início do frame seguinte a quem se inscreveu | Observer, Event Queue (P4); produtor e handler, `custom_type`, fila e ordem no frame (P7) |
@@ -90,7 +90,9 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
 | `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas (U desfaz); as teclas já premidas ao voltar ao jogo | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
-| `party/core/services.py` | o serviço de áudio: a interface, o serviço nulo, que não faz nada e é o de partida, e o locator a que se pede | Service Locator; Singleton, que não se usa (P4); P9 p.5 |
+| `party/core/services.py` | o serviço de áudio: os nomes dos sons, a interface, o serviço nulo, que não faz nada e é o de partida, e o locator a que se pede | Service Locator; Singleton, que não se usa (P4); P9 p.5 |
+| `party/core/synth.py` | o sintetizador: lê os sons do `sounds.json` (onda, tom do início e do fim, envelope, volume, grupo) e faz as amostras de 16 bits de cada um | Type Object (P4); som (PyGame 101, ficha) |
+| `party/core/mixer_audio.py` | o som verdadeiro: faz cada som em três tons no arranque e toca-os no mixer do pygame, a interface num canal só dela e mais baixo do que o jogo | Service Locator (P4); som (PyGame 101 p.14, ficha) |
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário; o marcador e o resultado | Double Buffer (P4), protocolo binário (P8) |
 | `party/net/rooms.py` | salas: o anfitrião anuncia por multicast em cada placa, quem procura entra no grupo e lista as salas ouvidas; uma sala calada sai | multicast, classe D, TTL, sockets UDP, protocolo binário (P8) |
@@ -137,7 +139,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/gjk.py` | GJK: a distância entre dois convexos e o ponto mais próximo, pela função de suporte da diferença de Minkowski e um simplex de 1 a 3 pontos (ADR 0049) | GJK, convexo (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
-| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, e inscreve o HUD enquanto está no ecrã), a pausa e o fim; o painel dos menus, com o marcador filho da linha escolhida | State, Observer (P4); objetos de estado, ciclo de vida (P5); produtor, vida de um listener (P7); scene graph (P9) |
+| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, e inscreve o HUD enquanto está no ecrã), a pausa e o fim; o painel dos menus, com o marcador filho da linha escolhida; o som de cada tecla que muda alguma coisa num menu | State, Observer, Service Locator (P4); objetos de estado, ciclo de vida (P5); produtor, vida de um listener (P7); scene graph (P9) |
 | `party/ui/node.py` | a árvore da interface: nós com a posição em relação ao pai, desenhados da raiz para baixo, cada um antes dos filhos; nós que mostram uma imagem ou pintam um retângulo | scene graph (P9); herança (P3) |
 | `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
@@ -150,6 +152,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `tools/measure_broadphase.py` | passo da física com 10 a 1000 bolas, com todos os pares (outro commit) e com a grelha; a grelha com células de 8 a 256 | broad phase (P6); orçamento do frame (P4) |
 | `tools/measure_gjk.py` | o GJK contra o teste aresta a aresta e contra o SAT, em 20 000 pares ao calhas: tempo por teste e em quantos dão o mesmo | GJK, SAT (P6) |
 | `tools/train_petanque_net.py` | treina a rede com 3000 lançamentos simulados, grava o `net.json` e mede, em 500 lançamentos novos, quão perto do ponto a bola para, com a rede e com a fórmula | redes neuronais (P10) |
+| `tools/measure_sounds.py` | quanto custam os sons no arranque: o tempo do sintetizador e do `MixerAudio` inteiro, e a memória que os sons ocupam | som (ficha); Game Loop (P4): o arranque |
 | `tools/measure_petanque_ai.py` | os níveis da petanca uns contra os outros e contra o NPC simples, 10 partidas por confronto: vitórias, lançamentos simulados, tempo a pensar e tick | MINIMAX, MCTS (P10) |
 
 ## P2 História e hardware: `p02_hardware.md`
@@ -172,9 +175,9 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Component: o jogador da Pinta feito de componentes, movimento, pontaria e disparo (ADR 0021 e 0041)
 - [X] Observer: o golo e o fim da partida, com os handlers inscritos no `GameEvents`; o HUD ouve o golo e o fluxo ouve o fim
 - [X] Event Queue: a fila do teclado; a thread da ligação TCP do lobby mete as mensagens numa `SimpleQueue`, e o loop tira-as uma vez por frame; a caixa de entrada dos comandos da rede
-- [X] Service Locator: o áudio, com o `NullAudio` por defeito e nos testes; o golo e o fim pedem o seu som. A rede chega pelo construtor (ADR 0028 e 0034)
+- [X] Service Locator: o áudio, com o `NullAudio` por defeito, nos testes e num PC sem placa, e o `MixerAudio` como provider verdadeiro; o golo, o fim e os menus pedem o seu som. A rede chega pelo construtor (ADR 0028, 0034 e 0055)
 - [X] Singleton: não se usa, e o ficheiro explica porquê
-- [X] Type Object: obstáculos e power-ups do hóquei em JSON
+- [X] Type Object: obstáculos e power-ups do hóquei em JSON; os sons, no `sounds.json` (ADR 0055)
 - [X] Bytecode: power-ups do hóquei numa VM de pilha
 - [X] Flyweight: a tinta do chão da Pinta, um objeto por cor na simulação e um ladrilho por cor no desenho (ADR 0042)
 - [X] Prototype: os tipos de disparo da Pinta (normal, rápido, largo), clonados em cada disparo e trocados ao apanhar uma marca no chão (ADR 0043)
@@ -239,7 +242,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [ ] Sprites, imagens e transparência: texturas, fundos e avatares com `convert_alpha`
 - [ ] Animação: sprite sheets feitas por script e animadas por tempo
-- [ ] Som: um efeito por ação
+- [ ] Som: um efeito por ação (em parte: o sintetizador, o mixer e os sons do menu e da interface estão explicados, ADR 0055; faltam os dos três minijogos, #42 a #44)
 
 ## Fora do projeto
 

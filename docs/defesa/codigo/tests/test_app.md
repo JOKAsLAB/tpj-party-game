@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim. São 49 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim, dois que o arranque dá o som verdadeiro quando há placa de som e o silêncio quando não há, e um que o jogo dá esse som antes de abrir a janela e o tira ao fechar. São 58 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -899,6 +899,7 @@ Um teste do `AppTest` faz o mesmo caminho no jogo montado: o fim sai do ecrã da
         self.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
         subscribe_sounds(self.events)  # as `run` does, on the game events the screens publish to
         self._start_match()
+        audio.played.clear()  # the menus' own sounds, on the way to the match
         self._tick(1)  # the tick that ends it publishes the end
         self.assertEqual(audio.played, [])
         self._tick(EVENT_DELAY_FRAMES)  # the frame that hears it
@@ -906,9 +907,65 @@ Um teste do `AppTest` faz o mesmo caminho no jogo montado: o fim sai do ecrã da
 ```
 
 - A partida é a que a esquerda ganha no primeiro tick ([`doubles.md`](doubles.md)). No tick que a acaba, o ecrã publica o fim, e ainda nenhum som foi pedido; no frame seguinte, a entrega dá o fim ao handler, que pede o som do fim.
+- **O `clear` depois do `_start_match`** (#41): o caminho até à partida são três Enter nos menus, e cada um pede o seu `MENU_CONFIRM`. O teste é sobre o som do fim, por isso esquece esses antes de contar. Os sons dos menus testam-se nos ecrãs ([`test_screens.md`](test_screens.md)).
 - O `_assemble` monta o jogo como o `run`, mas sem os sons, e por isso o teste inscreve-os à mão no mesmo `GameEvents`.
 - Os testes chamam o `subscribe_sounds` diretamente, e não o `run`. Tirar a chamada do `run` deixa estes testes a passar ([`app.md`](../party/app.md)).
 - Os testes de dois PCs correm os dois jogos no mesmo processo, com um só `services`. Um teste aí não conseguia dizer que PC pediu cada som: é o custo do estado global.
+
+### O som verdadeiro ou o silêncio: `StartAudioTest`
+
+**Problema:** o serviço nulo cala um esquecimento sem aviso. É preciso provar que o arranque dá o provider verdadeiro quando há mixer, e que só fica em silêncio quando não há.
+
+```python
+class StartAudioTest(unittest.TestCase):
+    def test_with_a_mixer_open_the_real_provider_starts(self) -> None:
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy"}))
+        ask_for_mixer()
+        pygame.mixer.init()
+        self.addCleanup(pygame.mixer.quit)
+        self.assertIsInstance(start_audio(), MixerAudio)
+
+    def test_with_no_mixer_the_game_stays_silent_instead_of_stopping(self) -> None:
+        pygame.mixer.quit()  # as on a PC with no sound card: pygame.init could not open it
+        self.assertIsNone(start_audio())
+```
+
+- **Com mixer:** abre-se como o `run` o abre (`ask_for_mixer` e depois o mixer), com o driver falso do SDL, sem placa de som. O `start_audio` dá um `MixerAudio`.
+- **Sem mixer:** é o que um PC sem placa de som dá. O `start_audio` devolve `None`, e o `provide_audio(None)` do `run` deixa o nulo.
+- O `addCleanup` fecha o mixer à saída, e o `enterContext` tira a variável de ambiente: os testes seguintes começam como os outros esperam.
+
+### O `run` dá o som e tira-o: `RunAudioTest`
+
+**Problema:** o `start_audio` dar o `MixerAudio` não chega; o `run` tem de o dar ao locator antes do primeiro som, e de repor o nulo ao fechar. Tirar qualquer das duas linhas do `run` deixava a suite verde, e o jogo mudo ou com um som de um mixer fechado. O `run` abre uma janela, e um teste não a pode abrir.
+
+```python
+class _AtTheWindow(Exception):
+    """Stops `run` where it opens the window, before any frame."""
+
+
+class RunAudioTest(unittest.TestCase):
+    def test_the_game_gets_the_real_sound_before_the_window_and_the_null_one_back_at_the_end(self) -> None:
+        heard: list[type[Audio]] = []
+
+        def open_window(_size: tuple[int, int]) -> pygame.Surface:
+            heard.append(type(services.get_audio()))
+            raise _AtTheWindow
+
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy", "SDL_VIDEODRIVER": "dummy"}))
+        self.enterContext(mock.patch("pygame.display.set_mode", open_window))
+        self.enterContext(mock.patch("pygame.quit"))  # the tests after this one keep their pygame
+        self.addCleanup(pygame.mixer.quit)
+        self.addCleanup(services.provide_audio, None)
+        with self.assertRaises(_AtTheWindow):
+            run()
+        self.assertEqual(heard, [MixerAudio])
+        self.assertIsInstance(services.get_audio(), NullAudio)
+```
+
+- **O truque:** o `mock.patch` troca o `pygame.display.set_mode` por uma função do teste. O `run` chama-a para abrir a janela; ela aponta que provider o locator tem nesse momento e lança uma exceção nossa, que para o `run` ali. Nenhuma janela abre.
+- **O que prova:** no momento da janela, o locator já tem o `MixerAudio` (o `run` deu-o logo ao arrancar). A exceção faz correr o `finally` do `run`, como fechar a janela faria; depois dele, o locator voltou ao `NullAudio`.
+- O `pygame.quit` do `finally` também se troca, por um que não faz nada: o verdadeiro fechava o pygame aos testes que correm a seguir.
+- Confirmado com duas mutações: sem o `provide_audio(start_audio())` ou sem o `provide_audio(None)` do `finally`, o teste falha.
 
 ## Matéria usada
 
@@ -927,7 +984,7 @@ Um teste do `AppTest` faz o mesmo caminho no jogo montado: o fim sai do ecrã da
 | Esvaziar a fila de eventos uma vez, no início do frame | P7 p.13 | o `_frame`: `deliver_events` e depois `update_screen`; o `EVENT_DELAY_FRAMES` |
 | Testar eventos com a fila injetada | P7 p.28 | cada jogo montado com a sua `EventQueue`; um teste com a fila verdadeira do pygame |
 | DFA completo: o fim tem regra na pausa | P5 p.8 | `test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause` |
-| Service Locator: o provider troca-se sem mexer em quem pede | P4 pp.36–37 | `SubscribeSoundsTest`: o provider que anota, dado ao `services` |
+| Service Locator: o provider troca-se sem mexer em quem pede | P4 pp.36–37 | `SubscribeSoundsTest`: o provider que anota, dado ao `services`; `RunAudioTest`: o `run` dá o verdadeiro e repõe o nulo |
 | Níveis da IA: a profundidade da procura | P10 pp.10–11 | os níveis da petanca no menu e no `MinigameChoiceTest` |
 
 Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver de vídeo `dummy` do SDL e o `mock.patch.dict` para a fila verdadeira; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket`, `FakeRoomNetwork` e `RecordingAudio`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda.

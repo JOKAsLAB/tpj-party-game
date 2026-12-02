@@ -1,8 +1,8 @@
 # `party/core/services.py`
 
-**Em resumo:** quando uma parte do jogo quer tocar um som, pede o «serviço de áudio» a um balcão único e não precisa de saber quem está do outro lado. No jogo, do outro lado vai estar quem toca os sons a sério; nos testes, um serviço que não faz nada. Assim, o código que toca sons é o mesmo nos dois casos, e os testes correm sem placa de som.
+**Em resumo:** quando uma parte do jogo quer tocar um som, pede o «serviço de áudio» a um balcão único e não precisa de saber quem está do outro lado. No jogo, do outro lado está quem toca os sons a sério; nos testes, um serviço que não faz nada. Assim, o código que toca sons é o mesmo nos dois casos, e os testes correm sem placa de som.
 
-Um **serviço** é uma coisa de que muitas partes do jogo precisam e que dura o jogo todo, como o som. Este ficheiro tem as três peças do Service Locator da P4 p.36: a **interface** do serviço (`Audio`), que diz o que se pode pedir; os **providers**, as classes que o fazem (aqui só o `NullAudio`); e o **locator** (`ServiceLocator`), o balcão a que se pede o serviço. A matéria está explicada em [`p04_padroes.md`](../../../p04_padroes.md), nas secções Service Locator e Singleton; a decisão, no ADR 0034.
+Um **serviço** é uma coisa de que muitas partes do jogo precisam e que dura o jogo todo, como o som. Este ficheiro tem as três peças do Service Locator da P4 p.36: a **interface** do serviço (`Audio`), que diz o que se pode pedir; os **providers**, as classes que o fazem (aqui o `NullAudio`; o verdadeiro, `MixerAudio`, tem ficheiro seu); e o **locator** (`ServiceLocator`), o balcão a que se pede o serviço. A matéria está explicada em [`p04_padroes.md`](../../../p04_padroes.md), nas secções Service Locator e Singleton; a decisão, no ADR 0034.
 
 ## O código, bloco a bloco
 
@@ -23,13 +23,17 @@ class Sound(Enum):
 
     GOAL = auto()
     MATCH_OVER = auto()
+    MENU_MOVE = auto()  # the choice moved, in any menu or list
+    MENU_CONFIRM = auto()  # an option chosen, or a yes said
+    MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
 ```
 
 - `ABC` e `abstractmethod` servem para escrever a interface (bloco seguinte). `Enum` e `auto` servem para os nomes dos sons.
 - **`Sound` é uma enumeração:** uma lista fechada de nomes ([bases: Enum, IntEnum e IntFlag](../../../bases.md#enum-intenum-e-intflag)). `Sound.GOAL` com uma gralha (`Sound.GOAL_`) dá erro logo, ao correr, e o editor sublinha-a antes disso. Uma string com uma gralha tocava silêncio sem aviso.
 - O `auto()` dá a cada nome um valor qualquer, diferente dos outros. O valor não interessa a ninguém, só o nome, por isso não se escreve à mão.
-- **Só há dois sons:** o golo e o fim da partida, os dois eventos de jogo que já existem (ADR 0033). Os menus e cada minijogo juntam os seus no M4 (#41 a #44).
-- O `Sound` diz *que* som se quer, não *como* soa. Que ficheiro toca cada nome é assunto do provider.
+- **Cinco sons:** o golo e o fim da partida, os dois eventos de jogo (ADR 0033), e os três da interface (#41). O `MENU_MOVE` é a escolha a mexer, num menu ou na lista das salas. O `MENU_CONFIRM` é uma opção escolhida ou um «sim» no lobby. O `MENU_BACK` é o Esc: recuar, sair de uma sala ou abrir a pausa. Cada minijogo junta os seus no M4 (#42 a #44).
+- Três sons chegam para a interface toda, porque o jogador só faz três coisas num menu: mexe, escolhe e recua. Um som por ecrã cansava e não dizia mais nada.
+- O `Sound` diz *que* som se quer, não *como* soa. Como soa cada nome está no `sounds.json`, e quem o faz é o provider ([`synth.md`](synth.md), [`mixer_audio.md`](mixer_audio.md)).
 
 ### `Audio`: a interface do serviço
 
@@ -49,18 +53,18 @@ class Audio(ABC):
 
 - **Uma interface é uma lista de operações sem o código delas.** Como a tomada da parede: o aparelho só conhece a forma da ficha, não sabe que central faz a eletricidade. Na P4 p.36: "a service class defines an abstract interface to a set of operations".
 - Em Python, faz-se com uma classe abstrata: `Audio(ABC)` não se pode criar, e o `@abstractmethod` obriga cada filha a ter um `play` ([bases: Herança e classes abstratas](../../../bases.md#herança-e-classes-abstratas)). Uma filha que se esqueça do `play` dá erro quando se cria, e não quando tenta tocar a meio de uma partida.
-- **Uma só operação, `play`.** É a única de que o jogo precisa hoje. O M4 junta outras se precisar (a música, o volume).
-- **O `play` não espera.** O som começa e o frame continua, porque um frame tem 8 a 17 ms e um som dura mais. O mixer do pygame, que o provider verdadeiro vai usar, já toca em paralelo.
+- **Uma só operação, `play`.** Chega para tudo o que o jogo pede. O volume, o grupo da mistura e o tom de cada som são do provider e do `sounds.json`, não de quem toca: quem pede o som do golo não tem de saber a que volume ele soa (ADR 0055).
+- **O `play` não espera.** O som começa e o frame continua, porque um frame tem 8 a 17 ms e um som dura mais. O mixer do pygame, que o `MixerAudio` usa, toca em paralelo.
 - O `__slots__ = ()` diz que a classe não guarda nada por objeto ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)). Tem de estar na base para as filhas com `__slots__` pouparem mesmo a memória.
 
 ### `NullAudio`: o serviço que não faz nada
 
-**Problema:** quando não há som (nos testes, e no jogo até haver os sons do M4), alguém tem de responder ao pedido. Se o locator devolvesse `None`, todos os que tocam sons tinham de perguntar «há áudio?» antes de tocar, e um que se esquecesse rebentava o jogo.
+**Problema:** quando não há som (nos testes, e num PC sem placa de som), alguém tem de responder ao pedido. Se o locator devolvesse `None`, todos os que tocam sons tinham de perguntar «há áudio?» antes de tocar, e um que se esquecesse rebentava o jogo.
 
 ```python
 class NullAudio(Audio):
     """The null service: a provider that does nothing, for when there is no real one (the tests, and
-    the game until the M4 sounds). Asking for the audio thus never gives None, and no caller checks
+    a PC with no mixer to give). Asking for the audio thus never gives None, and no caller checks
     for it. From the Service Locator chapter of the book P4 follows (Nystrom), not from the slides."""
 
     __slots__ = ()
@@ -72,7 +76,7 @@ class NullAudio(Audio):
 - **Um provider é uma classe que cumpre a interface** (P4 p.36: "a concrete service provider implements this interface"). O `NullAudio` cumpre-a sem fazer nada: recebe o som e não toca.
 - **É o serviço nulo**, ou *Null Object*: em vez de «não há objeto» (`None`), dá-se um objeto que não faz nada. Como um botão de volume no zero: carrega-se nele como em qualquer outro, e simplesmente não se ouve. Quem toca sons escreve `services.get_audio().play(Sound.GOAL)` sem nenhum `if`.
 - **Não vem dos slides.** A P4 p.37 só tem o locator com um serviço. O serviço nulo vem do livro que a P4 diz seguir (p.2): Nystrom, *Game Programming Patterns*, capítulo «Service Locator», secções «A null service» e «What happens if the service can't be located?» (https://gameprogrammingpatterns.com/service-locator.html).
-- **O custo do nulo** (o mesmo capítulo): se ninguém der o provider verdadeiro, o jogo fica mudo sem aviso nenhum. Por isso, a issue que trouxer o provider verdadeiro (#41 a #44) traz também um teste de que o arranque o dá.
+- **O custo do nulo** (o mesmo capítulo): se ninguém der o provider verdadeiro, o jogo fica mudo sem aviso nenhum. Por isso, o `RunAudioTest` corre o `run` até à janela e prova que o locator já tem o `MixerAudio`, e que o nulo volta no fim; o `StartAudioTest` prova que o `start_audio` só dá o nulo quando não há mixer ([`test_app.md`](../../tests/test_app.md)).
 - O corpo do `play` é só a docstring. Em Python, uma função precisa de pelo menos uma instrução, e a docstring conta como uma.
 
 ### `ServiceLocator`: o balcão dos serviços
@@ -120,11 +124,11 @@ services: ServiceLocator = ServiceLocator()  # the game's: whoever plays a sound
 
 - É o «ponto de acesso global» da P4 p.36: um objeto criado uma vez, quando o módulo é importado. Quem precisa escreve `from party.core.services import services`. O Python só corre um módulo na primeira importação, por isso todos recebem o mesmo objeto ([bases: Módulos e imports](../../../bases.md#módulos-e-imports)).
 - É a mesma forma da P4 p.37, onde o slide cria `services = ServiceLocator()` ao nível do módulo.
-- **Hoje, ninguém lhe dá provider no jogo.** Quem lhe pede o áudio são os handlers do golo e do fim, na `app.py` ([`app.md`](../app.md), `subscribe_sounds`), e ouvem o nulo. O provider verdadeiro, com o mixer do pygame e os ficheiros de som, entra com a primeira das issues de som do M4 (#41 a #44), e dá-se no `run`, antes do primeiro frame.
+- **O `run` dá-lhe o provider verdadeiro**, o `MixerAudio`, antes do primeiro frame, e repõe o nulo ao fechar ([`app.md`](../app.md), `start_audio`). Pedem-lhe o áudio os handlers do golo e do fim, na `app.py` (`subscribe_sounds`), e os ecrãs, nas teclas dos menus ([`screens.md`](../screens.md), `interface_sound`). Os sons não vêm de ficheiros: o `MixerAudio` fá-los no arranque, com o sintetizador do `synth.py` (ADR 0055).
 
 ## Números
 
-Pedir o áudio é ler um atributo, e o `NullAudio.play` não faz nada. Os pedidos de hoje são dois por golo, no máximo, e não por frame. Não se mediu à parte, porque não há nada que medir.
+Pedir o áudio é ler um atributo, e o `NullAudio.play` não faz nada. Os pedidos são um por tecla de menu e dois por golo, no máximo, e não por frame. Não se mediu à parte, porque não há nada que medir. O custo de fazer os sons no arranque está em [`measure_sounds.md`](../../tools/measure_sounds.md).
 
 ## Matéria usada
 
@@ -150,9 +154,9 @@ Fora dos slides: o serviço nulo (*Null Object*) e o nome `provide`, do capítul
 2. **Mas o `services` também é uma variável global. Qual é o ganho?** É global, e a P9 p.5 avisa do custo: as dependências ficam escondidas. O ganho está no que entrega. Os testes não dependem da placa de som, porque o nulo vem por defeito. Um teste que precise de ouvir os sons dá um provider que os regista e repõe o nulo à saída. Por ser global, fica só com o áudio.
 3. **Porque não entregar o áudio pelo construtor, como a sala?** Porque o som vai ser pedido de muito longe: da transição da FSM da IA, dos menus e dos eventos. Entregá-lo pelo construtor obrigava a passá-lo por objetos que não o usam, só para chegar lá abaixo. A sala é diferente: só quatro ecrãs a usam, e a `app.py` monta-os todos no mesmo sítio (ADR 0028).
 4. **Porque é que o `get_audio` nunca devolve `None`?** Por causa do serviço nulo. Se devolvesse `None`, cada sítio que toca sons tinha de perguntar antes, e um que se esquecesse rebentava o jogo num PC sem som. Com o nulo, o pedido é sempre igual e nunca rebenta.
-5. **Onde está o som verdadeiro?** Ainda não existe. Os sons entram no M4 (#41 a #44): o provider verdadeiro usa o mixer do pygame e dá-se no `run`. Esta issue faz o caminho até lá: os pedidos do golo e do fim já passam pelo locator, e os testes provam que chegam ao provider.
+5. **Onde está o som verdadeiro?** No `MixerAudio` ([`mixer_audio.md`](mixer_audio.md)), que o `run` dá ao locator no arranque. Os ecrãs e os handlers continuam a pedir só `play(sound)`: trocar o nulo pelo verdadeiro não mudou nenhum deles, que é o que o padrão promete.
 6. **Porque é que o `Audio` é uma classe abstrata e não um `Protocol`, como o `Controller`?** No projeto, o `Protocol` fica para contratos que classes de fora também cumprem sem herdar (os sockets, as portas). Os providers de áudio são todos nossos, como os comandos (`Command`) e os minijogos (`Minigame`), que também são classes abstratas. Com a classe abstrata, um provider sem `play` dá erro quando se cria.
-7. **E se dois sítios tocarem sons ao mesmo tempo?** O `play` só começa o som e volta. O mixer do pygame toca vários sons em paralelo, em canais. Isso é com o provider verdadeiro, no M4.
+7. **E se dois sítios tocarem sons ao mesmo tempo?** O `play` só começa o som e volta. O mixer do pygame toca vários sons em paralelo, em canais: o `MixerAudio` pede 16 e guarda um para a interface ([`mixer_audio.md`](mixer_audio.md)).
 8. **Isto não é usado em threads?** Não. Só o loop do jogo toca sons. As threads do lobby só metem mensagens numa fila ([`link.md`](../net/link.md)).
-9. **Qual é o custo do serviço nulo?** Se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo e nada avisa. Hoje é de propósito, porque os sons ainda não existem. Quando o provider verdadeiro entrar, um teste confirma que o arranque o dá.
+9. **Qual é o custo do serviço nulo?** Se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo e nada avisa. Por isso, o `RunAudioTest` corre o `run` até à janela e confirma que o locator já tem o `MixerAudio`, e que no fim volta ao nulo ([`test_app.md`](../../tests/test_app.md)).
 10. **Cada som novo obriga a mexer neste ficheiro?** Sim: o `Sound` vive aqui, e o M4 junta-lhe os nomes. É o O do SOLID (aberto a extensão, fechado a modificação) a ceder, de propósito: uma lista fechada de nomes apanha as gralhas, que um nome em texto livre deixava passar. Se a lista crescer muito, passa para um ficheiro seu.

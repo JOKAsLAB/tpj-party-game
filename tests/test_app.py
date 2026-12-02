@@ -22,6 +22,8 @@ from party.app import (
     match_in_room,
     room_match,
     paint_against_ai,
+    run,
+    start_audio,
     subscribe_sounds,
     switch_debug,
     update_screen,
@@ -31,7 +33,8 @@ from party.core.flow import Flow, ScreenId, next_screen
 from party.core.hud import Hud
 from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, TICK_NS, GameLoop
-from party.core.services import Sound, services
+from party.core.mixer_audio import MixerAudio, ask_for_mixer
+from party.core.services import Audio, NullAudio, Sound, services
 from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
@@ -426,6 +429,7 @@ class AppTest(unittest.TestCase):
         self.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
         subscribe_sounds(self.events)  # as `run` does, on the game events the screens publish to
         self._start_match()
+        audio.played.clear()  # the menus' own sounds, on the way to the match
         self._tick(1)  # the tick that ends it publishes the end
         self.assertEqual(audio.played, [])
         self._tick(EVENT_DELAY_FRAMES)  # the frame that hears it
@@ -844,6 +848,42 @@ class SubscribeSoundsTest(unittest.TestCase):
     def test_subscribing_the_sounds_twice_raises(self) -> None:
         with self.assertRaises(ValueError):  # each sound would play twice (P7 p.25)
             subscribe_sounds(self.queue.events)
+
+
+class StartAudioTest(unittest.TestCase):
+    def test_with_a_mixer_open_the_real_provider_starts(self) -> None:
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy"}))
+        ask_for_mixer()
+        pygame.mixer.init()
+        self.addCleanup(pygame.mixer.quit)
+        self.assertIsInstance(start_audio(), MixerAudio)
+
+    def test_with_no_mixer_the_game_stays_silent_instead_of_stopping(self) -> None:
+        pygame.mixer.quit()  # as on a PC with no sound card: pygame.init could not open it
+        self.assertIsNone(start_audio())
+
+
+class _AtTheWindow(Exception):
+    """Stops `run` where it opens the window, before any frame."""
+
+
+class RunAudioTest(unittest.TestCase):
+    def test_the_game_gets_the_real_sound_before_the_window_and_the_null_one_back_at_the_end(self) -> None:
+        heard: list[type[Audio]] = []
+
+        def open_window(_size: tuple[int, int]) -> pygame.Surface:
+            heard.append(type(services.get_audio()))
+            raise _AtTheWindow
+
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy", "SDL_VIDEODRIVER": "dummy"}))
+        self.enterContext(mock.patch("pygame.display.set_mode", open_window))
+        self.enterContext(mock.patch("pygame.quit"))  # the tests after this one keep their pygame
+        self.addCleanup(pygame.mixer.quit)
+        self.addCleanup(services.provide_audio, None)
+        with self.assertRaises(_AtTheWindow):
+            run()
+        self.assertEqual(heard, [MixerAudio])
+        self.assertIsInstance(services.get_audio(), NullAudio)
 
 
 if __name__ == "__main__":

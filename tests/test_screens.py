@@ -9,6 +9,7 @@ from party.core.flow import FlowEvent
 from party.core.hud import BACKDROP_COLOUR, PULSE_NS, Hud
 from party.core.keyboard import BACK_KEY, KeyboardController
 from party.core.loop import TICK_NS, FixedStep, GameLoop
+from party.core.services import Sound, services
 from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
@@ -65,7 +66,7 @@ from party.screens import (
     RoomMenuScreen,
     Screen,
 )
-from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, won_at_once
+from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, won_at_once
 
 SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))
 LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
@@ -197,6 +198,14 @@ def _never_down(key: int) -> bool:
     return False
 
 
+def _listen(test: unittest.TestCase) -> RecordingAudio:
+    """Give the game's locator a provider that writes down the sounds, until the test ends."""
+    audio = RecordingAudio()
+    services.provide_audio(audio)
+    test.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
+    return audio
+
+
 def _pixels(surface: pygame.Surface, colour: tuple[int, int, int]) -> pygame.mask.Mask:
     return pygame.mask.from_threshold(surface, colour, EXACT)
 
@@ -242,6 +251,20 @@ class MenuScreenTest(unittest.TestCase):
 
     def test_esc_goes_back(self) -> None:
         self.assertIs(self.menu.key_down(BACK_KEY), FlowEvent.BACK)
+
+    def test_moving_confirming_and_going_back_each_sound_and_other_keys_do_not(self) -> None:
+        audio = _listen(self)
+        for key in (pygame.K_DOWN, pygame.K_w, pygame.K_x, pygame.K_RETURN, BACK_KEY):
+            self.menu.key_down(key)
+        self.assertEqual(audio.played, [Sound.MENU_MOVE, Sound.MENU_MOVE, Sound.MENU_CONFIRM, Sound.MENU_BACK])
+
+    def test_with_one_option_the_arrows_move_nothing_so_say_nothing(self) -> None:
+        alone = MenuScreen("TITLE", (MenuItem("only", FlowEvent.PLAY),))
+        alone.enter()
+        audio = _listen(self)
+        alone.key_down(pygame.K_DOWN)
+        alone.key_down(pygame.K_UP)
+        self.assertEqual(audio.played, [])
 
     def test_each_visit_starts_on_the_first_option(self) -> None:
         self.menu.key_down(pygame.K_DOWN)
@@ -323,6 +346,19 @@ class MainMenuScreenTest(unittest.TestCase):
         self.assertIs(self.menu.chosen.event, FlowEvent.QUIT)
         self.assertIs(self.menu.key_down(pygame.K_RETURN), FlowEvent.QUIT)
 
+    def test_esc_sounds_as_the_choice_moving_because_nothing_went_back(self) -> None:
+        audio = _listen(self)
+        self.menu.key_down(BACK_KEY)
+        self.assertEqual(audio.played, [Sound.MENU_MOVE])
+
+    def test_esc_with_quit_already_chosen_moves_nothing_so_says_nothing(self) -> None:
+        audio = _listen(self)
+        self.menu.key_down(pygame.K_DOWN)  # "Sair"
+        self.menu.key_down(BACK_KEY)
+        self.menu.key_down(BACK_KEY)
+        self.assertEqual(audio.played, [Sound.MENU_MOVE])
+        self.assertIs(self.menu.chosen.event, FlowEvent.QUIT)
+
 
 class PlayingScreenTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -342,6 +378,14 @@ class PlayingScreenTest(unittest.TestCase):
         self.assertIs(self.playing.key_down(BACK_KEY), FlowEvent.BACK)
         self.playing.key_down(pygame.K_d)
         self.assertEqual(self.keyboard.pressed, [pygame.K_d])  # D got there, Esc did not
+
+    def test_esc_sounds_as_going_back_and_the_players_keys_make_no_interface_sound(self) -> None:
+        audio = _listen(self)
+        self.playing.key_down(pygame.K_d)
+        self.playing.key_down(pygame.K_RETURN)
+        self.assertEqual(audio.played, [])
+        self.playing.key_down(BACK_KEY)
+        self.assertEqual(audio.played, [Sound.MENU_BACK])
 
     def test_the_other_keys_go_to_the_keyboard(self) -> None:
         start = self._left_x()
@@ -462,6 +506,15 @@ class MatchOverScreenTest(unittest.TestCase):
         self.assertIsNone(self.end.key_down(pygame.K_RETURN))
         self.assertIsNone(self.end.key_down(BACK_KEY))
         self.assertEqual(self.rematches, [])
+
+    def test_a_key_ignored_makes_no_sound(self) -> None:
+        audio = _listen(self)
+        self.end.update(END_INPUT_DELAY_NS - 1)
+        self.end.key_down(pygame.K_RETURN)
+        self.assertEqual(audio.played, [])
+        self.end.update(1)
+        self.end.key_down(pygame.K_RETURN)
+        self.assertEqual(audio.played, [Sound.MENU_CONFIRM])
 
     def test_then_enter_asks_for_a_rematch(self) -> None:
         self.end.update(END_INPUT_DELAY_NS)
@@ -815,6 +868,21 @@ class FindRoomScreenTest(unittest.TestCase):
         self.find.update(TICK_NS)
         self.assertEqual(self._drawn(), before)
 
+    def test_only_keys_that_do_something_sound_moving_needs_two_rooms_and_joining_one(self) -> None:
+        audio = _listen(self)
+        self.find.key_down(pygame.K_DOWN)
+        self.find.key_down(pygame.K_RETURN)
+        self.assertEqual(audio.played, [])  # nothing to choose nor to join: no answer to give
+        self._hear("10.0.0.1")
+        self.find.key_down(pygame.K_DOWN)
+        self.assertEqual(audio.played, [])  # one room: the choice stays where it was
+        self._hear("10.0.0.2")
+        self.find.key_down(pygame.K_DOWN)
+        self.find.key_down(pygame.K_RETURN)
+        self.assertEqual(audio.played, [Sound.MENU_MOVE, Sound.MENU_CONFIRM])
+        self.find.key_down(BACK_KEY)
+        self.assertEqual(audio.played[-1], Sound.MENU_BACK)
+
     def test_a_room_heard_shows_on_the_next_draw(self) -> None:
         before = self._drawn()
         self._announce("192.168.1.50")
@@ -1013,6 +1081,13 @@ class LobbyScreenTest(unittest.TestCase):
         self.assertIsNone(self.there.update(TICK_NS))
         self.assertEqual(_drawn(self.there), self._lines(HOCKEY, YOU_WAITING, OTHER_READY))
 
+    def test_the_yes_and_leaving_each_sound_and_a_second_yes_does_not(self) -> None:
+        audio = _listen(self)
+        self.here.key_down(pygame.K_RETURN)
+        self.here.key_down(pygame.K_RETURN)  # the yes is not taken back nor said again
+        self.here.key_down(BACK_KEY)
+        self.assertEqual(audio.played, [Sound.MENU_CONFIRM, Sound.MENU_BACK])
+
     def test_a_frame_with_nothing_new_draws_the_same(self) -> None:
         before = _drawn(self.here)
         self.here.update(TICK_NS)
@@ -1055,6 +1130,13 @@ class LobbyScreenTest(unittest.TestCase):
         self.assertIs(self.there.key_down(BACK_KEY), FlowEvent.BACK)
         self.assertIsNone(self.host.lobby)
         self.assertTrue(self.there_net.ports[0].closed)
+
+    def test_a_yes_to_a_room_that_ended_says_nothing(self) -> None:
+        self.here.key_down(BACK_KEY)  # the guest leaves
+        self.there.update(TICK_NS)
+        audio = _listen(self)
+        self.there.key_down(pygame.K_RETURN)  # the room is over: nobody to say yes to
+        self.assertEqual(audio.played, [])
 
     def test_every_text_of_the_lobby_fits_the_window(self) -> None:
         surface = pygame.Surface(SIZE)
@@ -1145,6 +1227,13 @@ class RoomMatchScreenTest(_TwoPCsInARoom):
         self.assertIs(self.guest_room.key_down(BACK_KEY), FlowEvent.BACK)
         self.assertIsNone(self.guest_room.key_down(pygame.K_d))
         self.assertEqual(self.guest_keyboard.pressed, [pygame.K_d])
+
+    def test_only_esc_makes_an_interface_sound(self) -> None:
+        self._start()
+        audio = _listen(self)
+        self.guest_room.key_down(pygame.K_d)
+        self.guest_room.key_down(BACK_KEY)
+        self.assertEqual(audio.played, [Sound.MENU_BACK])
 
     def test_leaving_lets_go_of_the_keys_and_coming_back_takes_those_held_down(self) -> None:
         self._start()
@@ -1329,6 +1418,17 @@ class RoomMatchOverScreenTest(_TwoPCsInARoom):
         self.assertEqual(_drawn(self.guest_end), _over_match(self.guest_room, lines))
         self.assertIs(self.guest_end.key_down(BACK_KEY), FlowEvent.BACK)
         self.assertIsNone(self.guest.lobby)
+
+    def test_after_the_yes_only_esc_sounds_as_only_esc_does_anything(self) -> None:
+        audio = _listen(self)
+        self.guest_end.update(END_INPUT_DELAY_NS)
+        self.guest_end.key_down(pygame.K_DOWN)
+        self.guest_end.key_down(pygame.K_UP)
+        self.guest_end.key_down(pygame.K_RETURN)  # the yes
+        self.guest_end.key_down(pygame.K_DOWN)
+        self.guest_end.key_down(pygame.K_RETURN)
+        self.guest_end.key_down(BACK_KEY)
+        self.assertEqual(audio.played, [Sound.MENU_MOVE, Sound.MENU_MOVE, Sound.MENU_CONFIRM, Sound.MENU_BACK])
 
     def test_the_other_players_yes_shows_before_this_one(self) -> None:
         self.guest_end.update(END_INPUT_DELAY_NS)

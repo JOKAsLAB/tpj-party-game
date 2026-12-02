@@ -14,6 +14,7 @@ from party.core.flow import FlowEvent
 from party.core.hud import BACKDROP_COLOUR, TEXT_COLOUR, Colour, Hud
 from party.core.keyboard import BACK_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, GameLoop
+from party.core.services import Sound, services
 from party.core.state import MinigameId, State
 from party.net.lobby import Lobby, LobbyEvent
 from party.net.remote_match import GUEST_SEAT, HOST_SEAT
@@ -64,6 +65,12 @@ ROOM_END_OPTIONS: tuple[str, ...] = ("Revanche", LEAVE_ROOM)  # at the end of a 
 REMATCH_OPTION: int = 0  # "Revanche" is first, the choice most often wanted
 MAX_ROOMS_SHOWN: int = 6  # rooms listed at most; with more, a line says how many are left out
 MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line: Wi-Fi and a few virtual
+
+
+def interface_sound(sound: Sound) -> None:
+    """Play a sound of the interface through the Service Locator (P4 pp.36-37): the screens never
+    know which provider makes it, and the null service keeps the tests silent."""
+    services.get_audio().play(sound)
 
 
 class Screen:
@@ -207,10 +214,11 @@ class MenuScreen(Screen):
 
     def key_down(self, key: int) -> FlowEvent | None:
         if key in UP_KEYS:
-            self._chosen = (self._chosen - 1) % len(self._items)
+            self._move(-1)
         elif key in DOWN_KEYS:
-            self._chosen = (self._chosen + 1) % len(self._items)
+            self._move(1)
         elif key in CONFIRM_KEYS:
+            interface_sound(Sound.MENU_CONFIRM)
             item = self._items[self._chosen]
             if item.action is not None:
                 item.action()
@@ -219,8 +227,16 @@ class MenuScreen(Screen):
             return self.back()
         return None
 
+    def _move(self, step: int) -> None:
+        """Move the choice `step` options, wrapping around. With one option nothing moves, so
+        nothing sounds: a sound says something changed."""
+        if len(self._items) > 1:
+            self._chosen = (self._chosen + step) % len(self._items)
+            interface_sound(Sound.MENU_MOVE)
+
     def back(self) -> FlowEvent | None:
-        """What Esc means on this menu: going back, unless a subclass says otherwise."""
+        """What Esc means on this menu, and how it sounds: going back, unless a subclass says otherwise."""
+        interface_sound(Sound.MENU_BACK)
         return FlowEvent.BACK
 
     def draw(self, surface: pygame.Surface) -> None:
@@ -270,7 +286,10 @@ class MainMenuScreen(MenuScreen):
         super().__init__(GAME_TITLE, (MenuItem("Jogar", FlowEvent.PLAY), MenuItem("Sair", FlowEvent.QUIT)))
 
     def back(self) -> FlowEvent | None:
-        self._chosen = len(self._items) - 1  # "Sair", the last option
+        quit_line = len(self._items) - 1  # "Sair", the last option
+        if self._chosen != quit_line:
+            self._chosen = quit_line
+            interface_sound(Sound.MENU_MOVE)  # the choice moved; nothing went back
         return None
 
 
@@ -301,7 +320,10 @@ class PanelScreen(Screen, ABC):
         self._panel = None
 
     def key_down(self, key: int) -> FlowEvent | None:
-        return FlowEvent.BACK if key == BACK_KEY else None
+        if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
+            return FlowEvent.BACK
+        return None
 
     def draw(self, surface: pygame.Surface) -> None:
         surface.fill(MENU_BACKGROUND)
@@ -471,11 +493,12 @@ class FindRoomScreen(RoomScreen[RoomFinder]):
 
     def key_down(self, key: int) -> FlowEvent | None:
         if self._choices():
-            if key in UP_KEYS:
-                self._choose(self._chosen_line() - 1)
-            elif key in DOWN_KEYS:
-                self._choose(self._chosen_line() + 1)
+            if key in UP_KEYS or key in DOWN_KEYS:
+                if self._choices() > 1:  # with one room the choice stays, so it says nothing
+                    self._choose(self._chosen_line() + (-1 if key in UP_KEYS else 1))
+                    interface_sound(Sound.MENU_MOVE)
             elif key in CONFIRM_KEYS:
+                interface_sound(Sound.MENU_CONFIRM)
                 return self._join()
         return super().key_down(key)
 
@@ -561,9 +584,13 @@ class LobbyScreen(PanelScreen):
 
     def key_down(self, key: int) -> FlowEvent | None:
         if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
             self._session.leave()  # every way out of a room leaves it, or the link stays open
             return FlowEvent.BACK
         if key in CONFIRM_KEYS and not self._match.start_pending():
+            lobby = self._session.lobby
+            if self._session.joined and lobby is not None and not lobby.local_ready:
+                interface_sound(Sound.MENU_CONFIRM)  # a new yes; a second one, or one to a room that ended, says nothing
             self._session.ready()
             self._changes += 1
         return None
@@ -659,6 +686,7 @@ class PlayingScreen[S: State[Any]](Screen):
 
     def key_down(self, key: int) -> FlowEvent | None:
         if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
             return FlowEvent.BACK
         self._keyboard.press(key)
         return None
@@ -866,6 +894,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
 
     def key_down(self, key: int) -> FlowEvent | None:
         if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
             return FlowEvent.BACK
         self._keyboard.press(key)
         return None
@@ -956,15 +985,19 @@ class RoomMatchOverScreen(Screen):
         if not self._ready() or self._under.start_pending():
             return None  # too soon, or the rematch already started: a second yes would be for the next one
         if key == BACK_KEY:
+            interface_sound(Sound.MENU_BACK)
             self._session.leave()
             return FlowEvent.BACK
         if self._said_yes():
             return None  # waiting for the other player: only Esc
         if key in UP_KEYS:
             self._chosen = (self._chosen - 1) % len(ROOM_END_OPTIONS)
+            interface_sound(Sound.MENU_MOVE)
         elif key in DOWN_KEYS:
             self._chosen = (self._chosen + 1) % len(ROOM_END_OPTIONS)
+            interface_sound(Sound.MENU_MOVE)
         elif key in CONFIRM_KEYS:
+            interface_sound(Sound.MENU_CONFIRM)
             if self._chosen == REMATCH_OPTION:
                 self._session.ready()
                 return FlowEvent.REMATCH  # the lobby changes, not the screen: the host's start moves the flow
