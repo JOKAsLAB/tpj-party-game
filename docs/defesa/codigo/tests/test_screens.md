@@ -420,6 +420,30 @@ class PlayingScreenTest(unittest.TestCase):
 - Depois de uma partida, o `new_match` cria outra, que começa no tick 0 e não está parada. É o que a revanche faz.
 - Entrar no jogo sem partida é um erro de montagem, e rebenta com `RuntimeError`.
 
+**Problema:** os sons do minijogo têm de receber o primeiro estado de cada partida e todos os estados de cada frame, também num frame que correu vários ticks ou nenhum (#42).
+
+```python
+    def test_the_sounds_follow_each_match_and_hear_every_state_of_each_frame(self) -> None:
+        sounds: RecordingSounds[HockeyState] = RecordingSounds()
+        playing = PlayingScreen(
+            KeyboardController(), _hockey, HockeyRenderer(), Hud(), self.queue.events, self.down.__contains__,
+            sounds,
+        )
+        playing.new_match()
+        self.assertEqual(sounds.started, [_loop(playing).current])
+        playing.enter()
+        playing.update(3 * TICK_NS)  # a frame that runs three ticks
+        playing.update(0)  # and one that runs none
+        self.assertEqual([[state.tick for state in states] for states in sounds.heard], [[1, 2, 3], []])
+        playing.new_match()
+        self.assertEqual(len(sounds.started), 2)
+```
+
+- O ecrã recebe o `RecordingSounds` ([`doubles.md`](doubles.md)) no lugar dos sons do hóquei.
+- O `new_match` dá aos sons o estado do tick 0 da partida.
+- Um frame com o tempo de três ticks dá os três estados, pela ordem. Um frame sem tempo não dá nenhum, e os sons recebem uma lista vazia: o teste lê `[[1, 2, 3], []]`.
+- A revanche (`new_match` outra vez) recomeça os sons: o `started` passa a ter dois estados.
+
 ### A pausa
 
 **Problema:** a pausa tem de ter as opções pela ordem certa, fechar com o Esc e mostrar o jogo por baixo, mais escuro.
@@ -1138,6 +1162,7 @@ class _StubMatch:
         self.alpha: float = 0.0
         self.peer_silent: bool = False
         self.frames: list[int] = []
+        self.frame_states: list[HockeyState] = []  # the states of the last frame, for the sounds
 
     def advance(self, frame_ns: int) -> int:
         self.frames.append(frame_ns)
@@ -1155,7 +1180,7 @@ class _Matches:
         return self.made[-1]
 ```
 
-- O `_StubMatch` é uma partida de mentira com a forma do `RoomMatch` ([`screens.md`](../party/screens.md)): tem o `previous`, o `current`, o `alpha`, o `peer_silent` e o `advance`. Não herda de nada. O `Protocol` só pede a forma, e o Pyright confirma-a ([`bases.md`](../../bases.md#protocol-contrato-sem-herança)). O teste muda-lhe o estado (para a partida acabar) e o silêncio (para a ligação cair), e lê os frames que recebeu.
+- O `_StubMatch` é uma partida de mentira com a forma do `RoomMatch` ([`screens.md`](../party/screens.md)): tem o `previous`, o `current`, o `alpha`, o `peer_silent`, o `frame_states` e o `advance`. O `frame_states` entrou com a #42, quando o contrato passou a pedi-lo; começa vazio, e o teste dos sons enche-o. Não herda de nada. O `Protocol` só pede a forma, e o Pyright confirma-a ([`bases.md`](../../bases.md#protocol-contrato-sem-herança)). O teste muda-lhe o estado (para a partida acabar) e o silêncio (para a ligação cair), e lê os frames que recebeu.
 - O `INITIAL` é o estado do tick 0 do hóquei, calculado uma vez para o ficheiro todo.
 - O `_Matches` faz o papel do `hockey_in_room` do jogo: recebe a sala, o número e o teclado, e faz uma partida. O `__call__` deixa chamar o objeto como uma função. Guarda cada partida em `made`, para o teste ver quantas houve, com que número e de que lado.
 - O `_LifeKeyboard` é o teclado espião com mais uma lista: escreve quando larga as teclas (`let_go`) e quando lê as premidas (`hold_pressed`), para o teste ver a ordem.
@@ -1305,6 +1330,33 @@ class _TwoPCsInARoom(unittest.TestCase):
 - Com os dois sins, o ecrã do convidado tem de devolver `STARTED` e fazer a segunda partida, com o mesmo número. Antes da correção, devolvia `None`: o ecrã comparava só o número, via o mesmo e achava que já tinha a partida. O convidado ficava no lobby, o anfitrião jogava sozinho, e 3 s depois os dois liam «A ligação caiu.». Agora o ecrã guarda também o lobby da partida, e um número só conta como já tido no mesmo lobby ([`screens.md`](../party/screens.md)).
 - O teste falhou antes da correção e passa depois. A revisão independente encontrou o caso com três PCs; com dois, acontece quando o anfitrião reinicia o jogo e volta a sortear o mesmo número.
 
+**Problema:** em rede, os sons também têm de seguir cada partida e ouvir os estados de cada frame, e com o menu da sala aberto a partida continua, por isso os sons também (#42).
+
+```python
+    def test_the_sounds_follow_each_match_and_hear_every_state_of_each_frame_menu_or_not(self) -> None:
+        sounds: RecordingSounds[HockeyState] = RecordingSounds()
+        room = RoomMatchScreen(
+            self.guest, KeyboardController(), self.guest_matches, HockeyRenderer(), EventQueue().events,
+            _never_down, Hud, sounds,
+        )
+        self._both_say_yes()
+        room.follow_lobby()
+        room.enter()
+        self.assertEqual(sounds.started, [INITIAL])
+        match = self.guest_matches.made[-1]
+        match.frame_states = [replace(INITIAL, tick=1), replace(INITIAL, tick=2)]
+        room.update(TICK_NS)
+        room.exit()  # to the menu over it: the match goes on, and so do its sounds
+        match.frame_states = [replace(INITIAL, tick=3)]
+        room.update(TICK_NS)
+        self.assertEqual([[state.tick for state in states] for states in sounds.heard], [[1, 2], [3]])
+```
+
+- O ecrã do convidado recebe o `RecordingSounds`. Os dois dizem que sim, e o `follow_lobby` faz a partida: os sons recebem o estado inicial.
+- O teste põe na partida de mentira os estados de um frame (`frame_states`) e corre o `update`: os sons recebem os dois.
+- Depois, o `exit` que o fluxo faz ao abrir o menu. O `update` do menu é o mesmo, e os sons continuam a ouvir: o tick 3 chega.
+- O teste escreve os estados à mão, porque o que se testa é o ecrã, e não a partida em rede, que tem os seus testes ([`test_remote_match.md`](test_remote_match.md)).
+
 ### O menu por cima: `RoomMenuScreenTest`
 
 **Problema:** o menu da partida em rede tem de ter «Continuar» primeiro, sair da sala avisando o outro, e deixar a partida correr por baixo até ao fim.
@@ -1428,6 +1480,7 @@ def _listen(test: unittest.TestCase) -> RecordingAudio:
 | Testar eventos: fila injetada, handler focado | P7 p.28 | a `EventQueue` e os HUD espiões |
 | Scene graph | P9 p.16 | `MenuPanelTest`: o marcador é filho da linha escolhida e fica à esquerda dela, onde quer que o painel esteja |
 | Service Locator: trocar o provider sem os clientes saberem | P4 pp.36–37 | `_listen` dá aos ecrãs o `RecordingAudio`, e os sons da interface ficam numa lista |
+| Game Loop: vários ticks num frame, ou nenhum | P4 p.24 | os sons dos dois ecrãs da partida recebem os estados de cada frame, `[1, 2, 3]` e `[]` |
 
 Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboard`, o `_Painted`, o `_StubMatch`, o `_Matches`, e o `won_at_once`, o `FakeSocket` e o `FakeRoomNetwork` de [`doubles.md`](doubles.md)), a classe base de testes `_TwoPCsInARoom`, o `__call__`, os prazos do lobby (ADR 0029), a regra de a sala só contar como entrada se ainda estiver aberta no fim do frame (ADR 0030), o princípio de substituição de Liskov (o ecrã em rede não é uma subclasse do da partida contra a IA, ADR 0032), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
 
@@ -1455,3 +1508,4 @@ Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboa
 20. **Como sabem que voltar da pausa não inscreve o HUD duas vezes?** O teste publica um golo antes da pausa, um durante e um depois, e o HUD espião tem de ter ouvido dois. Se o `exit` não tirasse o handler, o `enter` seguinte dava erro, porque o `GameEvents` recusa a mesma inscrição duas vezes.
 21. **Como testam o menu dos modos sem montar o jogo?** Dão ao `ChangingMenuScreen` uma função de opções que depende de uma variável do teste. Mudar a variável faz de mudar de minijogo; o teste vê que as opções e o desenho só mudam no `enter` seguinte e que a escolha volta à primeira.
 22. **Como testam os sons dos menus sem os ouvir?** Pelo Service Locator: o teste dá ao `services` um provider que aponta os sons numa lista, carrega nas teclas e compara a lista inteira. Uma tecla que não faz nada não pode aparecer nela.
+23. **E os sons do hóquei, como chegam ao ecrã nos testes?** Os ecrãs recebem um `RecordingSounds`, que anota o primeiro estado de cada partida e os estados de cada frame. Os testes daqui só provam que o ecrã os passa; o que soa com cada estado testa-se em [`test_hockey_sounds.md`](test_hockey_sounds.md).

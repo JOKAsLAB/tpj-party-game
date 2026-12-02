@@ -26,12 +26,19 @@ class Sound(Enum):
     MENU_MOVE = auto()  # the choice moved, in any menu or list
     MENU_CONFIRM = auto()  # an option chosen, or a yes said
     MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
+    PUCK_HIT_PADDLE = auto()  # hockey: the puck hit a paddle
+    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle
+    POWERUP_TAKEN = auto()  # hockey: the puck took a power-up
+    PUCK_SERVED = auto()  # hockey: the puck waits for a serve
+    AI_ATTACK = auto()  # hockey AI: it went for the puck (a Mealy output of its FSM, P5 pp.14-15)
+    AI_ALARM = auto()  # hockey AI: a shot sent it back to defend (the same)
 ```
 
 - `ABC` e `abstractmethod` servem para escrever a interface (bloco seguinte). `Enum` e `auto` servem para os nomes dos sons.
 - **`Sound` é uma enumeração:** uma lista fechada de nomes ([bases: Enum, IntEnum e IntFlag](../../../bases.md#enum-intenum-e-intflag)). `Sound.GOAL` com uma gralha (`Sound.GOAL_`) dá erro logo, ao correr, e o editor sublinha-a antes disso. Uma string com uma gralha tocava silêncio sem aviso.
 - O `auto()` dá a cada nome um valor qualquer, diferente dos outros. O valor não interessa a ninguém, só o nome, por isso não se escreve à mão.
-- **Cinco sons:** o golo e o fim da partida, os dois eventos de jogo (ADR 0033), e os três da interface (#41). O `MENU_MOVE` é a escolha a mexer, num menu ou na lista das salas. O `MENU_CONFIRM` é uma opção escolhida ou um «sim» no lobby. O `MENU_BACK` é o Esc: recuar, sair de uma sala ou abrir a pausa. Cada minijogo junta os seus no M4 (#42 a #44).
+- **Onze sons:** o golo e o fim da partida, os dois eventos de jogo (ADR 0033), e os três da interface (#41). O `MENU_MOVE` é a escolha a mexer, num menu ou na lista das salas. O `MENU_CONFIRM` é uma opção escolhida ou um «sim» no lobby. O `MENU_BACK` é o Esc: recuar, sair de uma sala ou abrir a pausa.
+- **Os seis do hóquei (#42, ADR 0056):** o disco bate num taco (`PUCK_HIT_PADDLE`), numa parede ou num obstáculo (`PUCK_HIT_WALL`), apanha um power-up (`POWERUP_TAKEN`), e espera pelo serviço (`PUCK_SERVED`). Os dois da IA são as saídas da sua máquina de estados, na transição: vai buscar o disco (`AI_ATTACK`) ou um remate manda-a defender (`AI_ALARM`). É o Mealy da P5 pp.14–15 ([`ai.md`](../minigames/hockey/ai.md)). Os toques e o serviço toca-os o `HockeySounds` ([`sounds.md`](../minigames/hockey/sounds.md)). A Pinta e a petanca juntam os seus no #43 e #44.
 - Três sons chegam para a interface toda, porque o jogador só faz três coisas num menu: mexe, escolhe e recua. Um som por ecrã cansava e não dizia mais nada.
 - O `Sound` diz *que* som se quer, não *como* soa. Como soa cada nome está no `sounds.json`, e quem o faz é o provider ([`synth.md`](synth.md), [`mixer_audio.md`](mixer_audio.md)).
 
@@ -124,11 +131,11 @@ services: ServiceLocator = ServiceLocator()  # the game's: whoever plays a sound
 
 - É o «ponto de acesso global» da P4 p.36: um objeto criado uma vez, quando o módulo é importado. Quem precisa escreve `from party.core.services import services`. O Python só corre um módulo na primeira importação, por isso todos recebem o mesmo objeto ([bases: Módulos e imports](../../../bases.md#módulos-e-imports)).
 - É a mesma forma da P4 p.37, onde o slide cria `services = ServiceLocator()` ao nível do módulo.
-- **O `run` dá-lhe o provider verdadeiro**, o `MixerAudio`, antes do primeiro frame, e repõe o nulo ao fechar ([`app.md`](../app.md), `start_audio`). Pedem-lhe o áudio os handlers do golo e do fim, na `app.py` (`subscribe_sounds`), e os ecrãs, nas teclas dos menus ([`screens.md`](../screens.md), `interface_sound`). Os sons não vêm de ficheiros: o `MixerAudio` fá-los no arranque, com o sintetizador do `synth.py` (ADR 0055).
+- **O `run` dá-lhe o provider verdadeiro**, o `MixerAudio`, antes do primeiro frame, e repõe o nulo ao fechar ([`app.md`](../app.md), `start_audio`). Pedem-lhe o áudio os handlers do golo e do fim, na `app.py` (`subscribe_sounds`), os ecrãs, nas teclas dos menus ([`screens.md`](../screens.md), `interface_sound`), os sons do hóquei ([`sounds.md`](../minigames/hockey/sounds.md)) e a IA do hóquei, nas transições ([`ai.md`](../minigames/hockey/ai.md)). Os sons não vêm de ficheiros: o `MixerAudio` fá-los no arranque, com o sintetizador do `synth.py` (ADR 0055).
 
 ## Números
 
-Pedir o áudio é ler um atributo, e o `NullAudio.play` não faz nada. Os pedidos são um por tecla de menu e dois por golo, no máximo, e não por frame. Não se mediu à parte, porque não há nada que medir. O custo de fazer os sons no arranque está em [`measure_sounds.md`](../../tools/measure_sounds.md).
+Pedir o áudio é ler um atributo, e o `NullAudio.play` não faz nada. Os pedidos são um por tecla de menu e dois por golo, no máximo, e não por frame. No hóquei, os sons pedem o áudio uma vez por frame e tocam cerca de 76 sons por minuto numa partida IA contra IA ([`multimedia.md`](../../../multimedia.md#números)). Não se mediu à parte, porque não há nada que medir. O custo de fazer os sons no arranque está em [`measure_sounds.md`](../../tools/measure_sounds.md).
 
 ## Matéria usada
 
@@ -152,7 +159,7 @@ Fora dos slides: o serviço nulo (*Null Object*) e o nome `provide`, do capítul
 
 1. **Qual é a diferença entre isto e um Singleton?** O Singleton (P4 pp.18–19) garante uma só instância da classe e dá-lhe acesso global; quem o usa fica preso àquela classe. O locator também dá acesso global, mas ao que está por trás de uma interface: trocar o `NullAudio` pelo som verdadeiro, ou por um que regista os sons, não mexe em quem toca. E a classe não proíbe um segundo locator.
 2. **Mas o `services` também é uma variável global. Qual é o ganho?** É global, e a P9 p.5 avisa do custo: as dependências ficam escondidas. O ganho está no que entrega. Os testes não dependem da placa de som, porque o nulo vem por defeito. Um teste que precise de ouvir os sons dá um provider que os regista e repõe o nulo à saída. Por ser global, fica só com o áudio.
-3. **Porque não entregar o áudio pelo construtor, como a sala?** Porque o som vai ser pedido de muito longe: da transição da FSM da IA, dos menus e dos eventos. Entregá-lo pelo construtor obrigava a passá-lo por objetos que não o usam, só para chegar lá abaixo. A sala é diferente: só quatro ecrãs a usam, e a `app.py` monta-os todos no mesmo sítio (ADR 0028).
+3. **Porque não entregar o áudio pelo construtor, como a sala?** Porque o som é pedido de muito longe: da transição da FSM da IA, dos menus e dos eventos. Entregá-lo pelo construtor obrigava a passá-lo por objetos que não o usam, só para chegar lá abaixo. A sala é diferente: só quatro ecrãs a usam, e a `app.py` monta-os todos no mesmo sítio (ADR 0028).
 4. **Porque é que o `get_audio` nunca devolve `None`?** Por causa do serviço nulo. Se devolvesse `None`, cada sítio que toca sons tinha de perguntar antes, e um que se esquecesse rebentava o jogo num PC sem som. Com o nulo, o pedido é sempre igual e nunca rebenta.
 5. **Onde está o som verdadeiro?** No `MixerAudio` ([`mixer_audio.md`](mixer_audio.md)), que o `run` dá ao locator no arranque. Os ecrãs e os handlers continuam a pedir só `play(sound)`: trocar o nulo pelo verdadeiro não mudou nenhum deles, que é o que o padrão promete.
 6. **Porque é que o `Audio` é uma classe abstrata e não um `Protocol`, como o `Controller`?** No projeto, o `Protocol` fica para contratos que classes de fora também cumprem sem herdar (os sockets, as portas). Os providers de áudio são todos nossos, como os comandos (`Command`) e os minijogos (`Minigame`), que também são classes abstratas. Com a classe abstrata, um provider sem `play` dá erro quando se cria.

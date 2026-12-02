@@ -35,7 +35,7 @@ print(state)   # Defend: Attack, Recover, Recover (sem regra), Defend
 
 ### Onde está no nosso código
 
-- `party/minigames/hockey/ai.py`: `Mode` (os estados), `Cue` (os eventos), `TRANSITIONS` (a tabela), `next_mode` (δ) e `HockeyAI.poll` (um tick). Explicação linha a linha em [`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md).
+- `party/minigames/hockey/ai.py`: `Mode` (os estados), `Cue` (os eventos), `TRANSITIONS` (a tabela), `OUTPUTS` (o som de cada transição, na secção Moore e Mealy), `step` (um passo da máquina: δ e o som), `next_mode` (só δ) e `HockeyAI.poll` (um tick). Explicação linha a linha em [`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md).
 
 ```python
 TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a table (P5 p.17)
@@ -112,22 +112,68 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
 ```
 
 - **Mealy: o alvo e o comando.** O ponto para onde o taco vai depende do modo e da entrada: o disco e os tacos. O `Move` que a IA manda depende do alvo e de onde o taco está agora, e só sai quando muda. São o resto do `_aim` e o `poll`, com o `_stick`.
+- **Mealy, como no exemplo dos slides: o som na transição (#42, ADR 0056).** A porta trancada da P5 p.15 toca um som quando se tenta abrir uma porta fechada: a saída sai numa transição e depende do estado e da entrada. A IA faz o mesmo. Ao lado da tabela das transições (δ) há uma segunda tabela, a das saídas (λ), com a mesma chave, (modo, evento):
+
+```python
+OUTPUTS: dict[tuple[Mode, Cue], Sound] = {  # the output function λ of a Mealy machine, as a table (P5 pp.14-15)
+    (Mode.DEFEND, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+    (Mode.RECOVER, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+    (Mode.ATTACK, Cue.PUCK_COMING): Sound.AI_ALARM,
+    (Mode.RECOVER, Cue.PUCK_COMING): Sound.AI_ALARM,
+    # the other rules say nothing: (RECOVER, AT_HOME) enters DEFEND as (RECOVER, PUCK_COMING) does,
+    # in silence, so the sound depends on the cue too, not on the mode alone
+}
+```
+
+- A chave é o par (modo de onde se parte, evento que dispara a regra), como a do `TRANSITIONS`. O valor é o som dessa transição.
+- As regras que não estão na tabela não tocam nada: o «sem saída» é também uma saída da máquina. Ficam de fora a volta para Recuperar (o disco foi-se, nada a dizer), o laço Defender → Defender (a IA já está a defender) e a chegada a casa.
+- **A prova de que é Mealy e não Moore:** Recuperar → Defender acontece por dois eventos. Com «em casa», a IA chegou ao sítio e não há nada a dizer: silêncio. Com «remate», o adversário rematou e ela corre a defender: toca o alarme. O estado de chegada é o mesmo, Defender, e o som é diferente. Uma saída de Moore dependia só do estado e não podia fazer isto.
+- **Cuidado: a prova está só aí.** Todas as entradas em Atacar tocam o mesmo som. Sozinhas, eram iguais a uma saída de Moore: um som tocado ao entrar no estado, no `enter()` de um objeto de estado. O que faz da tabela uma função de (estado, entrada), e não só do estado, é Recuperar → Defender. Se o júri apontar para o ataque, responde-se com o alarme.
+
+| Estado | Evento | Próximo | Som (λ) |
+|---|---|---|---|
+| Defender | remate | Defender (laço) | nenhum |
+| Defender | disco ao alcance | Atacar | ataque (sobe) |
+| Atacar | disco a ir-se | Recuperar | nenhum |
+| Atacar | remate | Defender | alarme (desce) |
+| Recuperar | remate | Defender | alarme (desce) |
+| Recuperar | disco ao alcance | Atacar | ataque (sobe) |
+| Recuperar | em casa | Defender | nenhum |
+
+- Um passo da máquina dá as duas coisas de uma vez, o próximo modo e o som, com a mesma regra encontrada:
+
+```python
+def step(mode: Mode, cues: Iterable[Cue]) -> tuple[Mode, Sound | None]:
+    for cue in cues:
+        target = TRANSITIONS.get((mode, cue))
+        if target is not None:
+            return target, OUTPUTS.get((mode, cue))
+    return mode, None
+```
+
+- O `poll` da IA chama o `step` em cada tick e, se houver som, pede-o ao serviço de áudio (o Service Locator, [`p04_padroes.md`](p04_padroes.md#service-locator-pp3637)). Nos testes, o serviço é o nulo, e a IA corre muda.
 
 ### Porquê assim, e o que ficou de fora
 
-- O `design.md` previa, para Moore, o sprite da IA pelo estado e, para Mealy, o som na transição. A arte e o som entram no M4 (ADR 0019). O que já existe mostra a mesma distinção no comportamento: o que pertence ao estado (o comportamento) e o que responde à entrada (o alvo e o comando).
+- O `design.md` previa, para Moore, o sprite da IA pelo estado e, para Mealy, o som na transição (ADR 0019). O som entrou no M4 (#42), como acima. O sprite pelo estado não entra: a arte não é avaliada, e a IA desenha-se como o taco do jogador. A distinção de Moore fica no comportamento de cada modo.
+- **Ficou de fora um som por estado de chegada** (entrar em Atacar toca isto, entrar em Defender toca aquilo). Era mais simples, mas era Moore disfarçado: dependia só do estado novo, e a chegada a casa e o remate soavam igual.
+- **Ficou de fora pôr o som dentro de `TRANSITIONS`**, com pares (próximo modo, som) como valor. As duas funções da máquina, δ e λ, ficam em tabelas à parte, como na definição. O `next_mode`, só com o δ, continua a existir para os testes das transições.
 - **Uma correção (issue #12).** A primeira versão chamava Moore ao alvo do taco. Mas o alvo do Defender muda com o disco sem o modo mudar, e pela definição (saída = g(estado)) isso é Mealy. O que depende só do modo é a escolha do comportamento.
 
 ### O que dizer na defesa
 
 - "Moore: a saída depende só do estado; no nosso código, o comportamento que cada modo escolhe. Mealy: depende do estado e da entrada; o alvo, que vem do disco e dos tacos, e o comando, que vem do alvo e da posição do taco."
+- "O som da IA é Mealy como a porta trancada da P5 p.15: uma tabela λ com a mesma chave (modo, evento) que a das transições. De Recuperar para Defender, chegar a casa é silêncio e um remate é o alarme: o mesmo estado de chegada com saídas diferentes, o que Moore não consegue."
 
 ### Perguntas que o júri pode fazer
 
 1. **Qual é a diferença entre Moore e Mealy?** Moore: saída = g(estado). Mealy: saída = g(estado, entrada).
 2. **Onde está cada uma na vossa IA?** O comportamento de cada modo é Moore: só o modo o decide. O alvo e o comando são Mealy: dependem também do disco e dos tacos.
 3. **O alvo de cada modo não é Moore?** Não. O alvo do Defender muda com o disco, sem o modo mudar: depende do estado e da entrada, por isso é Mealy. Moore é a escolha da regra que calcula o alvo.
-4. **E o som na transição?** É o exemplo clássico de Mealy (a porta trancada, P5 p.15), e entra quando houver som (M4).
+4. **E o som na transição?** É o exemplo clássico de Mealy (a porta trancada, P5 p.15). Está na tabela `OUTPUTS`, a função λ, com a chave (modo, evento): entrar em Atacar soa a subir, um remate que manda defender soa a descer, e as outras regras ficam em silêncio.
+5. **Como provam que o som é Mealy e não Moore?** Recuperar → Defender tem duas regras. Por «em casa» não toca nada; por «remate» toca o alarme. O estado de chegada é o mesmo, e a saída muda com a entrada. Há um teste que verifica isso (`tests/test_hockey_ai.py`, `MealyOutputTest`).
+7. **Mas entrar em Atacar toca sempre o mesmo som. Isso não é Moore?** Essas regras, sozinhas, também se faziam com Moore: um som ao entrar em Atacar. A tabela é a mesma função λ(estado, evento) para todas, e é o alarme de Recuperar → Defender que mostra que a saída depende da entrada.
+6. **Porque é que a IA soa, se o jogador vê o taco?** O som diz o que a IA decidiu um instante antes de o taco se mexer o bastante para se notar. É baixo e grave, para ficar atrás dos sons das ações. Quem joga sem som vê o mesmo no movimento do taco.
 
 ## O fluxo do jogo: um DFA com objetos de estado (pp.7–10, 16–24)
 

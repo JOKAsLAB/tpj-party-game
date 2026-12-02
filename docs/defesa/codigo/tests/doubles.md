@@ -125,6 +125,32 @@ class RecordingAudio(Audio):
 - É o mesmo papel do `LoggedAudio` do livro de Nystrom, que regista cada som, mas sem tocar nada por baixo.
 - É usado pelo [`test_services.md`](test_services.md), para provar que o locator entrega o provider que lhe deram, e pelo [`test_app.md`](test_app.md), para provar que o golo e o fim pedem os seus sons.
 
+### Os sons de um minijogo que registam: `RecordingSounds`
+
+**Problema:** para testar que os ecrãs da partida dão aos sons o primeiro estado de cada partida e todos os estados de cada frame, é preciso um objeto de sons que anote o que recebe, em vez de tocar.
+
+```python
+class RecordingSounds[S]:
+    """A minigame's sounds (`MatchSounds`) that note what they are given: each match's first state,
+    and the states of each frame."""
+
+    def __init__(self) -> None:
+        self.started: list[S] = []
+        self.heard: list[list[S]] = []
+
+    def start(self, first: S) -> None:
+        self.started.append(first)
+
+    def hear(self, states: Sequence[S]) -> None:
+        self.heard.append(list(states))  # a copy: the loop reuses its list
+```
+
+- **Tem a forma do `MatchSounds`** ([`screens.md`](../party/screens.md)): um `start` e um `hear`. Não herda de nada, porque o contrato é um `Protocol` ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)).
+- **É genérico (`[S]`)**, como o contrato: o teste diz que estados guarda, e o Pyright confere ([bases: Genéricos](../../bases.md#genéricos)).
+- O `started` fica com o primeiro estado de cada partida; o `heard`, com uma lista por frame.
+- **Copia a lista de cada frame.** O `GameLoop` volta a usar a mesma lista no frame seguinte, para não criar objetos a cada frame. Sem a cópia, todas as entradas do `heard` acabavam iguais à do último frame.
+- É usado pelo [`test_screens.md`](test_screens.md), nos dois ecrãs da partida, e pelo [`test_app.md`](test_app.md), no `MinigameSounds`.
+
 ### O socket de mentira: `FakeSocket`
 
 **Problema:** as salas usam sockets UDP de multicast. Os testes têm de ver o que o código pede ao socket, entregar-lhe anúncios e simular uma placa desligada ou a rede a cair, sem mandar nada para a rede verdadeira.
@@ -368,6 +394,7 @@ class FakeRoomNetwork:
 | Event Queue: o que chega espera numa fila pelo loop | P4 pp.34–35 | a `inbox` do `FakeLink`, que o `poll` esvazia; a lista do `EventQueue` |
 | Esvaziar a fila uma vez no início do frame; testar eventos | P7 pp.13 e 28 | o `take` e o `deliver` do `EventQueue`, com a fila injetada no `GameEvents` |
 | Service Locator: um provider concreto da interface do serviço | P4 p.36 | o `RecordingAudio`, um provider de `Audio` |
+| Game Loop: o estado de cada tick, lido por quem precisa | P4 p.24 | o `RecordingSounds` guarda os estados de cada frame que os ecrãs lhe dão |
 
 Fora dos slides: os duplos de teste, a composição em vez da herança, o `replace` das dataclasses, os sockets que não bloqueiam e o provider que regista, à maneira do `LoggedAudio` de Nystrom.
 
@@ -382,3 +409,4 @@ Fora dos slides: os duplos de teste, a composição em vez da herança, o `repla
 7. **Porque é que o `FakeListener` se fecha depois do primeiro `accept`?** Para se portar como o verdadeiro: uma sala tem um convidado, e depois do primeiro o anfitrião deixa de escutar (ADR 0029). Um duplo mais permissivo deixava passar um ecrã que contasse com um segundo `accept`.
 8. **Porque é que o `FakePort` não perde datagramas, se o UDP perde?** Porque cada peça de mentira faz uma coisa. A porta só regista e entrega; quem decide o que se perde, se repete ou troca de ordem é o teste da partida, que leva os datagramas de uma porta para a outra. Assim, cada teste diz no próprio corpo que rede está a simular.
 9. **Porque não usam o `NullAudio` nos testes dos sons?** Porque o nulo não diz nada: um golo que não pedisse som passava na mesma. O `RecordingAudio` anota cada pedido, e o teste vê se o golo pediu o som do golo. O `NullAudio` fica para todos os outros testes, que não querem saber do som.
+10. **Porque é que o `RecordingSounds` copia a lista de cada frame?** Porque o game loop reutiliza a mesma lista de frame para frame, para não criar objetos. Guardada sem cópia, a lista do primeiro frame mudava no segundo, e o teste lia o último frame em todas as entradas.

@@ -107,6 +107,21 @@ class RecordingAudio(Audio):
         self.played.append(sound)
 
 
+class RecordingSounds[S]:
+    """A minigame's sounds (`MatchSounds`) that note what they are given: each match's first state,
+    and the states of each frame."""
+
+    def __init__(self) -> None:
+        self.started: list[S] = []
+        self.heard: list[list[S]] = []
+
+    def start(self, first: S) -> None:
+        self.started.append(first)
+
+    def hear(self, states: Sequence[S]) -> None:
+        self.heard.append(list(states))  # a copy: the loop reuses its list
+
+
 class FakeSocket:
     """A UDP socket that never touches the network. It writes down what it is asked, hands out the
     datagrams put in `inbox`, and fails as a card that is down on the cards listed in `down`: it

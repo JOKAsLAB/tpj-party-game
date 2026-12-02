@@ -3,6 +3,7 @@
 import pygame
 
 from party.core.interpolation import lerp
+from party.core.loop import TICK_RATE
 from party.core.state import Outcome
 from party.core.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
@@ -17,6 +18,7 @@ from party.minigames.hockey.simulation import (
     POWERUP_RADIUS,
     PUCK_RADIUS,
     goal_holding_puck,
+    waiting_server,
 )
 from party.minigames.hockey.state import NO_POWERUP, HockeyEvent, HockeyState, PaddleState
 from party.physics.outline import Corner, place
@@ -31,6 +33,10 @@ GOAL_MARK_WIDTH: int = 6  # pixels of each goal's mouth painted along its edge, 
 GOAL_TEXT: str = "GOLO"
 GOAL_TEXT_SIZE: int = 120  # pixels: the default font's height, big enough to read from the sofa
 GOAL_TEXT_COLOUR: Colour = (245, 245, 245)
+SERVE_RING_GAP: float = 4.0  # pixels between the puck's edge and the ring as it starts
+SERVE_RING_REACH: float = 3 * PUCK_RADIUS  # pixels from the puck's centre where the ring ends, before the paddle
+SERVE_RING_SECONDS: float = 0.8  # from the puck to the reach: 1.25 rings a second, far under 3 flashes (WCAG 2.3.1)
+SERVE_RING_WIDTHS: tuple[int, int] = (4, 1)  # pixels of line as it starts and as it ends: it thins as it spreads
 
 
 class HockeyRenderer:
@@ -40,10 +46,15 @@ class HockeyRenderer:
     The window is the arena, so a puck in a goal is off the screen: each goal's mouth is painted
     on its edge, and while the puck is in a goal and the match goes on, which is the pause after
     a goal, GOAL_TEXT says what happened. A serve puts the bodies back in one jump, so on its tick
-    they are drawn where they are: sliding there would show a puck where it never was. With
+    they are drawn where they are: sliding there would show a puck where it never was. The guest
+    may lose that tick's state by UDP, so a puck that waits for a serve now and did not before is
+    a jump too. While the puck waits for a serve (`waiting_server`), a ring in the server's colour
+    spreads from it, again and again: the picture of the serve's sound (#42, ADR 0056). With
     `debug` on, the debug view draws the physics on top."""
 
-    __slots__ = ("debug", "_obstacles", "_debug_view", "_goal_marks", "_goal_text", "_goal_text_at")
+    __slots__ = (
+        "debug", "_obstacles", "_debug_view", "_goal_marks", "_goal_text", "_goal_text_at", "_waiting_since",
+    )
 
     def __init__(self) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
@@ -63,11 +74,13 @@ class HockeyRenderer:
         self._goal_text_at: tuple[float, float] = (
             (ARENA_WIDTH - text.get_width()) / 2, (ARENA_HEIGHT - text.get_height()) / 2,
         )
+        self._waiting_since: int | None = None  # the tick of the first state drawn in this wait for a serve
 
     def draw(
         self, surface: pygame.Surface, previous: HockeyState, current: HockeyState, alpha: float
     ) -> None:
-        if HockeyEvent.SERVE in current.events:
+        server = waiting_server(current.puck)
+        if HockeyEvent.SERVE in current.events or (server is not None and waiting_server(previous.puck) is None):
             previous = current  # a jump, not a motion: nothing to draw between the two
         surface.fill(BACKGROUND)
         centre_x = ARENA_WIDTH / 2
@@ -85,6 +98,7 @@ class HockeyRenderer:
             pygame.draw.circle(surface, POWERUPS.kinds[powerup.kind - 1].colour, centre, POWERUP_RADIUS)
             if self.debug:
                 self._debug_view.draw_powerup(surface, centre)
+        self._draw_serve_ring(surface, current, server)
         puck_x = lerp(previous.puck.x, current.puck.x, alpha)
         puck_y = lerp(previous.puck.y, current.puck.y, alpha)
         pygame.draw.circle(surface, PUCK_COLOUR, (puck_x, puck_y), PUCK_RADIUS)
@@ -94,6 +108,26 @@ class HockeyRenderer:
             self._draw_paddle(surface, before, after, alpha, colour)
         if current.outcome is Outcome.PLAYING and goal_holding_puck(current.puck.x) is not None:
             surface.blit(self._goal_text, self._goal_text_at)
+
+    def _draw_serve_ring(self, surface: pygame.Surface, current: HockeyState, server: int | None) -> None:
+        """The serve's ring, under the puck, while it waits for `server`'s serve. It starts at the
+        puck on the first state of a wait, so it comes from where the puck jumped to, and spreads to
+        SERVE_RING_REACH, thinning, in SERVE_RING_SECONDS; then it starts again. Its time counts in
+        ticks from the start of the wait: a tick spreads it by less than half a pixel, so it needs no
+        alpha to move smoothly. A line of the server's colour and not a flash: the side the puck
+        waits on says whose serve it is too, so the colour is never the only sign."""
+        if server is None:
+            self._waiting_since = None
+            return
+        if self._waiting_since is None:
+            self._waiting_since = current.tick
+        period = SERVE_RING_SECONDS * TICK_RATE  # in ticks
+        phase = ((current.tick - self._waiting_since) / period) % 1.0  # 0 at the puck, 1 at the reach
+        start = PUCK_RADIUS + SERVE_RING_GAP
+        radius = start + (SERVE_RING_REACH - start) * phase
+        thickest, thinnest = SERVE_RING_WIDTHS
+        width = round(thickest + (thinnest - thickest) * phase)
+        pygame.draw.circle(surface, PLAYER_COLOURS[server], (current.puck.x, current.puck.y), radius, width)
 
     def _draw_paddle(
         self, surface: pygame.Surface, before: PaddleState, after: PaddleState, alpha: float,

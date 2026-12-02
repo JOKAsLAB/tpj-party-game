@@ -1,6 +1,6 @@
 # `party/minigames/hockey/renderer.py`
 
-O desenho do hóquei em pygame. Lê os dois últimos estados do game loop e desenha entre eles, e nunca altera nenhum (regra do `CLAUDE.md`: o desenho lê o estado e não o muda). É o mesmo código com ou sem rede: no M2, o PC que não é anfitrião desenha os estados que recebe (ADR 0008). A arte não é avaliada; por agora o que se vê são as formas da física, a cores lisas. A janela tem o tamanho da arena, por isso um disco dentro de uma baliza fica fora do ecrã: as bocas das balizas pintam-se nas bordas, e a pausa depois de um golo diz-se com «GOLO» ao centro. O marcador e a frase do fim são do HUD, que se desenha por cima ([`hud.md`](../../core/hud.md)).
+O desenho do hóquei em pygame. Lê os dois últimos estados do game loop e desenha entre eles, e nunca altera nenhum (regra do `CLAUDE.md`: o desenho lê o estado e não o muda). É o mesmo código com ou sem rede: no M2, o PC que não é anfitrião desenha os estados que recebe (ADR 0008). A arte não é avaliada; por agora o que se vê são as formas da física, a cores lisas. A janela tem o tamanho da arena, por isso um disco dentro de uma baliza fica fora do ecrã: as bocas das balizas pintam-se nas bordas, e a pausa depois de um golo diz-se com «GOLO» ao centro. Enquanto o disco espera pelo serviço, um anel na cor de quem serve sai dele e alarga-se, vez após vez: é a imagem do som do serviço (#42). O marcador e a frase do fim são do HUD, que se desenha por cima ([`hud.md`](../../core/hud.md)).
 
 ## O código, bloco a bloco
 
@@ -10,6 +10,7 @@ O desenho do hóquei em pygame. Lê os dois últimos estados do game loop e dese
 import pygame
 
 from party.core.interpolation import lerp
+from party.core.loop import TICK_RATE
 from party.core.state import Outcome
 from party.core.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
@@ -24,6 +25,7 @@ from party.minigames.hockey.simulation import (
     POWERUP_RADIUS,
     PUCK_RADIUS,
     goal_holding_puck,
+    waiting_server,
 )
 from party.minigames.hockey.state import NO_POWERUP, HockeyEvent, HockeyState, PaddleState
 from party.physics.outline import Corner, place
@@ -38,6 +40,10 @@ GOAL_MARK_WIDTH: int = 6  # pixels of each goal's mouth painted along its edge, 
 GOAL_TEXT: str = "GOLO"
 GOAL_TEXT_SIZE: int = 120  # pixels: the default font's height, big enough to read from the sofa
 GOAL_TEXT_COLOUR: Colour = (245, 245, 245)
+SERVE_RING_GAP: float = 4.0  # pixels between the puck's edge and the ring as it starts
+SERVE_RING_REACH: float = 3 * PUCK_RADIUS  # pixels from the puck's centre where the ring ends, before the paddle
+SERVE_RING_SECONDS: float = 0.8  # from the puck to the reach: 1.25 rings a second, far under 3 flashes (WCAG 2.3.1)
+SERVE_RING_WIDTHS: tuple[int, int] = (4, 1)  # pixels of line as it starts and as it ends: it thins as it spreads
 ```
 
 - É um dos dois ficheiros do hóquei que importam o pygame; o outro é o `debug.py`, que desenha o modo de debug. As regras e a física não o conhecem.
@@ -48,6 +54,9 @@ GOAL_TEXT_COLOUR: Colour = (245, 245, 245)
 - Da simulação vêm também as medidas das balizas (`GOAL_TOP`, onde começa cada boca, e `GOAL_WIDTH`, a largura) e a função `goal_holding_puck`, que diz em que baliza está o disco inteiro (`simulation.md`). O desenho usa a mesma regra do golo que a simulação, sem a repetir.
 - `GOAL_MARK_WIDTH` é a largura da faixa que marca cada boca na borda do ecrã, com a cor de quem a defende: vermelha à esquerda, azul à direita. A posição também diz de quem é a baliza, por isso a cor não é a única pista.
 - `GOAL_TEXT` é a palavra da pausa depois de um golo, grande (`GOAL_TEXT_SIZE`, 120 píxeis de altura) para se ler de longe. O texto está em português, porque é o que os jogadores leem.
+- **As medidas do anel do serviço (#42).** O anel começa 4 píxeis fora da borda do disco (`SERVE_RING_GAP`) e acaba a 3 raios do centro do disco (`SERVE_RING_REACH`), antes de chegar ao taco de quem serve, que está 100 unidades atrás. Leva 0,8 s a ir de um ao outro (`SERVE_RING_SECONDS`) e recomeça: 1,25 anéis por segundo. A linha tem 4 píxeis ao sair e 1 ao chegar (`SERVE_RING_WIDTHS`): afina enquanto se alarga, como uma onda na água.
+- Porquê 0,8 s: uma luz que pisca mais de 3 vezes por segundo pode provocar crises em quem tem epilepsia fotossensível (a regra 2.3.1 das WCAG, as normas de acessibilidade da web; fora dos slides). 1,25 por segundo fica muito abaixo, e o anel nem sequer é um clarão: é uma linha fina que se mexe.
+- O `TICK_RATE` (60 ticks por segundo, `loop.md`) converte os 0,8 s em ticks, a unidade do relógio do estado. O `waiting_server` vem da simulação e diz se o disco está à espera do serviço, e de quem (`simulation.md`).
 
 ### `HockeyRenderer`: o que se prepara uma vez
 
@@ -59,10 +68,15 @@ class HockeyRenderer:
     The window is the arena, so a puck in a goal is off the screen: each goal's mouth is painted
     on its edge, and while the puck is in a goal and the match goes on, which is the pause after
     a goal, GOAL_TEXT says what happened. A serve puts the bodies back in one jump, so on its tick
-    they are drawn where they are: sliding there would show a puck where it never was. With
+    they are drawn where they are: sliding there would show a puck where it never was. The guest
+    may lose that tick's state by UDP, so a puck that waits for a serve now and did not before is
+    a jump too. While the puck waits for a serve (`waiting_server`), a ring in the server's colour
+    spreads from it, again and again: the picture of the serve's sound (#42, ADR 0056). With
     `debug` on, the debug view draws the physics on top."""
 
-    __slots__ = ("debug", "_obstacles", "_debug_view", "_goal_marks", "_goal_text", "_goal_text_at")
+    __slots__ = (
+        "debug", "_obstacles", "_debug_view", "_goal_marks", "_goal_text", "_goal_text_at", "_waiting_since",
+    )
 
     def __init__(self) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
@@ -82,9 +96,11 @@ class HockeyRenderer:
         self._goal_text_at: tuple[float, float] = (
             (ARENA_WIDTH - text.get_width()) / 2, (ARENA_HEIGHT - text.get_height()) / 2,
         )
+        self._waiting_since: int | None = None  # the tick of the first state drawn in this wait for a serve
 ```
 
 - `debug` é público, sem `_`: é a única coisa que quem está de fora (a `app.py`, com uma tecla) pode mudar. Começa desligado.
+- `_waiting_since` guarda o tick em que o disco começou a esperar pelo serviço, ou `None` se não está à espera. É o relógio do anel (abaixo, `_draw_serve_ring`). Não está no estado, porque não é uma regra do jogo: é só como o desenho anima o sinal.
 - O `_debug_view` é o desenho de debug (`debug.md`), criado uma vez.
 - Os obstáculos não se mexem, por isso os seus cantos no ecrã calculam-se uma vez, aqui: o contorno do tipo, rodado pelo ângulo e posto na posição do obstáculo (`place`, `outline.md`), com a cor do tipo. Em cada frame só se desenha.
 - As bocas das balizas também não se mexem. Cada uma é um retângulo (`pygame.Rect`) com a cor de quem a defende, feito uma vez: o da esquerda na coluna 0, o da direita encostado à borda direita. O `zip` junta cada cor à sua posição, pela ordem dos lugares.
@@ -97,7 +113,8 @@ class HockeyRenderer:
     def draw(
         self, surface: pygame.Surface, previous: HockeyState, current: HockeyState, alpha: float
     ) -> None:
-        if HockeyEvent.SERVE in current.events:
+        server = waiting_server(current.puck)
+        if HockeyEvent.SERVE in current.events or (server is not None and waiting_server(previous.puck) is None):
             previous = current  # a jump, not a motion: nothing to draw between the two
         surface.fill(BACKGROUND)
         centre_x = ARENA_WIDTH / 2
@@ -107,6 +124,7 @@ class HockeyRenderer:
         for colour, outline in self._obstacles:
             pygame.draw.polygon(surface, colour, outline)
         if self.debug:
+            self._debug_view.draw_broad_phase(surface, current)
             self._debug_view.draw_static(surface)
         powerup = current.powerup
         if powerup.kind != NO_POWERUP:
@@ -114,6 +132,7 @@ class HockeyRenderer:
             pygame.draw.circle(surface, POWERUPS.kinds[powerup.kind - 1].colour, centre, POWERUP_RADIUS)
             if self.debug:
                 self._debug_view.draw_powerup(surface, centre)
+        self._draw_serve_ring(surface, current, server)
         puck_x = lerp(previous.puck.x, current.puck.x, alpha)
         puck_y = lerp(previous.puck.y, current.puck.y, alpha)
         pygame.draw.circle(surface, PUCK_COLOUR, (puck_x, puck_y), PUCK_RADIUS)
@@ -126,16 +145,56 @@ class HockeyRenderer:
 ```
 
 - O desenho recebe a superfície onde desenhar, os dois estados e o `alpha`, e não sabe nada do loop. Isto deixa medi-lo numa superfície fora do ecrã (ver `tools/measure_tick.md`).
-- Primeiro apaga o frame anterior pintando o fundo, depois desenha a linha do meio, as bocas das balizas, os obstáculos, o power-up, o disco, os tacos e, na pausa depois de um golo, o «GOLO».
+- Primeiro apaga o frame anterior pintando o fundo, depois desenha a linha do meio, as bocas das balizas, os obstáculos, o power-up, o anel do serviço, o disco, os tacos e, na pausa depois de um golo, o «GOLO».
+- O anel desenha-se antes do disco, para ficar por baixo dele: o anel começa colado ao disco e não o deve tapar.
 - **Como sabe o desenho que é a pausa?** O estado não tem um campo para ela. Durante a pausa, o disco está parado dentro da baliza, e é o único momento em que lá está, porque no tick em que entra já é golo (`simulation.md`). Por isso, disco na baliza e partida a decorrer quer dizer pausa. Depois do golo da vitória o disco também fica na baliza, mas aí quem fala é o HUD, com a frase de quem ganhou.
 - Isto vale igual no outro PC, no M2: ele só recebe estados, e vê o disco na baliza como o anfitrião. Não há relógio da pausa no desenho, que podia desacertar do da simulação.
 - Durante a pausa, o disco está fora do ecrã, para lá da borda. No serviço, salta da baliza para à frente de quem sofreu num só tick, e os tacos voltam ao início da mesma maneira.
 - **O serviço não se interpola.** A interpolação supõe que as coisas andaram em linha reta entre os dois ticks. Num salto isso é falso: a meio caminho entre a baliza e o ponto de serviço, o disco aparecia onde nunca esteve. Por isso, no tick que traz o evento `SERVE` (`state.md`), o desenho usa o estado atual como anterior, e o `lerp` dá a posição nova com qualquer `alpha`. Trocar a variável local `previous` não mexe em nenhum estado: o desenho continua só a ler. No tick seguinte, os dois estados já estão no sítio do serviço, e a interpolação volta ao normal.
+- **E se o convidado perder o estado do salto?** Em rede, o convidado recebe os estados por UDP, que pode perder um (ADR 0027). Sem o estado com o `SERVE`, o anterior era o da pausa e o atual o da espera, e o disco e os tacos deslizavam um tick da baliza até ao serviço. Por isso o salto também se reconhece pelo disco: à espera do serviço agora (`waiting_server`, `simulation.md`) e não no estado anterior. Só um serviço põe o disco à espera, por isso essa passagem é sempre um salto. Foi o `qa` que o apanhou, e há um teste para isso (`test_a_serve_whose_tick_the_guest_lost_is_still_drawn_as_a_jump`).
+- O `server` calcula-se uma vez e serve também o anel, abaixo.
 - O power-up desenha-se se houver um no estado atual, com a cor do seu tipo: o tipo k é o elemento k − 1 dos tipos do `powerups.json` (`powerups.md`). Não se interpola, porque não se mexe. No outro PC desenha-se igual, porque o tipo e a posição vêm no estado.
 - Cada obstáculo desenha-se pelo contorno, de uma vez, com a cor do seu tipo: o `pygame.draw.polygon` aceita formas côncavas, como o L. O que se vê é a união das partes da física, ou seja, a hitbox.
 - Com o `debug` ligado, cada peça ganha por cima o seu desenho de debug: as peças fixas logo a seguir aos obstáculos (com o hull e o corte entre as partes do L), o disco com a seta da velocidade, e cada taco logo a seguir a ser desenhado (abaixo). Com ele desligado, é só uma pergunta por peça, que não custa nada que se meça.
 - A posição do disco é a interpolação entre o tick anterior e o atual: com `alpha` 0,25, o disco aparece a um quarto do caminho. É isto que deixa o movimento suave a qualquer ritmo de desenho (até 120 FPS, o limite da `app.py`), com a simulação a 60 (ver `loop.md`). Sem vsync pode haver tearing; o vsync fica por decidir.
 - O desenho é feito na superfície da janela, que é o buffer de trás. Só aparece no ecrã com o `pygame.display.flip()` da `app.py`: o Double Buffer da P4 p.23 ao nível do ecrã.
+
+### `_draw_serve_ring`: o sinal do serviço que se vê
+
+Problema: a #42 pede que o serviço se veja e se ouça, e que não dependa só do som. O som do serviço toca uma vez; o desenho tem de dizer, enquanto o disco espera, que ele está à espera e de quem é a vez.
+
+```python
+    def _draw_serve_ring(self, surface: pygame.Surface, current: HockeyState, server: int | None) -> None:
+        """The serve's ring, under the puck, while it waits for `server`'s serve. It starts at the
+        puck on the first state of a wait, so it comes from where the puck jumped to, and spreads to
+        SERVE_RING_REACH, thinning, in SERVE_RING_SECONDS; then it starts again. Its time counts in
+        ticks from the start of the wait: a tick spreads it by less than half a pixel, so it needs no
+        alpha to move smoothly. A line of the server's colour and not a flash: the side the puck
+        waits on says whose serve it is too, so the colour is never the only sign."""
+        if server is None:
+            self._waiting_since = None
+            return
+        if self._waiting_since is None:
+            self._waiting_since = current.tick
+        period = SERVE_RING_SECONDS * TICK_RATE  # in ticks
+        phase = ((current.tick - self._waiting_since) / period) % 1.0  # 0 at the puck, 1 at the reach
+        start = PUCK_RADIUS + SERVE_RING_GAP
+        radius = start + (SERVE_RING_REACH - start) * phase
+        thickest, thinnest = SERVE_RING_WIDTHS
+        width = round(thickest + (thinnest - thickest) * phase)
+        pygame.draw.circle(surface, PLAYER_COLOURS[server], (current.puck.x, current.puck.y), radius, width)
+```
+
+- **Quem serve:** o `server` vem do `draw`, que já o pediu ao `waiting_server` (`simulation.md`): o lugar cujo serviço o disco espera, ou `None` se o disco anda ou está parado noutro sítio. É o mesmo teste que toca o som do serviço (`sounds.md`), por isso o que se vê e o que se ouve nunca desacertam.
+- Sem serviço, o relógio do anel apaga-se (`_waiting_since = None`) e não se desenha nada.
+- **O relógio do anel:** no primeiro frame de uma espera, guarda-se o tick desse estado. A partir daí, a **fase** é quanto da volta já passou, de 0 (o anel colado ao disco) a 1 (o anel no alcance máximo). São os ticks desde o início da espera a dividir pelos ticks de uma volta (`period`, 0,8 s × 60 = 48 ticks).
+- O `% 1.0` é o resto da divisão por 1: fica só a parte depois da vírgula. Quando a fase passa de 1, volta a 0, e o anel recomeça no disco.
+- **Porque não usa o `alpha`**, como os corpos: o anel anda 20 píxeis numa volta de 48 ticks, menos de meio píxel por tick. Entre dois ticks, o `alpha` mexia-o menos de meio píxel, e isso não se via. A primeira versão somava o `alpha`; o `qa` mostrou que nenhum teste o via, e saiu, por ser uma conta a mais sem efeito.
+- **Porquê contar desde o início da espera**, e não desde o início da partida: assim cada espera começa com o anel colado ao disco, no sítio para onde o disco saltou. Contando do início da partida, o anel aparecia a meio da volta, num sítio qualquer.
+- O raio e a largura andam em linha reta com a fase: o raio de `start` (a borda do disco mais 4 píxeis) até ao alcance, a largura de 4 até 1 píxel. O `round` faz da largura um inteiro, que é o que o pygame pede.
+- `pygame.draw.circle` com uma largura desenha só o contorno, e não o círculo cheio. Não se cria nenhuma superfície por frame: é uma chamada de desenho, como a do disco.
+- **Porquê no centro do estado atual e não interpolado:** o disco está parado, por isso o anterior e o atual dão o mesmo sítio. No tick do salto, o `draw` já trocou o anterior pelo atual.
+- **A cor não é o único sinal.** O anel é da cor de quem serve, mas o disco espera do lado de quem serve, à frente do taco dele. Quem não distingue o vermelho do azul percebe pelo lado.
 
 ### `_draw_paddle`: pôr o taco no sítio
 
@@ -163,14 +222,17 @@ Um frame desenhado (fundo, linha, disco e dois tacos), numa superfície de 800×
 
 A 2026-11-11, no PC do Joaquim, com os obstáculos e os power-ups: 58,5 µs antes das balizas e 68,9 µs depois, já com as bocas e o HUD por cima (a medição passou a incluir o HUD, `measure_tick.md`).
 
+Com o anel do serviço (#42), a 2026-12-02, com um script à parte que não ficou no repositório: um frame com o disco à espera do serviço custa 64,1 µs, e o mesmo frame sem o anel 62,0 µs. São cerca de 2 µs, 0,01% do frame.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
 |---|---|---|
 | Double Buffer | P4 p.23 | desenha-se entre `previous` e `current`; a superfície só aparece no `flip` |
 | Game Loop: o render | P4 p.24 | `draw`, uma vez por frame |
+| Representação multimédia: imagem e som do mesmo facto | ficha; PyGame 101 p.14 | o anel do serviço, que é a imagem do som do serviço |
 
-Fora dos slides: a interpolação entre ticks, a matriz de rotação 2D, o eixo y do pygame para baixo.
+Fora dos slides: a interpolação entre ticks, a matriz de rotação 2D, o eixo y do pygame para baixo, a regra 2.3.1 das WCAG (não mais de 3 clarões por segundo).
 
 ## Perguntas que o docente pode fazer
 
@@ -183,3 +245,6 @@ Fora dos slides: a interpolação entre ticks, a matriz de rotação 2D, o eixo 
 7. **Como sabe o desenho que houve golo, se o estado não tem um campo para a pausa?** Durante a pausa, o disco está parado dentro da baliza, e só lá está nessa altura. O desenho pergunta à simulação, com o `goal_holding_puck`, se o disco está numa baliza. No outro PC é igual, porque ele recebe os mesmos estados.
 8. **Porque é que o «GOLO» se desenha no construtor e não no `draw`?** Porque o `font.render` cria uma superfície nova em cada chamada. Desenhado uma vez, o `draw` só o copia para o ecrã (`blit`).
 9. **O que acontece à interpolação quando o disco é servido?** Não se usa nesse tick. O serviço é um salto, e interpolar mostrava o disco a meio caminho entre a baliza e o ponto de serviço. A simulação liga o bit `SERVE`, e o desenho desenha o estado novo tal como está. O teste `test_on_a_serve_tick_the_bodies_are_drawn_where_they_are_not_on_the_way` confirma-o a meio de dois ticks.
+10. **Porque é que o anel do serviço não usa o bit `SERVE`?** O bit só vem no tick do salto, e o anel tem de durar a espera toda. E em rede o estado do salto pode perder-se. O `waiting_server` lê a espera do disco, em qualquer estado dela. Pela mesma razão, o salto em si também se reconhece pelo disco: à espera agora e não antes. Assim o convidado não vê o disco a deslizar da baliza para o serviço quando perde o estado com o bit.
+11. **O desenho não devia ser sem memória? Porque guarda o `_waiting_since`?** O estado do jogo não muda com isto: o desenho continua só a ler. O `_waiting_since` é memória de apresentação, como a superfície do «GOLO»: diz há quanto tempo o anel anda, para cada espera começar com o anel no disco. Pôr esse tick no estado era mandar pela rede uma coisa que só o desenho usa.
+12. **Porque é que o anel pulsa a 1,25 por segundo?** Devagar o bastante para não ser um clarão (abaixo das 3 vezes por segundo da regra 2.3.1 das WCAG), e depressa o bastante para chamar o olho numa espera que dura até um jogador tocar no disco.
