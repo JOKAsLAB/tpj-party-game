@@ -6,6 +6,7 @@ from collections.abc import Callable
 from party.core.commands import AXIS_MAX, AXIS_MIN, Command, Move, PlayerIntent
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS
+from party.core.services import Sound, services
 from party.core.state import Outcome
 from party.minigames.hockey.ai import (
     ARRIVED_DISTANCE,
@@ -15,7 +16,10 @@ from party.minigames.hockey.ai import (
     HockeyAI,
     LookAhead,
     Mode,
+    OUTPUTS,
+    TRANSITIONS,
     next_mode,
+    step,
 )
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
@@ -31,6 +35,7 @@ from party.minigames.hockey.simulation import (
 )
 from party.minigames.hockey.state import HockeyEvent, HockeyState, PaddleState, PuckState
 from party.physics.world import PhysicsWorld
+from tests.doubles import RecordingAudio
 
 DT: float = 1 / TICK_RATE
 LEFT_GUARD_X: float = PADDLE_START_INSET
@@ -320,6 +325,55 @@ class TransitionTableTest(unittest.TestCase):
         self.assertIs(next_mode(Mode.ATTACK, [Cue.PUCK_COMING, Cue.PUCK_AWAY]), Mode.DEFEND)
         self.assertIs(next_mode(Mode.RECOVER, [Cue.PUCK_AWAY, Cue.AT_HOME]), Mode.DEFEND)
         self.assertIs(next_mode(Mode.DEFEND, [Cue.PUCK_COMING, Cue.PUCK_IN_REACH]), Mode.DEFEND)
+
+
+class MealyOutputTest(unittest.TestCase):
+    """The FSM's sounds (#42): an output on some transitions, which depends on the mode and on the
+    cue, as in a Mealy machine (P5 pp.14-15)."""
+
+    def setUp(self) -> None:
+        self.audio: RecordingAudio = RecordingAudio()
+        services.provide_audio(self.audio)
+        self.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
+
+    def test_each_output_of_the_table_sits_on_a_transition(self) -> None:
+        outputs = {
+            (Mode.DEFEND, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+            (Mode.RECOVER, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+            (Mode.ATTACK, Cue.PUCK_COMING): Sound.AI_ALARM,
+            (Mode.RECOVER, Cue.PUCK_COMING): Sound.AI_ALARM,
+        }
+        self.assertEqual(OUTPUTS, outputs)
+        for (mode, cue), sound in outputs.items():
+            with self.subTest(mode=mode, cue=cue):
+                self.assertNotEqual(next_mode(mode, [cue]), mode)  # never on a self-loop
+                self.assertEqual(step(mode, [cue]), (TRANSITIONS[(mode, cue)], sound))
+
+    def test_without_a_rule_the_mode_stays_and_says_nothing(self) -> None:
+        self.assertEqual(step(Mode.ATTACK, [Cue.AT_HOME]), (Mode.ATTACK, None))
+        self.assertEqual(step(Mode.DEFEND, [Cue.PUCK_COMING]), (Mode.DEFEND, None))  # the self-loop
+
+    def test_going_for_the_puck_sounds_once(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0))
+        ai.poll(2, _moving(550.0, CENTRE_Y, SLOW, 0.0))
+        self.assertIs(ai.mode, Mode.ATTACK)
+        self.assertEqual(self.audio.played, [Sound.AI_ATTACK])
+
+    def test_defend_entered_from_recover_sounds_only_when_a_shot_sends_it(self) -> None:
+        """The same mode, entered by two cues: at home it is silent, from a shot it is the alarm. A
+        Moore machine, whose output depends on the mode alone, could not tell the two apart."""
+        home = _moving(300.0, CENTRE_Y, -500.0, 0.0)  # the paddle back on its spot, the puck far away
+        shot = _moving(450.0, CENTRE_Y, 500.0, 0.0, _right_paddle(x=560.0))  # a shot, the paddle not yet home
+        for last, alarm in ((home, False), (shot, True)):
+            with self.subTest(alarm=alarm):
+                ai = HockeyAI(1)
+                ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0))  # attack
+                ai.poll(2, _moving(520.0, CENTRE_Y, -500.0, 0.0, _right_paddle(x=560.0)))  # recover
+                self.audio.played.clear()
+                ai.poll(3, last)
+                self.assertIs(ai.mode, Mode.DEFEND)
+                self.assertEqual(self.audio.played, [Sound.AI_ALARM] if alarm else [])
 
 
 class HockeyAIModesTest(unittest.TestCase):

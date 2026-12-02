@@ -34,6 +34,7 @@ GOAL_WIDTH: float = 200.0  # a third of the short wall; a paddle standing still 
 GOAL_TOP: float = (ARENA_HEIGHT - GOAL_WIDTH) / 2  # each goal's mouth is centred on its short wall
 GOAL_PAUSE: float = 1.0  # seconds the world stands still after a goal, for both players to see it
 SERVE_INSET: float = 200.0  # from the server's back wall to the served puck, 100 ahead of its paddle
+SERVE_SPOT_TOLERANCE: float = 0.01  # world units, defensive: today's spots are exact in the network's 32 bits, another may not be
 DEAD_PUCK_SPEED: float = 5.0  # world units per second; slower than this, the puck has stopped
 DEAD_PUCK_SECONDS: float = 3.0  # how long a stopped puck waits for a paddle before it is served again
 PUCK_MASS: float = 1.0
@@ -97,6 +98,28 @@ def goal_holding_puck(puck_x: float) -> int | None:
 def _from_back_wall(seat: int, distance: float) -> float:
     """The x `distance` in front of `seat`'s goal line: seat 0 defends the left wall, seat 1 the right."""
     return distance if seat == 0 else ARENA_WIDTH - distance
+
+
+def serve_spot(seat: int) -> tuple[float, float]:
+    """Where `seat` serves from: SERVE_INSET in front of its goal line, at mid height, in front of
+    its paddle."""
+    return _from_back_wall(seat, SERVE_INSET), ARENA_HEIGHT / 2
+
+
+def waiting_server(puck: PuckState) -> int | None:
+    """The seat whose serve the puck waits for: the puck at rest on that seat's serve spot, where
+    only a serve puts it and only a hit takes it from. None while it moves or rests elsewhere. A
+    test on the state alone, as `goal_holding_puck`, and not on the SERVE bit, which only the
+    serve's tick carries: the guest may lose that state by UDP (ADR 0027), but each state after it
+    still shows the puck waiting. The renderer draws the serve's ring from it, and the hockey's
+    sounds play the serve on the first state it holds (ADR 0056)."""
+    if puck.vx != 0.0 or puck.vy != 0.0:  # a serve leaves the puck at exactly 0, and friction stops it at exactly 0
+        return None
+    for seat in range(PLAYERS):
+        x, y = serve_spot(seat)
+        if abs(puck.x - x) <= SERVE_SPOT_TOLERANCE and abs(puck.y - y) <= SERVE_SPOT_TOLERANCE:
+            return seat
+    return None
 
 
 def _ticks(seconds: float, dt: float) -> int:
@@ -283,7 +306,7 @@ class HockeySimulation(Minigame[HockeyState, HockeyEvent]):
         for side, paddle in enumerate(self._paddles):
             paddle.reset(_from_back_wall(side, PADDLE_START_INSET), ARENA_HEIGHT / 2)
         puck = self._puck
-        puck.x, puck.y, puck.vx, puck.vy = _from_back_wall(seat, SERVE_INSET), ARENA_HEIGHT / 2, 0.0, 0.0
+        (puck.x, puck.y), puck.vx, puck.vy = serve_spot(seat), 0.0, 0.0
         self._hitter = None
         self._serve_wait = 0
         self._still_ticks = 0

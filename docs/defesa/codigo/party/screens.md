@@ -887,15 +887,43 @@ class LobbyScreen(PanelScreen):
 - **À espera:** o minijogo, o estado deste jogador e o do outro. «Tu: Enter para começar» diz também a tecla. O estado lê-se nas palavras, e não numa cor.
 - Depois de a sala acabar, o ecrã fica com a mensagem e a dica «Esc: sair da sala». Só sair do ecrã limpa a sala: o Esc, aqui, ou o fechar da janela, no `finally` do `run` ([`app.md`](app.md)).
 
-### O desenho de um minijogo e o estado das teclas
+### O desenho e os sons de um minijogo, e o estado das teclas
 
-**Problema:** o ecrã do jogo tem de desenhar qualquer minijogo e de saber que teclas estão premidas quando o jogo começa ou volta da pausa.
+**Problema:** o ecrã do jogo tem de desenhar qualquer minijogo, de tocar os sons dele e de saber que teclas estão premidas quando o jogo começa ou volta da pausa.
 
 ```python
 class MatchRenderer[S](Protocol):
     """How a minigame draws a frame between its last two states (interpolation, ADR 0009)."""
 
     def draw(self, surface: pygame.Surface, previous: S, current: S, alpha: float) -> None: ...
+
+
+class MatchSounds[S](Protocol):
+    """How a minigame plays what happens in a match: it follows each match from its first state and
+    hears every state of each frame, oldest first, so a frame that ran two ticks misses neither
+    (ADR 0056)."""
+
+    def start(self, first: S) -> None: ...
+
+    def hear(self, states: Sequence[S]) -> None: ...
+
+
+class Silent:
+    """The sounds of a match screen built without any, as the tests that do not listen: nothing to
+    follow, nothing to play. A Null Object, as the null audio service: from the Service Locator
+    chapter of the book P4 follows (Nystrom), not from the slides. The goal and the end still
+    sound, from the game events."""
+
+    __slots__ = ()
+
+    def start(self, first: object) -> None:
+        """Nothing to follow."""
+
+    def hear(self, states: Sequence[object]) -> None:
+        """Nothing to play."""
+
+
+SILENT: Silent = Silent()
 
 
 def is_key_down(key: int) -> bool:
@@ -905,6 +933,10 @@ def is_key_down(key: int) -> bool:
 ```
 
 - O `MatchRenderer` é um contrato: qualquer objeto com este `draw` serve. O do hóquei é o `HockeyRenderer`. O ecrã do jogo não sabe que minijogo desenha.
+- **O `MatchSounds` é o contrato dos sons (#42, ADR 0056).** O `start` recebe o primeiro estado de cada partida, para o minijogo saber de onde parte. O `hear` recebe todos os estados de um frame, do mais velho ao mais novo. Um frame lento pode correr dois ticks, e um toque no primeiro não se perde. O do hóquei é o `HockeySounds` ([`sounds.md`](minigames/hockey/sounds.md)); a `app.py` escolhe o de cada minijogo ([`app.md`](app.md)).
+- **Porque os sons leem os estados, como o desenho.** O estado é imutável (ADR 0008), e quem precisa dele lê-o. A simulação não sabe que há som. No convidado em rede, que não corre a simulação, os estados chegam por UDP, e os sons ouvem-se com o mesmo código.
+- **O `Silent` é um objeto que não faz nada**, com os mesmos dois métodos. Os ecrãs que ninguém montou com sons (a maior parte dos testes) recebem-no por defeito, e o ecrã chama `start` e `hear` sem perguntar se há sons. Chama-se Null Object. Não vem dos slides: vem do capítulo do Service Locator do livro que a P4 segue (Nystrom, *Game Programming Patterns*), onde o serviço de áudio nulo faz o mesmo. O nosso `NullAudio` é outro exemplo ([`services.md`](core/services.md)).
+- O `SILENT` é o único que se cria: não guarda nada, e por isso um chega para todos os ecrãs. O golo e o fim continuam a soar sem ele, porque esses vêm dos eventos de jogo (ADR 0033).
 - O `is_key_down` pergunta ao SDL, a biblioteca por baixo do pygame, se uma tecla está em baixo agora. O SDL guarda o estado de todas as teclas, mesmo das que um menu usou. Por isso, quando o jogador carrega em «Continuar» com o D premido, a resposta para o D é «sim».
 - Fica numa função à parte para os testes a trocarem por outra (o conjunto de teclas que querem), sem teclado de verdade.
 
@@ -919,9 +951,12 @@ class PlayingScreen[S: State[Any]](Screen):
     the match has to outlive a pause. `enter` and `exit` do the same whatever the way in or out (P5
     p.19), so a new match is made by the option that asks for one, before the flow moves here. The
     match's goals and end go out as game events (ADR 0033): the end moves the flow, through whoever
-    hears it, and the HUD hears the goals while the match is on screen, from `enter` to `exit`."""
+    hears it, and the HUD hears the goals while the match is on screen, from `enter` to `exit`. The
+    rest of what happens in it, the minigame's `sounds` hear from the states of each frame."""
 
-    __slots__ = ("_keyboard", "_make_match", "_renderer", "_hud", "_events", "_match_events", "_is_down", "_match")
+    __slots__ = (
+        "_keyboard", "_make_match", "_renderer", "_hud", "_events", "_match_events", "_is_down", "_sounds", "_match",
+    )
 
     def __init__(
         self,
@@ -931,6 +966,7 @@ class PlayingScreen[S: State[Any]](Screen):
         hud: Hud,
         events: GameEvents,
         is_down: Callable[[int], bool] = is_key_down,
+        sounds: MatchSounds[S] = SILENT,
     ) -> None:
         self._keyboard: KeyboardController = keyboard
         self._make_match: Callable[[KeyboardController], GameLoop[S]] = make_match
@@ -939,12 +975,14 @@ class PlayingScreen[S: State[Any]](Screen):
         self._events: GameEvents = events
         self._match_events: MatchEvents = MatchEvents(events)  # the producer: what changed in each frame
         self._is_down: Callable[[int], bool] = is_down
+        self._sounds: MatchSounds[S] = sounds
         self._match: GameLoop[S] | None = None
 ```
 
 - **A partida vive neste objeto, fora de Q.** O DFA lembra-se só do ecrã em que está (o estado); o resto (o marcador, as posições, o relógio) é outro tipo de memória. Se a partida fosse um estado, sair para a pausa e voltar perdia-a. Assim, a pausa sai do Jogo e volta a ele, e a partida está onde ficou.
 - O ecrã recebe tudo de fora: o teclado, uma função que cria a partida, o desenho do minijogo, o HUD, os eventos de jogo e a pergunta das teclas. É genérico no tipo do estado (`S`), como o `GameLoop` ([bases: Genéricos](../../bases.md#genéricos)), e serve qualquer minijogo.
 - **Os eventos de jogo (#15, ADR 0033).** O `events` é o `GameEvents` do jogo, o mesmo para todos: quem publica e quem ouve encontram-se nele ([`events.md`](core/events.md)). O `_match_events` é o produtor da P7 p.3: em cada frame compara o estado da partida com o anterior e publica o golo e o fim. O ecrã cria o seu, porque o produtor guarda o último estado desta partida.
+- **Os sons do minijogo (#42).** O `sounds` é o último parâmetro e tem valor por defeito, o `SILENT`. Os testes que já existiam continuam a criar o ecrã como antes, sem sons. A `app.py` passa o seu.
 - O `_match` começa a `None`: antes da primeira escolha, não há partida.
 
 **Problema:** começar uma partida nova e retomar uma pausada entram no mesmo ecrã, mas não podem fazer o mesmo.
@@ -960,6 +998,7 @@ class PlayingScreen[S: State[Any]](Screen):
         match = self._make_match(self._keyboard)
         self._match = match
         self._match_events.start(match.current)
+        self._sounds.start(match.current)
 
     def enter(self) -> None:
         """Start or resume the match, with the movement keys that are already down (ADR 0024), and
@@ -978,6 +1017,7 @@ class PlayingScreen[S: State[Any]](Screen):
 
 - **O `new_match` é a ação das opções «Contra a IA» e «Revanche».** Corre antes de o fluxo entrar aqui. Retomar a pausa («Continuar» ou Esc) não tem ação, e a partida fica a mesma.
 - **O `new_match` também recomeça o produtor** com o primeiro estado da partida nova (`start`). Na revanche, isto é o que faz o produtor comparar com o 0-0, e não com o fim da partida anterior; sem isso, o fim da revanche nunca se publicava.
+- **E recomeça os sons**, pela mesma razão: o `HockeySounds` compara cada estado com o anterior, e o anterior da revanche é o primeiro estado dela, não o último da partida velha.
 - Porque não decidir no `enter` se a partida é nova? Porque o `enter` teria de saber de onde se veio, e a P5 p.19 diz que a ação de entrada faz o mesmo seja qual for o caminho. Assim, cada `enter` e cada `exit` fazem sempre o mesmo, e quem pede uma partida nova é a opção que o diz.
 - **O `enter`** retoma o relógio da partida. Numa partida nova, que nunca pausou, o `resume` não faz nada ([`loop.md`](core/loop.md)). Depois, passa ao teclado as teclas de movimento que já estão premidas, que contam logo ([`keyboard.md`](core/keyboard.md), ADR 0024).
 - **O `exit`** para o relógio e o teclado larga tudo. Corre ao ir para a pausa, ao acabar a partida e ao fechar a janela a meio. As teclas largadas durante a pausa nunca chegam ao teclado, porque é o menu que as recebe, e o `let_go` resolve isso: manda um `Neutral` no tick seguinte.
@@ -999,19 +1039,21 @@ class PlayingScreen[S: State[Any]](Screen):
         self._keyboard.release(key)
 ```
 
-- O Esc soa a `MENU_BACK`, devolve `BACK`, e a tabela leva à pausa. As teclas do jogo não fazem som de interface: os sons delas são os do minijogo (#42 a #44). O Esc nunca chega ao teclado, e por isso o `KeyBindings` recusa-o como tecla de uma ação ([`keyboard.md`](core/keyboard.md)).
+- O Esc soa a `MENU_BACK`, devolve `BACK`, e a tabela leva à pausa. As teclas do jogo não fazem som: o que soa é o que acontece na partida, pelos sons do minijogo (no hóquei, desde a #42). O Esc nunca chega ao teclado, e por isso o `KeyBindings` recusa-o como tecla de uma ação ([`keyboard.md`](core/keyboard.md)).
 - As outras teclas vão para o controlador, que as põe na fila até ao próximo tick (Command e Event Queue, P4).
 - Nos menus, as teclas não chegam ao teclado: cada ecrã trata as suas. É isto que a issue pedia: com a pausa aberta, as teclas não vão para a fila do teclado.
 
-**Problema:** a partida tem de avançar a cada frame, e quem precisa de saber de um golo ou do fim (o HUD, o fluxo e, no M4, o som) tem de ser avisado sem que o ecrã os conheça.
+**Problema:** a partida tem de avançar a cada frame, quem precisa de saber de um golo ou do fim (o HUD, o fluxo, o som) tem de ser avisado sem que o ecrã os conheça, e os sons do minijogo têm de ouvir cada tick.
 
 ```python
     def update(self, frame_ns: int) -> FlowEvent | None:
-        """The match's frame, then what changed in it goes out as game events (P7 p.3). The screen
-        says nothing to the flow: the end reaches it as an event, at the start of the next frame."""
+        """The match's frame, then what changed in it goes out as game events (P7 p.3), and its
+        states to the sounds. The screen says nothing to the flow: the end reaches it as an event,
+        at the start of the next frame."""
         loop = self._loop()
         loop.advance(frame_ns)
         self._match_events.watch(loop.current)
+        self._sounds.hear(loop.frame_states)
         return None
 
     def draw(self, surface: pygame.Surface) -> None:
@@ -1026,6 +1068,7 @@ class PlayingScreen[S: State[Any]](Screen):
 ```
 
 - O `update` avança o game loop com o tempo do frame ([`loop.md`](core/loop.md)). Depois, o produtor olha para o estado novo (`watch`) e publica o que mudou: um `GOAL_SCORED` por golo e, quando alguém ganhou, um `MATCH_OVER` ([`events.md`](core/events.md)).
+- **Depois, os sons ouvem os estados do frame** (`frame_states`). O produtor só precisa do último, porque o placar não volta atrás. Um toque no taco dura às vezes um só tick, e num frame de dois ticks o último estado já não o tem. Por isso os sons recebem todos ([`sounds.md`](minigames/hockey/sounds.md)).
 - **O `update` devolve sempre `None`.** Até à #15, devolvia `MATCH_ENDED` quando via o resultado no estado. Agora, o fim chega ao fluxo como evento: a `app.py` inscreve no `MATCH_OVER` um handler que dispara o `MATCH_ENDED` ([`app.md`](app.md)). O fim tem um só caminho, contra a IA e em rede (ADR 0033, opção B).
 - **O ecrã de fim aparece um frame depois.** O evento vai para a fila e é entregue no início do frame seguinte (P7 pp.12–13). Esse frame ainda desenha a partida, com o resultado do HUD já por cima; a 60 FPS, são 17 ms.
 - Só o ecrã do jogo avança a partida. Nos outros ecrãs, o relógio da partida está parado.
@@ -1143,12 +1186,16 @@ class RoomMatch[S](Protocol):
     @property
     def peer_silent(self) -> bool: ...
 
+    @property
+    def frame_states(self) -> Sequence[S]: ...
+
     def advance(self, frame_ns: int) -> int: ...
 ```
 
 - É um contrato, como o `MatchRenderer`: qualquer objeto com estas leituras e este `advance` serve. O `HostMatch` e o `GuestMatch` cumprem-no ([`remote_match.md`](net/remote_match.md)), sem herdarem desta classe ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)).
 - `previous`, `current` e `alpha` são o que o desenho precisa para interpolar entre os dois últimos estados, como no `GameLoop` ([`loop.md`](core/loop.md)).
 - `peer_silent` diz se o outro PC deixou de mandar datagramas durante 3 s. Só a rede tem esta pergunta, e por isso o contrato é outro, e não o do `PlayingScreen`.
+- **`frame_states` entrou com a #42**: os estados do último frame, para os sons. As duas partidas já os tinham: o anfitrião dá os do seu game loop, e o convidado os estados do anfitrião por que o momento desenhado passou nesse frame, cada um uma vez ([`remote_match.md`](net/remote_match.md)). O contrato só passou a pedi-los.
 
 ### A partida em rede: `RoomMatchScreen`
 
@@ -1165,11 +1212,12 @@ class RoomMatchScreen[S: State[Any]](Screen):
     match go on there too. The match is made where the lobby says it started, before the flow
     moves here (ADR 0024), and the HUD says which player is this PC's. As against the AI, the goals
     and the end go out as game events (ADR 0033), and the HUD hears the goals from `enter` to
-    `exit`. `make_hud` makes the HUD of each side; a test gives one that notes what it hears."""
+    `exit`; the minigame's `sounds` hear the states of each frame, the menu over it included.
+    `make_hud` makes the HUD of each side; a test gives one that notes what it hears."""
 
     __slots__ = (
         "_session", "_keyboard", "_make_match", "_renderer", "_events", "_match_events", "_huds", "_is_down",
-        "_match", "_lobby", "_number", "_hud",
+        "_sounds", "_match", "_lobby", "_number", "_hud",
     )
 
     def __init__(
@@ -1181,6 +1229,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
         events: GameEvents,
         is_down: Callable[[int], bool] = is_key_down,
         make_hud: Callable[[int], Hud] = Hud,
+        sounds: MatchSounds[S] = SILENT,
     ) -> None:
         self._session: RoomSession = session
         self._keyboard: KeyboardController = keyboard
@@ -1190,6 +1239,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
         self._match_events: MatchEvents = MatchEvents(events)  # the producer: what changed in each frame
         self._huds: tuple[Hud, Hud] = (make_hud(HOST_SEAT), make_hud(GUEST_SEAT))  # one per side this PC may play
         self._is_down: Callable[[int], bool] = is_down
+        self._sounds: MatchSounds[S] = sounds
         self._match: RoomMatch[S] | None = None
         self._lobby: Lobby | None = None  # the lobby that started the match above: one per room
         self._number: int | None = None  # the number of the match above
@@ -1199,6 +1249,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
 - **Uma classe própria, e não uma subclasse do `PlayingScreen`.** O `PlayingScreen` promete que sair do ecrã para o relógio da partida (o `exit`). Uma subclasse que não o parasse partia essa promessa: quem usasse um `PlayingScreen` sem saber qual tinha podia contar com a pausa e não a ter. É o princípio de substituição de Liskov, o L de SOLID: uma subclasse tem de poder entrar onde entra a mãe, sem surpresas.
 - **O que recebe:** a sala, o teclado deste PC, a função que cria a partida (`make_match`), o desenho do minijogo, os eventos de jogo e a pergunta pelas teclas em baixo. Na `app.py`, o teclado, o desenho e os eventos são os mesmos do jogo contra a IA ([`app.md`](app.md)).
 - **Os eventos e o produtor**, como no `PlayingScreen`: o mesmo `GameEvents` do jogo e um `MatchEvents` próprio. O produtor olha para os estados que este PC mostra. No anfitrião, são os da simulação; no convidado, os que chegam por UDP. Por isso o golo e o fim publicam-se nos dois PCs, com o mesmo código ([`events.md`](core/events.md)).
+- **Os sons (#42)**, como no `PlayingScreen`: por defeito o `SILENT`, e na `app.py` os mesmos do jogo contra a IA. Também ouvem os estados que este PC mostra. O convidado pode perder um estado por UDP, e o serviço do hóquei lê-se do disco parado, e não de um bit desse estado, para se ouvir na mesma (ADR 0056).
 - **`make_hud` faz cada HUD.** Por defeito é a própria classe `Hud`: chamar `Hud(HOST_SEAT)` faz um HUD. Os testes dão uma função que faz um HUD que também anota os golos que ouve, para verem qual dos dois os ouviu ([`test_screens.md`](../tests/test_screens.md)).
 - **A função que cria a partida** recebe a sala, o número da partida e o teclado, e devolve um `HostMatch` ou um `GuestMatch`, conforme este PC seja o anfitrião. O ecrã não sabe qual recebe. Os testes dão-lhe uma função que cria uma partida de mentira.
 - **Dois HUD feitos uma vez**, um para cada lugar. O anfitrião joga no lugar 0, à esquerda; o convidado no lugar 1, à direita. O ecrã escolhe um quando a partida começa, e o «TU» fica por baixo do número certo ([`hud.md`](core/hud.md)).
@@ -1230,6 +1281,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
         match = self._make_match(self._session, number, self._keyboard)
         self._match = match
         self._match_events.start(match.current)
+        self._sounds.start(match.current)
         self._hud = self._huds[HOST_SEAT if self._session.hosting else GUEST_SEAT]
         return True
 
@@ -1248,7 +1300,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
 - **Lê-se o estado, e não os acontecimentos.** O anfitrião começa a partida dentro do `ready`, quando junta o segundo «sim», e esse `ready` corre a meio do tratamento das teclas. O convidado só sabe pelo `Start`, que chega num `update`. Perguntar ao lobby «que número tens?» apanha os dois casos com o mesmo código.
 - `start_pending` só pergunta; `follow_lobby` pergunta e cria. O lobby e o ecrã de fim usam o primeiro para ignorar um Enter a mais, e o segundo para mudar de ecrã.
 - **A partida velha cai** quando se cria a nova: na revanche, o `_match` passa a apontar para a nova, e a velha deixa de ser usada.
-- **O produtor recomeça com a partida nova** (`start`), pela mesma razão do `new_match` contra a IA: a revanche compara-se com o seu 0-0, e não com o fim da anterior.
+- **O produtor e os sons recomeçam com a partida nova** (`start`), pela mesma razão do `new_match` contra a IA: a revanche compara-se com o seu 0-0, e não com o fim da anterior.
 - Numa sala fechada (`lobby.closed`) não há partida nova, mesmo que o número tenha mudado antes do fecho.
 
 **Problema:** as teclas da partida têm de ir para o teclado, o Esc tem de abrir o menu, e nada pode parar a partida.
@@ -1295,8 +1347,9 @@ class RoomMatchScreen[S: State[Any]](Screen):
 ```python
     def update(self, frame_ns: int) -> FlowEvent | None:
         """The room first: its end, then a match it started; then the match's frame, its silence
-        and what changed in it, as game events (P7 p.3), the end among them. Silence ends the room
-        as a fall, on both PCs (ADR 0031), so a fallen room publishes nothing more."""
+        and what changed in it, as game events (P7 p.3), the end among them, and its states to the
+        sounds. Silence ends the room as a fall, on both PCs (ADR 0031), so a fallen room publishes
+        nothing more."""
         session = self._session
         session.update(frame_ns)
         if session.ended is not None:
@@ -1309,6 +1362,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
             session.lose()
             return FlowEvent.ROOM_ENDED
         self._match_events.watch(match.current)
+        self._sounds.hear(match.frame_states)
         return None
 
     def draw(self, surface: pygame.Surface) -> None:
@@ -1328,6 +1382,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
 - **O silêncio acaba a sala como uma queda.** 3 s sem datagramas do outro PC e a partida diz `peer_silent`. O `lose` fecha a ligação sem `Leave`, e o outro PC, se ainda lá estiver, lê o fim da ligação e diz «A ligação caiu.», e não «O outro jogador saiu.» ([`session.md`](net/session.md)).
 - **O golo e o fim são eventos**, como contra a IA: o produtor olha para o estado novo e publica-os. O fim chega ao fluxo no início do frame seguinte, e a tabela leva ao ecrã de fim em rede.
 - **Uma sala que caiu não publica mais nada.** O silêncio e o fim da sala saem antes do `watch`. Se a sala acabou, o fluxo vai para o lobby, e um fim da partida que chegasse nesse frame não tinha para onde ir.
+- **Os sons ouvem depois do produtor**, com todos os estados do frame, como contra a IA. Com o menu da sala aberto, este `update` continua a correr, e os toques continuam a ouvir-se: a partida não parou.
 - **O menu e o fim chamam este `update`.** Assim, com o menu aberto ou no fim, a sala continua a ser lida e a partida continua a correr, sem código repetido.
 - O `draw` desenha o minijogo e, por cima, o HUD do lado deste PC. O `_room_match` existe para o verificador de tipos: sem partida, o fluxo nunca chega aqui, e se chegasse o erro dizia porquê.
 
@@ -1512,9 +1567,10 @@ class RoomMatchOverScreen(Screen):
 | O fim chega ao fluxo como evento, no frame seguinte | P7 pp.12–13 | o `update` dos ecrãs da partida devolve `None`; o `MATCH_ENDED` vem do handler da `app.py` |
 | Scene graph | P9 p.16 | o `MenuPanel` é um ramo da árvore: o fundo é o pai das linhas, e a linha escolhida é o pai do marcador |
 | Service Locator: o ecrã pede o áudio sem saber quem o faz | P4 pp.36–37 | `interface_sound`, chamado nas teclas dos menus, das salas e do Esc das partidas |
+| Estado imutável lido por quem precisa | P4 p.24 (Game Loop), ADR 0008 | os sons do minijogo ouvem os `frame_states` dos dois ecrãs da partida, como o desenho lê o `previous` e o `current` |
 | Som no PyGame | PyGame 101 p.14 | os três sons da interface, tocados pelo `MixerAudio` ([`mixer_audio.md`](core/mixer_audio.md)) |
 
-Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, as posições relativas ao pai no painel, o painel feito uma vez (uma cache, como no HUD) e refeito só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos.
+Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, as posições relativas ao pai no painel, o painel feito uma vez (uma cache, como no HUD) e refeito só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos, o `Silent` (Null Object, do capítulo do Service Locator do livro que a P4 segue, Nystrom, *Game Programming Patterns*).
 
 ## Perguntas que o docente pode fazer
 
@@ -1543,7 +1599,7 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 23. **Como sabe o ecrã que a partida começou?** Compara o número de partida do lobby com o da partida que tem. Lê o estado, e não os acontecimentos, porque o anfitrião começa a partida dentro do seu `ready`, cujos acontecimentos nenhum ecrã lê, e o convidado sabe-o num `update`. Assim, o mesmo código serve aos dois e à revanche.
 24. **O que acontece se o outro sair com o menu aberto, ou no fim?** O menu e o fim chamam o `update` da partida, que lê a sala primeiro. A sala acabou, e o `update` devolve `ROOM_ENDED`. A tabela leva ao lobby, que diz «O outro jogador saiu.» ou «A ligação caiu.».
 25. **Porque é que, no fim em rede, depois da revanche só o Esc funciona?** Porque o «sim» não se retira, como no lobby. Se as opções ficassem, um segundo Enter com a escolha em «Sair da sala» acabava a sala para os dois. Sem opções, o painel mostra o mesmo que o lobby: «Tu: a postos», o estado do outro e «Esc: sair da sala».
-26. **Porque é que o ecrã da partida deixou de devolver `MATCH_ENDED`?** Porque o fim passou a ser um evento de jogo (ADR 0033). O ecrã publica-o, e quem quiser ouve-o: o fluxo hoje, o som no M4. Se o ecrã continuasse a devolver `MATCH_ENDED`, o fim tinha dois caminhos, e um ouvinte novo obrigava a mexer no ecrã.
+26. **Porque é que o ecrã da partida deixou de devolver `MATCH_ENDED`?** Porque o fim passou a ser um evento de jogo (ADR 0033). O ecrã publica-o, e quem quiser ouve-o: o fluxo e o som. Se o ecrã continuasse a devolver `MATCH_ENDED`, o fim tinha dois caminhos, e um ouvinte novo obrigava a mexer no ecrã.
 27. **Porque é que o HUD se inscreve no `enter` e não no construtor?** Porque a P7 p.25 diz que um listener se inscreve quando fica ativo e sai quando fica inativo. Inscrito no construtor, o HUD ouvia golos com o ecrã fechado, e ninguém o tirava. Inscrever e tirar em cada entrada e saída é seguro porque o `GameEvents` recusa a mesma inscrição duas vezes: um erro no par `enter`/`exit` aparece nos testes.
 28. **Em rede, porque inscrevem um `_goal` e não o `goal` do HUD?** Porque há dois HUD e o ecrã escolhe um quando a partida começa. O `exit` tem de tirar exatamente o que o `enter` inscreveu. O `_goal` é sempre o mesmo método do mesmo ecrã, e passa o golo ao HUD que estiver ativo.
 29. **Um golo com o menu da sala aberto não pulsa. É um bug?** É uma escolha registada no ADR 0033. Com o menu aberto, o ecrã da partida saiu (`exit`), e o HUD deixou de ouvir. O marcador muda na mesma, porque o menu chama o mesmo `update`. Pulsar por baixo de um painel opaco quase não se via.
@@ -1552,3 +1608,6 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 32. **Como é que os ecrãs tocam sons sem conhecer o pygame do som?** Pelo Service Locator (P4 pp.36–37): o `interface_sound` pede o áudio ao `services` e chama `play`. No jogo responde o `MixerAudio`; nos testes, o `NullAudio` ou um que anota os sons. Os ecrãs são os mesmos nos dois casos.
 33. **Porque é que o Esc do menu principal soa a «mexer» e não a «voltar»?** Porque ali o Esc só leva a escolha para «Sair», não volta a lado nenhum. O som está no `back` de cada menu, que é quem sabe o que o Esc fez, e diz o que aconteceu.
 34. **Uma tecla que não faz nada soa?** Não. O som diz que a tecla fez alguma coisa: as setas sem salas ou com uma só, o Esc com «Sair» já escolhido, o fim antes do meio segundo, as teclas depois do «sim», o segundo «sim» no lobby e o «sim» a uma sala que já acabou ficam calados. Os testes de cada ecrã confirmam-no ([`test_screens.md`](../tests/test_screens.md)).
+35. **Como é que o ecrã da partida toca os sons do hóquei sem saber que é hóquei?** Recebe um `MatchSounds`, um contrato com `start` e `hear`. Chama `start` com o primeiro estado de cada partida e `hear` com os estados de cada frame. A `app.py` dá-lhe o objeto que escolhe o minijogo; o do hóquei decide o que soa ([`sounds.md`](minigames/hockey/sounds.md)).
+36. **Porque é que os sons recebem todos os estados do frame, e o produtor do golo só o último?** Porque um toque pode durar um só tick, e um frame lento corre dois. O placar não volta atrás, e por isso o último estado basta para o golo. Um toque que só existiu no primeiro tick perdia-se.
+37. **Para que serve o `Silent`?** É o valor por defeito dos sons: um objeto com os mesmos métodos, que não faz nada (Null Object). O ecrã chama-o sempre, sem `if` para ver se há sons, e os testes que não ouvem nada criam o ecrã como antes. Não vem dos slides; vem do livro que a P4 segue, onde o serviço de áudio nulo faz o mesmo.

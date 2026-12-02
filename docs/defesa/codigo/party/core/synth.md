@@ -207,7 +207,7 @@ def synthesize(shape: SoundShape, rate: int, pitch: float = 1.0) -> array[int]:
 - Se o ataque for 0, o `attack_end` é 0 e o primeiro `if` nunca acontece: o som começa logo no máximo.
 - O `if decay_length else 0.0` evita dividir por zero num som sem decaimento (nesse caso, o `else` só se alcançaria depois do fim).
 - **A amostra** é o volume máximo × o envelope × o valor da onda (de −1 a 1), arredondada a inteiro. Como os três fatores nunca passam de 1 em valor absoluto, nenhuma amostra passa do `loudest`, e um teste confirma-o para cada som do jogo.
-- **O custo:** um ciclo em Python puro por amostra. Para os 15 sons de hoje (5 × 3 tons), cerca de 90 000 amostras, 20 ms no arranque ([`measure_sounds.md`](../../tools/measure_sounds.md)). Corre uma vez, antes do primeiro frame, e nunca durante o jogo.
+- **O custo:** um ciclo em Python puro por amostra. Para os 33 sons de hoje (11 × 3 tons), cerca de 151 000 amostras, 37 a 41 ms no arranque ([`measure_sounds.md`](../../tools/measure_sounds.md)). Corre uma vez, antes do primeiro frame, e nunca durante o jogo.
 
 ### `_wave`: a forma de cada vaivém
 
@@ -251,7 +251,13 @@ SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encodi
   "MENU_CONFIRM": {"wave": "square", "start_hz": 660, "end_hz": 990, "attack": 0.002, "sustain": 0.04, "decay": 0.06, "volume": 0.5, "group": "ui"},
   "MENU_BACK": {"wave": "square", "start_hz": 660, "end_hz": 440, "attack": 0.002, "sustain": 0.04, "decay": 0.06, "volume": 0.45, "group": "ui"},
   "GOAL": {"wave": "saw", "start_hz": 440, "end_hz": 880, "attack": 0.005, "sustain": 0.15, "decay": 0.25, "volume": 0.8, "group": "game"},
-  "MATCH_OVER": {"wave": "square", "start_hz": 523, "end_hz": 1047, "attack": 0.01, "sustain": 0.3, "decay": 0.4, "volume": 0.7, "group": "game"}
+  "MATCH_OVER": {"wave": "square", "start_hz": 523, "end_hz": 1047, "attack": 0.01, "sustain": 0.3, "decay": 0.4, "volume": 0.7, "group": "game"},
+  "PUCK_HIT_PADDLE": {"wave": "square", "start_hz": 520, "end_hz": 260, "attack": 0.001, "sustain": 0.01, "decay": 0.05, "volume": 0.45, "group": "game"},
+  "PUCK_HIT_WALL": {"wave": "noise", "start_hz": 2000, "end_hz": 800, "attack": 0.001, "sustain": 0.005, "decay": 0.04, "volume": 0.4, "group": "game"},
+  "POWERUP_TAKEN": {"wave": "saw", "start_hz": 300, "end_hz": 1500, "attack": 0.002, "sustain": 0.06, "decay": 0.14, "volume": 0.55, "group": "game"},
+  "PUCK_SERVED": {"wave": "sine", "start_hz": 1320, "end_hz": 1320, "attack": 0.002, "sustain": 0.04, "decay": 0.35, "volume": 0.6, "group": "game"},
+  "AI_ATTACK": {"wave": "saw", "start_hz": 110, "end_hz": 220, "attack": 0.01, "sustain": 0.04, "decay": 0.06, "volume": 0.35, "group": "game"},
+  "AI_ALARM": {"wave": "saw", "start_hz": 220, "end_hz": 110, "attack": 0.01, "sustain": 0.04, "decay": 0.06, "volume": 0.35, "group": "game"}
 }
 ```
 
@@ -260,12 +266,15 @@ SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encodi
 - **`MENU_BACK`**: desce uma quinta (660 → 440 Hz), o «não»: o mesmo som ao contrário, para se perceber que é o par do outro.
 - **`GOAL`**: uma serra que sobe uma oitava (440 → 880 Hz) em 0,4 s, mais áspera e mais alta do que os do menu.
 - **`MATCH_OVER`**: o mais longo (0,71 s), uma oitava de dó a dó (523 → 1047 Hz).
-- **Os ataques de 2 a 10 ms** tiram o estalo do início e quase não atrasam o som.
+- **Os do hóquei (#42).** Cada um tem um timbre seu, para se distinguirem sem olhar. O toque no taco é uma quadrada curta que desce (520 → 260 Hz, 61 ms): uma pancada com tom. O toque na parede é ruído, sem tom, 46 ms: um estalo seco. Os dois tocam cerca de 30 vezes por minuto cada, por isso são curtos e baixos (0,45 e 0,4). O power-up é uma serra que sobe muito (300 → 1500 Hz), o prémio. O serviço é o único seno do jogo, um «ping» limpo a 1320 Hz que dura 0,39 s, para se ouvir por cima dos toques.
+- **Os da IA** são o mesmo som ao contrário, como o `MENU_CONFIRM` e o `MENU_BACK`: uma serra grave que sobe uma oitava (110 → 220 Hz, «vou lá») ou desce (220 → 110 Hz, «volta atrás»). Graves e baixos (0,35), para ficarem atrás dos sons das ações. São as saídas da máquina de Mealy da IA ([`ai.md`](../minigames/hockey/ai.md)).
+- O ruído tem `start_hz` e `end_hz`: no ruído, o «tom» é quantas vezes por segundo se tira um valor novo ao acaso (`held`, acima). De 2000 para 800, o estalo começa agudo e acaba mais surdo.
+- **Os ataques de 1 a 10 ms** tiram o estalo do início e quase não atrasam o som.
 - Os valores são de partida, para afinar a ouvido. Afinar é mudar o JSON e voltar a abrir o jogo.
 
 ## Números
 
-20 ms para fazer os 15 sons no arranque (5 sons × 3 tons, 4,1 s de som), a mais rápida de 5 repetições, e 176 KiB de amostras em mono, o dobro em estéreo ([`measure_sounds.md`](../../tools/measure_sounds.md)). O jogo não faz amostras depois do arranque.
+37 a 41 ms para fazer os 33 sons no arranque (11 sons × 3 tons, 6,85 s de som), a mais rápida de 5 repetições, e 295 KiB de amostras em mono, o dobro em estéreo; com os 5 sons da #41 eram 20 ms e 176 KiB ([`measure_sounds.md`](../../tools/measure_sounds.md)). O jogo não faz amostras depois do arranque.
 
 ## Matéria usada
 

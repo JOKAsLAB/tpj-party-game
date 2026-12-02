@@ -14,6 +14,7 @@ from party.app import (
     AIOption,
     MinigameChoice,
     MinigameRenderers,
+    MinigameSounds,
     build_flow,
     deliver_events,
     handle_event,
@@ -51,7 +52,15 @@ from party.net.session import RoomSession
 from party.screens import (
     END_INPUT_DELAY_NS, FindRoomScreen, MenuScreen, PlayingScreen, RoomMatch, RoomMatchScreen, Screen
 )
-from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, WonAtOnce, won_at_once
+from tests.doubles import (
+    EventQueue,
+    FakeRoomNetwork,
+    FakeSocket,
+    RecordingAudio,
+    RecordingSounds,
+    WonAtOnce,
+    won_at_once,
+)
 
 FIRST_NUMBER: int = 41  # a PC's first match number; the game draws it at random
 OTHER_FIRST_NUMBER: int = 200  # the other PC's own
@@ -361,6 +370,18 @@ class AppTest(unittest.TestCase):
             state = paint_against_ai(KeyboardController()).current
             renderers.draw(surface, state, state, 0.0)
         draw.assert_called_once_with(surface, state, state, 0.0)
+
+    def test_each_minigame_is_heard_by_its_own_sounds_and_one_without_any_by_none(self) -> None:
+        hockey: RecordingSounds[Any] = RecordingSounds()
+        sounds = MinigameSounds({MinigameId.HOCKEY: hockey})
+        hockey_state = hockey_against_ai(KeyboardController()).current
+        paint_state = paint_against_ai(KeyboardController()).current
+        sounds.start(hockey_state)
+        sounds.hear([hockey_state])
+        sounds.start(paint_state)  # the Pinta has no sounds of its own yet: nothing to follow
+        sounds.hear([paint_state])
+        sounds.hear([])  # a frame with no ticks
+        self.assertEqual((hockey.started, hockey.heard), ([hockey_state], [[hockey_state]]))
 
     def test_the_window_fits_the_pinta_too(self) -> None:
         self.assertEqual(WINDOW_SIZE, (int(PAINT_WIDTH), int(PAINT_HEIGHT)))

@@ -134,6 +134,40 @@ class MinigameRenderers:
 - **`debug`** é uma propriedade: lê-la dá o valor; mudá-la muda o de todos os desenhos ([bases: property](../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Assim o debug ligado no hóquei continua ligado na Pinta.
 - **`Debuggable`** e **`DebugRenderer`** são `Protocol`: dizem o que um objeto tem de ter (um `debug`, e um `draw`), sem herança ([bases: Protocol](../../bases.md#protocol-contrato-sem-herança)). O `HockeyRenderer` e o `PaintRenderer` servem sem dizerem nada.
 
+### `MinigameSounds`: os sons de cada minijogo
+
+**Problema:** o ecrã da partida tem um só objeto de sons, mas cada minijogo soa à sua maneira, e a Pinta e a petanca ainda não têm sons próprios (#43, #44).
+
+```python
+class MinigameSounds:
+    """Plays each match with its own minigame's sounds, picked by the id the states carry
+    (`MINIGAME`), as MinigameRenderers draws it, so a match screen holds one whatever the minigame.
+    A minigame with none of its own yet plays only the goal and the end, which sound from the game
+    events (ADR 0056)."""
+
+    __slots__ = ("_sounds",)
+
+    def __init__(self, sounds: Mapping[MinigameId, MatchSounds[Any]]) -> None:
+        self._sounds: dict[MinigameId, MatchSounds[Any]] = dict(sounds)
+
+    def start(self, first: State[Any]) -> None:
+        sounds = self._sounds.get(first.MINIGAME)
+        if sounds is not None:
+            sounds.start(first)
+
+    def hear(self, states: Sequence[State[Any]]) -> None:
+        if not states:  # a frame that ran no tick
+            return
+        sounds = self._sounds.get(states[0].MINIGAME)
+        if sounds is not None:
+            sounds.hear(states)
+```
+
+- **É o `MinigameRenderers` dos sons.** Escolhe pelo id que cada estado traz, e os ecrãs continuam a ter um só objeto com `start` e `hear`, o contrato `MatchSounds` ([`screens.md`](screens.md)).
+- **Um minijogo sem sons próprios não está no dicionário.** O `get` devolve `None`, e não soa nada além do golo e do fim, que vêm dos eventos de jogo. O desenho usa `[...]`, que rebenta com um id que falta, porque todo o minijogo tem desenho; com os sons, faltar um é normal até à #43 e à #44.
+- **Um frame sem ticks** dá uma lista vazia, e não há estado de onde ler o id. Sai logo.
+- O dicionário copia-se (`dict(sounds)`) para quem o deu não o mudar por fora.
+
 ### `match_in_room`, `hockey_in_room`, `paint_in_room` e `petanque_in_room`: montar a partida em rede
 
 **Problema:** quando o lobby começa uma partida, cada PC tem de montar a sua ponta: o anfitrião corre o jogo, e o convidado só manda as teclas e desenha. Os testes precisam de montar a mesma coisa com um minijogo que acaba logo.
@@ -473,8 +507,11 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         paint = (AIOption(AGAINST_AI_LABEL, partial(paint_against_ai, paths=paths)),)  # its path in F3
         choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: paint}, NETWORKED)
-        playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
-        room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events)
+        sounds = MinigameSounds({MinigameId.HOCKEY: HockeySounds()})  # the Pinta's and the petanque's: #43, #44
+        playing: PlayingScreen[Any] = PlayingScreen(
+            keyboard, choice.against_ai, renderer, Hud(), events, sounds=sounds
+        )
+        room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events, sounds=sounds)
         flow = build_flow(
             playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,
             choice,
@@ -496,7 +533,8 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.
 - **O mixer pede-se antes do `pygame.init()`.** O `pygame.init()` abre o mixer, e o `ask_for_mixer` diz-lhe antes o formato das nossas amostras: 22 050 por segundo, 16 bits, mono, blocos de 512 ([`mixer_audio.md`](core/mixer_audio.md)). Depois do `init`, já não se podia mudar sem fechar e reabrir.
 - **O provider do áudio dá-se logo a seguir**, antes da janela e do primeiro frame: `services.provide_audio(start_audio())`. Com placa de som, o `MixerAudio`; sem ela, `None`, que deixa o nulo (bloco do `start_audio`). Está dentro do `try`, para o `finally` repor o nulo e fechar o pygame, aconteça o que acontecer.
-- **Os sons:** o `subscribe_sounds` inscreve no mesmo `GameEvents` os handlers do golo e do fim; os ecrãs tocam os da interface pelo mesmo locator ([`screens.md`](screens.md), `interface_sound`). Os sons não chegam por parâmetro como a sala: são pedidos de muito longe, dos menus, dos eventos e, no #42, da IA ([`services.md`](core/services.md)).
+- **Os sons:** o `subscribe_sounds` inscreve no mesmo `GameEvents` os handlers do golo e do fim; os ecrãs tocam os da interface pelo mesmo locator ([`screens.md`](screens.md), `interface_sound`). O áudio não chega por parâmetro como a sala: é pedido de muito longe, dos menus, dos eventos e da IA do hóquei ([`services.md`](core/services.md)).
+- **Os sons de cada minijogo (#42):** um `MinigameSounds`, com o `HockeySounds` do hóquei, e o mesmo objeto para os dois ecrãs da partida, como o `renderer`. Este chega por parâmetro, porque só os dois ecrãs da partida o usam e lhe passam os estados. Dentro dele, o som toca-se pelo locator, como os outros ([`sounds.md`](minigames/hockey/sounds.md)). Esta linha não tem teste: os testes montam os ecrãs pelo `_assemble`, sem sons (dívida registada).
 - **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
 - Os desenhos ficam numa variável, `renderer`, porque o `switch_debug` liga o debug neles, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC. A sala é do minijogo escolhido no menu (#32): o «Criar sala» passa-o à sessão (`session.choose`), o anúncio leva-o (`open_announcer(choice.chosen)`), e o ecrã da partida em rede monta a partida dele (`room_match`).
 - **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. Para o hóquei, o smoke test passa três Enter (Jogar, Hóquei, Contra a IA); para a Pinta, Enter, seta para baixo, Enter e Enter ([`__main__.md`](__main__.md)). O primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
@@ -557,6 +595,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 | Um evento de jogo vira um símbolo do DFA | P5 p.23, P7 p.3 | o `end_match` dispara o `MATCH_ENDED` |
 | Service Locator: pedir o serviço sem conhecer o provider | P4 pp.36–37 | o `play_goal` e o `play_match_over`: `services.get_audio().play(...)` a cada som |
 | Service Locator: quem escolhe o provider | P4 pp.36–37 | o `run` dá o `start_audio()` ao locator no arranque e repõe o nulo no fecho |
+| Estado imutável lido por quem precisa | P4 p.24 (Game Loop), ADR 0008 | o `MinigameSounds` passa os estados de cada frame aos sons do minijogo, como o `MinigameRenderers` os passa ao desenho |
 | Som no PyGame: abrir o mixer | PyGame 101 p.14 | `ask_for_mixer()` antes do `pygame.init()` |
 | Vida de um listener: inscrever duas vezes é um bug | P7 p.25 | os handlers dos sons ao nível do módulo, e o segundo `subscribe_sounds` dá erro |
 | TCP para o lobby, UDP para a partida | P8 pp.11 e 14–17 | o `connect` e o `open_listener` (TCP), o `open_port` (UDP), entregues à sala |
@@ -593,3 +632,5 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 25. **E a arena da Pinta em rede?** A semente vem no `Start` do lobby, a mesma para os dois. Cada PC monta a simulação com ela, por isso o estado do tick 0 e a arena são iguais nos dois, antes de chegar o primeiro estado.
 26. **O que acontece num PC sem placa de som?** O `MixerAudio` levanta `pygame.error`, o `start_audio` devolve `None`, e o locator fica com o `NullAudio`. O jogo joga igual, em silêncio. Os testes provam os dois caminhos.
 27. **Porque é que o `start_audio` só apanha o `pygame.error`?** Porque é o erro de um PC sem som, que não é culpa nossa. Um erro de outro tipo é um bug nosso, e esconder um bug num silêncio era pior do que rebentar.
+28. **Como é que o mesmo ecrã toca os sons do hóquei e fica calado na Pinta?** O ecrã tem um `MinigameSounds`, que escolhe pelo id do estado, como o desenho. O hóquei tem o `HockeySounds`; a Pinta e a petanca ainda não estão no dicionário (#43, #44), e só se ouvem o golo e o fim, que vêm dos eventos de jogo.
+29. **Porque é que os sons do minijogo chegam por parâmetro, e o áudio pelo locator?** O objeto dos sons só serve aos dois ecrãs da partida, que lhe dão os estados: passa-se a quem o usa, como o desenho. O áudio pede-se de muitos sítios longe uns dos outros (menus, eventos, IA, sons do minijogo), e é aí que o Service Locator compensa (P4 pp.36–37).

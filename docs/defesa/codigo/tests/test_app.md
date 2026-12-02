@@ -508,6 +508,28 @@ class AppTest(unittest.TestCase):
 - **Cada estado vai ao seu desenho:** o `mock.patch.object` troca, só dentro do `with`, o `draw` do `PaintRenderer` por um objeto que regista as chamadas. Um estado da Pinta tem de chegar lá, com os mesmos argumentos, uma vez.
 - **A janela serve às duas arenas:** a janela tem o tamanho da arena do hóquei, uma unidade por píxel. A da Pinta tem de ter o mesmo, ou ficava cortada.
 
+**Problema:** o `MinigameSounds` tem de dar cada partida aos sons do seu minijogo, e nada aos de outro; um minijogo sem sons próprios e um frame sem ticks não podem rebentar (#42).
+
+```python
+    def test_each_minigame_is_heard_by_its_own_sounds_and_one_without_any_by_none(self) -> None:
+        hockey: RecordingSounds[Any] = RecordingSounds()
+        sounds = MinigameSounds({MinigameId.HOCKEY: hockey})
+        hockey_state = hockey_against_ai(KeyboardController()).current
+        paint_state = paint_against_ai(KeyboardController()).current
+        sounds.start(hockey_state)
+        sounds.hear([hockey_state])
+        sounds.start(paint_state)  # the Pinta has no sounds of its own yet: nothing to follow
+        sounds.hear([paint_state])
+        sounds.hear([])  # a frame with no ticks
+        self.assertEqual((hockey.started, hockey.heard), ([hockey_state], [[hockey_state]]))
+```
+
+- Só o hóquei tem sons, um `RecordingSounds` ([`doubles.md`](doubles.md)), como no jogo até à #43.
+- O estado do hóquei chega aos sons do hóquei, no `start` e no `hear`.
+- O estado da Pinta não chega a nenhum, e não rebenta: a Pinta não está no dicionário.
+- A lista vazia de um frame sem ticks também não rebenta, e não chega a ninguém.
+- No fim, os sons do hóquei só têm os estados do hóquei.
+
 ### A Pinta em dois PCs: `PintaOnTwoPcsTest` (#32)
 
 **Problema:** a Pinta em rede tem de passar pelo mesmo caminho do hóquei, mas a sala tem de dizer que é da Pinta, os dois PCs têm de jogar na mesma arena, e a tinta tem de chegar ao convidado pelo codec.
@@ -986,6 +1008,7 @@ class RunAudioTest(unittest.TestCase):
 | DFA completo: o fim tem regra na pausa | P5 p.8 | `test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause` |
 | Service Locator: o provider troca-se sem mexer em quem pede | P4 pp.36–37 | `SubscribeSoundsTest`: o provider que anota, dado ao `services`; `RunAudioTest`: o `run` dá o verdadeiro e repõe o nulo |
 | Níveis da IA: a profundidade da procura | P10 pp.10–11 | os níveis da petanca no menu e no `MinigameChoiceTest` |
+| Estado imutável lido por quem precisa | P4 p.24, ADR 0008 | o `MinigameSounds` dá os estados de cada minijogo só aos sons dele |
 
 Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver de vídeo `dummy` do SDL e o `mock.patch.dict` para a fila verdadeira; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket`, `FakeRoomNetwork` e `RecordingAudio`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda.
 
@@ -1013,3 +1036,4 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver 
 20. **Como sabem que a Pinta não abre uma sala?** Um teste escolhe a Pinta no menu e confirma que o menu dos modos só tem «Contra a IA». Outro volta ao hóquei e confirma que as três opções voltam: o menu lê as opções do minijogo escolhido em cada visita.
 21. **Como testam a Pinta em rede sem dois PCs?** Como o hóquei: dois jogos inteiros no mesmo teste, com uma rede de mentira que passa os datagramas de um para o outro. O teste confirma que a sala diz «Pinta», que os dois jogam na mesma arena e que o tiro do convidado pinta o chão nos dois, com o chão a chegar aos bocados pelo codec.
 21. **Como sabem que a revanche da petanca joga no mesmo nível?** O nível fica no `MinigameChoice`, e a revanche chama o mesmo `against_ai`. Só escolher outro minijogo o volta ao primeiro, e um teste confirma-o.
+22. **Há algum teste de que o `run` liga os sons do hóquei?** Não. Os testes montam o jogo pelo `_assemble`, sem sons, e o `MinigameSounds` testa-se sozinho. A linha do `run` que o cria fica sem teste; é dívida registada no PR da #42. O smoke test corre-a, mas sem placa de som não ouve nada.

@@ -22,6 +22,7 @@ from party.core.state import MinigameId, State
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeySimulation
+from party.minigames.hockey.sounds import HockeySounds
 from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.arena import MAX_SEED, OPEN_SEED
 from party.minigames.paint.ai import AIPaths, PaintAI
@@ -55,6 +56,7 @@ from party.screens import (
     MainMenuScreen,
     MatchOverScreen,
     MatchRenderer,
+    MatchSounds,
     MenuItem,
     MenuScreen,
     PauseScreen,
@@ -217,6 +219,30 @@ class MinigameRenderers:
 
     def draw(self, surface: pygame.Surface, previous: State[Any], current: State[Any], alpha: float) -> None:
         self._renderers[current.MINIGAME].draw(surface, previous, current, alpha)
+
+
+class MinigameSounds:
+    """Plays each match with its own minigame's sounds, picked by the id the states carry
+    (`MINIGAME`), as MinigameRenderers draws it, so a match screen holds one whatever the minigame.
+    A minigame with none of its own yet plays only the goal and the end, which sound from the game
+    events (ADR 0056)."""
+
+    __slots__ = ("_sounds",)
+
+    def __init__(self, sounds: Mapping[MinigameId, MatchSounds[Any]]) -> None:
+        self._sounds: dict[MinigameId, MatchSounds[Any]] = dict(sounds)
+
+    def start(self, first: State[Any]) -> None:
+        sounds = self._sounds.get(first.MINIGAME)
+        if sounds is not None:
+            sounds.start(first)
+
+    def hear(self, states: Sequence[State[Any]]) -> None:
+        if not states:  # a frame that ran no tick
+            return
+        sounds = self._sounds.get(states[0].MINIGAME)
+        if sounds is not None:
+            sounds.hear(states)
 
 
 def match_in_room[S: State[Any]](
@@ -455,8 +481,11 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         paint = (AIOption(AGAINST_AI_LABEL, partial(paint_against_ai, paths=paths)),)  # its path in F3
         choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: paint}, NETWORKED)
-        playing: PlayingScreen[Any] = PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events)
-        room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events)
+        sounds = MinigameSounds({MinigameId.HOCKEY: HockeySounds()})  # the Pinta's and the petanque's: #43, #44
+        playing: PlayingScreen[Any] = PlayingScreen(
+            keyboard, choice.against_ai, renderer, Hud(), events, sounds=sounds
+        )
+        room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events, sounds=sounds)
         flow = build_flow(
             playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,
             choice,

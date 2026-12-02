@@ -1,6 +1,6 @@
 # Multimédia, ficha e PyGame 101, no nosso código
 
-**Em resumo:** a ficha da UC põe a representação de som, imagem e animação na matéria, e a PyGame 101 mostra como o pygame toca um som. Aqui está como o party game faz os seus sons: não os lê de ficheiros, faz-os com contas no arranque e dá-os ao pygame para tocar. Por agora há a secção do som; as imagens e a animação entram quando o código delas entrar.
+**Em resumo:** a ficha da UC põe a representação de som, imagem e animação na matéria, e a PyGame 101 mostra como o pygame toca um som. Aqui está como o party game faz os seus sons: não os lê de ficheiros, faz-os com contas no arranque e dá-os ao pygame para tocar. No hóquei, cada toque do disco, o power-up, o serviço e a IA a mudar de ideias têm um som, tirado do que o estado de cada tick diz. Por agora há a secção do som; as imagens e a animação entram quando o código delas entrar.
 
 ## Som (PyGame 101 p.14; ficha)
 
@@ -93,6 +93,57 @@ UI_CHANNEL: int = 0  # kept for the interface: the next menu sound cuts the last
 
 4. **`party/app.py`** e **`party/screens.py`**: quem pede os sons. O arranque dá o `MixerAudio` ao Service Locator; o golo, o fim e os menus pedem o seu som com `services.get_audio().play(...)`, sem saber quem toca ([`p04_padroes.md`](p04_padroes.md#service-locator-pp3637)).
 
+### Os sons do hóquei (#42)
+
+O hóquei tem seis sons novos, todos no `sounds.json`, no grupo do jogo. Cada um foi escolhido para se distinguir dos outros sem olhar (o [AUDIO], o especialista de som que consultámos):
+
+| Ação | Som | Porquê assim |
+|---|---|---|
+| O disco bate num taco | quadrada, 520 → 260 Hz, 61 ms, volume 0,45 | um «toc» com tom; desce, como uma pancada. Cerca de 28 por minuto: curto e baixo, para não cansar |
+| O disco bate numa parede ou num obstáculo | ruído, 46 ms, volume 0,4 | sem tom, um estalo seco: a parede não é um jogador. Cerca de 29 por minuto |
+| O disco apanha um power-up | serra, 300 → 1500 Hz, 0,2 s, volume 0,55 | sobe muito, como um prémio. Cerca de 1 por minuto |
+| O disco espera pelo serviço | seno, 1320 Hz, 0,39 s, volume 0,6 | o único som limpo do jogo, um «ping» que se ouve por cima dos toques. Cerca de 1 por minuto |
+| A IA vai buscar o disco | serra grave, 110 → 220 Hz, 0,11 s, volume 0,35 | sobe: «vou lá». Grave e baixo, para ficar atrás das ações dos jogadores |
+| Um remate manda a IA defender | serra grave, 220 → 110 Hz, 0,11 s, volume 0,35 | o mesmo ao contrário, desce: «volta atrás» |
+
+As contagens por minuto são de uma partida IA contra IA, medidas (ver Números). O golo e o fim já tinham som (#41) e não mudam.
+
+**De onde sai cada som: dos estados.** A simulação não pede sons. Ela avança um tick e publica uma fotografia imutável do jogo, o estado, que o desenho lê (ADR 0008). Os sons leem o mesmo estado, como o desenho, num objeto à parte: o `HockeySounds`, em `party/minigames/hockey/sounds.py` ([explicação](codigo/party/minigames/hockey/sounds.md)). Assim ouvem-se nos dois PCs de uma partida em rede: o convidado não corre a simulação, só recebe os estados.
+
+- Cada estado traz uns bits a dizer o que aconteceu nesse tick (`events`): o disco bateu num taco, numa parede, apanhou um power-up (os eventos do hóquei, [`p05_fsm.md`](p05_fsm.md)).
+- **Um som por toque, e não por tick.** Um taco que empurra o disco toca-lhe em vários ticks seguidos, e o bit fica ligado esses ticks todos. Tocar em cada um era um zumbido de até 60 sons por segundo. Por isso o som sai só no primeiro tick do contacto: quando o bit estava desligado no estado anterior e está ligado neste. Chama-se a isto a **subida** (*rising edge*): `started |= state.events & ~last_events`, os bits ligados agora (`state.events`) e desligados antes (`~last_events`, o «não» de cada bit).
+- **Todos os estados do frame.** Num frame lento, o game loop corre dois ou três ticks antes de desenhar (Game Loop, P4 p.24), e um toque pode estar só no do meio. O loop guarda todos os estados desse frame (`frame_states`), e o `hear` lê-os pela ordem. Cada som toca no máximo uma vez por frame.
+
+```python
+    def hear(self, states: Sequence[HockeyState]) -> None:
+        """Play what started in the states of one frame, given oldest first."""
+        started = HockeyEvent(0)  # the bits that were off in the state before and are on now
+        served = False
+        last_events, last_waiting = self._last_events, self._last_waiting
+        for state in states:
+            started |= state.events & ~last_events
+            waiting = waiting_server(state.puck) is not None
+            served = served or (waiting and not last_waiting)
+            last_events, last_waiting = state.events, waiting
+        self._last_events, self._last_waiting = last_events, last_waiting
+        audio = services.get_audio()
+        for event, sound in HIT_SOUNDS:
+            if event in started:
+                audio.play(sound)
+        if served:
+            audio.play(Sound.PUCK_SERVED)
+```
+
+**O sinal do serviço, que se ouve e se vê.** Depois de um golo, ou quando o disco fica parado onde ninguém lhe chega, o jogo põe-no parado à frente do taco de quem serve, num salto. A #42 pede que isso se ouça e se veja, e que não dependa só do som: quem joga sem som tem de o perceber na mesma (o [ACESSIBILIDADE]).
+
+- **Como se sabe que o disco espera:** pelo próprio disco, com a função `waiting_server` (em `simulation.py`): está parado e num dos dois pontos de serviço. Só um serviço o põe lá parado, e só um toque o tira de lá.
+- **Porque não pelo bit `SERVE`**, que o estado também tem: esse bit só vem no tick do salto. Em rede, o convidado recebe os estados por UDP, que pode perder pacotes (P8). Se perdesse o do salto, não ouvia o serviço. Pelo disco, qualquer estado seguinte diz o mesmo. É a razão pela qual o golo se lê do placar e não de um bit (ADR 0033).
+- **O que se ouve:** o «ping» do serviço, no primeiro estado em que o disco espera.
+- **O que se vê:** um anel na cor de quem serve, que sai do disco e se alarga até perto do taco, a afinar, e recomeça, enquanto o disco espera (`renderer.py`, [explicação](codigo/party/minigames/hockey/renderer.md)). Uma volta dura 0,8 s: 1,25 vezes por segundo, longe das 3 por segundo a partir das quais uma luz a piscar pode provocar crises em quem tem epilepsia fotossensível (a regra 2.3.1 das WCAG, as normas de acessibilidade da web, fora dos slides). É uma linha que se mexe, e não um clarão. A cor não é o único sinal: o lado do campo onde o disco espera também diz de quem é o serviço.
+- O [UX] pediu o anel no disco, onde os olhos já estão, e sem texto: um «SERVE» no ecrã tapava o jogo e lia-se tarde.
+
+**O som da IA, que mostra Mealy.** A IA do hóquei é uma máquina de estados (Defender, Atacar, Recuperar). Numa máquina de Mealy, a saída depende do estado e da entrada; numa de Moore, só do estado (P5 pp.14–15). O som da IA está numa tabela ao lado da das transições, indexada pelo estado de partida e pelo sinal que dispara a transição. Entrar em Defender por ter chegado a casa é silencioso; entrar em Defender porque o adversário rematou toca o alarme. O estado de chegada é o mesmo e o som é diferente, por isso o som não é de Moore. A explicação completa está em [`p05_fsm.md`](p05_fsm.md#moore-e-mealy-pp1415).
+
 ### Porquê assim, e o que ficou de fora
 
 - **Ficaram de fora os ficheiros `.wav`**, como no slide (ADR 0055). Feitos à mão num gerador de fora, eram binários no repositório, um ficheiro por tom, e cada mudança era refazê-los lá. Com o sintetizador, um som muda-se num número do JSON, e não há sons de terceiros nem licenças.
@@ -100,22 +151,33 @@ UI_CHANNEL: int = 0  # kept for the interface: the next menu sound cuts the last
 - **Fazer tudo no arranque, e não ao tocar:** fazer um som demora milissegundos; fazê-lo ao carregar na tecla atrasava o frame. O `play` só começa um som já feito.
 - **Sem `numpy`:** em Python puro, com o `array` da biblioteca padrão, cada som demora uns milissegundos a fazer, e só se faz uma vez. Uma dependência a mais não compensava.
 - **Num PC sem placa de som**, o `MixerAudio` não se cria (`pygame.error`), e o jogo fica com o serviço nulo: corre mudo em vez de parar.
-- **Nada depende só do som.** Muita gente joga sem som. Cada ação com som tem também resposta no ecrã: a escolha que muda de linha, o número do marcador que pulsa no golo.
+- **Nada depende só do som.** Muita gente joga sem som. Cada ação com som tem também resposta no ecrã: a escolha que muda de linha, o número do marcador que pulsa no golo, o disco que muda de direção num toque, o anel do serviço.
+- **Os sons do hóquei não vêm da simulação** (ADR 0056). Pedidos lá dentro, só se ouviam no anfitrião, porque o convidado não corre a simulação, e a simulação deixava de ser pura: avançar um tick passava a fazer barulho, também nos testes. Lidos dos estados, ouvem-se igual nos dois PCs.
+- **Ficou de fora ler o serviço pelo bit `SERVE`.** Era mais simples, mas o convidado perdia o som sempre que o UDP perdesse o estado desse tick. O disco parado no ponto de serviço diz o mesmo em todos os estados seguintes.
+- **Ficou de fora o volume a seguir a força do toque.** Um toque forte mais alto do que um de raspão dava mais informação, mas o contrato `play(sound)` não tem volume (ADR 0055), e mudá-lo mexia nos dois serviços e em todos os que pedem sons. Os três tons à vez já variam a repetição.
+- **O som da IA não tem um sinal no ecrã próprio.** O que ele diz, a IA a mudar de ideias, vê-se no taco, que muda de caminho. Não é informação de que o jogador precise para jogar.
 
 ### Números
 
-Medidos com `python -m tools.measure_sounds` ([`codigo/tools/measure_sounds.md`](codigo/tools/measure_sounds.md)), sem placa de som (driver `dummy`):
+Medidos com `python -m tools.measure_sounds` ([`codigo/tools/measure_sounds.md`](codigo/tools/measure_sounds.md)), sem placa de som (driver `dummy`). Com os 6 sons do hóquei (#42), a 2026-12-02:
 
-- 5 sons × 3 tons = 15 sons, 4,08 s de som ao todo.
-- Fazer as amostras: cerca de 20 ms, uma vez, no arranque.
-- O `MixerAudio` inteiro, com os `Sound` do pygame: 21 ms numa placa mono e 30 ms numa estéreo, onde cada amostra se copia para os dois lados. A placa do PC onde medimos abre em estéreo.
-- Memória: 176 KiB em mono, 352 KiB em estéreo.
+- 11 sons × 3 tons = 33 sons, 6,85 s de som ao todo (antes, 5 × 3 = 15 e 4,08 s).
+- Fazer as amostras: 37 a 41 ms, uma vez, no arranque (antes, cerca de 20 ms; numa corrida com os dois lado a lado, 19,9 e 37,3 ms).
+- O `MixerAudio` inteiro, com os `Sound` do pygame: 37 a 41 ms numa placa mono e 53 a 63 ms numa estéreo, onde cada amostra se copia para os dois lados (antes, 21 e 30 ms). A placa do PC onde medimos abre em estéreo.
+- Memória: 295 KiB em mono, 590 KiB em estéreo (antes, 176 e 352 KiB).
+
+Os sons do hóquei durante o jogo, medidos a 2026-12-02 com um script à parte, que não ficou no repositório:
+
+- Numa partida IA contra IA, com as duas IAs a tocar, sons por minuto: toque no taco 28,4, na parede 29,1, ataque da IA 13,7, alarme da IA 2,2, power-up 1,1, serviço 1,1. Contra uma pessoa só uma IA toca, e os sons dela devem ficar perto de metade; não medimos.
+- Ler os estados de um frame e decidir os sons (`hear`, com um estado por frame): 1,4 µs.
+- Desenhar o hóquei com o anel do serviço: 64,1 µs por frame, contra 62,0 µs sem ele, cerca de 0,01% do frame.
 
 ### O que dizer na defesa
 
 - "Um som digital é uma lista de amostras, medidas a uma taxa fixa. Os nossos são 22 050 por segundo, de 16 bits, o formato que pedimos ao mixer do pygame, o da PyGame 101 p.14."
 - "Não lemos ficheiros: um sintetizador nosso, à maneira do sfxr, faz as amostras no arranque a partir dos números do `sounds.json` (onda, tom, envelope), e o pygame toca-as com `mixer.Sound(buffer=…)`."
 - "A interface tem um canal só dela e toca mais baixo do que o jogo; cada som tem três tons, à vez, para não cansar."
+- "No hóquei, os sons leem os estados, como o desenho: cada toque soa na subida do bit, uma vez por contacto, e lemos todos os estados do frame. O serviço lê-se do disco parado no ponto de serviço, e não do bit, para o convidado o ouvir mesmo que perca esse estado por UDP; e vê-se num anel na cor de quem serve."
 
 ### Perguntas que o júri pode fazer
 
@@ -124,3 +186,9 @@ Medidos com `python -m tools.measure_sounds` ([`codigo/tools/measure_sounds.md`]
 3. **O que é o envelope e porque é preciso?** É o volume ao longo do som: sobe do silêncio, fica, e desce até ao silêncio. Sem ele, a onda começava e acabava a meio de um vaivém, e ouvia-se um estalo.
 4. **Como é que o menu não tapa o golo?** O menu toca num canal guardado só para ele e a 0,6 do volume. Os sons do jogo têm os outros 15 canais, e o volume todo.
 5. **E num PC sem colunas?** O jogo arranca na mesma, mudo: sem mixer, o arranque fica com o serviço nulo. E nada do jogo se percebe só pelo som.
+6. **Porque é que um taco a empurrar o disco não faz um zumbido?** Porque o som sai na subida do bit do toque: no primeiro tick do contacto, quando o bit estava desligado no estado anterior. Os ticks seguintes do mesmo contacto não tocam nada.
+7. **Num frame que corre dois ticks, perde-se o som de um toque?** Não. O loop guarda todos os estados do frame, e os sons leem-nos todos, pela ordem. Cada som toca no máximo uma vez por frame.
+8. **Porque não pediram os sons dentro da simulação, onde o toque acontece?** Porque em rede o convidado não corre a simulação: só recebe os estados. E porque a simulação é pura, só regras (ADR 0008); com sons lá dentro, cada teste e cada tick fazia barulho.
+9. **Como é que o convidado ouve o serviço, se o UDP perde estados?** O serviço lê-se do disco: parado e no ponto de serviço de um dos lados. Só um serviço o põe lá parado, e o disco fica lá até um toque, por isso qualquer estado seguinte chega. Com o bit `SERVE`, que só vem no tick do salto, um estado perdido calava o som.
+10. **O anel não pode fazer mal a quem tem epilepsia?** É uma linha que se alarga 1,25 vezes por segundo, sem clarões, abaixo das 3 vezes por segundo da regra 2.3.1 das WCAG (fora dos slides).
+11. **Como sabe quem é daltónico de quem é o serviço?** O anel é da cor de quem serve, mas o disco espera do lado de quem serve, à frente do taco dele. A cor nunca é o único sinal.

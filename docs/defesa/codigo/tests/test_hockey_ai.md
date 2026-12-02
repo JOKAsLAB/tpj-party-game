@@ -262,6 +262,76 @@ def _closest_approach(
 - Sem regra, o modo fica (P5 p.17: `transitions.get((state, event), state)`).
 - A prioridade: a atacar, um remate ganha ao disco a ir-se embora; a recuperar, o disco a ir-se não tem regra, por isso conta o "em casa"; e a defender, o remate ganha ao "disco na minha metade" graças ao laço. **Este último caso falhou na primeira versão**, que não tinha o laço.
 
+### As saídas da FSM: Mealy (`MealyOutputTest`, #42)
+
+**Problema:** a IA toca um som em algumas transições, e o som depende do modo de onde parte e do evento que a faz mudar, como numa máquina de Mealy (P5 pp.14–15). Os testes têm de provar a tabela de saídas, que ela só soa em transições, e que o mesmo modo de chegada soa ou não conforme o evento.
+
+```python
+class MealyOutputTest(unittest.TestCase):
+    """The FSM's sounds (#42): an output on some transitions, which depends on the mode and on the
+    cue, as in a Mealy machine (P5 pp.14-15)."""
+
+    def setUp(self) -> None:
+        self.audio: RecordingAudio = RecordingAudio()
+        services.provide_audio(self.audio)
+        self.addCleanup(services.provide_audio, None)  # the null service back, for the tests after
+
+    def test_each_output_of_the_table_sits_on_a_transition(self) -> None:
+        outputs = {
+            (Mode.DEFEND, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+            (Mode.RECOVER, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+            (Mode.ATTACK, Cue.PUCK_COMING): Sound.AI_ALARM,
+            (Mode.RECOVER, Cue.PUCK_COMING): Sound.AI_ALARM,
+        }
+        self.assertEqual(OUTPUTS, outputs)
+        for (mode, cue), sound in outputs.items():
+            with self.subTest(mode=mode, cue=cue):
+                self.assertNotEqual(next_mode(mode, [cue]), mode)  # never on a self-loop
+                self.assertEqual(step(mode, [cue]), (TRANSITIONS[(mode, cue)], sound))
+
+    def test_without_a_rule_the_mode_stays_and_says_nothing(self) -> None:
+        self.assertEqual(step(Mode.ATTACK, [Cue.AT_HOME]), (Mode.ATTACK, None))
+        self.assertEqual(step(Mode.DEFEND, [Cue.PUCK_COMING]), (Mode.DEFEND, None))  # the self-loop
+```
+
+- **O `setUp` troca o áudio** pelo `RecordingAudio`, que anota cada som pedido ([`doubles.md`](doubles.md)). O `addCleanup` repõe o serviço nulo no fim de cada teste, passe ou falhe, para o provider não ficar para os testes seguintes (Service Locator, P4 pp.36–37).
+- **A tabela inteira, escrita à mão.** O teste compara o `OUTPUTS` (a função de saída λ) com o que esperamos, entrada a entrada. Uma saída a mais ou a menos falha.
+- **Cada saída está numa transição que muda de modo.** O `next_mode` de cada par dá outro modo, nunca o mesmo. Um som num laço (Defender → Defender a cada remate) soaria muitas vezes seguidas.
+- **O `step` devolve o par:** o modo seguinte da tabela δ (`TRANSITIONS`) e o som da tabela λ. É a forma do slide: (estado, evento) → (estado seguinte, saída).
+- **Sem regra, nada muda e nada soa:** Atacar com «em casa» não tem regra, e o laço Defender com remate muda nada e não soa.
+
+**Problema:** dentro do jogo, a IA tem de tocar o som uma vez por transição, e o mesmo modo de chegada tem de soar ou não conforme o evento. É isto que faz dela Mealy e não Moore.
+
+```python
+    def test_going_for_the_puck_sounds_once(self) -> None:
+        ai = HockeyAI(1)
+        ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0))
+        ai.poll(2, _moving(550.0, CENTRE_Y, SLOW, 0.0))
+        self.assertIs(ai.mode, Mode.ATTACK)
+        self.assertEqual(self.audio.played, [Sound.AI_ATTACK])
+
+    def test_defend_entered_from_recover_sounds_only_when_a_shot_sends_it(self) -> None:
+        """The same mode, entered by two cues: at home it is silent, from a shot it is the alarm. A
+        Moore machine, whose output depends on the mode alone, could not tell the two apart."""
+        home = _moving(300.0, CENTRE_Y, -500.0, 0.0)  # the paddle back on its spot, the puck far away
+        shot = _moving(450.0, CENTRE_Y, 500.0, 0.0, _right_paddle(x=560.0))  # a shot, the paddle not yet home
+        for last, alarm in ((home, False), (shot, True)):
+            with self.subTest(alarm=alarm):
+                ai = HockeyAI(1)
+                ai.poll(1, _moving(550.0, CENTRE_Y, SLOW, 0.0))  # attack
+                ai.poll(2, _moving(520.0, CENTRE_Y, -500.0, 0.0, _right_paddle(x=560.0)))  # recover
+                self.audio.played.clear()
+                ai.poll(3, last)
+                self.assertIs(ai.mode, Mode.DEFEND)
+                self.assertEqual(self.audio.played, [Sound.AI_ALARM] if alarm else [])
+```
+
+- **Uma vez só:** o disco lento ao alcance põe a IA a atacar no primeiro tick. No segundo, o mesmo estado não muda o modo, e o som não se repete. A lista tem um `AI_ATTACK`.
+- **O teste que prova Mealy.** As duas jogadas levam a IA a Atacar e depois a Recuperar (o disco vai-se embora). No terceiro tick, as duas acabam em Defender, mas por eventos diferentes. Em `home`, o disco está longe e o taco já está no seu sítio: o evento é «em casa», e não soa. Em `shot`, o disco vem para a baliza da IA com o taco ainda fora do sítio: o evento é «remate», e soa o alarme.
+- Numa máquina de Moore, a saída depende só do estado. As duas jogadas chegam ao mesmo estado, e por isso Moore daria o mesmo som nas duas. O teste falha numa versão que toque o som pelo modo de chegada.
+- **Cuidado:** as saídas de Atacar sozinhas parecem Moore, porque as duas transições que chegam a Atacar soam igual. A prova está nas que chegam a Defender ([`p05_fsm.md`](../../p05_fsm.md)).
+- O `clear` apaga o `AI_ATTACK` dos dois primeiros ticks, para o teste ler só o terceiro.
+
 ### Os modos com estados do jogo
 
 ```python
@@ -752,6 +822,8 @@ class HockeyAIRallyTest(unittest.TestCase):
 | FSM: estados, eventos e a tabela de transições | P5 pp.2–3, 17 | `TransitionTableTest` |
 | Tabela completa, com laços | P5 p.8 | (Defender, remate) → Defender |
 | Prioridade dos eventos | P5 p.26 | `test_the_first_cue_with_a_rule_wins` |
+| Máquina de Mealy: a saída depende do estado e do evento | P5 pp.14–15 | `MealyOutputTest`: a tabela `OUTPUTS`, o `step`, e Defender com som ou sem ele |
+| Service Locator: trocar o provider num teste | P4 pp.36–37 | o `setUp` do `MealyOutputTest` dá o `RecordingAudio` e o `addCleanup` repõe o nulo |
 | Traço de uma jornada | P5 pp.4, 31 | `test_after_the_hit_it_recovers_then_defends_at_home` |
 | Command: a IA dá os mesmos comandos que o teclado | P4 pp.3–4 | os testes comparam `Move`s |
 | Update Method: o taco transforma a intenção em movimento | P4 pp.25–26 | `paddle.update` na malha fechada |
@@ -764,6 +836,7 @@ Fora dos slides: o teste em malha fechada, o teste de mutação, o controlador p
 ## O que dizer na defesa
 
 - "A FSM testa-se em duas camadas: a tabela de transições sozinha, regra a regra e com a prioridade, e os modos com estados feitos à mão que provocam cada evento."
+- "Que a IA é Mealy prova-se com um teste: a IA chega a Defender duas vezes, uma porque o taco chegou a casa e outra por um remate. Só a segunda soa. Uma máquina de Moore, com o som pelo estado, não as distinguia."
 - "A previsão testa-se com um remate que ressalta na parede, com a resposta feita à mão; e um contador prova que corre uma vez por remate."
 - "Os autogolos provaram-se primeiro com testes que falhavam: jogadas no jogo verdadeiro, com o disco parado atrás da linha de guarda, davam 6 e 7 autogolos em 60 por lado. Depois da correção, zero. As jogadas que ainda falhavam a meio do trabalho, junto às paredes e com o disco a deslizar, ficaram nos testes com os números exatos."
 - "O remate ao poste livre testa-se pelo primeiro toque: a reta do taco ao alvo diz onde toca no disco, e a linha entre os centros diz para onde o empurra."
@@ -781,4 +854,7 @@ Fora dos slides: o teste em malha fechada, o teste de mutação, o controlador p
 9. **Como sabem que o rival ao acaso não marca por ele?** Só conta como autogolo o golo em que o último toque foi da IA. Para isso a subclasse de teste lê quem tocou por último.
 10. **Porque é que o teste do poste livre não olha para o alvo?** Porque o alvo do remate está 40 para lá do ponto de toque, na reta que vem do taco, e a altura dele não diz o poste. O teste calcula onde a reta do taco toca primeiro no disco e para onde esse toque o empurra. Com o remate da primeira versão, os quatro casos falham.
 11. **Os casos com números exatos não são batota?** São jogadas que falharam de verdade, guardadas para não voltarem a falhar, como se guarda o caso de um bug. A medição larga, com 7200 jogadas, está na ferramenta e não no teste, que tem de correr em segundos.
+12. **Como sabem que o som da IA é Mealy e não Moore?** Pelo teste em que a IA chega a Defender por dois caminhos: de Recuperar com «em casa», em silêncio, e de Recuperar com um remate, com o alarme. O estado de chegada é o mesmo, e o som não. Moore dava o mesmo som aos dois.
+13. **Porque é que nenhum som está num laço?** Porque o laço Defender → Defender corre a cada tick em que um remate vem a caminho. Um som aí repetia-se sem parar. O teste confirma que cada saída da tabela muda de modo.
+14. **Como é que o teste ouve o som sem placa de som?** Pelo Service Locator: o `setUp` dá ao `services` um provider que anota os sons numa lista, e o `addCleanup` repõe o nulo, para não ficar nos testes seguintes.
 

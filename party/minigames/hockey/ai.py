@@ -7,6 +7,7 @@ from enum import Enum
 from party.core.commands import AXIS_MAX, Command, Move
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS
+from party.core.services import Sound, services
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
     ARENA_WIDTH,
@@ -85,14 +86,30 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
 }
 
 
-def next_mode(mode: Mode, cues: Iterable[Cue]) -> Mode:
-    """The transition function δ (P5 pp.7, 17): the first cue, in priority order, that has a rule
-    for this mode picks the next one; with none, the mode stays. One decision per tick (P5 p.26)."""
+OUTPUTS: dict[tuple[Mode, Cue], Sound] = {  # the output function λ of a Mealy machine, as a table (P5 pp.14-15)
+    (Mode.DEFEND, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+    (Mode.RECOVER, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+    (Mode.ATTACK, Cue.PUCK_COMING): Sound.AI_ALARM,
+    (Mode.RECOVER, Cue.PUCK_COMING): Sound.AI_ALARM,
+    # the other rules say nothing: (RECOVER, AT_HOME) enters DEFEND as (RECOVER, PUCK_COMING) does,
+    # in silence, so the sound depends on the cue too, not on the mode alone
+}
+
+
+def step(mode: Mode, cues: Iterable[Cue]) -> tuple[Mode, Sound | None]:
+    """One move of the Mealy machine (P5 pp.14-15): the first cue, in priority order, that has a
+    rule for this mode gives the next mode, δ (P5 pp.7, 17), and the output of that transition, λ,
+    which may be none. With no rule, the mode stays and says nothing. One decision per tick (P5 p.26)."""
     for cue in cues:
         target = TRANSITIONS.get((mode, cue))
         if target is not None:
-            return target
-    return mode
+            return target, OUTPUTS.get((mode, cue))
+    return mode, None
+
+
+def next_mode(mode: Mode, cues: Iterable[Cue]) -> Mode:
+    """The transition function δ alone (P5 pp.7, 17), without the output."""
+    return step(mode, cues)[0]
 
 
 class LookAhead:
@@ -143,7 +160,9 @@ class HockeyAI:
     its Moore output (P5 pp.14-15), which depends on the mode alone: Defend waits where the puck
     will cross the guard line, Attack shoots at the free post, Recover goes back to the guard spot.
     The spot a behaviour aims at, and the commands that take the paddle there, depend on the
-    snapshot too: those are Mealy outputs. The commands go out only when they change."""
+    snapshot too: those are Mealy outputs. The commands go out only when they change. Some
+    transitions also sound (OUTPUTS): the Mealy output of the textbook, on the transition and not
+    on the mode, played through the Service Locator (P4 pp.36-37; #42, ADR 0056)."""
 
     __slots__ = (
         "_seat", "_home", "_toward_goal", "_deepest_x", "_front_x", "_rival_goal_x", "_mode", "_target",
@@ -187,7 +206,9 @@ class HockeyAI:
         poll: copy it to keep it."""
         commands = self._commands
         commands.clear()
-        mode = next_mode(self._mode, self._cues(state))
+        mode, sound = step(self._mode, self._cues(state))
+        if sound is not None:  # the Mealy output, on the transition, through the Service Locator (P4 pp.36-37)
+            services.get_audio().play(sound)
         if mode is not self._mode or state.events & TRAJECTORY_EVENTS:  # what is worked out once per shot
             self._looked = False
             self._chose_post = False

@@ -625,6 +625,34 @@ class MatchRenderer[S](Protocol):
     def draw(self, surface: pygame.Surface, previous: S, current: S, alpha: float) -> None: ...
 
 
+class MatchSounds[S](Protocol):
+    """How a minigame plays what happens in a match: it follows each match from its first state and
+    hears every state of each frame, oldest first, so a frame that ran two ticks misses neither
+    (ADR 0056)."""
+
+    def start(self, first: S) -> None: ...
+
+    def hear(self, states: Sequence[S]) -> None: ...
+
+
+class Silent:
+    """The sounds of a match screen built without any, as the tests that do not listen: nothing to
+    follow, nothing to play. A Null Object, as the null audio service: from the Service Locator
+    chapter of the book P4 follows (Nystrom), not from the slides. The goal and the end still
+    sound, from the game events."""
+
+    __slots__ = ()
+
+    def start(self, first: object) -> None:
+        """Nothing to follow."""
+
+    def hear(self, states: Sequence[object]) -> None:
+        """Nothing to play."""
+
+
+SILENT: Silent = Silent()
+
+
 def is_key_down(key: int) -> bool:
     """Whether `key` is down now. SDL keeps the state of every key, even of the presses a menu
     took, so the answer is right as play comes back from the pause."""
@@ -637,9 +665,12 @@ class PlayingScreen[S: State[Any]](Screen):
     the match has to outlive a pause. `enter` and `exit` do the same whatever the way in or out (P5
     p.19), so a new match is made by the option that asks for one, before the flow moves here. The
     match's goals and end go out as game events (ADR 0033): the end moves the flow, through whoever
-    hears it, and the HUD hears the goals while the match is on screen, from `enter` to `exit`."""
+    hears it, and the HUD hears the goals while the match is on screen, from `enter` to `exit`. The
+    rest of what happens in it, the minigame's `sounds` hear from the states of each frame."""
 
-    __slots__ = ("_keyboard", "_make_match", "_renderer", "_hud", "_events", "_match_events", "_is_down", "_match")
+    __slots__ = (
+        "_keyboard", "_make_match", "_renderer", "_hud", "_events", "_match_events", "_is_down", "_sounds", "_match",
+    )
 
     def __init__(
         self,
@@ -649,6 +680,7 @@ class PlayingScreen[S: State[Any]](Screen):
         hud: Hud,
         events: GameEvents,
         is_down: Callable[[int], bool] = is_key_down,
+        sounds: MatchSounds[S] = SILENT,
     ) -> None:
         self._keyboard: KeyboardController = keyboard
         self._make_match: Callable[[KeyboardController], GameLoop[S]] = make_match
@@ -657,6 +689,7 @@ class PlayingScreen[S: State[Any]](Screen):
         self._events: GameEvents = events
         self._match_events: MatchEvents = MatchEvents(events)  # the producer: what changed in each frame
         self._is_down: Callable[[int], bool] = is_down
+        self._sounds: MatchSounds[S] = sounds
         self._match: GameLoop[S] | None = None
 
     @property
@@ -669,6 +702,7 @@ class PlayingScreen[S: State[Any]](Screen):
         match = self._make_match(self._keyboard)
         self._match = match
         self._match_events.start(match.current)
+        self._sounds.start(match.current)
 
     def enter(self) -> None:
         """Start or resume the match, with the movement keys that are already down (ADR 0024), and
@@ -695,11 +729,13 @@ class PlayingScreen[S: State[Any]](Screen):
         self._keyboard.release(key)
 
     def update(self, frame_ns: int) -> FlowEvent | None:
-        """The match's frame, then what changed in it goes out as game events (P7 p.3). The screen
-        says nothing to the flow: the end reaches it as an event, at the start of the next frame."""
+        """The match's frame, then what changed in it goes out as game events (P7 p.3), and its
+        states to the sounds. The screen says nothing to the flow: the end reaches it as an event,
+        at the start of the next frame."""
         loop = self._loop()
         loop.advance(frame_ns)
         self._match_events.watch(loop.current)
+        self._sounds.hear(loop.frame_states)
         return None
 
     def draw(self, surface: pygame.Surface) -> None:
@@ -796,6 +832,9 @@ class RoomMatch[S](Protocol):
     @property
     def peer_silent(self) -> bool: ...
 
+    @property
+    def frame_states(self) -> Sequence[S]: ...
+
     def advance(self, frame_ns: int) -> int: ...
 
 
@@ -809,11 +848,12 @@ class RoomMatchScreen[S: State[Any]](Screen):
     match go on there too. The match is made where the lobby says it started, before the flow
     moves here (ADR 0024), and the HUD says which player is this PC's. As against the AI, the goals
     and the end go out as game events (ADR 0033), and the HUD hears the goals from `enter` to
-    `exit`. `make_hud` makes the HUD of each side; a test gives one that notes what it hears."""
+    `exit`; the minigame's `sounds` hear the states of each frame, the menu over it included.
+    `make_hud` makes the HUD of each side; a test gives one that notes what it hears."""
 
     __slots__ = (
         "_session", "_keyboard", "_make_match", "_renderer", "_events", "_match_events", "_huds", "_is_down",
-        "_match", "_lobby", "_number", "_hud",
+        "_sounds", "_match", "_lobby", "_number", "_hud",
     )
 
     def __init__(
@@ -825,6 +865,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
         events: GameEvents,
         is_down: Callable[[int], bool] = is_key_down,
         make_hud: Callable[[int], Hud] = Hud,
+        sounds: MatchSounds[S] = SILENT,
     ) -> None:
         self._session: RoomSession = session
         self._keyboard: KeyboardController = keyboard
@@ -834,6 +875,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
         self._match_events: MatchEvents = MatchEvents(events)  # the producer: what changed in each frame
         self._huds: tuple[Hud, Hud] = (make_hud(HOST_SEAT), make_hud(GUEST_SEAT))  # one per side this PC may play
         self._is_down: Callable[[int], bool] = is_down
+        self._sounds: MatchSounds[S] = sounds
         self._match: RoomMatch[S] | None = None
         self._lobby: Lobby | None = None  # the lobby that started the match above: one per room
         self._number: int | None = None  # the number of the match above
@@ -862,6 +904,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
         match = self._make_match(self._session, number, self._keyboard)
         self._match = match
         self._match_events.start(match.current)
+        self._sounds.start(match.current)
         self._hud = self._huds[HOST_SEAT if self._session.hosting else GUEST_SEAT]
         return True
 
@@ -904,8 +947,9 @@ class RoomMatchScreen[S: State[Any]](Screen):
 
     def update(self, frame_ns: int) -> FlowEvent | None:
         """The room first: its end, then a match it started; then the match's frame, its silence
-        and what changed in it, as game events (P7 p.3), the end among them. Silence ends the room
-        as a fall, on both PCs (ADR 0031), so a fallen room publishes nothing more."""
+        and what changed in it, as game events (P7 p.3), the end among them, and its states to the
+        sounds. Silence ends the room as a fall, on both PCs (ADR 0031), so a fallen room publishes
+        nothing more."""
         session = self._session
         session.update(frame_ns)
         if session.ended is not None:
@@ -918,6 +962,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
             session.lose()
             return FlowEvent.ROOM_ENDED
         self._match_events.watch(match.current)
+        self._sounds.hear(match.frame_states)
         return None
 
     def draw(self, surface: pygame.Surface) -> None:

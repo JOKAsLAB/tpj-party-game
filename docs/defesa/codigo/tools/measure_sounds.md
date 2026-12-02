@@ -119,6 +119,18 @@ No portátil do Joaquim, com Python 3.14.7 e pygame-ce 2.5.8, a 2026-12-02, trê
 - 20 a 30 ms no arranque são um ou dois frames, uma vez, antes de a janela mostrar o menu. Não se otimiza.
 - Cresce com os sons: cerca de 5 ms por segundo de som em mono e 7 em estéreo (os três tons incluídos). Os sons dos minijogos (#42 a #44) voltam a medir-se aqui.
 
+Com os 6 sons do hóquei (#42), no mesmo portátil, a 2026-12-02, quatro corridas, algumas com o PC carregado por outros processos:
+
+| Medida | Mono | Estéreo |
+|---|---|---|
+| Sons feitos | 11 sons × 3 tons = 33, 6,85 s de som, a 22 050 Hz | o mesmo |
+| Só o sintetizador, a mais rápida de 5 | 37,1 a 40,7 ms | o mesmo (não depende da placa) |
+| `MixerAudio` inteiro, a mais rápida de 5 | 36,9 a 41,3 ms | 53,0 a 62,9 ms |
+| Memória das amostras | 295 KiB | 590 KiB |
+
+- Os 2,77 s de som a mais custaram cerca de 17 ms em mono e 23 a 33 ms em estéreo: perto dos 5 e 7 ms por segundo de som previstos acima.
+- 37 a 63 ms são dois a quatro frames, uma vez, antes do menu. Continua a não se otimizar; se a Pinta e a petanca (#43, #44) passarem os 100 ms, a primeira coisa a ver é a cópia para estéreo.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -130,10 +142,10 @@ Fora dos slides: o driver `dummy` do SDL, `time.perf_counter_ns`, a mediana.
 
 ## O que dizer na defesa
 
-Fazer os sons no arranque custa 21 ms numa placa mono e 30 ms numa estéreo, medidos com a mais rápida de cinco repetições. Quase tudo é o sintetizador em Python; o resto é a cópia para os dois lados. É uma vez, antes do menu, por isso não se otimizou. As amostras ocupam 176 KiB em mono e o dobro em estéreo.
+Fazer os sons no arranque custa 37 a 41 ms numa placa mono e 53 a 63 ms numa estéreo, com os 11 sons de hoje, medidos com a mais rápida de cinco repetições (com os 5 sons da #41, eram 21 e 30 ms). Quase tudo é o sintetizador em Python; o resto é a cópia para os dois lados. É uma vez, antes do menu, por isso não se otimizou. As amostras ocupam 295 KiB em mono e o dobro em estéreo.
 
 ## Perguntas que o docente pode fazer
 
-1. **20 a 30 ms não é muito para Python?** É um ciclo em Python puro por amostra, 90 000 amostras, e em estéreo outro para as copiar. Com numpy seria mais rápido, mas era uma dependência para poupar 20 a 30 ms uma vez. Só se otimiza o que a medição diz que pesa.
+1. **37 a 63 ms não é muito para Python?** É um ciclo em Python puro por amostra, cerca de 151 000 amostras, e em estéreo outro para as copiar. Com numpy seria mais rápido, mas era uma dependência para poupar umas dezenas de milissegundos uma vez. Só se otimiza o que a medição diz que pesa.
 2. **Porque medir com o driver falso?** Para a medição correr igual em qualquer PC. O que se mede (as contas e a cópia) não depende da placa.
 3. **Como sabem que a memória está certa?** Conta-se das amostras, 2 bytes por amostra e por canal, e os testes do `MixerAudio` confirmam que cada som do pygame tem esse tamanho, em mono e em estéreo.

@@ -491,11 +491,84 @@ class GoalTest(unittest.TestCase):
 - **Depois do serviço, ninguém apanha um power-up sem tocar no disco.** O calendário do teste põe o power-up no ponto de serviço do lugar 0. Num autogolo, o lugar 0 foi o último a tocar no disco e é ele que serve. O power-up aparece debaixo do disco servido e fica lá até ao fim do teste, sem o evento `POWERUP_TAKEN`: o `_serve` apagou o último toque (`_hitter`). O teste acaba antes dos 3 s, para o disco parado não ser servido outra vez.
 - **O serviço acaba os power-ups dos tacos.** O taco da esquerda recebe um boost de 1,5 vezes por 0,5 s, como o programa de um power-up faria, e logo a seguir há um golo. O remate leva pouco mais de um décimo de segundo, e o relógio do boost para durante a pausa, por isso ainda sobrava efeito. No primeiro tick depois do serviço, o taco anda à velocidade normal: em um tick, desce `PADDLE_SPEED` vezes o `dt`, e não 1,5 vezes isso.
 
+### Quem espera pelo serviço (`WaitingServerTest`, #42)
+
+**Problema:** o anel do serviço e o som do serviço precisam de saber, a partir de um estado só, se o disco está à espera de um serviço e de quem. Tem de funcionar no convidado, que recebe os estados pela rede e pode perder o do serviço.
+
+```python
+class WaitingServerTest(unittest.TestCase):
+    """`waiting_server`: the serve read from a state alone, for the renderer's ring and the sound."""
+
+    def test_after_a_goal_the_puck_waits_for_the_seat_that_conceded_until_a_hit(self) -> None:
+        for into in (0, 1):
+            with self.subTest(into=into):
+                simulation = HockeySimulation()
+                goal_tick, goal = _shoot(self, simulation, into)
+                self.assertIsNone(waiting_server(goal.puck))  # in the goal, during the pause
+                served_tick = goal_tick + PAUSE_TICKS
+                served = _wait(simulation, goal_tick + 1, served_tick)
+                self.assertEqual(waiting_server(served.puck), into)
+                still = _wait(simulation, served_tick + 1, served_tick + QUARTER_SECOND_TICKS)
+                self.assertEqual(waiting_server(still.puck), into)  # nothing moves it but a hit
+                spot_x, _ = serve_spot(into)
+                _place_puck(simulation, spot_x, ARENA_HEIGHT / 2, NUDGE_SPEED)  # as a hit leaves it
+                hit = simulation.update(served_tick + QUARTER_SECOND_TICKS + 1, IDLE, LOOP_DT)
+                self.assertIsNone(waiting_server(hit.puck))
+
+    def test_each_seat_serves_from_in_front_of_its_own_paddle(self) -> None:
+        self.assertEqual(serve_spot(0), (SERVE_INSET, ARENA_HEIGHT / 2))
+        self.assertEqual(serve_spot(1), (ARENA_WIDTH - SERVE_INSET, ARENA_HEIGHT / 2))
+```
+
+- **Um golo em cada baliza.** Durante a pausa, o disco está na baliza e ninguém espera. No tick do serviço, espera quem sofreu o golo (`into`), e continua a esperar um quarto de segundo depois, porque só um toque o tira dali.
+- **O toque acaba a espera.** O teste põe o disco a andar devagar a partir do ponto de serviço, como um toque o deixaria, e no tick seguinte já ninguém espera.
+- **O ponto de cada lado:** a `SERVE_INSET` da linha de golo de quem serve, à altura do meio. É o `serve_spot`, que o `_serve` da simulação e o `waiting_server` partilham. Um ponto escrito em dois sítios podia divergir.
+
+**Problema:** só um disco parado num ponto de serviço espera. Um disco parado noutro sítio, ou a passar por um ponto de serviço, não pode acender o anel nem soar.
+
+```python
+    def test_the_opening_puck_and_a_puck_stopped_elsewhere_wait_for_no_serve(self) -> None:
+        self.assertIsNone(waiting_server(HockeySimulation().initial_state().puck))  # on the centre line
+        x, y = serve_spot(0)
+        self.assertIsNone(waiting_server(PuckState(x + STOPPED_OFF_CENTRE, y, 0.0, 0.0)))
+
+    def test_a_puck_sliding_through_a_serve_spot_does_not_wait(self) -> None:
+        x, y = serve_spot(1)
+        self.assertIsNone(waiting_server(PuckState(x, y, NUDGE_SPEED, 0.0)))
+        self.assertIsNone(waiting_server(PuckState(x, y, 0.0, -NUDGE_SPEED)))
+```
+
+- O disco do arranque está parado, mas no centro: não é um serviço.
+- Um disco parado a 100 do ponto de serviço também não.
+- Um disco exatamente no ponto, mas a andar (em x ou em y), também não: está só a passar.
+
+**Problema:** o convidado recebe os estados com números de 32 bits (ADR 0027), e o ponto de serviço tem de continuar a reconhecer-se depois da viagem. Um ponto que não seja exato em 32 bits volta ligeiramente ao lado.
+
+```python
+    def test_the_guest_sees_the_wait_in_a_state_that_crossed_the_network(self) -> None:
+        simulation = HockeySimulation()
+        goal_tick, _ = _shoot(self, simulation, into=1)
+        served = _wait(simulation, goal_tick + 1, goal_tick + PAUSE_TICKS)
+        received = HockeyState.unpack(served.pack())  # 32-bit floats on the wire
+        self.assertEqual(waiting_server(received.puck), 1)
+
+    def test_a_serve_spot_rounded_on_the_way_still_waits_and_a_puck_past_the_tolerance_does_not(self) -> None:
+        x, y = serve_spot(0)
+        rounded = SERVE_SPOT_TOLERANCE / 2  # a spot not exact in 32 bits would come back this close
+        self.assertEqual(waiting_server(PuckState(x + rounded, y - rounded, 0.0, 0.0)), 0)
+        self.assertIsNone(waiting_server(PuckState(x + 2 * SERVE_SPOT_TOLERANCE, y, 0.0, 0.0)))
+```
+
+- **O estado que atravessou a rede:** o `pack` e o `unpack` são os do codec do hóquei ([`state.md`](../party/minigames/hockey/state.md)). O estado do serviço, depois de ida e volta, ainda espera pelo lugar 1.
+- **A tolerância.** Hoje os dois pontos são exatos em 32 bits, e o primeiro teste passava mesmo sem tolerância. O segundo prova o caso que a justifica: um ponto a metade da tolerância ainda espera; um a duas vezes a tolerância já não. A tolerância (0,01 unidades) é defensiva, para outro ponto de serviço que um dia não seja exato.
+- A velocidade não tem tolerância: o `_serve` põe-na a 0,0, e 0,0 é exato em 32 bits.
+
 ## O que dizer na defesa
 
 - "A simulação do hóquei testa-se sem janela: dão-se intenções e lê-se o estado. Os choques testam-se jogando: empurra-se o taco contra o disco e verifica-se o evento e a velocidade."
 - "O disco ressalta em cada pedaço de parede e em cada poste, e fica dentro da pista: as paredes funcionam com o mesmo impulso dos tacos."
 - "Os golos testam-se rematando: põe-se o disco a andar para uma baliza e espera-se pelo evento. Depois verifica-se o marcador, mesmo num autogolo, a pausa em que nada se mexe, o serviço de quem sofreu no tick exato, e que o golo da vitória deixa o mundo parado."
+- "A espera pelo serviço lê-se do disco, parado num ponto de serviço, e não do evento do tick do serviço. Os testes provam-na depois de um golo, até ao toque, e num estado que passou pela rede, onde o evento se pode perder."
 
 ## Perguntas que o docente pode fazer
 
@@ -509,3 +582,6 @@ class GoalTest(unittest.TestCase):
 8. **Como testam a pausa sem esperar um segundo de verdade?** A simulação não tem relógio: cada `update` é um tick de 1/60 s. 60 chamadas são um segundo de jogo, e correm em milissegundos.
 9. **Porque é que os testes dos golos usam o `dt` do loop e não 1/60?** Porque o `dt` do loop é 1/60 s arredondado a nanossegundos, e é com ele que o jogo corre. Quando a pausa somava segundos, durava 61 ticks no jogo e 60 com 1/60 certo, e um teste com 1/60 escondia isso. Com o `dt` do loop, os testes verificam o tick exato que o jogador vê.
 10. **Como sabem que os testes apanham erros?** Estragámos o código de propósito, um erro de cada vez: o ponto para quem tocou por último, o serviço sempre do mesmo lado, o contador do disco parado sem voltar a zero, o serviço sem apagar o último toque, a pausa com um tick a mais, o serviço sem o evento. Em cada caso, pelo menos um teste falhou. A isto chama-se teste de mutação; não vem dos slides.
+11. **Porque é que o anel e o som do serviço não leem o evento `SERVE`?** Porque o evento só existe no tick do serviço, e o convidado recebe os estados por UDP, que perde alguns. O disco parado no ponto de serviço está em todos os estados da espera. Um teste prova-o com um estado que passou pelo codec da rede.
+12. **Para que serve a tolerância, se os pontos de hoje são exatos?** É defensiva. Um ponto de serviço que não fosse exato em 32 bits voltava da rede um pouco ao lado, e o convidado deixava de ver a espera. O teste mostra o caso: a meia tolerância ainda espera, a duas tolerâncias já não.
+13. **Um disco a passar pelo ponto de serviço acende o anel?** Não: o `waiting_server` pede o disco parado. O teste põe-no no ponto com velocidade em x e depois em y, e nos dois casos ninguém espera.

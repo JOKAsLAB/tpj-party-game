@@ -13,6 +13,12 @@ class Sound(Enum):
     MENU_MOVE = auto()  # the choice moved, in any menu or list
     MENU_CONFIRM = auto()  # an option chosen, or a yes said
     MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
+    PUCK_HIT_PADDLE = auto()  # hockey: the puck hit a paddle
+    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle
+    POWERUP_TAKEN = auto()  # hockey: the puck took a power-up
+    PUCK_SERVED = auto()  # hockey: the puck waits for a serve
+    AI_ATTACK = auto()  # hockey AI: it went for the puck (a Mealy output of its FSM, P5 pp.14-15)
+    AI_ALARM = auto()  # hockey AI: a shot sent it back to defend (the same)
 
 
 class Audio(ABC):

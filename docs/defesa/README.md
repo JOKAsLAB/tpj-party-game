@@ -52,7 +52,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `arena`, `pathfinding`, `codec`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `stones`, `simulation`, `ai`, `search`, `mcts`, `net`, `room`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → o som (`services`, `synth`, `mixer_audio`) → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `gjk`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor`, `tools/measure_broadphase`, `tools/measure_gjk`, `tools/measure_paint_network`, `tools/measure_petanque_ai`, `tools/measure_sounds` e `tools/train_petanque_net`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `sounds`, `debug`) → Pinta (`shots`, `state`, `arena`, `pathfinding`, `codec`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `stones`, `simulation`, `ai`, `search`, `mcts`, `net`, `room`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → o som (`services`, `synth`, `mixer_audio`) → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `gjk`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor`, `tools/measure_broadphase`, `tools/measure_gjk`, `tools/measure_paint_network`, `tools/measure_petanque_ai`, `tools/measure_sounds` e `tools/train_petanque_net`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md), [`multimedia.md`](multimedia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -81,7 +81,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | Módulo | O que faz | Tópicos |
 |---|---|---|
 | `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
-| `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; dá o som verdadeiro ao arrancar, ou o nulo num PC sem placa; o golo e o fim pedem o seu som; janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer, Service Locator (P4); DFA (P5); event loop (P7) |
+| `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; dá o som verdadeiro ao arrancar, ou o nulo num PC sem placa; o golo e o fim pedem o seu som; os sons de cada minijogo (`MinigameSounds`); janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer, Service Locator (P4); DFA (P5); event loop (P7) |
 | `party/core/commands.py` | comandos dos jogadores e o seu formato binário; o `Undo`, que pede para desfazer | Command, desfazer (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
 | `party/core/events.py` | eventos de jogo: o golo e o fim da partida, tirados da comparação de cada estado com o anterior, metidos na fila do pygame e entregues no início do frame seguinte a quem se inscreveu | Observer, Event Queue (P4); produtor e handler, `custom_type`, fila e ordem no frame (P7) |
@@ -96,8 +96,9 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário; o marcador e o resultado | Double Buffer (P4), protocolo binário (P8) |
 | `party/net/rooms.py` | salas: o anfitrião anuncia por multicast em cada placa, quem procura entra no grupo e lista as salas ouvidas; uma sala calada sai | multicast, classe D, TTL, sockets UDP, protocolo binário (P8) |
-| `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física e, a atacar, dá a volta ao disco pelo lado onde cabe e remata do ponto de toque para o poste livre | Command (P4), FSM, Moore e Mealy (P5), NPC (P10) |
-| `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado, menos no tick do serviço, que é um salto; o L, que não se mexe; as bocas das balizas e o «GOLO» da pausa; liga o modo de debug | Double Buffer (P4) |
+| `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física e, a atacar, dá a volta ao disco pelo lado onde cabe e remata do ponto de toque para o poste livre; um som em algumas transições, de uma tabela de saídas por (modo, evento) | Command (P4), FSM, Moore e Mealy (P5), Service Locator (P4), NPC (P10) |
+| `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado, menos no serviço, que é um salto (lido do evento ou do disco que passou a esperar); o L, que não se mexe; as bocas das balizas e o «GOLO» da pausa; o anel na cor de quem serve enquanto o disco espera; liga o modo de debug | Double Buffer (P4) |
+| `party/minigames/hockey/sounds.py` | os sons do hóquei, lidos dos estados de cada frame: um som por tipo de toque no primeiro tick do contacto, no máximo um por frame, e o do serviço quando o disco passa a esperar | Game Loop, Service Locator (P4); som (PyGame 101 p.14, ficha) |
 | `party/minigames/hockey/debug.py` | modo de debug: hitboxes, hull e partes do L, normais das arestas, velocidade do disco, caixas (AABB) e células ocupadas da grelha | hull, decomposição, SAT, broad phase (P6) |
 | `party/core/data.py` | o que os ficheiros JSON partilham: campos obrigatórios e cores; usado pelo hóquei e pela Pinta | — |
 | `party/minigames/hockey/obstacles.py` | tipos de obstáculo e pista, lidos de `obstacles.json` | Type Object (P4) |
@@ -139,7 +140,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/gjk.py` | GJK: a distância entre dois convexos e o ponto mais próximo, pela função de suporte da diferença de Minkowski e um simplex de 1 a 3 pontos (ADR 0049) | GJK, convexo (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
-| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, e inscreve o HUD enquanto está no ecrã), a pausa e o fim; o painel dos menus, com o marcador filho da linha escolhida; o som de cada tecla que muda alguma coisa num menu | State, Observer, Service Locator (P4); objetos de estado, ciclo de vida (P5); produtor, vida de um listener (P7); scene graph (P9) |
+| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, inscreve o HUD enquanto está no ecrã e dá os estados de cada frame aos sons do minijogo, por defeito o `Silent`), a pausa e o fim; o painel dos menus, com o marcador filho da linha escolhida; o som de cada tecla que muda alguma coisa num menu | State, Observer, Service Locator (P4); objetos de estado, ciclo de vida (P5); produtor, vida de um listener (P7); scene graph (P9) |
 | `party/ui/node.py` | a árvore da interface: nós com a posição em relação ao pai, desenhados da raiz para baixo, cada um antes dos filhos; nós que mostram uma imagem ou pintam um retângulo | scene graph (P9); herança (P3) |
 | `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
@@ -175,7 +176,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Component: o jogador da Pinta feito de componentes, movimento, pontaria e disparo (ADR 0021 e 0041)
 - [X] Observer: o golo e o fim da partida, com os handlers inscritos no `GameEvents`; o HUD ouve o golo e o fluxo ouve o fim
 - [X] Event Queue: a fila do teclado; a thread da ligação TCP do lobby mete as mensagens numa `SimpleQueue`, e o loop tira-as uma vez por frame; a caixa de entrada dos comandos da rede
-- [X] Service Locator: o áudio, com o `NullAudio` por defeito, nos testes e num PC sem placa, e o `MixerAudio` como provider verdadeiro; o golo, o fim e os menus pedem o seu som. A rede chega pelo construtor (ADR 0028, 0034 e 0055)
+- [X] Service Locator: o áudio, com o `NullAudio` por defeito, nos testes e num PC sem placa, e o `MixerAudio` como provider verdadeiro; o golo, o fim, os menus, os sons do hóquei e a IA pedem o seu som. A rede chega pelo construtor (ADR 0028, 0034, 0055 e 0056)
 - [X] Singleton: não se usa, e o ficheiro explica porquê
 - [X] Type Object: obstáculos e power-ups do hóquei em JSON; os sons, no `sounds.json` (ADR 0055)
 - [X] Bytecode: power-ups do hóquei numa VM de pilha
@@ -187,7 +188,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, criar ou procurar sala, a entrar, lobby, jogo, pausa, fim, revanche), com δ numa tabela (estado, evento) → estado e um objeto por ecrã
 - [X] DFA sem tabela: a ronda da petanca (a apontar, a rolar, o fim da ronda), com o desenho a depender só da fase (Moore) e o THROW na transição (Mealy)
 - [ ] NDFA: códigos de teclas no menu, com um conjunto de estados ativos
-- [X] Moore e Mealy: IA do hóquei, em que o comportamento depende só do estado, e o alvo e o comando também do disco e dos tacos
+- [X] Moore e Mealy: IA do hóquei, em que o comportamento depende só do estado, e o alvo e o comando também do disco e dos tacos; o som da IA é uma saída de Mealy, numa tabela por (modo, evento): Recuperar → Defender soa com um remate e cala-se com «em casa» (ADR 0056)
 - [X] FSM de um NPC: IA do hóquei com Defender, Atacar e Recuperar
 
 ## P6 e ficha, física e colisões: `p06_fisica.md`
@@ -242,7 +243,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [ ] Sprites, imagens e transparência: texturas, fundos e avatares com `convert_alpha`
 - [ ] Animação: sprite sheets feitas por script e animadas por tempo
-- [ ] Som: um efeito por ação (em parte: o sintetizador, o mixer e os sons do menu e da interface estão explicados, ADR 0055; faltam os dos três minijogos, #42 a #44)
+- [ ] Som: um efeito por ação (em parte: o sintetizador, o mixer e os sons do menu e da interface, ADR 0055; os do hóquei, com o sinal do serviço que se vê e se ouve, ADR 0056; faltam os da Pinta e da petanca, #43 e #44)
 
 ## Fora do projeto
 

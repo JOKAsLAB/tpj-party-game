@@ -17,9 +17,12 @@ from party.minigames.hockey.simulation import (
     PADDLE_START_INSET,
     PUCK_RADIUS,
     SERVE_INSET,
+    SERVE_SPOT_TOLERANCE,
     HockeySimulation,
     Paddle,
     goal_holding_puck,
+    serve_spot,
+    waiting_server,
 )
 from party.minigames.hockey.powerups import POWERUPS, PowerUpSchedule
 from party.minigames.hockey.state import NO_POWERUP, HockeyEvent, HockeyState, PuckState
@@ -387,6 +390,53 @@ class GoalTest(unittest.TestCase):
         down = (PlayerIntent(move_y=1.0), PlayerIntent())
         moved = simulation.update(served_tick + 1, down, LOOP_DT).paddles[0]
         self.assertAlmostEqual(moved.y - ARENA_HEIGHT / 2, PADDLE_SPEED * LOOP_DT)
+
+
+class WaitingServerTest(unittest.TestCase):
+    """`waiting_server`: the serve read from a state alone, for the renderer's ring and the sound."""
+
+    def test_after_a_goal_the_puck_waits_for_the_seat_that_conceded_until_a_hit(self) -> None:
+        for into in (0, 1):
+            with self.subTest(into=into):
+                simulation = HockeySimulation()
+                goal_tick, goal = _shoot(self, simulation, into)
+                self.assertIsNone(waiting_server(goal.puck))  # in the goal, during the pause
+                served_tick = goal_tick + PAUSE_TICKS
+                served = _wait(simulation, goal_tick + 1, served_tick)
+                self.assertEqual(waiting_server(served.puck), into)
+                still = _wait(simulation, served_tick + 1, served_tick + QUARTER_SECOND_TICKS)
+                self.assertEqual(waiting_server(still.puck), into)  # nothing moves it but a hit
+                spot_x, _ = serve_spot(into)
+                _place_puck(simulation, spot_x, ARENA_HEIGHT / 2, NUDGE_SPEED)  # as a hit leaves it
+                hit = simulation.update(served_tick + QUARTER_SECOND_TICKS + 1, IDLE, LOOP_DT)
+                self.assertIsNone(waiting_server(hit.puck))
+
+    def test_each_seat_serves_from_in_front_of_its_own_paddle(self) -> None:
+        self.assertEqual(serve_spot(0), (SERVE_INSET, ARENA_HEIGHT / 2))
+        self.assertEqual(serve_spot(1), (ARENA_WIDTH - SERVE_INSET, ARENA_HEIGHT / 2))
+
+    def test_the_opening_puck_and_a_puck_stopped_elsewhere_wait_for_no_serve(self) -> None:
+        self.assertIsNone(waiting_server(HockeySimulation().initial_state().puck))  # on the centre line
+        x, y = serve_spot(0)
+        self.assertIsNone(waiting_server(PuckState(x + STOPPED_OFF_CENTRE, y, 0.0, 0.0)))
+
+    def test_a_puck_sliding_through_a_serve_spot_does_not_wait(self) -> None:
+        x, y = serve_spot(1)
+        self.assertIsNone(waiting_server(PuckState(x, y, NUDGE_SPEED, 0.0)))
+        self.assertIsNone(waiting_server(PuckState(x, y, 0.0, -NUDGE_SPEED)))
+
+    def test_the_guest_sees_the_wait_in_a_state_that_crossed_the_network(self) -> None:
+        simulation = HockeySimulation()
+        goal_tick, _ = _shoot(self, simulation, into=1)
+        served = _wait(simulation, goal_tick + 1, goal_tick + PAUSE_TICKS)
+        received = HockeyState.unpack(served.pack())  # 32-bit floats on the wire
+        self.assertEqual(waiting_server(received.puck), 1)
+
+    def test_a_serve_spot_rounded_on_the_way_still_waits_and_a_puck_past_the_tolerance_does_not(self) -> None:
+        x, y = serve_spot(0)
+        rounded = SERVE_SPOT_TOLERANCE / 2  # a spot not exact in 32 bits would come back this close
+        self.assertEqual(waiting_server(PuckState(x + rounded, y - rounded, 0.0, 0.0)), 0)
+        self.assertIsNone(waiting_server(PuckState(x + 2 * SERVE_SPOT_TOLERANCE, y, 0.0, 0.0)))
 
 
 if __name__ == "__main__":

@@ -147,7 +147,7 @@ def _mixer_sound(samples: array, channels: int, volume: float) -> pygame.mixer.S
 
 ## Números
 
-Fazer o `MixerAudio` com os 5 sons de hoje leva 21 ms no arranque numa placa mono e 30 ms numa estéreo, a mais rápida de 5 repetições. O sintetizador sozinho são 20 ms; em estéreo, a cópia para os dois lados pesa quase um terço do total. As amostras ocupam 176 KiB em mono e 352 KiB em estéreo ([`measure_sounds.md`](../../tools/measure_sounds.md)). O `play` não se mediu à parte: não faz contas, e corre só quando há uma tecla ou um golo.
+Fazer o `MixerAudio` com os 11 sons de hoje (#42) leva 37 a 41 ms no arranque numa placa mono e 53 a 63 ms numa estéreo, a mais rápida de 5 repetições; com os 5 sons da #41 eram 21 e 30 ms. O sintetizador sozinho são 37 a 41 ms; em estéreo, a cópia para os dois lados pesa cerca de um terço do total. As amostras ocupam 295 KiB em mono e 590 KiB em estéreo ([`measure_sounds.md`](../../tools/measure_sounds.md)). O `play` não se mediu à parte: não faz contas, e corre só quando há uma tecla ou um golo.
 
 ## Matéria usada
 

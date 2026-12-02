@@ -40,7 +40,7 @@ inteiro; depois, o mundo para 1 s e serve quem sofreu. Um disco parado 3 s volta
 | P4 p.27, Bytecode | cada power-up é um programa pequeno em dados, corrido por uma VM de pilha |
 | P4 pp.30–31, Type Object | tipos de obstáculo e de power-up definidos em JSON |
 | P5 e P10, FSM e NPC | IA com Defender, Atacar e Recuperar; prevê a trajetória do disco simulando a física para a frente |
-| P5 pp.14–15, Moore/Mealy | o comportamento da IA (guardar a linha, rematar, voltar ao sítio) depende só do estado (Moore); o alvo do taco e o comando dependem também do disco e dos tacos (Mealy). Com a arte e o som (M4), também o sprite pelo estado e o som na transição (ADR 0019) |
+| P5 pp.14–15, Moore/Mealy | o comportamento da IA (guardar a linha, rematar, voltar ao sítio) depende só do estado (Moore); o alvo do taco e o comando dependem também do disco e dos tacos (Mealy). O som na transição é uma saída de Mealy, numa tabela por (modo, evento): Recuperar → Defender soa com um remate e cala-se com «em casa» (ADR 0019 e 0056) |
 
 É o primeiro minijogo: obriga a montar o motor, e a matéria (P4 a P6) é a das próximas aulas.
 

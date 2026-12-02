@@ -66,7 +66,7 @@ from party.screens import (
     RoomMenuScreen,
     Screen,
 )
-from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, won_at_once
+from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, RecordingSounds, won_at_once
 
 SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))
 LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
@@ -141,6 +141,7 @@ class _StubMatch:
         self.alpha: float = 0.0
         self.peer_silent: bool = False
         self.frames: list[int] = []
+        self.frame_states: list[HockeyState] = []  # the states of the last frame, for the sounds
 
     def advance(self, frame_ns: int) -> int:
         self.frames.append(frame_ns)
@@ -465,6 +466,21 @@ class PlayingScreenTest(unittest.TestCase):
         )
         with self.assertRaises(RuntimeError):
             playing.enter()
+
+    def test_the_sounds_follow_each_match_and_hear_every_state_of_each_frame(self) -> None:
+        sounds: RecordingSounds[HockeyState] = RecordingSounds()
+        playing = PlayingScreen(
+            KeyboardController(), _hockey, HockeyRenderer(), Hud(), self.queue.events, self.down.__contains__,
+            sounds,
+        )
+        playing.new_match()
+        self.assertEqual(sounds.started, [_loop(playing).current])
+        playing.enter()
+        playing.update(3 * TICK_NS)  # a frame that runs three ticks
+        playing.update(0)  # and one that runs none
+        self.assertEqual([[state.tick for state in states] for states in sounds.heard], [[1, 2, 3], []])
+        playing.new_match()
+        self.assertEqual(len(sounds.started), 2)
 
 
 class PauseScreenTest(unittest.TestCase):
@@ -1264,6 +1280,24 @@ class RoomMatchScreenTest(_TwoPCsInARoom):
         self.guest_matches.made[-1].current = replace(INITIAL, outcome=Outcome.SEAT_1_WON)
         self.guest_room.update(TICK_NS)
         self.assertEqual(_types(self.guest_queue), [MATCH_OVER, MATCH_OVER])
+
+    def test_the_sounds_follow_each_match_and_hear_every_state_of_each_frame_menu_or_not(self) -> None:
+        sounds: RecordingSounds[HockeyState] = RecordingSounds()
+        room = RoomMatchScreen(
+            self.guest, KeyboardController(), self.guest_matches, HockeyRenderer(), EventQueue().events,
+            _never_down, Hud, sounds,
+        )
+        self._both_say_yes()
+        room.follow_lobby()
+        room.enter()
+        self.assertEqual(sounds.started, [INITIAL])
+        match = self.guest_matches.made[-1]
+        match.frame_states = [replace(INITIAL, tick=1), replace(INITIAL, tick=2)]
+        room.update(TICK_NS)
+        room.exit()  # to the menu over it: the match goes on, and so do its sounds
+        match.frame_states = [replace(INITIAL, tick=3)]
+        room.update(TICK_NS)
+        self.assertEqual([[state.tick for state in states] for states in sounds.heard], [[1, 2], [3]])
 
     def test_a_goal_reaches_the_hud_of_this_pcs_side_while_the_match_is_on_screen(self) -> None:
         self._start()

@@ -22,6 +22,7 @@ GOAL_WIDTH: float = 200.0  # a third of the short wall; a paddle standing still 
 GOAL_TOP: float = (ARENA_HEIGHT - GOAL_WIDTH) / 2  # each goal's mouth is centred on its short wall
 GOAL_PAUSE: float = 1.0  # seconds the world stands still after a goal, for both players to see it
 SERVE_INSET: float = 200.0  # from the server's back wall to the served puck, 100 ahead of its paddle
+SERVE_SPOT_TOLERANCE: float = 0.01  # world units, defensive: today's spots are exact in the network's 32 bits, another may not be
 DEAD_PUCK_SPEED: float = 5.0  # world units per second; slower than this, the puck has stopped
 DEAD_PUCK_SECONDS: float = 3.0  # how long a stopped puck waits for a paddle before it is served again
 PUCK_MASS: float = 1.0
@@ -39,6 +40,7 @@ POWERUP_RADIUS: float = 14.0  # world units; the puck takes a power-up when thei
 - **A baliza (`GOAL_WIDTH`, `GOAL_TOP`).** Cada parede curta tem, ao meio, uma boca de 200, um terço da parede. Um taco parado tapa 84 dela: o disco só passa ao lado do taco se o centro do disco ficar a mais de 30 + 12 = 42 do centro do taco, para cima ou para baixo, e 2 × 42 = 84. Com 200, quem defende tem de se mexer e ler o remate. `GOAL_TOP` é onde a boca começa, (600 − 200) / 2 = 200; acaba em 400.
 - **A pausa (`GOAL_PAUSE`)**: depois de um golo, o mundo fica 1 s parado, para os dois verem o que aconteceu antes de o jogo recomeçar.
 - **O serviço (`SERVE_INSET`)**: o disco recomeça parado a 200 da linha de baliza de quem serve, 100 à frente do sítio onde o taco dele começa (`PADDLE_START_INSET`). Fica longe do taco, por isso nunca aparece por cima dele.
+- **`SERVE_SPOT_TOLERANCE`** é a folga com que o `waiting_server` (abaixo) reconhece o ponto de serviço: 0,01 unidades. É defensiva. O estado vai pela rede com números de 32 bits, que arredondam a posição. Os pontos de hoje, 200, 600 e 300, são exatos em 32 bits, e chegam iguais; um `SERVE_INSET` afinado para, por exemplo, 200,1 já não chegava, e sem folga o convidado deixava de ver o serviço. Um teste fixa a folga.
 - **O disco parado (`DEAD_PUCK_SPEED`, `DEAD_PUCK_SECONDS`).** Abaixo de 5 por segundo, o disco conta como parado: o atrito de 20 por segundo leva-o daí a zero em 0,25 s. Se ficar assim 3 s, volta a ser servido. Um taco atravessa a sua metade (338) em menos de um segundo, por isso 3 s quer dizer que ninguém lhe vai tocar.
 - Estes valores são de referência, com a intenção escrita ao lado, e afinam-se aqui (ADR 0022).
 - **O tamanho do taco.** O raio é 30: o taco tem 60 de diâmetro, um décimo da altura da pista, e o raio é duas vezes e meia o do disco (12). No hóquei de mesa a sério, o taco é só uma vez e meia o disco. Aqui é maior porque se joga com teclas, que dão menos precisão do que a mão. O retângulo antigo (16 × 80), de pé, tapava uma altura parecida (80 contra 60).
@@ -120,6 +122,28 @@ def _from_back_wall(seat: int, distance: float) -> float:
     return distance if seat == 0 else ARENA_WIDTH - distance
 
 
+def serve_spot(seat: int) -> tuple[float, float]:
+    """Where `seat` serves from: SERVE_INSET in front of its goal line, at mid height, in front of
+    its paddle."""
+    return _from_back_wall(seat, SERVE_INSET), ARENA_HEIGHT / 2
+
+
+def waiting_server(puck: PuckState) -> int | None:
+    """The seat whose serve the puck waits for: the puck at rest on that seat's serve spot, where
+    only a serve puts it and only a hit takes it from. None while it moves or rests elsewhere. A
+    test on the state alone, as `goal_holding_puck`, and not on the SERVE bit, which only the
+    serve's tick carries: the guest may lose that state by UDP (ADR 0027), but each state after it
+    still shows the puck waiting. The renderer draws the serve's ring from it, and the hockey's
+    sounds play the serve on the first state it holds (ADR 0056)."""
+    if puck.vx != 0.0 or puck.vy != 0.0:  # a serve leaves the puck at exactly 0, and friction stops it at exactly 0
+        return None
+    for seat in range(PLAYERS):
+        x, y = serve_spot(seat)
+        if abs(puck.x - x) <= SERVE_SPOT_TOLERANCE and abs(puck.y - y) <= SERVE_SPOT_TOLERANCE:
+            return seat
+    return None
+
+
 def _ticks(seconds: float, dt: float) -> int:
     """Whole ticks of `dt` in `seconds`, at least one. The pause and the stopped puck count ticks
     instead of adding up dt: the game loop's dt is 1/60 s in whole nanoseconds, a hair short, and
@@ -161,6 +185,13 @@ def add_arena(add: Callable[[Body], None]) -> None:
 - **É uma deteção discreta** (P6 p.17): olha para a posição no fim do passo da física, como uma fotografia, sem procurar o instante em que o disco cruzou a linha. O risco da deteção discreta é o tunneling, uma coisa rápida que atravessa outra fina entre duas fotografias. Aqui não há nada para atravessar. Para lá da linha, as únicas faces são os lados de dentro dos postes, que correm ao longo de x: um choque nelas só troca o vy, e não manda o disco para trás. Um disco que passou a linha durante o passo continua do lado de fora no fim dele.
 - `int | None` quer dizer "um inteiro ou nada": `None` é a resposta para "o disco ainda está no gelo" ([bases: Variáveis e type hints](../../../../bases.md#variáveis-e-type-hints)).
 - **`_from_back_wall`** dá o x que fica a uma distância da linha de baliza de um lugar: para o lugar 0 é a própria distância, para o lugar 1 é 800 menos ela. Serve o início dos tacos e o ponto de serviço, que são iguais dos dois lados, ao espelho.
+- **`serve_spot`** é o ponto de serviço de um lugar: (200, 300) para o lugar 0 e (600, 300) para o lugar 1. Está numa função para o `_serve` (abaixo) e o `waiting_server` usarem o mesmo ponto, sem a conta repetida.
+- **`waiting_server`: o disco está à espera do serviço? De quem?** Problema (#42): o serviço tem de se ouvir e ver nos dois PCs, também enquanto o disco espera. A função responde só a partir do disco: se está parado e num dos dois pontos de serviço, devolve esse lugar; senão, `None`.
+- **Porque chega olhar para o disco.** Só o `_serve` põe o disco parado num ponto de serviço. Fora dele, para lá ir parar o disco tinha de parar exatamente ali, com velocidade 0 certa, dentro de 0,01: na prática, não acontece. E só um toque o tira de lá, porque o disco parado não se mexe sozinho.
+- **Velocidade exatamente 0.** O `_serve` põe `vx` e `vy` a 0.0, e o atrito da física, quando para o disco, também o deixa a 0 certo (o `max(..., 0.0)` do `world.md`). Por isso compara-se com `!=` e sem folga. Um disco a deslizar, mesmo devagar, nunca é «à espera».
+- **Porque não o bit `SERVE`.** O estado do tick do serviço traz o bit `SERVE` (o `_serve`, abaixo). Mas só esse tick. Em rede, o convidado recebe os estados por UDP, que pode perder um (P8; ADR 0027). Se perdesse o do serviço, não ouvia o som nem via o anel. Com o disco, qualquer estado da espera responde. É a mesma ideia do `goal_holding_puck`, que diz o golo pela posição do disco, e do golo publicado a partir do placar (ADR 0033).
+- `range(PLAYERS)` passa pelos dois lugares, 0 e 1. O `abs` é o valor absoluto: a distância ao ponto, para um lado ou para o outro.
+- Quem a usa: o desenho, para o anel (`renderer.md`), e os sons do hóquei, para o «ping» do serviço (`sounds.md`).
 - **`_ticks`** converte um tempo num número inteiro de ticks, pelo menos um: 1 s, com o `dt` do jogo, dá 60. A pausa e o disco parado contam ticks em vez de somarem o `dt`. O `dt` do loop é 1/60 s em nanossegundos inteiros, 0,016666666 s, um nada abaixo de 1/60. Somado 60 vezes fica abaixo de 1, e a pausa, que somava, durava 61 ticks no jogo e 60 nos testes, que usavam 1/60 certo. Contar ticks dá 60 nos dois. O "pelo menos um" protege a afinação: com `GOAL_PAUSE` a 0, o serviço vem no tick seguinte, em vez de o disco parado na baliza dar um golo por tick.
 - As paredes ficam no código, e não no JSON, porque são a pista em si, e não obstáculos: mudam com as medidas da pista e não com o desenho de um nível.
 - A alternativa era prender o disco à pista com um `min(max(...))`, como o `confine` do taco. Ficou de lado porque o disco não teria um choque a sério (sem normal, sem restituição, sem evento) e os cantos ficavam mal tratados (ADR 0013).
@@ -457,20 +488,21 @@ class HockeySimulation(Minigame[HockeyState, HockeyEvent]):
         for side, paddle in enumerate(self._paddles):
             paddle.reset(_from_back_wall(side, PADDLE_START_INSET), ARENA_HEIGHT / 2)
         puck = self._puck
-        puck.x, puck.y, puck.vx, puck.vy = _from_back_wall(seat, SERVE_INSET), ARENA_HEIGHT / 2, 0.0, 0.0
+        (puck.x, puck.y), puck.vx, puck.vy = serve_spot(seat), 0.0, 0.0
         self._hitter = None
         self._serve_wait = 0
         self._still_ticks = 0
         self._emit(HockeyEvent.SERVE)
 ```
 
-- Os dois tacos voltam ao sítio onde começaram, parados e sem os efeitos dos power-ups (`reset`), e o disco aparece parado na metade de quem serve, a 200 da linha dele, 100 à frente do seu taco. `enumerate` dá cada taco com o seu lugar (0, 1).
+- Os dois tacos voltam ao sítio onde começaram, parados e sem os efeitos dos power-ups (`reset`), e o disco aparece parado na metade de quem serve, a 200 da linha dele, 100 à frente do seu taco (`serve_spot`). `enumerate` dá cada taco com o seu lugar (0, 1).
+- `(puck.x, puck.y), puck.vx, puck.vy = serve_spot(seat), 0.0, 0.0` atribui quatro valores de uma vez: o par que o `serve_spot` devolve desfaz-se em `x` e `y`, e as duas velocidades ficam a 0.
 - Os tacos voltam ao início também no disco parado, porque o serviço é o mesmo. Um taco podia estar no ponto de serviço, e o disco aparecia em cima dele: a física separava-os com um impulso, e o disco saía disparado.
 - **Quem sofreu serve.** Assim, quem está a perder ataca primeiro, e quem marcou não pode rematar logo: o disco está na metade do outro, onde o taco de quem marcou não entra. É o que faz o pontapé de saída no futebol.
 - A IA ataca um disco parado na sua metade (`ai.md`), por isso, quando é ela a servir, recomeça sozinha.
 - `_hitter` volta a `None`: ninguém bateu ainda, e o power-up que estiver no gelo só se apanha depois do próximo toque, como na abertura.
 - Os dois contadores voltam a zero: a pausa acabou, e o disco ainda não esteve parado.
-- **Os tacos e o disco saltam.** Mudam de sítio de um tick para o outro. O desenho interpola entre os dois últimos estados, e sem aviso mostrava-os a meio do caminho durante um tick: o disco aparecia a deslizar da baliza para o ponto de serviço, por onde nunca passou. O evento `SERVE` avisa o desenho, que nesse tick desenha o estado novo tal como está (`renderer.md`). O som do M4 e o outro PC usam o mesmo bit.
+- **Os tacos e o disco saltam.** Mudam de sítio de um tick para o outro. O desenho interpola entre os dois últimos estados, e sem aviso mostrava-os a meio do caminho durante um tick: o disco aparecia a deslizar da baliza para o ponto de serviço, por onde nunca passou. O evento `SERVE` avisa o desenho, que nesse tick desenha o estado novo tal como está (`renderer.md`). O som e o anel do serviço (#42) não usam o bit: leem a espera do disco com o `waiting_server` (acima), para o convidado os ter mesmo que perca o estado deste tick.
 
 ### `_puck_hits`: o que o disco tocou
 
@@ -660,5 +692,7 @@ Fora dos slides: o clamp, o corte da velocidade para parar na borda (`_stop_at_e
 20. **Um autogolo conta?** Sim, para o adversário. Quem decide é a baliza onde o disco entra, e não quem lhe tocou por último.
 21. **Porque é que serve quem sofreu?** Para quem está a perder atacar primeiro, e para quem marcou não poder rematar logo: o disco aparece na metade do outro, onde o taco de quem marcou não entra (ADR 0022).
 22. **Porque é que a pausa conta ticks e não segundos?** Porque o `dt` do loop é 1/60 s arredondado a nanossegundos, um nada abaixo de 1/60, e somá-lo 60 vezes fica abaixo de 1 s. A pausa durava 61 ticks no jogo. Contar ticks inteiros dá 60 certos, com qualquer `dt`.
-23. **Porque é que o serviço tem um evento?** Porque o serviço é um salto, e o desenho interpola entre dois estados: sem aviso, mostrava o disco a meio caminho entre a baliza e o ponto de serviço. Com o bit `SERVE`, o desenho desenha o estado novo tal como está, e o som do M4 e o outro PC ficam a saber do serviço pelo mesmo estado.
+23. **Porque é que o serviço tem um evento?** Porque o serviço é um salto, e o desenho interpola entre dois estados: sem aviso, mostrava o disco a meio caminho entre a baliza e o ponto de serviço. Com o bit `SERVE`, o desenho desenha o estado novo tal como está.
 24. **E um power-up apanhado antes do golo?** O efeito no taco acaba no serviço (`reset`). O recomeço é igual para os dois, e ninguém leva uma vantagem de uma jogada para a seguinte. O power-up que estiver no gelo fica lá, e é de quem bater no disco a seguir.
+25. **Então porque é que o som e o anel do serviço não usam esse bit?** Porque o bit só vem no tick do salto, e o convidado em rede pode perder esse estado (UDP). Se o perdesse, não ouvia nem via o serviço. O `waiting_server` diz o mesmo a partir do disco, parado num ponto de serviço, em qualquer estado da espera. Para a interpolação, o bit chega: sem o estado do salto, não há salto para desenhar.
+26. **E se o disco parar por acaso num ponto de serviço?** Teria de parar com velocidade 0 certa a menos de 0,01 do ponto. Não o vimos acontecer, e se acontecesse, o que se via e ouvia era o serviço: o disco está mesmo parado à frente desse taco, à espera de um toque.
