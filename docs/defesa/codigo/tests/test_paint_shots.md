@@ -22,6 +22,7 @@ def _data() -> dict[str, Any]:
 - **Calculado ao ler:** o tempo de voo de cada tipo é o da balística, e cada direção das gotas tem comprimento 1. O rápido voa menos, o largo tem uma mancha maior e mais gotas.
 - **Os lugares do estado chegam:** cada tipo voa menos do que 4 intervalos entre disparos, por isso um jogador nunca tem mais de 4 bolas no ar, qualquer que seja o tipo.
 - **Os erros no ficheiro:** quatro maneiras de o estragar (um raio em falta, uma velocidade 0, um tipo só, nenhum sítio), e todas dão `ValueError` ao ler. Cada uma é uma função pequena, para o `subTest` dizer qual falhou.
+- **Um sítio fora da arena:** quatro sítios, cada um 1 para lá de uma borda (x = −1, y = −1, x = 801, y = 601), dão `ValueError` no `check_spots`; os cantos de dentro, (0, 0) e (800, 600), passam. O canto (800, 600) também apanha a largura trocada com a altura, porque 800 não cabe em 600. Escrito antes do `check_spots`, falhava: o método ainda não existia, e um sítio negativo só rebentava no `pack` do estado.
 
 ### `CloneTest`
 

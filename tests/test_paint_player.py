@@ -45,6 +45,12 @@ class MovementTest(unittest.TestCase):
         Movement(body, WIDTH, HEIGHT).update(PlayerIntent(move_x=-1.0), DT)
         self.assertAlmostEqual(body.x + body.vx * DT, PLAYER_RADIUS)
 
+    def test_the_step_ends_at_the_right_and_bottom_edges_at_most(self) -> None:
+        body = _body(x=WIDTH - PLAYER_RADIUS - 1.0, y=HEIGHT - PLAYER_RADIUS - 1.0)
+        Movement(body, WIDTH, HEIGHT).update(PlayerIntent(move_x=1.0, move_y=1.0), DT)
+        self.assertAlmostEqual(body.x + body.vx * DT, WIDTH - PLAYER_RADIUS)
+        self.assertAlmostEqual(body.y + body.vy * DT, HEIGHT - PLAYER_RADIUS)
+
     def test_confine_brings_a_pushed_body_back_and_stops_it(self) -> None:
         body = _body(x=WIDTH + 5.0)
         body.vx = 50.0
@@ -115,6 +121,12 @@ class PainterTest(unittest.TestCase):
         first.update(PlayerIntent(charging=True), DT)
         self.assertEqual(second.launcher.charge, 0.0)
         self.assertIsNot(first.movement, second.movement)
+
+    def test_the_body_stays_inside_the_width_and_the_height(self) -> None:
+        """Past the far corner, so that a width and a height swapped stop the body short on one side."""
+        painter = Painter(WIDTH + 5.0, HEIGHT + 5.0, 0.0, WIDTH, HEIGHT, USUAL)
+        painter.confine()
+        self.assertEqual((painter.body.x, painter.body.y), (WIDTH - PLAYER_RADIUS, HEIGHT - PLAYER_RADIUS))
 
 
 class LauncherShotTest(unittest.TestCase):

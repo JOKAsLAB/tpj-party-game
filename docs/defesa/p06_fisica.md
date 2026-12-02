@@ -1,6 +1,6 @@
 # P6 e ficha, física e colisões, no nosso código
 
-**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), a peça em L, com o convex hull e a decomposição (ADR 0014), a deteção contínua, que impede o disco de atravessar paredes finas (ADR 0015), a broad phase com uma grelha, que evita testar todos os pares quando há centenas de corpos (ADR 0041), e o GJK, que mede a distância de uma bola às pedras da petanca (ADR 0049).
+**Em resumo:** a física é a parte do jogo que faz as coisas mexerem-se como no mundo real: o disco do hóquei desliza e ressalta, as bolas da petanca rolam, travam e empurram-se umas às outras. Este ficheiro explica a matéria da aula de física (P6) tal como está no nosso código. Cada tópico entra quando o código entra; por agora há as leis de Newton, com o atrito e os impulsos (ADR 0012), a narrow phase com o SAT, que põe o disco a bater nos tacos e nas paredes (ADR 0013), a peça em L, com o convex hull e a decomposição (ADR 0014), a deteção contínua, que impede o disco de atravessar paredes finas (ADR 0015), a broad phase com uma grelha, que evita testar todos os pares quando há centenas de corpos (ADR 0044), e o GJK, que mede a distância de uma bola às pedras da petanca (ADR 0049).
 
 **Para ver no ecrã:** no jogo, o F3 liga o modo de debug (ADR 0016), que desenha por cima as hitboxes, o hull e as partes do L, as normais das arestas (os eixos do SAT), a velocidade do disco e a broad phase: a caixa (AABB) de cada corpo e as células da grelha onde há caixas. Serve para mostrar estes tópicos na defesa. Explicação em [`codigo/party/minigames/hockey/debug.md`](codigo/party/minigames/hockey/debug.md).
 
@@ -98,7 +98,7 @@ A petanca usa as três leis com mais cuidado do que o hóquei, porque o jogo é 
 - **Impulsos, e não forças de mola.** Uma alternativa é empurrar os corpos sobrepostos com uma força proporcional à sobreposição. Precisa de passos muito pequenos para não ficar a vibrar ou a atravessar. O impulso resolve o choque num passo.
 - **Atrito constante, e não um fator que multiplica a velocidade** (ADR 0012). Com o fator, a velocidade nunca chega a 0, e a petanca precisa de saber quando todas as bolas pararam.
 - **A menor restituição dos dois** (ADR 0012). O Box2D usa a maior; com ela, uma bola saltitona fazia saltar tudo o que tocasse.
-- **Todos os pares, O(n²)** (P6 p.4), até à #26. Com cerca de dez corpos chegava; para as centenas de gotas da Pinta entrou a broad phase (secção abaixo).
+- **Todos os pares, O(n²)** (P6 p.4), até à #26. Com cerca de dez corpos chegava; para centenas de corpos entrou a broad phase (secção abaixo).
 - **Uma passagem por passo.** Os motores como o Box2D resolvem os contactos várias vezes por passo, para pilhas de corpos encostados. O hóquei e a petanca não as têm; repete-se se fizer falta.
 - **Sem rotação nem atrito no choque.** Vistos de cima, os círculos não precisam de rodar para o jogo se perceber.
 
@@ -207,7 +207,7 @@ Na grelha, um par que partilha várias células conta só numa, a do canto onde 
 
 ### Porquê assim, e o que ficou de fora
 
-- **Grelha, e não quadtree nem sweep and prune** (ADR 0041). As outras duas servem melhor peças de tamanhos muito diferentes ou juntas num canto. As gotas da Pinta são iguais e espalham-se pela arena, que é o caso ideal da grelha.
+- **Grelha, e não quadtree nem sweep and prune** (ADR 0044). As outras duas servem melhor peças de tamanhos muito diferentes ou juntas num canto. As gotas da Pinta são iguais e espalham-se pela arena, que é o caso ideal da grelha.
 - **A grelha só conhece caixas**, em quatro listas paralelas, e não corpos. As gotas da Pinta vão viver em arrays (P9, ECS), e entram assim sem virar objetos.
 - **Também na deteção contínua.** Antes, cada círculo perguntava a todos os outros corpos se ia bater, o que também era O(n²). Agora a caixa de cada corpo cresce o que ele pode andar no passo, e só se pergunta aos pares cujas caixas alargadas se tocam.
 - **A mesma ordem de antes**, para os resultados não mudarem. Há um teste que compara com um ciclo duplo, em 20 cenas ao acaso, e 10 partidas de hóquei deram os mesmos estados, tick a tick.

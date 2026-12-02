@@ -1,4 +1,4 @@
-# ADR 0041: broad phase com grelha uniforme, sem mudar os resultados da física
+# ADR 0044: broad phase com grelha uniforme, sem mudar os resultados da física
 
 Data: 2026-11-30. Quem decidiu: @AntoniovonHafe, por confirmar pelo grupo no PR.
 

@@ -10,4 +10,4 @@ Decisão: (B2). O `gjk.py` dá a distância e o ponto mais próximo; o `_polygon
 
 Consequências: em 20 000 pares ao calhas, o GJK e o teste antigo dão a mesma distância, e o GJK e o SAT o mesmo «tocam-se?». O GJK custa 4,9 µs contra 3,8 µs (círculo-polígono) e 9,5 µs contra 4,5 µs (polígono-polígono); o tick do hóquei ficou igual (275 → 271 µs). As pedras dobram o tick da petanca (43 → 88 µs, 0,5% do frame), porque a grelha volta a pôr os corpos parados em cada passo. A IA ainda não as vê; a procura da #35 simula-as.
 
-Fontes: P6 pp.9–10, 13–16; ADR 0013, 0015, 0041 e 0045; issue #34.
+Fontes: P6 pp.9–10, 13–16; ADR 0013, 0015, 0044 e 0045; issue #34.

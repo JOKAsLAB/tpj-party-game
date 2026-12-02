@@ -82,9 +82,17 @@ class ShotSchedule:
     spots: tuple[tuple[float, float], ...]
     every_seconds: float
     lasts_seconds: float
+
+    def check_spots(self, width: float, height: float) -> None:
+        for x, y in self.spots:
+            if not (0.0 <= x <= width and 0.0 <= y <= height):
+                raise ValueError(f"pick-up spot ({x}, {y}) is off the {width} by {height} arena")
 ```
 
 - Tudo o que o ficheiro diz, num objeto que não se muda: os protótipos pela ordem do ficheiro (o primeiro é o de sempre), os sítios das marcas, de quanto em quanto tempo aparecem e quanto tempo dura o efeito.
+- **`check_spots`** resolve um problema que o `load_shots` não consegue ver: um sítio fora da arena. O ficheiro não sabe o tamanho da arena, e este módulo também não, porque o `state.py` importa o `SHOTS` daqui, e importar a arena de volta dava um import circular (dois módulos à espera um do outro). Por isso a arena chega como argumento, e quem a conhece, a simulação, chama-o ao carregar ([`simulation.md`](simulation.md)).
+- As bordas contam como dentro (`<=`): uma marca em cima da parede ainda se apanha, porque quem está encostado tem o centro a 18 da parede e chega a 32.
+- O porquê: um sítio negativo passava no `load_shots` e rebentava no `pack` do estado, que guarda x e y em dois bytes sem sinal (`H`); um sítio para lá da direita ou de baixo nunca era apanhado, e a marca seguinte nunca vinha.
 
 ### `load_shots`: ler e verificar o ficheiro
 
@@ -130,7 +138,7 @@ Fora dos slides: `copy.copy` e a cópia rasa, `Path.with_name`, a anotação ent
 
 1. **Porque é que o clone é uma cópia rasa?** Porque o único valor partilhado que é um objeto, as direções, é um tuplo, que ninguém pode mudar. Copiar fundo copiava-o sem precisar.
 2. **Porque não partilham o protótipo diretamente, sem clonar?** Porque cada bola tem o seu dono. O clone junta o que é do tipo e o que é da bola, e a bola leva-o até cair, para saber como pinta.
-3. **O que acontece se o ficheiro tiver um erro?** O jogo não arranca: o `load_shots` corre quando o módulo carrega e dá `ValueError` a dizer o que está mal. Os testes estragam o ficheiro de quatro maneiras para o provar.
+3. **O que acontece se o ficheiro tiver um erro?** O jogo não arranca: o `load_shots` corre quando o módulo carrega e dá `ValueError` a dizer o que está mal. Os testes estragam o ficheiro de quatro maneiras para o provar. Um sítio de marca fora da arena também para o arranque, com o `check_spots`, que a simulação chama ao carregar.
 4. **Porque é que o rápido pinta menos?** Para haver escolha: chega antes, mas mancha menos. O largo voa o mesmo que o normal e mancha mais. Os números estão no ficheiro e mudam-se sem código.
 
 Testes: [`tests/test_paint_shots.py`](../../../tests/test_paint_shots.md).

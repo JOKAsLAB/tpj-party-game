@@ -14,6 +14,8 @@ FLIGHT_TICKS: int = math.ceil(FLIGHT_SECONDS * TICK_RATE)  # a ball shot in tick
 DROP_FLIGHT_TICKS: int = math.ceil(DROP_FLIGHT_SECONDS * TICK_RATE)  # drops made in a tick land this many ticks later
 COOLDOWN_TICKS: int = math.ceil(SHOT_COOLDOWN * TICK_RATE)
 TO_THE_TOP_TICKS: int = 2 * TICK_RATE  # walking up this long takes a player from the middle to the top edge
+TO_THE_LEFT_TICKS: int = TICK_RATE  # walking left this long takes seat 0 from its start to the left edge
+QUARTER_TURN_TICKS: int = round(math.pi / 2 / (AIM_SPEED * DT))  # turning this long takes the aim from the right to down
 THREE_QUARTERS_TICKS: int = TICK_RATE * 3 // 4  # a charge of 0.75: seat 1 then reaches MIN_RANGE in front of seat 0
 
 
@@ -30,6 +32,8 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 - **`FLIGHT_TICKS`:** 0,82 s de voo são 48,98 ticks, por isso uma bola atirada no tick 1 cai no tick 49.
 - **`DROP_FLIGHT_TICKS`:** 0,33 s de voo das gotas são 19,6 ticks: gotas feitas num tick caem 20 ticks depois.
 - **`TO_THE_TOP_TICKS`:** 2 s a subir levam o jogador do meio (y = 300) até à borda de cima, a 220 por segundo.
+- **`TO_THE_LEFT_TICKS`:** 1 s a andar para a esquerda leva o lugar 0 de x = 200 até à borda (182 de caminho, a 220 por segundo).
+- **`QUARTER_TURN_TICKS`:** um quarto de volta (π/2 ≈ 1,57) a 3 radianos por segundo são 31 ticks; a pontaria passa de «para a direita» a «para baixo», com 0,02 de folga, que não muda a casa onde a bola cai.
 - **`TAP`:** um toque é premir e largar no mesmo tick. A intenção fica com `released` ligado e `charging` desligado.
 - **`Match`** é um ajudante que guarda a simulação e o último estado (com a semente da arena, por omissão a 0, o chão sem blocos), para um teste se ler como o que os jogadores fazem (`match.play(TAP)`, `match.charge(TICK_RATE)`).
 
@@ -38,11 +42,13 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 - A partida começa no tick 0, com o chão limpo, 0–0, a jogar, e 3600 ticks pela frente.
 - Os jogadores começam afastados, virados um para o outro: o da esquerda aponta para a direita (cos = 1) e o da direita para a esquerda (cos = −1).
 - A arena é a grelha: 40 × 20 = 800 e 30 × 20 = 600. O `cell_at` conta as casas por linhas, a partir do canto de cima à esquerda.
+- **Um sítio de marca fora do chão para o arranque:** o teste corre outro Python (`subprocess.run` com `sys.executable`, o mesmo Python dos testes) que põe um sítio negativo no `SHOTS` e só depois importa a simulação. Espera um código de saída diferente de 0 e o `ValueError` do `check_spots` no erro. Corre noutro processo para o `SHOTS` estragado não chegar aos módulos que os outros testes usam. Sem a linha da simulação que chama o `check_spots`, o import passava e o teste falhava.
 
 ### Mover e apontar
 
 - Um segundo com o stick para a direita anda 220, a `PLAYER_SPEED`.
 - Cinco segundos para cima e para a esquerda deixam o jogador encostado ao canto, e não fora da arena.
+- Cinco segundos para baixo e para a direita deixam-no no canto do fundo, a um raio das bordas: x = 800 − 18 e y = 600 − 18. Com a largura e a altura trocadas, na simulação ou no `Painter`, parava em x = 600 − 18.
 - Rodar com `turn = 1` aumenta o ângulo: no ecrã, roda no sentido dos ponteiros do relógio.
 
 ### Disparar
@@ -86,7 +92,10 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 - **A bola rebenta:** no tick em que cai, o estado tem 6 gotas do lugar 0, no ponto de queda, no chão. No tick seguinte estão todas no ar e cada uma num sítio diferente: vão em direções diferentes.
 - **As gotas caem e pintam:** um tick antes de caírem, ainda estão as 6 no ar, e a casa 70 à frente da mancha está limpa. No tick seguinte, há `DRIP`, já não há gotas, essa casa é do lugar 0, e uma casa para lá do alcance da gota continua limpa. O marcador conta as casas das gotas.
 - **Na borda, menos gotas:** o jogador sobe 2 s até à borda de cima e dispara. As 2 gotas que iam para cima cairiam fora do chão e não nascem: ficam 4.
-- **Nunca mais de 18:** os dois jogadores disparam o mais depressa que podem durante 3 s. As gotas chegam às 18 e nunca passam: as que não têm lugar não nascem.
+- **Nunca mais de 16:** os dois jogadores disparam o mais depressa que podem durante 3 s. As gotas chegam às 16 (`MAX_DROPS`, 18 antes da #29) e nunca passam: as que não têm lugar não nascem.
+- **Uma mancha na borda de cima não pinta em baixo:** o jogador sobe até à borda de cima (y = 18) e dá um toque. A mancha de raio 40 passa 22 para lá da borda. Sem o `max(0, …)` das linhas no `_splat`, essas linhas eram −1 e −2, e uma lista com índice negativo conta do fim: a tinta aparecia nas últimas linhas do chão. O teste confirma que a metade de baixo fica limpa.
+- **Uma mancha na borda da esquerda não pinta à direita:** o jogador anda 1 s para a esquerda (`TO_THE_LEFT_TICKS`), roda um quarto de volta para apontar para baixo (`QUARTER_TURN_TICKS`) e dá um toque. A bola cai com x perto de 18, e a mancha passa a borda da esquerda. Sem o `max(0, …)` das colunas, a coluna −1 de uma linha é a última casa da linha de cima. O teste confirma que a metade da direita fica limpa em todas as linhas.
+- Estes dois e o do canto do fundo, em «Mover e apontar», vieram de uma revisão por mutação: tirar cada `max(0, …)`, ou trocar a largura com a altura, deixava a suite toda a passar.
 - Escritos antes do código, os quatro falhavam (as constantes das gotas ainda não existiam).
 - **Os lugares das bolas:** o voo (0,82 s) é mais curto do que 4 intervalos (1 s), e a disparar sempre que pode, um jogador nunca tem mais de 4 bolas no ar. Assim os 8 lugares do estado chegam sempre, e a simulação não precisa de contar.
 

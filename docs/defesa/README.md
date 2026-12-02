@@ -190,7 +190,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [X] Leis de Newton: disco, tacos e bolas (inércia, atrito, impulsos); na petanca, onde a bola para (v²/2f) e o bolim mais leve que foge
 - [X] Balística e gravidade: voo em arco no módulo da física, z'' = −g pela fórmula exata, com a previsão do ponto de queda (ADR 0036); a sombra desenha-se com a Pinta e a petanca
-- [X] Broad phase, AABB e grelha uniforme: no mundo da física, para os contactos e a deteção contínua, medida antes e depois com 10 a 1000 bolas (ADR 0041), e no modo de debug do hóquei; falta medir com as gotas da Pinta
+- [X] Broad phase, AABB e grelha uniforme: no mundo da física, para os contactos e a deteção contínua, medida antes e depois com 10 a 1000 bolas (ADR 0044), e no modo de debug do hóquei; falta medir com as gotas da Pinta
 - [X] Narrow phase: disco contra taco e barras
 - [X] SAT: polígono contra polígono, na física e nos testes. Desde os tacos redondos (ADR 0020), não corre durante a partida; volta ao jogo na petanca, comparado com o GJK
 - [X] Convexo e côncavo, convex hull e decomposição: a peça em L do hóquei

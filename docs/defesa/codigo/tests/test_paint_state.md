@@ -10,7 +10,7 @@ Os testes do estado da Pinta (`party/minigames/paint/state.py`, [explicação](.
 
 ```python
 def _state(
-    balls: tuple[BallState, ...] = (BallState(1, 300.5, 200.25, 40.0),),
+    balls: tuple[BallState, ...] = (BallState(1, 300.5, 200.25, 40.0, 2),),
     floor: bytes | None = None,
     drops: tuple[DropState, ...] = (DropState(0, 412, 98, 7),),
 ) -> PaintState:

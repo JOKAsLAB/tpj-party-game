@@ -884,7 +884,7 @@ Medido com `python -m tools.measure_floor` a 2026-11-30, no PC do António, em d
 
 1. **Qual é o estado intrínseco e o extrínseco?** O intrínseco é o que todas as casas de uma tinta têm igual: o dono, na simulação, e o ladrilho, no desenho. O extrínseco é a posição de cada casa, que vem do lugar dela na grelha.
 2. **Porque é que a grelha guarda bytes e não referências a objetos, como o slide?** Um byte é uma referência: o índice na tabela. Ocupa 1 byte por casa, contra os 8 de uma referência numa lista, e é o formato que vai pela rede.
-3. **O que se poupa?** Na memória, 1875 KiB de píxeis passam a 4,7 KiB, e 314 KiB de objetos passam a 1,3 KiB. No tempo, desenhar o chão inteiro com salpicos passa de 5,3 ms para 2,2 ms.
+3. **O que se poupa?** Contra a alternativa de um objeto e um ladrilho por casa, que o `measure_floor` mede ao lado: na memória, 4,7 KiB de píxeis em vez de 1875 KiB, e 1,3 KiB de objetos em vez de 314 KiB. No tempo, desenhar o chão inteiro com salpicos leva 2,2 ms em vez de 5,3 ms.
 4. **Os objetos `Ink` podem mudar?** Não: são `frozen`. Um Flyweight tem de ser imutável, porque é partilhado; mudar um mudava todas as casas que apontam para ele.
 
 ## Prototype (pp.15–17)

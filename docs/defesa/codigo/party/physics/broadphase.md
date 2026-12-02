@@ -260,7 +260,7 @@ Linha a linha:
 - **Grelha uniforme, e não quadtree nem sweep and prune.** A quadtree divide as células onde há muita coisa; o sweep and prune ordena as caixas por x e percorre-as. As duas são boas quando as peças têm tamanhos muito diferentes ou se juntam num canto. Na Pinta, as gotas são todas do mesmo tamanho e espalham-se pela arena, que é o caso ideal da grelha. E a grelha é a da P6.
 - **Caixas em arrays, e não um objeto por caixa.** Para as gotas da Pinta entrarem sem virar objetos (P9, data oriented design), e para não criar objetos em cada passo.
 - **Uma célula dona por par, e não um conjunto de pares vistos.** O conjunto criava um tuplo por par e por célula em cada passo; a célula dona não cria nada.
-- **Pares ordenados.** Para o resultado ser igual ao de testar todos os pares, choque a choque (ADR 0041).
+- **Pares ordenados.** Para o resultado ser igual ao de testar todos os pares, choque a choque (ADR 0044).
 - **O tamanho da célula** está no `world.py` (`CELL_SIZE`, 64) e mediu-se com `tools/measure_broadphase.py` (ver `measure_broadphase.md`).
 
 ## Matéria usada

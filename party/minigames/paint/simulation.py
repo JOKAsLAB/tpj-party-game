@@ -29,6 +29,7 @@ from party.minigames.paint.state import (
 from party.physics.body import Body, Circle, Polygon
 from party.physics.world import GRAVITY, time_to_land
 
+SHOTS.check_spots(ARENA_WIDTH, ARENA_HEIGHT)  # a pick-up spot off the floor stops the game while it loads
 MATCH_SECONDS: int = 60  # design.md: after 60 s the larger area wins
 MATCH_TICKS: int = MATCH_SECONDS * TICK_RATE  # the time counts ticks, which the loop keeps at TICK_RATE
 MIN_RANGE: float = 80.0  # world units a tap reaches: past the player's own feet
