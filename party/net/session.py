@@ -105,6 +105,15 @@ class RoomSession:
         """Why the room ended without this PC leaving it, or None if it did not."""
         return self._ended
 
+    def choose(self, minigame: MinigameId) -> None:
+        """What the next room this PC hosts plays: the minigame picked on the menu."""
+        self._minigame = minigame
+
+    @property
+    def minigame(self) -> MinigameId:
+        """What the room this PC hosts plays, or will."""
+        return self._minigame
+
     def host(self, link: PeerLink) -> None:
         """Host side: a guest's connection was accepted, and it now has the lobby's deadline to say
         who it is. The UDP port binds to the IP the guest dialled: on a PC with two network cards

@@ -16,6 +16,8 @@ SMOKE_MIN_TICK_RATIO: float = 0.9  # the smoke test fails below 90% of the ticks
 SMOKE_RUNS: dict[str, tuple[int, ...]] = {  # each minigame, and the keys that go into its match from the menu
     "hockey": (pygame.K_RETURN,) * 3,  # Jogar, Hóquei, Contra a IA
     "paint": (pygame.K_RETURN, pygame.K_DOWN, pygame.K_RETURN, pygame.K_RETURN),  # Jogar, Pinta a arena, Contra a IA
+    # Jogar, Petanca, Contra a IA: fácil
+    "petanque": (pygame.K_RETURN, pygame.K_DOWN, pygame.K_DOWN, pygame.K_RETURN, pygame.K_RETURN),
 }
 
 

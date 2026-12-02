@@ -1,6 +1,6 @@
 # `tests/test_commands.py`
 
-Os testes dos comandos (`party/core/commands.py`). Correm com `unittest`, sem pygame: na raiz do repositório, com o `.venv` ativo, `python -m unittest tests.test_commands`. São 11 testes, em duas classes: `PackTest` (os bytes) e `ExecuteTest` (o que os comandos fazem à intenção).
+Os testes dos comandos (`party/core/commands.py`). Correm com `unittest`, sem pygame: na raiz do repositório, com o `.venv` ativo, `python -m unittest tests.test_commands`. São 12 testes, em duas classes: `PackTest` (os bytes) e `ExecuteTest` (o que os comandos fazem à intenção).
 
 ## O código, bloco a bloco
 
@@ -19,6 +19,7 @@ from party.core.commands import (
     Neutral,
     PlayerIntent,
     Release,
+    Undo,
     unpack_command,
 )
 from party.core.state import MAX_TICK
@@ -33,7 +34,7 @@ from party.core.state import MAX_TICK
 ```python
     def test_every_command_survives_pack_and_unpack(self) -> None:
         commands: list[Command] = [
-            Move(7, -1.0, 0.5), Aim(8, 0.25), Charge(9), Release(10), Neutral(11),
+            Move(7, -1.0, 0.5), Aim(8, 0.25), Charge(9), Release(10), Neutral(11), Undo(12),
         ]
         for command in commands:
             with self.subTest(command=command):
@@ -149,13 +150,23 @@ from party.core.state import MAX_TICK
         Aim(0, -1.0).execute(intent)
         Release(0).execute(intent)
         Charge(1).execute(intent)
+        Undo(1).execute(intent)
         Neutral(2).execute(intent)
         self.assertEqual(intent, PlayerIntent())
+
+    def test_undo_lasts_until_edges_clear_and_touches_nothing_else(self) -> None:
+        intent = PlayerIntent()
+        Charge(0).execute(intent)
+        Undo(1).execute(intent)
+        self.assertEqual(intent, PlayerIntent(charging=True, undo=True))
+        intent.clear_edges()
+        self.assertEqual(intent, PlayerIntent(charging=True))
 ```
 
 - O primeiro compara a intenção inteira com a esperada: se o `Move` mexesse no `turn` por engano, a comparação falhava. Por isso diz "only their fields".
 - O segundo percorre o disparo todo: carregar, soltar, e o `clear_edges` a apagar o evento de um tick.
-- O terceiro liga primeiro os cinco campos (o `Release` seguido do `Charge` deixa `released` e `charging` ligados ao mesmo tempo) e depois manda o `Neutral`. A intenção tem de ficar igual a uma nova: nada a andar, nada a carregar e nenhum disparo pendente. Comparar com `PlayerIntent()` apanha um campo novo que o `reset` se esqueça de repor.
+- O terceiro liga primeiro os seis campos (o `Release` seguido do `Charge` deixa `released` e `charging` ligados ao mesmo tempo, e o `Undo` liga o `undo`) e depois manda o `Neutral`. A intenção tem de ficar igual a uma nova: nada a andar, nada a carregar e nenhum disparo pendente. Comparar com `PlayerIntent()` apanha um campo novo que o `reset` se esqueça de repor.
+- O quarto (#38): o `Undo` liga só o `undo`, e o `clear_edges` apaga-o como apaga o `released`; a carga, que é estado, fica.
 
 ## Perguntas que o docente pode fazer
 

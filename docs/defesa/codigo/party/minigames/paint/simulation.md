@@ -15,9 +15,6 @@ No código, o pátio é a grelha de 40 × 30 casas, cada balão é um corpo da f
 **Problema:** as regras precisam de números com nome: o tamanho da arena, as velocidades, o alcance, o tempo da partida.
 
 ```python
-CELL_SIZE: float = 20.0  # world units per cell of the floor's grid
-ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # 800, as the hockey's: the same window
-ARENA_HEIGHT: float = ROWS * CELL_SIZE  # 600
 SHOTS.check_spots(ARENA_WIDTH, ARENA_HEIGHT)  # a pick-up spot off the floor stops the game while it loads
 MATCH_SECONDS: int = 60  # design.md: after 60 s the larger area wins
 MATCH_TICKS: int = MATCH_SECONDS * TICK_RATE  # the time counts ticks, which the loop keeps at TICK_RATE
@@ -32,23 +29,35 @@ DROP_LAUNCH_SPEED: float = 160.0  # world units per second upwards: a short hop,
 DROP_FLIGHT_SECONDS: float = time_to_land(0.0, DROP_LAUNCH_SPEED, GRAVITY)  # 0.33 s
 DROP_SPEED: float = DROP_REACH / DROP_FLIGHT_SECONDS  # along the floor, to land DROP_REACH away
 DROP_SPLAT_RADIUS: float = 15.0  # a drop paints the 1 to 4 cells whose centre is this close
-START: tuple[tuple[float, float, float], tuple[float, float, float]] = (
-    (ARENA_WIDTH / 4, ARENA_HEIGHT / 2, 0.0),
-    (ARENA_WIDTH * 3 / 4, ARENA_HEIGHT / 2, math.pi),
-)
 ```
 
-- **A arena sai da grelha:** 40 casas de 20 dão 800, e 30 dão 600, o tamanho da janela do hóquei. Assim a mesma janela serve os dois, e um teste da `app.py` confirma-o.
+- **O tamanho da arena e as partidas** (`CELL_SIZE`, `ARENA_WIDTH`, `ARENA_HEIGHT`, `START`) estão desde a #30 no [`arena.py`](arena.md), que os usa para pôr os blocos longe das partidas. O `simulation.py` importa-os de lá; quem já os lia daqui (o desenho, a IA, os testes) continua a lê-los daqui. Ficaram lá para não haver importação circular: este ficheiro importa o `arena.py`, e o `arena.py` não pode importar este.
 - **O tempo conta-se em ticks:** 60 s × 60 ticks por segundo = 3600. Contar ticks e não somar `dt` evita o erro de arredondamento que o hóquei já tinha encontrado (60 somas de 1/60 não dão bem 1).
 - **O disparo:** os números de cada tipo (a velocidade para cima, o raio da bola, o da mancha e as gotas) vêm dos protótipos do [`shots.py`](shots.md), lidos do `shots.json` (#29). O normal sobe a 400 por segundo; com g = 980, fica no ar `time_to_land(0, 400, 980)` = 2 × 400 / 980 ≈ 0,82 s (balística, ficha; [`world.md`](../../physics/world.md)). As bolas do mesmo tipo voam todas o mesmo tempo, por isso o alcance só depende da velocidade de lado.
 - **As apanhas (#29):** uma marca no chão tem raio 14, e quem tiver o centro a menos de 18 + 14 = 32 apanha-a. Aparecem 8 s depois de a anterior ser apanhada, contados em ticks (480).
-- **Os sítios das marcas, conferidos ao carregar:** o `shots.json` diz onde as marcas aparecem, mas não sabe o tamanho da arena; a simulação sabe. Por isso, logo a seguir a `ARENA_HEIGHT`, pede ao `SHOTS` que confira os sítios (`check_spots`, no [`shots.py`](shots.md)). Um sítio fora do chão dá `ValueError` ao arrancar o jogo, em vez de uma marca que ninguém apanha, e que trava as seguintes, ou de um erro no `pack` do estado a meio da partida, com um sítio negativo. É uma linha solta no módulo, e não código dentro de uma função: corre uma vez, quando o Python importa o ficheiro ([bases: Módulos e imports](../../../../bases.md#módulos-e-imports)).
+- **Os sítios das marcas, conferidos ao carregar:** o `shots.json` diz onde as marcas aparecem, mas não sabe o tamanho da arena; a simulação sabe, porque o importa do `arena.py`. Por isso, logo a seguir às importações, pede ao `SHOTS` que confira os sítios (`check_spots`, no [`shots.py`](shots.md)). Um sítio fora do chão dá `ValueError` ao arrancar o jogo, em vez de uma marca que ninguém apanha, e que trava as seguintes, ou de um erro no `pack` do estado a meio da partida, com um sítio negativo. É uma linha solta no módulo, e não código dentro de uma função: corre uma vez, quando o Python importa o ficheiro ([bases: Módulos e imports](../../../../bases.md#módulos-e-imports)).
 - **O alcance:** de 80 (um toque) a 400 (carga cheia, 1 s). 80 é mais do que o raio do jogador, por isso a bola nunca cai em cima de quem a atirou.
 - **O intervalo entre disparos** (`SHOT_COOLDOWN`, no [`player.py`](player.md)): 0,25 s. Em 0,82 s de voo cabem no máximo 4 disparos, o número de lugares de cada jogador no estado.
 - **A mancha:** a do normal tem raio 40, que apanha cerca de 13 casas (π × 2² ≈ 12,6 casas de 20 × 20). É 1% do chão.
 - **As gotas (ADR 0040):** cada bola que cai atira 6, uma a cada 60°. Sobem a 160 por segundo e ficam no ar 2 × 160 / 980 ≈ 0,33 s; de lado andam 70 ÷ 0,33 ≈ 214 por segundo, para caírem a 70 do centro, fora da mancha de 40. Cada uma pinta as casas cujo centro está a menos de 15: 1 casa se cair no meio de uma, até 4 se cair num canto.
 - **As direções das gotas** vêm de cada protótipo, já feitas em `cos` e `sin` ao ler o ficheiro: 4, 6 ou 8, conforme o tipo. Assim cada salpico não volta a calcular senos.
-- **`START`:** o lugar 0 começa a um quarto da largura, a apontar para a direita; o 1 a três quartos, a apontar para a esquerda (π radianos).
+
+### `_block_body`: um bloco como corpo da física
+
+**Problema:** a física só conhece corpos; um bloco da arena, que está em casas, tem de virar um retângulo no mundo.
+
+```python
+def _block_body(block: Block) -> Body:
+    half_width, half_height = block.width * CELL_SIZE / 2, block.height * CELL_SIZE / 2
+    corners = (
+        (-half_width, -half_height), (half_width, -half_height), (half_width, half_height), (-half_width, half_height),
+    )
+    x, y = block.column * CELL_SIZE + half_width, block.row * CELL_SIZE + half_height
+    return Body(Polygon(corners), x, y, is_static=True)
+```
+
+- O `Polygon` guarda os cantos em volta do centro do corpo, por isso o retângulo é de −metade a +metade em cada eixo, e o corpo fica no centro do bloco.
+- **`is_static=True`:** o corpo nunca se mexe; num choque, só o jogador recua (massa infinita, P6 p.2; [`body.md`](../../physics/body.md)).
 
 ### `cell_at`, `shot_range` e `landing_point`: contas que outros também usam
 
@@ -85,11 +94,12 @@ O jogador (`Painter`) e as suas constantes (o tamanho, a velocidade, a rotação
 class PaintSimulation(Minigame[PaintState, PaintEvent]):
     __slots__ = (
         "_painters", "_flying", "_drops", "_drip", "_floor", "_painted", "_floor_bytes", "_ticks_left",
-        "_pickup", "_pickup_wait", "_pickups_made",
+        "_pickup", "_pickup_wait", "_pickups_made", "_arena",
     )
 
-    def __init__(self) -> None:
+    def __init__(self, seed: int = OPEN_SEED) -> None:
         super().__init__(PaintEvent(0))
+        self._arena: Arena = generate_arena(seed)
         self._painters: tuple[Painter, Painter] = (
             Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
             Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
@@ -101,11 +111,15 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         self._painted: list[int] = [0] * PLAYERS  # cells of each seat's paint, kept as they change
         self._floor_bytes: bytes = bytes(self._floor)  # the floor the last state showed
         self._ticks_left: int = MATCH_TICKS
+        ...
         for painter in self._painters:
             self._add_body(painter.body)
+        for block in self._arena.blocks:
+            self._add_body(_block_body(block))
 ```
 
 - É a segunda subclasse do `Minigame` (Subclass Sandbox, P4 pp.28–29; [`minigame.md`](../../core/minigame.md)), depois do hóquei.
+- **A semente (`seed`) dá a arena** (#30, PCG, P10; [`arena.md`](arena.md)). Cada bloco entra no mundo da física como um corpo parado (`_block_body`, a seguir): os jogadores param contra ele, como contra as barras do hóquei, e as bolas e as gotas, que estão no ar, passam por cima. Por omissão a semente é `OPEN_SEED` (0), o chão sem blocos, que é o dos testes; o jogo sorteia outra.
 - **`super().__init__(PaintEvent(0))`:** sem `points_to_win`. Nenhum marcador acaba a partida; acaba o relógio, com o `_end_match` (ADR 0037).
 - **`_flying`:** um dicionário (`dict`, uma tabela de chave para valor, como uma lista telefónica) de cada bola no ar para o seu disparo, o clone do protótipo que a fez (#29), que diz de quem é e como pinta. O `Body` compara-se por identidade (`eq=False`), por isso pode ser chave. Um dicionário guarda a ordem de entrada, por isso as bolas saem no estado da mais velha para a mais nova.
 - **`_floor`:** um `bytearray`, a versão que se pode mudar de uma fila de bytes. Uma casa muda com `floor[cell] = paint`, sem criar nada.
@@ -139,7 +153,8 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
             painter.confine()
         self._offer_pickup()
         first, second = self._painted
-        self._set_score(first * PERCENT_MAX // CELLS, second * PERCENT_MAX // CELLS)
+        paintable = self._arena.paintable
+        self._set_score(first * PERCENT_MAX // paintable, second * PERCENT_MAX // paintable)
         self._ticks_left -= 1
         if self._ticks_left == 0:
             self._end_match()
@@ -240,7 +255,7 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 ```python
     def _splat(self, x: float, y: float, seat: int, radius: float) -> None:
         paint = paint_of(seat)
-        floor, painted = self._floor, self._painted
+        floor, painted, blocked = self._floor, self._painted, self._arena.blocked
         radius_squared = radius * radius
         first_column = max(0, int((x - radius) // CELL_SIZE))
         last_column = min(COLUMNS - 1, int((x + radius) // CELL_SIZE))
@@ -254,7 +269,7 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
                     continue
                 cell = row * COLUMNS + column
                 before = floor[cell]
-                if before == paint:
+                if before == paint or blocked[cell]:
                     continue
                 owner = INKS[before].owner
                 if owner is not None:
@@ -282,11 +297,13 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         return PaintState(
             tick, events, self._score, self._outcome,
             (left.snapshot(), right.snapshot()), self._ticks_left, balls, drops, self._floor_bytes, self._pickup,
+            self._arena.seed,
         )
 ```
 
 - **O chão só se copia quando muda:** num tick sem `SPLAT` nem `DRIP`, o estado leva a mesma cópia do tick anterior. O `&` junta os bits dos dois eventos e vê se algum está no tick. Pode partilhá-la, porque `bytes` não se muda (imutável). É a ideia do Double Buffer (P4 p.23): quem lê nunca vê o chão a meio de uma mancha.
 - **As gotas saem dos arrays arredondadas:** o estado leva-as em inteiros, para caberem no datagrama ([`state.md`](state.md)). O `round` dá o inteiro mais próximo. É o único sítio onde cada gota vira um objeto: o estado é imutável, e é ele que vai pela rede e para o desenho. São no máximo 16 por tick.
+- **O estado leva a semente**, e não os blocos: o desenho e a IA voltam a gerar a arena a partir dela (ADR 0046).
 - **As bolas levam o tipo** do seu disparo, para o desenho as fazer do tamanho certo, e o estado leva a marca no chão.
 - O marcador e o resultado vêm da base (`self._score`, `self._outcome`), como no hóquei.
 
@@ -351,5 +368,7 @@ Fora dos slides: a contagem incremental das casas, o corte ao quadrado à volta 
 11. **Porque é que as gotas não são corpos da física, como as bolas?** Porque não chocam com nada e são todas iguais. Na física, cada uma era um `Body` e entrava no teste de pares (O(n²), P6 p.4). Como ECS, um sistema faz o voo de todas de seguida, sem objetos novos.
 12. **E se uma bola cair perto da borda?** As gotas que cairiam fora do chão não nascem. Um teste dispara do topo da arena e conta 4 gotas em vez de 6.
 13. **Como é que o jogador muda de tipo de disparo?** Passa por cima de uma marca no chão. O `_offer_pickup` dá ao `Launcher` dele o protótipo desse tipo durante 6 s; daí em diante, cada disparo é um clone desse protótipo.
+14. **Porque é que a percentagem conta só o chão livre?** Para 100% continuar a querer dizer «o chão todo»: as casas debaixo dos blocos nunca se pintam. O `_set_score` divide pelas casas livres da arena (`paintable`).
+15. **As bolas batem nos blocos?** Não: estão no ar, e o mundo não procura choques de corpos no ar (ADR 0036). Só os jogadores, que andam no chão, param contra eles. Uma mancha que cai em cima de um bloco não pinta as casas dele.
 
 Testes: [`tests/test_paint_simulation.py`](../../../tests/test_paint_simulation.md).

@@ -6,7 +6,7 @@ from typing import Any
 
 import pygame
 
-from party.core.commands import Aim, Charge, Command, Move, Neutral, Release
+from party.core.commands import Aim, Charge, Command, Move, Neutral, Release, Undo
 from party.core.state import State
 
 BACK_KEY: int = pygame.K_ESCAPE  # kept by the screens: it goes back, and in a match it pauses; never an action's
@@ -26,6 +26,7 @@ class KeyBindings:
     turn_left: int = pygame.K_q  # anticlockwise on screen
     turn_right: int = pygame.K_e  # clockwise on screen
     charge: int = pygame.K_SPACE
+    undo: int = pygame.K_u
 
     def __post_init__(self) -> None:
         keys = astuple(self)
@@ -37,7 +38,7 @@ class KeyBindings:
 
 DEFAULT_BINDINGS: KeyBindings = KeyBindings()
 
-TickCommand = Callable[[int], Command]  # a command made from the tick alone: Charge, Release, Neutral
+TickCommand = Callable[[int], Command]  # a command made from the tick alone: Charge, Release, Neutral, Undo
 
 
 class KeyboardController:
@@ -74,6 +75,9 @@ class KeyboardController:
         if key not in self._keys or key in self._held:
             return
         self._held.add(key)
+        if key == self._bindings.undo:
+            self._queue.append(Undo)
+            return
         if key != self._bindings.charge:
             return
         self._queue.append(Release if self._charging else Charge)
@@ -102,10 +106,10 @@ class KeyboardController:
     def hold_pressed(self, is_down: Callable[[int], bool]) -> None:
         """Count as held the movement and turning keys that `is_down` says are down, as play
         starts or comes back from the pause (ADR 0024): whoever holds a direction then expects to
-        move at once. The charge key stays out, so coming back never starts a charge; its release
-        then does nothing, as for any key not seen going down."""
-        charge = self._bindings.charge
-        self._held.update(key for key in self._keys if key != charge and is_down(key))
+        move at once. The charge and undo keys stay out, so coming back never starts a charge nor
+        takes a move back; their release then does nothing, as for any key not seen going down."""
+        once = (self._bindings.charge, self._bindings.undo)
+        self._held.update(key for key in self._keys if key not in once and is_down(key))
 
     def poll(self, tick: int, state: State[Any]) -> list[Command]:
         """The queued commands for `tick`, oldest first, then Move and Aim if the held keys changed

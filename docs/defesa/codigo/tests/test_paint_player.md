@@ -2,7 +2,7 @@
 
 **Em resumo:** testa cada peça do jogador da Pinta sozinha (mexer, apontar, carregar e disparar) e depois o jogador inteiro, que passa a mesma intenção às três.
 
-Os testes do jogador feito de componentes (`party/minigames/paint/player.py`, [explicação](../party/minigames/paint/player.md)). Comando: `python -m unittest tests.test_paint_player`, na raiz e com o `.venv` ativo. São 15 testes. Foram escritos antes do código, e falhavam no import.
+Os testes do jogador feito de componentes (`party/minigames/paint/player.py`, [explicação](../party/minigames/paint/player.md)). Comando: `python -m unittest tests.test_paint_player`, na raiz e com o `.venv` ativo. São 16 testes. Foram escritos antes do código, e falhavam no import.
 
 ## O código, bloco a bloco
 
@@ -38,6 +38,7 @@ def _body(x: float = 400.0, y: float = 300.0) -> Body:
 
 - **Um toque** dispara com carga 0.
 - **Carregar dois segundos** fica na carga 1 (para no máximo), e o disparo gasta-a toda.
+- **Carga largada sem disparo:** meio segundo a carregar e um tick neutro (o da pausa ou da perda de foco) põem a carga a 0, e o toque seguinte dispara com 0. Antes da correção, este teste falhava com 0,5.
 - **O intervalo:** o segundo toque logo a seguir perde-se; depois de 15 ticks (0,25 s), sai outro.
 
 ### `LauncherShotTest` (#29)

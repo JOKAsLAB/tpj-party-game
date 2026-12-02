@@ -114,6 +114,8 @@ class Aim:
                 self.prototype = self._usual
         if intent.charging:
             self._charged = min(self._charged + dt, CHARGE_SECONDS)
+        elif not intent.released:
+            self._charged = 0.0
         if not intent.released:
             return None
         charge = self.charge
@@ -126,6 +128,7 @@ class Aim:
 
 - **O tipo apanhado acaba:** os segundos que faltam descem em cada tick, e no fim volta o de sempre.
 - **Carregar:** enquanto `charging`, a carga sobe até 1 s. A propriedade `charge` dá-a de 0 a 1.
+- **Um tick sem carregar nem largar perde a carga** (o `elif`). A pausa e a perda de foco mandam a intenção neutra (o `Neutral` do teclado, P4 Command): sem esta linha, a carga ficava guardada e o toque seguinte disparava com ela. Um teste reproduz o bug, e falhou antes da correção.
 - **Largar:** no tick do `released`, devolve a carga e volta a zero. Um toque (premir e largar no mesmo tick) dispara com carga 0, o alcance mínimo.
 - **O intervalo:** um disparo durante o intervalo perde-se, e a carga com ele: o jogador largou a tecla e não saiu nada.
 - **Não cria a bola.** Devolve a carga, e a simulação faz a bola, porque a bola vai para o mundo da física, a que só a simulação chega (Subclass Sandbox).

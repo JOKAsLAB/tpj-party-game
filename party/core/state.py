@@ -27,6 +27,7 @@ def check_tick(tick: int) -> None:
 class MinigameId(IntEnum):
     HOCKEY = 1
     PAINT = 2
+    PETANQUE = 3
 
 
 class Outcome(IntEnum):

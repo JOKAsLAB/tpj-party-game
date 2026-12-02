@@ -18,13 +18,14 @@ Não é matéria dos slides: é a língua em que a matéria está escrita. Na de
 10. [Dataclasses](#dataclasses)
 11. [Da classe e não do objeto: ClassVar, classmethod, property, Self](#da-classe-e-não-do-objeto-classvar-classmethod-property-self)
 12. [Genéricos](#genéricos)
-13. [Enum, IntEnum e IntFlag](#enum-intenum-e-intflag)
-14. [Bytes e struct](#bytes-e-struct)
-15. [Números especiais: NaN, infinito e float32](#números-especiais-nan-infinito-e-float32)
-16. [Tempo em nanossegundos](#tempo-em-nanossegundos)
-17. [Testes com unittest](#testes-com-unittest)
-18. [Medir: tracemalloc e cProfile](#medir-tracemalloc-e-cprofile)
-19. [Linha de comandos e variáveis de ambiente](#linha-de-comandos-e-variáveis-de-ambiente)
+13. [Geradores: yield e yield from](#geradores-yield-e-yield-from)
+14. [Enum, IntEnum e IntFlag](#enum-intenum-e-intflag)
+15. [Bytes e struct](#bytes-e-struct)
+16. [Números especiais: NaN, infinito e float32](#números-especiais-nan-infinito-e-float32)
+17. [Tempo em nanossegundos](#tempo-em-nanossegundos)
+18. [Testes com unittest](#testes-com-unittest)
+19. [Medir: tracemalloc e cProfile](#medir-tracemalloc-e-cprofile)
+20. [Linha de comandos e variáveis de ambiente](#linha-de-comandos-e-variáveis-de-ambiente)
 
 ## Palavras do jogo
 
@@ -100,6 +101,7 @@ print(area(*size))           # o mesmo que area(3.0, 4.0): dá 12.0
 ```
 
 - Uma **list comprehension** cria uma lista ou um dicionário numa linha: `{c.TYPE_ID: c for c in types}` lê-se "para cada `c` em `types`, a chave `c.TYPE_ID` com o valor `c`".
+- Um **`lambda`** é uma função pequena, sem nome, numa linha: `lambda dx, dy: dx + dy` é o mesmo que um `def` que recebe `dx` e `dy` e devolve a soma. Usa-se para passar uma função a outra, como a função de suporte ao GJK (`party/physics/gjk.py`). Uma função definida dentro de outra (um `def` dentro de um `def`) faz o mesmo com mais linhas, e vê as variáveis da de fora.
 
 ## match: escolher pelo valor
 
@@ -305,6 +307,43 @@ print(numbers.get() + 1)                  # 4: e sabe que get() dá um int
 - No nosso código: `class GameLoop[S: State[Any]]` lê-se "um game loop para um tipo de estado `S`, que tem de ser um `State`". Com isso, o loop do hóquei sabe que os seus estados são `HockeyState`, e a IA lê `state.puck` sem conversões.
 - `[S: State[Any]]` põe um limite à etiqueta: só serve um tipo que seja um `State`.
 - Esta forma de escrever (`class X[T]:`) é do Python 3.12 (PEP 695). Em código mais antigo vê-se `TypeVar` e `Generic[T]`, que fazem o mesmo.
+
+## Geradores: yield e yield from
+
+Um **gerador** é uma função que pode parar a meio e continuar depois, do sítio onde parou. É como ler um livro com um marcador: fecha-se, e na próxima vez abre-se na mesma página. Serve para partir um trabalho longo em pedaços, e fazer um pedaço de cada vez.
+
+```python
+from collections.abc import Generator
+
+def count_to(limit: int) -> Generator[None, None, int]:
+    total = 0
+    for number in range(1, limit + 1):
+        total += number
+        yield                             # pausa aqui: um passo feito
+    return total                          # o resultado, no fim
+
+def twice(limit: int) -> Generator[None, None, int]:
+    first = yield from count_to(limit)    # corre o outro até ao fim, com as pausas dele
+    second = yield from count_to(limit)
+    return first + second
+
+work = twice(3)
+steps = 0
+while True:
+    try:
+        next(work)                        # um passo
+        steps += 1
+    except StopIteration as done:         # acabou: o return vem em done.value
+        print(steps, done.value)          # 6 12
+        break
+```
+
+- **`yield`:** uma função com `yield` no corpo, ao ser chamada, não corre: dá um gerador parado no início. Cada `next(work)` corre-a até ao `yield` seguinte e para aí.
+- **`return`:** quando a função acaba, o `next` lança `StopIteration`, e o valor do `return` vem em `done.value`.
+- **`yield from`:** corre outro gerador até ao fim, passando para fora cada pausa dele, e dá o `return` dele. É assim que um gerador chama outro sem perder as pausas: por isso `twice(3)` pausa 6 vezes.
+- **`Generator[None, None, int]`:** o tipo diz o que cada `yield` dá (aqui nada), o que se pode mandar para dentro (nada) e o que o `return` dá (um `int`).
+- **`yield from ()`:** corre um gerador vazio. Não pausa nenhuma vez, mas faz da função um gerador, que acaba logo no primeiro `next`.
+- No nosso código: a procura da petanca (`search.py`) é um gerador. A IA dá-lhe um passo por tick, e o jogo nunca para enquanto ela pensa.
 
 ## Enum, IntEnum e IntFlag
 

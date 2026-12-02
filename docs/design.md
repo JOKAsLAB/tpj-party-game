@@ -17,8 +17,8 @@ mesmo PC. Controlo por teclado. O tema é livre; na defesa avaliam-se os tópico
 - Vista de cima, arena fechada, câmara fixa.
 - A física do motor: corpos circulares com atrito e impulsos (hóquei e petanca) e voo em arco com
   sombra no chão (Pinta e petanca).
-- Controlos: mover e apontar nos três; carregar a força enquanto a tecla está premida na Pinta e na
-  petanca.
+- Controlos: mover no hóquei e na Pinta; apontar e carregar a força enquanto a tecla está premida
+  na Pinta e na petanca. Na petanca lança-se sempre do círculo, por isso não se anda.
 - Modo em rede e modo contra a IA em todos, com a mesma arquitetura: o anfitrião simula, o estado
   e os comandos de tempo real seguem por UDP, e o lobby, a revanche e os turnos da petanca por TCP
   (ADR 0026); a IA entra como mais um controlador.
@@ -63,20 +63,22 @@ paredes e os obstáculos da arena são gerados a partir de uma semente.
 
 ## 3. Petanca (por turnos, TCP)
 
-Vista de cima, num campo de terra com pedras. Cada jogador tem três bolas e lança-as à vez, em arco,
-para ficarem o mais perto possível do bolim. Depois de cair, a bola rola com atrito e choca com as
-outras. No fim da ronda, pontua quem tem bolas mais perto do bolim do que a melhor do adversário.
-Ganha quem chegar primeiro a 5 pontos.
+Vista de cima, num campo de terra com pedras. Cada jogador tem três bolas por ronda e lança-as do
+círculo, em arco, para ficarem o mais perto possível do bolim. Depois de cair, a bola fica com 35%
+da velocidade, rola com atrito e choca com as outras. Lança quem não tem o ponto (a bola mais perto
+do bolim), até o tomar ou ficar sem bolas. No fim da ronda, pontua quem tem bolas mais perto do
+bolim do que a melhor do adversário, e começa a ronda seguinte. O campo não tem paredes: uma bola
+que sai está morta, e o bolim fora anula a ronda. Ganha quem chegar primeiro a 5 pontos (ADR 0045).
 
 | Matéria | Como entra |
 |---|---|
-| P6 p.16, GJK | bola contra as pedras do campo, que são polígonos convexos irregulares. O hóquei usa SAT; o README compara os dois com medições |
-| P10 pp.10–11, árvore de jogo e MINIMAX | cada jogada é um ponto-alvo numa grelha à volta do bolim; fácil e médio diferem na profundidade |
+| P6 p.16, GJK | bola contra as pedras do campo, que são polígonos convexos irregulares (ADR 0049). É o teste círculo-polígono de toda a física; o SAT fica nos pares de polígonos, e o README compara os dois com medições |
+| P10 pp.10–11, árvore de jogo e MINIMAX | cada jogada é um ponto-alvo numa grelha à volta do bolim, mais um tiro à bola do adversário; fácil e médio diferem na profundidade (1 e 2); a avaliação é o resultado da ronda se as bolas que faltam forem bem lançadas (ADR 0050) |
 | P10 p.10, avaliação | a pontuação que a ronda daria se acabasse agora |
-| P10 p.12 e p.15, MCTS e Monte Carlo | nível difícil: rollouts com lançamentos ao acaso até acabarem as bolas; comparar com o MINIMAX em jogos IA contra IA, taxa de vitórias no README |
-| P10 p.14, redes neuronais | uma rede pequena aprende, com lançamentos simulados, que direção e força põem a bola num ponto. A procura escolhe onde pôr a bola e a rede diz como lá chegar. Escrita à mão, sem numpy, salvo se as medições disserem o contrário |
+| P10 p.12 e p.15, MCTS e Monte Carlo | nível difícil: rollouts com lançamentos ao acaso perto do bolim até acabarem as bolas; comparado com o MINIMAX em jogos IA contra IA, taxa de vitórias no README (ADR 0051) |
+| P10 p.14, redes neuronais | uma rede pequena aprende, com lançamentos simulados, que direção e força põem a bola num ponto. A procura escolhe onde pôr a bola e a rede diz como lá chegar. Escrita à mão, sem numpy: 2 → 12 → 12 → 2 com tanh, treinada com 3000 lançamentos simulados; erra 1,6 unidades em média, contra 1,2 da fórmula (ADR 0052) |
 | P10 p.9, agente que resolve problemas | README: estado, operadores, função sucessora e custo, aplicados a este jogo |
-| P4 p.7, undo | contra a IA, desfazer o último lançamento |
+| P4 p.7, undo | contra a IA, desfazer o último lançamento (tecla U): a simulação guarda a mesa de antes de cada lançamento e repõe-na (ADR 0053) |
 
 Cada nó da procura corre uma simulação física, por isso a IA é cara: a profundidade e o número de
 iterações saem de medições. O corte alpha-beta está fora dos slides; se entrar, o README

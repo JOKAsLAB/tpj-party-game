@@ -24,6 +24,7 @@ class PlayerIntent:
     turn: float = 0.0
     charging: bool = False
     released: bool = False
+    undo: bool = False  # one tick: take back this player's last move, where the minigame allows it
 
     def reset(self) -> None:
         """Back to the neutral intent in place, without making a new object."""
@@ -32,10 +33,12 @@ class PlayerIntent:
         self.turn = 0.0
         self.charging = False
         self.released = False
+        self.undo = False
 
     def clear_edges(self) -> None:
         """Forget one-tick events once the minigame has read them."""
         self.released = False
+        self.undo = False
 
 
 def _check_axis(name: str, value: float) -> None:
@@ -138,7 +141,19 @@ class Neutral(Command):
         intent.reset()
 
 
-COMMAND_TYPES: tuple[type[Command], ...] = (Move, Aim, Charge, Release, Neutral)
+@dataclass(frozen=True, slots=True)
+class Undo(Command):
+    """Take back this player's last move, for one tick: the minigame decides what that is and
+    whether it may (the undo of the Command pattern, P4 p.7). A minigame without an undo ignores it."""
+
+    TYPE_ID = 6
+    PAYLOAD = struct.Struct("!")
+
+    def execute(self, intent: PlayerIntent) -> None:
+        intent.undo = True
+
+
+COMMAND_TYPES: tuple[type[Command], ...] = (Move, Aim, Charge, Release, Neutral, Undo)
 _BY_TYPE_ID: dict[int, type[Command]] = {command.TYPE_ID: command for command in COMMAND_TYPES}
 
 

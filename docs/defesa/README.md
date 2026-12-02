@@ -52,7 +52,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `drops`, `player`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor` e `tools/measure_broadphase`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `arena`, `pathfinding`, `codec`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `stones`, `simulation`, `ai`, `search`, `mcts`, `net`, `room`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `gjk`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor`, `tools/measure_broadphase`, `tools/measure_gjk`, `tools/measure_paint_network`, `tools/measure_petanque_ai` e `tools/train_petanque_net`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -82,13 +82,13 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 |---|---|---|
 | `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
 | `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; o golo e o fim pedem o seu som; janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer, Service Locator (P4); DFA (P5); event loop (P7) |
-| `party/core/commands.py` | comandos dos jogadores e o seu formato binário | Command (P4), protocolo binário (P8) |
+| `party/core/commands.py` | comandos dos jogadores e o seu formato binário; o `Undo`, que pede para desfazer | Command, desfazer (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
 | `party/core/events.py` | eventos de jogo: o golo e o fim da partida, tirados da comparação de cada estado com o anterior, metidos na fila do pygame e entregues no início do frame seguinte a quem se inscreveu | Observer, Event Queue (P4); produtor e handler, `custom_type`, fila e ordem no frame (P7) |
 | `party/core/flow.py` | fluxo do jogo: os ecrãs, os acontecimentos, a tabela de transições e quem a percorre | 5-tuplo, DFA, objetos de estado (P5); State (P4) |
 | `party/core/hud.py` | o que todos os minijogos mostram por cima: o marcador, cujo número pulsa a cada golo, e, no fim, quem ganhou, numa árvore montada uma vez | Double Buffer (P4): só lê o estado; Observer (P4) e handler (P7): ouve o golo; scene graph (P9) |
 | `party/core/interpolation.py` | valores entre dois estados, para desenhar entre ticks | Double Buffer (P4) |
-| `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas; as teclas já premidas ao voltar ao jogo | Command, Event Queue (P4) |
+| `party/core/keyboard.py` | controlador do teclado: teclas premidas viram comandos; o mapa das teclas (U desfaz); as teclas já premidas ao voltar ao jogo | Command, Event Queue (P4) |
 | `party/core/loop.py` | game loop de passo fixo com acumulador; os dois últimos estados | Game Loop, Update Method, Double Buffer (P4) |
 | `party/core/services.py` | o serviço de áudio: a interface, o serviço nulo, que não faz nada e é o de partida, e o locator a que se pede | Service Locator; Singleton, que não se usa (P4); P9 p.5 |
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
@@ -104,14 +104,26 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/hockey/simulation.py` | regras do hóquei: tacos, metades, paredes com as bocas das balizas, obstáculos, choques do disco, golos, pausa e serviço, disco parado, power-ups, fotografia do tick | Subclass Sandbox, Update Method, Bytecode (P4), Mealy (P5) |
 | `party/minigames/hockey/state.py` | estado do hóquei e os seus eventos | Mealy (P5), MTU (P8) |
 | `party/minigames/paint/simulation.py` | regras da Pinta: jogadores que andam, apontam e carregam; bolas de tinta em arco, que pintam as casas à volta de onde caem; área de cada um; fim aos 60 s, com empate | Subclass Sandbox, Update Method (P4); balística (ficha) |
+| `party/minigames/paint/codec.py` | a Pinta pela rede: o estado sem o chão e as casas que mudaram nos últimos 8 ticks, ou o chão inteiro de 60 em 60; o convidado junta-as sem desfazer tinta mais nova | diferenças e MTU (P8) |
+| `party/minigames/paint/pathfinding.py` | o A* na grelha de casas: 8 vizinhas, a diagonal a √2, a distância octil como heurística, sem cortar cantos | A* (P10) |
+| `party/minigames/paint/arena.py` | a arena da Pinta: o tamanho, as partidas e os blocos que uma semente dá, em espelho e com folgas; a mesma semente, a mesma arena | PCG (P10) |
 | `party/minigames/paint/state.py` | estado da Pinta: jogadores, bolas no ar, tempo que falta e a grelha do chão, um byte por casa | Double Buffer (P4), protocolo binário (P8) |
 | `party/minigames/paint/renderer.py` | desenho da Pinta: o chão guardado numa superfície e repintado só nas casas que mudaram, as bolas com a sombra, a pontaria, o ponto de queda e o tempo; no debug, a grelha e os alvos | Double Buffer (P4); balística (ficha) |
 | `party/minigames/paint/player.py` | o jogador da Pinta como entidade com três componentes: o movimento (o corpo da física), a pontaria e o disparo (a carga e o intervalo) | Component, Update Method (P4); actor (P9) |
 | `party/minigames/paint/shots.py` | os tipos de disparo como protótipos lidos de `shots.json`, o clone de cada bola, e o calendário das marcas no chão | Prototype, Type Object (P4); balística (ficha) |
 | `party/minigames/paint/drops.py` | as gotas dos salpicos em ECS: um array por componente, feitos uma vez, e os sistemas do voo e da aterragem | ECS e data oriented design (P9); balística (ficha) |
 | `party/minigames/paint/ai.py` | IA da Pinta como controlador: vai à casa por pintar mais próxima e carrega o que faz a bola lá cair | Command (P4), NPC (P10) |
+| `party/minigames/petanque/state.py` | estado da petanca: a fase da ronda, quem lança, a mira e a carga, as bolas que faltam, o bolim e as bolas em jogo, em 110 bytes fixos | máquina de estados (P5), Double Buffer (P4), MTU (P8) |
+| `party/minigames/petanque/stones.py` | as pedras do campo, polígonos convexos irregulares lidos do `stones.json`, com o erro no ficheiro apanhado ao ler | convexo (P6); dados fora do código |
+| `party/minigames/petanque/simulation.py` | regras da petanca: um lança de cada vez, a bola voa, cai com 35% da velocidade e rola com atrito, e bate nas pedras; lança quem não tem o ponto; pontos no fim da ronda; fim aos 5 (ADR 0045); recusa pedras em cima do círculo ou do bolim (ADR 0049); põe uma mesa e joga um lançamento para a procura (ADR 0050); contra a IA, desfaz o último lançamento do jogador (ADR 0053) | Subclass Sandbox, Update Method (P4); leis de Newton, GJK (P6); balística (ficha) |
+| `party/minigames/petanque/ai.py` | IA da petanca como controlador: pede o lançamento a um planeador, um passo por tick, roda e carrega até à força planeada; o planeador simples aponta para antes do bolim, pela inversa da travagem, com um erro pequeno em ciclo | Command (P4), NPC (P10), leis de Newton (P6) |
+| `party/minigames/petanque/mcts.py` | o nível difícil: MCTS com as quatro fases, UCB1 e rollouts de lançamentos ao acaso perto do bolim até acabarem as bolas; os mesmos operadores e sucessor do MINIMAX (ADR 0051) | MCTS, Monte Carlo (P10) |
+| `party/minigames/petanque/net.py` | a rede neuronal da petanca, escrita à mão: 2 → 12 → 12 → 2 com tanh; a passagem para a frente, a retropropagação com SGD e os pesos no `net.json`; dá à procura a mira e a força para um ponto (ADR 0052) | redes neuronais, retropropagação (P10) |
+| `party/minigames/petanque/room.py` | a petanca em rede, no convidado: o `ThrowSender` deixa passar as teclas por UDP e manda o lançamento por TCP, com a mira e a força do ecrã, uma vez por vez (ADR 0054) | TCP e UDP (P8), Command (P4) |
+| `party/minigames/petanque/search.py` | a procura da petanca: dez lançamentos por mesa, cada um simulado com a física e as regras verdadeiras; avaliação pela última bola; MINIMAX a 1 (fácil) ou 2 (médio) lançamentos; um gerador, para o jogo não parar (ADR 0050) | agente, MINIMAX, função de avaliação (P10) |
+| `party/minigames/petanque/renderer.py` | desenho da petanca: o campo, o círculo, as pedras, o bolim, as bolas com a sombra e um ponto nas do lugar 1, a mira, o anel de onde cai, as bolas que faltam e o anel dos pontos no fim da ronda | Double Buffer (P4); balística (ficha) |
 | `party/net/link.py` | a ligação TCP do lobby: uma thread por ligação, que mete o que chega numa fila lida uma vez por frame; o socket do anfitrião que espera pelo convidado | sockets e TCP (P8); Event Queue (P4); trabalhadores (P7) |
-| `party/net/lobby.py` | as regras do lobby, sem rede: as cinco mensagens, o corte do fluxo em mensagens, o anfitrião árbitro dos dois sins e o número de cada partida | TCP, framing, validação, protocolo binário (P8) |
+| `party/net/lobby.py` | as regras do lobby, sem rede: as seis mensagens (o `Throw` da petanca incluído, e a caixa onde o anfitrião o guarda), o corte do fluxo em mensagens, o anfitrião árbitro dos dois sins e o número de cada partida | TCP, framing, validação, protocolo binário (P8) |
 | `party/net/match.py` | o número da partida, no início de cada datagrama, para um datagrama atrasado da partida anterior não entrar na nova | UDP, protocolo binário (P8) |
 | `party/net/remote_commands.py` | os comandos do convidado por UDP, repetidos em cada datagrama, e o filtro do anfitrião pelo tick e pelo número da partida | Command, Event Queue (P4); UDP, protocolo binário (P8) |
 | `party/net/remote_state.py` | o estado do anfitrião por UDP, um por tick; o convidado desenha 3 ticks atrás, e um estado perdido não se nota | Double Buffer (P4); UDP, perdas e ordem trocada (P8) |
@@ -121,7 +133,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição, atrito e altura | Newton, convexo e côncavo, hull, decomposição (P6); balística (ficha) |
 | `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, voo em arco até aterrar, pares pela grelha e impulsos | Game Loop (P4); Newton, broad phase, deteção contínua (P6); balística e gravidade (ficha) |
 | `party/physics/broadphase.py` | broad phase: a caixa (AABB) de cada forma numa grelha uniforme; os pares de caixas que se tocam, cada um uma vez, pela ordem de um ciclo duplo | broad phase, AABB, grelha uniforme (P6) |
-| `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
+| `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono (pelo GJK), SAT e formas compostas; time of impact | narrow phase, SAT, GJK, deteção contínua (P6) |
+| `party/physics/gjk.py` | GJK: a distância entre dois convexos e o ponto mais próximo, pela função de suporte da diferença de Minkowski e um simplex de 1 a 3 pontos (ADR 0049) | GJK, convexo (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
 | `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, e inscreve o HUD enquanto está no ecrã), a pausa e o fim; o painel dos menus, com o marcador filho da linha escolhida | State, Observer (P4); objetos de estado, ciclo de vida (P5); produtor, vida de um listener (P7); scene graph (P9) |
@@ -129,10 +142,14 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
 | `tools/measure_draw.py` | tempo de desenhar os menus, o fim e o HUD, antes e depois de uma mudança na interface | Game Loop (P4): orçamento do frame; scene graph (P9) |
+| `tools/measure_paint_network.py` | o tamanho dos datagramas da Pinta com o estado inteiro e só com as casas, o custo de escrever e ler, e o chão do convidado com perdas | diferenças e MTU (P8) |
 | `tools/measure_floor.py` | a tinta do chão com e sem partilha: a memória de um objeto e um ladrilho por casa contra 3 partilhados, e o tempo de desenhar o chão inteiro | Flyweight (P4) |
 | `tools/measure_drops.py` | as gotas em ECS contra um `Sprite` e contra um objeto por gota, de 18 a 10 000 gotas, em tempo e memória; o tick e o frame da Pinta | ECS e data oriented design (P9) |
 | `tools/measure_own_goals.py` | autogolos, golos e custo da IA do hóquei contra um jogador ao acaso, antes e depois de uma mudança | NPC (P10): medir o comportamento |
 | `tools/measure_broadphase.py` | passo da física com 10 a 1000 bolas, com todos os pares (outro commit) e com a grelha; a grelha com células de 8 a 256 | broad phase (P6); orçamento do frame (P4) |
+| `tools/measure_gjk.py` | o GJK contra o teste aresta a aresta e contra o SAT, em 20 000 pares ao calhas: tempo por teste e em quantos dão o mesmo | GJK, SAT (P6) |
+| `tools/train_petanque_net.py` | treina a rede com 3000 lançamentos simulados, grava o `net.json` e mede, em 500 lançamentos novos, quão perto do ponto a bola para, com a rede e com a fórmula | redes neuronais (P10) |
+| `tools/measure_petanque_ai.py` | os níveis da petanca uns contra os outros e contra o NPC simples, 10 partidas por confronto: vitórias, lançamentos simulados, tempo a pensar e tick | MINIMAX, MCTS (P10) |
 
 ## P2 História e hardware: `p02_hardware.md`
 
@@ -148,7 +165,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Game Loop: passo fixo com acumulador
 - [X] Update Method: o loop chama o `update` do minijogo, e o `_play` do minijogo o de cada taco
 - [X] Double Buffer: `display.flip`, e os estados `previous` e `current` com interpolação
-- [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato e os controladores do teclado e da IA estão explicados; faltam o da rede e o desfazer)
+- [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato, os controladores do teclado e da IA e o desfazer da petanca, guardando a mesa de antes de cada lançamento (ADR 0053), estão explicados; falta o da rede)
 - [X] State: fluxo do jogo, um objeto por ecrã
 - [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse; o fim por pontos ou pelo apito do minijogo, com empate (ADR 0037)
 - [X] Component: o jogador da Pinta feito de componentes, movimento, pontaria e disparo (ADR 0021 e 0041)
@@ -164,19 +181,20 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 ## P5 Máquinas de estados: `p05_fsm.md`
 
 - [X] 5-tuplo e DFA: fluxo do jogo (menu, escolha, modo, criar ou procurar sala, a entrar, lobby, jogo, pausa, fim, revanche), com δ numa tabela (estado, evento) → estado e um objeto por ecrã
+- [X] DFA sem tabela: a ronda da petanca (a apontar, a rolar, o fim da ronda), com o desenho a depender só da fase (Moore) e o THROW na transição (Mealy)
 - [ ] NDFA: códigos de teclas no menu, com um conjunto de estados ativos
 - [X] Moore e Mealy: IA do hóquei, em que o comportamento depende só do estado, e o alvo e o comando também do disco e dos tacos
 - [X] FSM de um NPC: IA do hóquei com Defender, Atacar e Recuperar
 
 ## P6 e ficha, física e colisões: `p06_fisica.md`
 
-- [X] Leis de Newton: disco, tacos e bolas (inércia, atrito, impulsos)
+- [X] Leis de Newton: disco, tacos e bolas (inércia, atrito, impulsos); na petanca, onde a bola para (v²/2f) e o bolim mais leve que foge
 - [X] Balística e gravidade: voo em arco no módulo da física, z'' = −g pela fórmula exata, com a previsão do ponto de queda (ADR 0036); a sombra desenha-se com a Pinta e a petanca
 - [X] Broad phase, AABB e grelha uniforme: no mundo da física, para os contactos e a deteção contínua, medida antes e depois com 10 a 1000 bolas (ADR 0044), e no modo de debug do hóquei; falta medir com as gotas da Pinta
 - [X] Narrow phase: disco contra taco e barras
 - [X] SAT: polígono contra polígono, na física e nos testes. Desde os tacos redondos (ADR 0020), não corre durante a partida; volta ao jogo na petanca, comparado com o GJK
 - [X] Convexo e côncavo, convex hull e decomposição: a peça em L do hóquei
-- [ ] GJK: bola contra as pedras da petanca, comparado com o SAT
+- [X] GJK: bola contra as pedras da petanca, e o círculo contra polígono de toda a física (ADR 0049); comparado com o SAT e com o teste antigo em 20 000 pares, com `tools/measure_gjk`
 - [X] Deteção contínua e time of impact: o disco rápido que atravessaria uma barra; a IA do hóquei usa-a para ver se a linha de tiro bate num obstáculo
 
 ## P7 Eventos: `p07_eventos.md`
@@ -188,11 +206,11 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 ## P8 Rede: `p08_rede.md`
 
 - [X] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs (falta o ensaio em dois PCs no hotspot)
-- [ ] Sockets e TCP: lobby, revanche e lançamentos da petanca (em parte: o lobby por TCP, com o framing, a thread, o prazo, o anfitrião árbitro, os ecrãs, a partida e a revanche em rede, está explicado; falta a petanca)
+- [X] Sockets e TCP: lobby, revanche e lançamentos da petanca: o lobby por TCP, com o framing, a thread, o prazo, o anfitrião árbitro, os ecrãs, a partida e a revanche em rede; e o lançamento do convidado da petanca, numa mensagem `Throw` pelo lobby, com a mira e a força que ele viu (ADR 0054)
 - [ ] UDP: estado dos três minijogos
 - [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); a partida em rede lê a porta da sala uma vez por frame, só do outro PC, e vê a queda pelo silêncio (ADR 0031); o silêncio fecha a sala, e o lobby diz que a ligação caiu (ADR 0032)
 - [X] Protocolo binário com `struct`: comandos e estado do hóquei, com os tamanhos medidos
-- [ ] MTU e envio de diferenças: a grelha da Pinta
+- [X] MTU e envio de diferenças: a Pinta em rede manda só as casas que mudaram, repetidas 8 ticks, e o chão inteiro uma vez por segundo, sempre abaixo dos 1472 bytes (ADR 0048)
 
 ## P9 Game engines: `p09_engines.md`
 
@@ -204,13 +222,13 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P10 IA: `p10_ia.md`
 
-- [X] NPC: IA do hóquei, que prevê o disco simulando a física
-- [ ] PCG: arena da Pinta gerada por semente; pela rede só vai a semente
-- [ ] A*: a IA da Pinta vai à zona por pintar mais próxima
-- [ ] Agente que resolve problemas: estado, operadores, sucessores e custo, na petanca
-- [ ] MINIMAX e função de avaliação: petanca, níveis fácil e médio
-- [ ] MCTS e Monte Carlo: petanca, nível difícil, comparado com o MINIMAX
-- [ ] Redes neuronais: petanca, direção e força para pôr a bola num ponto
+- [X] NPC: IA do hóquei, que prevê o disco simulando a física; IA simples da petanca, que calcula a força pela inversa da travagem
+- [X] PCG: arena da Pinta gerada por semente, em espelho e com folgas; o estado só leva a semente (ADR 0046)
+- [X] A*: a IA da Pinta anda à volta dos blocos até às marcas e às zonas longe; o caminho vê-se no F3 (ADR 0047)
+- [X] Agente que resolve problemas: estado, operadores, sucessores e custo, na petanca (a mesa, dez lançamentos, a simulação da própria petanca, os lançamentos simulados)
+- [X] MINIMAX e função de avaliação: petanca, níveis fácil e médio, com a avaliação pela última bola (ADR 0050); medido com `tools/measure_petanque_ai`
+- [X] MCTS e Monte Carlo: petanca, nível difícil, comparado com o MINIMAX em 10 partidas por confronto (ADR 0051): ganha 10–0 ao NPC simples e perde 1–9 ao médio
+- [X] Redes neuronais: petanca, direção e força para pôr a bola num ponto (ADR 0052); treinada com `tools/train_petanque_net`, erra 1,6 unidades em média contra 1,2 da fórmula
 
 ## P11 Engines e bibliotecas: `p11_bibliotecas.md`
 

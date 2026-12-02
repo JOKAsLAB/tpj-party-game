@@ -104,7 +104,9 @@ class Launcher:
     def update(self, intent: PlayerIntent, dt: float) -> float | None:
         """Charge as the intent says. Returns the charge of the shot to make this tick, or None. A
         release shoots with the charge held so far, a tap with none; a release during the cooldown
-        is lost, and the charge with it, as the key went up."""
+        is lost, and the charge with it, as the key went up. A tick neither charging nor releasing
+        loses the charge too: a pause or a lost focus sends the neutral intent, and the next tap
+        must not shoot with the charge from before it."""
         self._cooldown = max(self._cooldown - dt, 0.0)
         if self._holding > 0.0:
             self._holding -= dt
@@ -112,6 +114,8 @@ class Launcher:
                 self.prototype = self._usual
         if intent.charging:
             self._charged = min(self._charged + dt, CHARGE_SECONDS)
+        elif not intent.released:
+            self._charged = 0.0
         if not intent.released:
             return None
         charge = self.charge

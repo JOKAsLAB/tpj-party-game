@@ -413,6 +413,62 @@ O atraso do taco do convidado são contas com as medianas do RTT do hotspot (8,7
 6. **E se um dos PCs parar?** Se for o convidado, os estados acumulam-se e o mais recente fica muito à frente; se for o anfitrião, os estados voltam muito atrasados. Nos dois casos o convidado recomeça 3 ticks atrás do mais recente e fica parado no resto desse frame, e os eventos dos estados velhos não se tocam, porque um som atrasado é pior do que nenhum. Se o anfitrião parar 17 a 21 ticks e voltar com uma rajada, ou se a rede atrasar os estados 3 a 21 ticks, sem rajada, não recomeça: a imagem fica parada mais 0,50 a 1,05 s com rajada, e até 1,28 s sem ela, até a verificação esperar. É a zona morta, e o ensaio da #23 diz se pede mais.
 7. **Isto está nos slides?** O UDP e o protocolo binário estão (pp.11 e 20). A reserva e a interpolação dos estados recebidos não: vêm de Fiedler e de Gambetta, citados no ADR 0027. O acerto da reserva e os recomeços são nossos. A previsão no cliente, que esconderia o atraso do taco, também não entra, e a p.21 só lista os "predictive state updates" entre os temas de investigação.
 
+## A Pinta em rede: só as casas que mudaram, abaixo do MTU (pp.7 e 20)
+
+### O conceito
+
+- **O MTU** (*maximum transmission unit*, P8 p.7) é o maior pacote que uma rede leva de uma vez: 1500 bytes em Ethernet. Um datagrama maior parte-se em bocados (fragmenta-se), e basta perder um bocado para se perder o datagrama inteiro. Tirando os cabeçalhos IP (20 bytes) e UDP (8), cabem 1472 bytes de conteúdo.
+- **Mandar só as diferenças** é uma das regras dos protocolos de jogos da P8 p.20 («Optimize data transferred (send only differences)»): em vez do mundo todo em cada pacote, só o que mudou.
+- Uma imagem do dia a dia: ditar por telefone um quadro que vais pintando. Não repetes o quadro todo a cada minuto; dizes o que mudou. Como a linha corta, repetes cada novidade algumas vezes, e de vez em quando ditas o quadro todo.
+- **O que não vem do slide:** com UDP, uma diferença só serve a quem recebeu a anterior. Por isso, cada mudança vai em vários pacotes seguidos, com o valor que tem (e não o que mudou), e de tempos a tempos vai o quadro inteiro, a que o vídeo chama *keyframe*.
+
+### Onde está no nosso código
+
+- **`party/minigames/paint/codec.py`:** o `PaintCodec` escreve e lê os estados da Pinta. Cada datagrama leva o estado sem o chão (267 bytes) e, ou o chão inteiro (de 60 em 60 ticks e no primeiro), ou as casas que mudaram nos últimos 8 ticks, 3 bytes cada (o índice e a tinta). Explicação em [`codigo/party/minigames/paint/codec.md`](codigo/party/minigames/paint/codec.md).
+
+```python
+        if self._last_keyframe is None or tick - self._last_keyframe >= KEYFRAME_TICKS or len(cells) > MAX_CHANGES:
+            self._last_keyframe = tick
+            return _KIND.pack(KEYFRAME) + head + floor
+        changes = b"".join(_CHANGE.pack(cell, floor[cell]) for cell in cells)
+        return _KIND.pack(CHANGES) + head + _COUNT.pack(len(cells)) + changes
+```
+
+- **O convidado** junta as casas ao chão que já sabe, e cada casa guarda o tick do seu valor: um datagrama atrasado não desfaz tinta mais nova.
+- **`party/net/remote_state.py`:** a rede passou a falar de **codecs** (`StateCodec`). O hóquei e a petanca usam o `PackCodec`, o estado inteiro, como antes; a Pinta dá o seu a cada lado da partida ([`codigo/party/net/remote_state.md`](codigo/party/net/remote_state.md)).
+- **A semente da arena** vai uma vez, no `Start` do lobby, por TCP, e os dois PCs montam a mesma arena ([`codigo/party/net/lobby.md`](codigo/party/net/lobby.md)). A Pinta escolhe-se no menu para criar uma sala, e a sala anuncia-se como da Pinta ([`codigo/party/app.md`](codigo/party/app.md)).
+
+### Porquê assim, e o que ficou de fora
+
+- **Ficou de lado a diferença para o último estado que o convidado confirmou:** era mais pequena, mas o convidado tinha de confirmar o que recebeu nos seus datagramas, o que mudava o formato dos comandos da rede e enchia o anfitrião de estado por convidado. A repetição de 8 ticks não precisa de nada do convidado.
+- **Ficou de lado comprimir o chão** (por exemplo, contar casas seguidas da mesma cor): no pior caso, com as cores às riscas, ficava maior do que o chão, e passava o MTU.
+- **O estado inteiro ainda cabia** (1467 bytes), mas no limite: qualquer campo novo o fazia passar. Com as diferenças sobra espaço.
+
+### Números
+
+Medido a 2026-12-01 com `python -m tools.measure_paint_network`, uma partida de 60 s, IA contra IA ([`codigo/tools/measure_paint_network.md`](codigo/tools/measure_paint_network.md)):
+
+| | O estado inteiro em cada tick | Só as casas que mudaram |
+|---|---|---|
+| Datagrama médio | 1468 bytes | 300 bytes |
+| Datagrama maior | 1468 bytes | 1469 bytes (um keyframe), abaixo dos 1472 |
+| Por segundo | 88 kB/s | 18 kB/s |
+
+- Com 10%, 30% e 50% dos datagramas perdidos ao calhas, o chão do convidado ficou sempre igual ao do anfitrião.
+- O anfitrião escreve um datagrama em 14 µs, e o convidado lê-o em 62 µs.
+
+### O que dizer na defesa
+
+- "Na Pinta em rede mandamos só as diferenças, da P8 p.20: as casas que mudaram nos últimos 8 ticks, e o chão inteiro uma vez por segundo. Cada datagrama tem 300 bytes em média em vez de 1468, e nenhum passa os 1472 do MTU da p.7."
+- "Como o UDP perde pacotes, cada casa vai em 8 seguidos, com a cor que tem e não com o que mudou. Medimos com metade dos pacotes perdidos, e o chão do convidado ficou sempre certo."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque é que importa ficar abaixo do MTU?** Porque um datagrama maior parte-se em bocados, e perder um bocado é perder tudo. Abaixo dos 1472 bytes de conteúdo, cada estado vai num só pacote.
+2. **Porque não mandar só o que mudou desde o tick anterior?** Porque se esse pacote se perdesse, o convidado nunca sabia da mudança. Por isso cada mudança vai em 8 pacotes, e o chão inteiro vai uma vez por segundo.
+3. **E o hóquei, porque não manda diferenças?** Porque o estado inteiro tem 51 bytes: as diferenças poupavam quase nada e complicavam. A rede deixa cada minijogo escolher o seu codec.
+4. **Como é que os dois PCs têm a mesma arena?** A semente vai no `Start` do lobby, por TCP, uma vez por partida. Os dois montam a simulação com ela.
+
 ## Partida em rede (p.11; Expanded pp.27–28, 30 e 43)
 
 ### O conceito
@@ -559,3 +615,48 @@ A leitura vazia e o `sendto` mediram-se no Windows 11, neste portátil, a 2026-1
 6. **O que é o `ConnectionResetError` no UDP, se não há ligação?** É o Windows a contar que um envio anterior chegou a uma porta fechada: o outro PC respondeu com um ICMP "porta inalcançável". Chega na leitura seguinte, um por envio, e os datagramas que vêm atrás chegam na mesma. Conta em `resets`, e a leitura continua. Medido neste portátil a 2026-11-27.
 7. **Porque é que a partida continua depois do fim?** Para o fim chegar ao convidado mesmo que se percam estados: o anfitrião continua a mandar o estado final em cada tick, por baixo do ecrã de fim, até à revanche ou à saída (ADR 0031 e 0032).
 8. **Há pausa em rede?** Não. O relógio do outro PC não para, e uma pausa só de um lado deixava o outro à espera. O Esc, ou a janela perder o foco, abre «Continuar / Sair da sala» por cima da partida, que continua; o teclado larga as teclas, e o taco de quem abriu o menu fica parado (ADR 0031 e 0032).
+
+## A petanca em rede: os lançamentos por TCP (pp.11, 14–17 e 20)
+
+### O conceito
+
+- **UDP ou TCP, conforme o que se manda.** O UDP (P8 p.11) é rápido mas pode perder ou trocar pacotes: serve para o que se repete e envelhece depressa, como a posição do disco ou uma tecla premida. O TCP (pp.14–17) entrega tudo, uma vez e pela ordem, mas espera pelo que se perdeu: serve para o que tem de chegar e só acontece uma vez.
+- **Um lançamento é dos segundos.** Na petanca, a vez fica parada até o lançamento chegar. Perdê-lo deixava a partida presa; atrasá-lo mudava a força, que sobe a cada tick enquanto se carrega.
+- Uma imagem do dia a dia: ao telefone, «estou a apontar… mais à esquerda…» pode falhar uma palavra, que a seguinte corrige. Mas «lancei, com esta força» manda-se por escrito, para não haver dúvidas.
+
+### Onde está no nosso código
+
+- **A mensagem `Throw`** (`party/net/lobby.py`): 10 bytes, com o tipo, o número da partida, a mira e a carga. Vai pela ligação TCP do lobby, a mesma do `Ready` e do `Start`. O anfitrião guarda os da partida em curso numa `ThrowInbox` ([`codigo/party/net/lobby.md`](codigo/party/net/lobby.md)).
+- **No convidado**, o `ThrowSender` embrulha o teclado: os comandos seguem todos por UDP, e ao largar manda também o `Throw`, com a mira e a carga do estado que está a desenhar ([`codigo/party/minigames/petanque/room.md`](codigo/party/minigames/petanque/room.md)).
+- **No anfitrião**, a simulação tira da caixa um lançamento por tick e lança-o, se for a vez do convidado ([`codigo/party/minigames/petanque/simulation.md`](codigo/party/minigames/petanque/simulation.md)).
+
+```python
+        if self._throws is None:
+            return None
+        thrown = self._throws.take()
+        if thrown is None or self._phase is not Phase.AIMING or self._thrower != self._remote_seat:
+            return None
+```
+
+- **O estado** (110 bytes) vai por UDP, inteiro, como o do hóquei. O rodar e o carregar do convidado também: os dois PCs veem a mira a mexer.
+
+### Porquê assim, e o que ficou de fora
+
+- **Ficou de lado o `Release` por UDP, como no hóquei** (ADR 0054): o anfitrião lançava com a carga que tivesse quando o `Release` chegasse, e não com a que o convidado viu.
+- **Ficou de lado a petanca toda por TCP:** um segmento perdido atrasava todos os estados seguintes, e as bolas a rolar davam saltos no convidado.
+- **O que o convidado vê é o que lança:** a mira e a carga vão tal como o ecrã dele as mostra. O anfitrião, que é a autoridade, só confere que é a vez do convidado.
+
+### Números
+
+- O `Throw` tem 10 bytes, uma vez por lançamento. Os estados, 111 bytes por datagrama (1 do número da partida e 110 do estado), 60 por segundo.
+- Nos dois PCs de mentira dos testes, que entregam o TCP no mesmo frame, a bola sai no anfitrião no frame a seguir ao convidado largar a tecla. Na rede verdadeira junta-se meia ida e volta (60 a 277 ms medidos no hotspot, ADR 0007).
+
+### O que dizer na defesa
+
+- "Na petanca, o lançamento do convidado vai por TCP: tem de chegar, uma vez, e com a força que ele viu. O resto, o estado e o rodar da mira, vai por UDP como no hóquei, porque se repete e envelhece."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque não tudo por TCP, se a petanca é por turnos?** Porque as bolas rolam em tempo real depois de cada lançamento, e um segmento perdido no TCP atrasava todos os estados a seguir.
+2. **E se o convidado largar duas vezes?** O `ThrowSender` só manda uma por vez, e o anfitrião deita fora um lançamento que chegue fora de vez.
+3. **O convidado pode fazer batota com a força?** Pode mandar a força que quiser entre 0 e 1, como o jogador do anfitrião pode carregar o que quiser. O anfitrião confere a vez e o limite da mira, que são as regras.

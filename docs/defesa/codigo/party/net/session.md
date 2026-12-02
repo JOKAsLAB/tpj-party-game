@@ -166,6 +166,22 @@ class RoomSession:
 - **`joined` pede duas coisas ao lobby:** os dois já se conhecem (trocaram o `Join` e o `Welcome`) *e* o lobby ainda está aberto. A segunda parte apanha um caso raro: um convidado que diz quem é e sai no mesmo frame. O lobby do anfitrião dá então «entrou» e «a ligação caiu» juntos. Sem o `not closed`, o anfitrião ia para um lobby vazio.
 - `ended` guarda o fim da sala. O `update` do lobby só devolve cada acontecimento uma vez, e o ecrã desenha depois, em todos os frames seguintes. A sala lembra-se por ele.
 
+### `choose` e `minigame`: o que a sala joga
+
+**Problema:** a sessão nasce uma vez por jogo, mas cada sala pode ser de um minijogo diferente: o que o jogador escolheu no menu (#32).
+
+```python
+    def choose(self, minigame: MinigameId) -> None:
+        self._minigame = minigame
+
+    @property
+    def minigame(self) -> MinigameId:
+        return self._minigame
+```
+
+- A opção «Criar sala» do menu dos modos chama o `choose` com o minijogo escolhido, antes de a sala abrir ([`app.md`](../app.md)). O lobby do anfitrião leva-o no `Welcome`, e o convidado fica a sabê-lo de lá.
+- O valor do construtor fica como o de partida, para os testes que só jogam hóquei.
+
 ### `host` e `join`: entrar numa sala
 
 **Problema:** os dois lados entram na sala de maneiras diferentes, e em nenhum dos dois pode ficar uma ligação ou uma porta aberta se alguma coisa falhar a meio.

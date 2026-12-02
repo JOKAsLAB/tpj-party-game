@@ -2,7 +2,7 @@
 
 **Em resumo:** joga a Pinta tick a tick, sem janela, e confirma as regras: os jogadores andam e apontam, um toque dispara uma bola que cai onde devia, pinta à volta e rebenta em gotas que pintam mais longe, carregar mais leva mais longe, a tinta de um tapa a do outro, o marcador é a percentagem do chão, e aos 60 s ganha quem tem mais, ou é empate.
 
-Os testes das regras da Pinta (`party/minigames/paint/simulation.py`, [explicação](../party/minigames/paint/simulation.md)). Comando: `python -m unittest tests.test_paint_simulation`, na raiz e com o `.venv` ativo. São 31 testes.
+Os testes das regras da Pinta (`party/minigames/paint/simulation.py`, [explicação](../party/minigames/paint/simulation.md)). Comando: `python -m unittest tests.test_paint_simulation`, na raiz e com o `.venv` ativo. São 36 testes.
 
 ## O código, bloco a bloco
 
@@ -35,7 +35,7 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 - **`TO_THE_LEFT_TICKS`:** 1 s a andar para a esquerda leva o lugar 0 de x = 200 até à borda (182 de caminho, a 220 por segundo).
 - **`QUARTER_TURN_TICKS`:** um quarto de volta (π/2 ≈ 1,57) a 3 radianos por segundo são 31 ticks; a pontaria passa de «para a direita» a «para baixo», com 0,02 de folga, que não muda a casa onde a bola cai.
 - **`TAP`:** um toque é premir e largar no mesmo tick. A intenção fica com `released` ligado e `charging` desligado.
-- **`Match`** é um ajudante que guarda a simulação e o último estado, para um teste se ler como o que os jogadores fazem (`match.play(TAP)`, `match.charge(TICK_RATE)`).
+- **`Match`** é um ajudante que guarda a simulação e o último estado (com a semente da arena, por omissão a 0, o chão sem blocos), para um teste se ler como o que os jogadores fazem (`match.play(TAP)`, `match.charge(TICK_RATE)`).
 
 ### O início
 
@@ -133,6 +133,20 @@ LASTS_TICKS: int = round(SHOTS.lasts_seconds * TICK_RATE)
 - **O largo pinta mais:** apanhado o largo, um toque pinta mais casas novas do que um toque normal noutra partida.
 - Escritos antes do código, falhavam no import (`PICKUP_REACH` ainda não existia).
 
+### A arena por semente (#30)
+
+```python
+BLOCKED_SEED: int = 5  # a block from x 260 to 340 and y 260 to 320: in front of seat 0, where a tap lands
+BLOCK_LEFT: float = 260.0
+```
+
+- **A semente 5** tem um bloco mesmo à frente do lugar 0, onde cai um toque. Os testes contam com isso, e um teste confirma-o: a casa onde o toque cai está bloqueada, e o caminho até à borda do bloco está livre. Se alguém mudar o gerador, este teste falha primeiro e diz porquê.
+- **O estado leva a semente:** a 0 por omissão, e a 5 com a semente 5.
+- **O jogador para contra o bloco:** a andar para a direita durante 1 s, fica antes de x = 260 − 18 (o raio); no chão sem blocos, passa os 260.
+- **A tinta nunca cobre um bloco:** um toque cai em cima do bloco; nem a mancha nem as gotas pintam as casas dele, e pintam as outras.
+- **A percentagem conta só o chão livre:** o marcador é as casas do lugar 0 × 100 ÷ as casas pintáveis da arena.
+- Escritos antes do código, falhavam: a simulação ainda não recebia a semente.
+
 ### O fim
 
 - O relógio desce um tick de cada vez, e a partida dura 60 × 60 = 3600 ticks.
@@ -161,3 +175,4 @@ LASTS_TICKS: int = round(SHOTS.lasts_seconds * TICK_RATE)
 4. **O teste da tinta por cima mudou. Porquê, se as regras da tinta não mudaram?** Porque as gotas do lugar 1 pintam casas fora da mancha do lugar 0, e essas ficam do lugar 1. A afirmação antiga («passa tudo para o 0») deixou de ser verdade. O teste novo compara o chão casa a casa e é mais forte: confirma também as casas que não deviam mudar.
 5. **Como testam o máximo de 18 gotas?** Os dois jogadores disparam sempre que podem durante 3 s. Os salpicos chegam mais depressa do que as gotas caem, e o teste vê o número chegar a 18 e nunca passar.
 6. **Como testam as apanhas sem tocar no interior da simulação?** Jogam: o jogador anda até à marca, como um jogador faria, e o teste lê o estado. Nada do teste mexe nos atributos privados da simulação.
+7. **Porque é que a semente dos testes é a 5?** Porque é uma das sementes com um bloco à frente do lugar 0, onde cai um toque. Procurou-se uma assim uma vez; um teste confirma que continua lá, para os outros não passarem por engano se o gerador mudar.

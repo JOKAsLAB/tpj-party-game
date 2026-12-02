@@ -1,0 +1,131 @@
+"""Draws the petanque states with pygame. It reads states and never changes them."""
+
+import math
+from collections.abc import Sequence
+
+import pygame
+
+from party.core.interpolation import lerp
+from party.minigames.petanque.simulation import (
+    BALL_RADIUS,
+    CIRCLE_RADIUS,
+    CIRCLE_X,
+    CIRCLE_Y,
+    JACK_RADIUS,
+    landing_point,
+    score_round,
+)
+from party.minigames.petanque.state import BallState, JackState, PetanqueState, Phase
+from party.minigames.petanque.stones import STONES, Stone
+
+Colour = tuple[int, int, int]
+
+FIELD_COLOUR: Colour = (112, 90, 64)  # earth
+CIRCLE_COLOUR: Colour = (225, 215, 190)
+CIRCLE_WIDTH: int = 2
+JACK_COLOUR: Colour = (240, 220, 90)
+# as in the hockey and the Pinta: each player's colour in everything of theirs
+PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
+MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more than colour
+DOT_COLOUR: Colour = (20, 30, 60)
+DOT_RADIUS: int = 4  # pixels
+SHADOW_COLOUR: Colour = (60, 46, 32)
+BALL_LIFT: float = 0.5  # pixels up the screen per unit of height, as in the Pinta (ADR 0036)
+AIM_LENGTH: float = 60.0  # pixels the aim line goes from the circle's centre
+AIM_WIDTH: int = 3
+TARGET_RADIUS: int = 12  # the ring where a charged throw would land
+TARGET_WIDTH: int = 2
+SPARE_GAP: float = 20.0  # pixels between the circle and the nearest ball still to throw
+SPARE_STEP: float = 2 * BALL_RADIUS + 6.0  # pixels between the centres of two balls still to throw
+SPARE_SIDES: tuple[int, int] = (-1, 1)  # each seat's balls still to throw: left of the circle, then right
+POINT_RING_COLOUR: Colour = (245, 245, 245)
+POINT_RING_WIDTH: int = 2
+STONE_COLOUR: Colour = (128, 124, 116)  # grey rock on the earth
+STONE_EDGE_COLOUR: Colour = (80, 76, 70)
+STONE_EDGE_WIDTH: int = 2
+
+
+class PetanqueRenderer:
+    """Draws between the last two states (the Double Buffer of the game loop, P4 p.23) while the
+    balls roll: a frame between two ticks puts the balls and the jack between where those ticks
+    have them. Only after a tick of MOVING are the two states' balls the same balls: a throw adds
+    one and a new round takes them all, so then they are drawn where the current tick has them.
+    A ball's shadow is where it is over the ground, the ball itself higher up the screen the
+    higher it flies (ADR 0036). The seats' balls differ by colour and by a dot on MARKED_SEAT's.
+    While a seat aims, a line from the circle shows the aim, in its colour, and while it charges a
+    ring marks where the throw would land. The balls each seat has still to throw wait beside the
+    circle, the left seat's on the left; the thrower's next one is in its hand, in the circle, so
+    whose turn it is shows by place and by the dot, not by colour alone. When a round is over, a ring round the jack passes
+    through the best ball of the seat without the point: the balls inside it are the points.
+    The stones are drawn from the same outlines the physics tests, under everything else; they
+    never move, so they are not in the state and the renderer gets them as the simulation does."""
+
+    __slots__ = ("debug", "_stones")
+
+    def __init__(self, stones: Sequence[Stone] = STONES) -> None:
+        self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._stones: tuple[tuple[tuple[float, float], ...], ...] = tuple(
+            tuple((stone.x + x, stone.y + y) for x, y in stone.polygon.points) for stone in stones
+        )  # each stone's corners where it lies, worked out once
+
+    def draw(self, surface: pygame.Surface, previous: PetanqueState, current: PetanqueState, alpha: float) -> None:
+        surface.fill(FIELD_COLOUR)
+        pygame.draw.circle(surface, CIRCLE_COLOUR, (CIRCLE_X, CIRCLE_Y), CIRCLE_RADIUS, CIRCLE_WIDTH)
+        for corners in self._stones:
+            pygame.draw.polygon(surface, STONE_COLOUR, corners)
+            pygame.draw.polygon(surface, STONE_EDGE_COLOUR, corners, STONE_EDGE_WIDTH)
+        aiming = current.phase is Phase.AIMING
+        self._draw_spares(surface, current.balls_left, current.thrower if aiming else None)
+        rolling = previous.phase is Phase.MOVING
+        jack = current.jack
+        if jack.in_play:
+            self._draw_jack(surface, previous.jack if rolling and previous.jack.in_play else jack, jack, alpha)
+        same_balls = rolling and len(previous.balls) == len(current.balls)
+        for before, after in zip(previous.balls if same_balls else current.balls, current.balls):
+            self._draw_ball(surface, before, after, alpha)
+        if aiming:
+            self._draw_aim(surface, current)
+        elif current.phase is Phase.ROUND_OVER:
+            self._draw_point_ring(surface, jack, current.balls)
+
+    def _draw_spares(self, surface: pygame.Surface, balls_left: tuple[int, int], in_hand: int | None) -> None:
+        """The balls each seat has still to throw, beside the circle; `in_hand`'s next one is in the circle."""
+        for seat, (left, side) in enumerate(zip(balls_left, SPARE_SIDES)):
+            for index in range(left - 1 if seat == in_hand else left):
+                x = CIRCLE_X + side * (CIRCLE_RADIUS + SPARE_GAP + BALL_RADIUS + index * SPARE_STEP)
+                self._draw_body(surface, seat, x, CIRCLE_Y)
+
+    def _draw_jack(self, surface: pygame.Surface, before: JackState, after: JackState, alpha: float) -> None:
+        pygame.draw.circle(
+            surface, JACK_COLOUR, (lerp(before.x, after.x, alpha), lerp(before.y, after.y, alpha)), JACK_RADIUS
+        )
+
+    def _draw_ball(self, surface: pygame.Surface, before: BallState, after: BallState, alpha: float) -> None:
+        x, y = lerp(before.x, after.x, alpha), lerp(before.y, after.y, alpha)
+        z = lerp(before.z, after.z, alpha)
+        pygame.draw.circle(surface, SHADOW_COLOUR, (x, y), BALL_RADIUS)
+        self._draw_body(surface, after.seat, x, y - z * BALL_LIFT)
+
+    def _draw_body(self, surface: pygame.Surface, seat: int, x: float, y: float) -> None:
+        """A ball in its seat's colour, with a dot in the middle on MARKED_SEAT's."""
+        pygame.draw.circle(surface, PLAYER_COLOURS[seat], (x, y), BALL_RADIUS)
+        if seat == MARKED_SEAT:
+            pygame.draw.circle(surface, DOT_COLOUR, (x, y), DOT_RADIUS)
+
+    def _draw_aim(self, surface: pygame.Surface, state: PetanqueState) -> None:
+        colour = PLAYER_COLOURS[state.thrower]
+        tip = (CIRCLE_X + AIM_LENGTH * math.cos(state.aim), CIRCLE_Y + AIM_LENGTH * math.sin(state.aim))
+        pygame.draw.line(surface, colour, (CIRCLE_X, CIRCLE_Y), tip, AIM_WIDTH)
+        self._draw_body(surface, state.thrower, CIRCLE_X, CIRCLE_Y)  # the ball in hand, the aim coming out of it
+        if state.charge > 0.0 or self.debug:
+            pygame.draw.circle(surface, colour, landing_point(state.aim, state.charge), TARGET_RADIUS, TARGET_WIDTH)
+
+    def _draw_point_ring(self, surface: pygame.Surface, jack: JackState, balls: tuple[BallState, ...]) -> None:
+        """The ring through the best ball of the seat without the point. With no holder (a void
+        round) or a seat with no ball in play, there is no ring: every ball of the holder counts."""
+        holder = score_round(jack, balls)[0]
+        if holder is None:
+            return
+        distances = [math.hypot(ball.x - jack.x, ball.y - jack.y) for ball in balls if ball.seat != holder]
+        if distances:
+            pygame.draw.circle(surface, POINT_RING_COLOUR, (jack.x, jack.y), min(distances), POINT_RING_WIDTH)

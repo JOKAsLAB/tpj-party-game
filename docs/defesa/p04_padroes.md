@@ -23,7 +23,7 @@ assert actor == ["jump", "jump"]
 
 ### Onde está no nosso código
 
-- `party/core/commands.py`: os comandos `Move`, `Aim`, `Charge`, `Release` e `Neutral`. Explicação linha a linha em [`codigo/party/core/commands.md`](codigo/party/core/commands.md).
+- `party/core/commands.py`: os comandos `Move`, `Aim`, `Charge`, `Release`, `Neutral` e `Undo`. Explicação linha a linha em [`codigo/party/core/commands.md`](codigo/party/core/commands.md).
 - `party/core/controller.py`: o `Controller`, o contrato de quem produz comandos. Explicação em [`codigo/party/core/controller.md`](codigo/party/core/controller.md).
 - `party/core/keyboard.py`: o `KeyboardController`, que transforma as teclas em comandos, e o `KeyBindings`, o mapa das teclas. Explicação em [`codigo/party/core/keyboard.md`](codigo/party/core/keyboard.md).
 - `party/minigames/hockey/ai.py`: a `HockeyAI`, que dá os mesmos comandos a partir do estado do jogo. Explicação em [`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md).
@@ -67,19 +67,19 @@ No teclado, os eixos são inteiros (uma tecla está premida ou não) e só passa
 
 - **O recetor é a intenção do jogador, não o taco.** No slide (p.6), o comando mexe no ator. Aqui escreve numa `PlayerIntent` ("quero ir para a esquerda"), e o minijogo decide no passo fixo o que isso dá em física. O comando não conhece velocidades nem colisões, e as velocidades afinam-se num sítio só.
 - **Os comandos são imutáveis e levam o tick.** São factos ("no tick 812, o jogador quis X"), que passam por uma fila e pela rede sem ninguém os poder mudar. O tick deixa o anfitrião descartar repetidos e atrasados no M2. Um replay também seria possível, com um cuidado: pela rede, os eixos passam a `float32` (0.1 chega como 0.100000001), por isso um replay tem de gravar os comandos já descodificados, e não os originais.
-- **A intenção partilhada tem um custo.** Os comandos escrevem e o minijogo lê a mesma `PlayerIntent`: é common coupling (P3 p.9). Fica contido: uma estrutura de cinco campos, definida no mesmo ficheiro dos comandos, com quem a escreve e quem a lê conhecidos. É o preço de o comando não saber nada de física.
+- **A intenção partilhada tem um custo.** Os comandos escrevem e o minijogo lê a mesma `PlayerIntent`: é common coupling (P3 p.9). Fica contido: uma estrutura de seis campos, definida no mesmo ficheiro dos comandos, com quem a escreve e quem a lê conhecidos. É o preço de o comando não saber nada de física.
 - **Largar o jogo também é um comando.** Na pausa ou no alt-tab, o controlador local manda um `Neutral`, que repõe a intenção neutra. Durante a pausa ninguém consulta os controladores, e o jogo não pode retomar com uma tecla dada como premida desde antes: a intenção recomeça limpa, faça o sistema o que fizer às teclas largadas fora da janela. Por ser comando, no M2 viaja pela rede e o anfitrião sabe que o convidado largou o jogo (ADR 0009).
 - **Também são dados.** Cada comando sabe passar-se a bytes (`pack`), para ir pela rede (ver `p08_rede.md`).
 - **A tabela de teclas está ao contrário do slide.** Na p.5, um dicionário vai da tecla para o comando (`w` dá `Up`). O nosso `KeyBindings` vai da ação para a tecla, porque um eixo sai de duas teclas ao mesmo tempo: A e D premidas dão zero, e numa tabela tecla → comando cada tecla não sabe das outras. As teclas continuam a ser dados: trocá-las é criar outro `KeyBindings`.
 - **As teclas esperam numa fila pelo tick.** O slide executa o comando no momento em que lê a tecla. Aqui, as teclas chegam ao ritmo dos frames e os comandos aplicam-se ao ritmo dos ticks, por isso o teclado guarda-as numa fila até ao `poll` seguinte. Assim, um toque mais curto do que um frame continua a dar `Charge` e `Release`. É a Event Queue da mesma aula (ver abaixo) e o "pôr pedidos em fila" da definição do Command (p.3).
 - **Os eixos só se mandam quando mudam.** A intenção guarda o último `Move` e o último `Aim`, por isso o teclado e a IA só criam um comando quando o valor muda. Com o D premido durante dez segundos, sai um `Move` e não 600.
-- **Ficou de fora:** um comando por tecla, à maneira do slide (`JumpCommand`, `FireCommand`…). Os nossos três minijogos partilham os mesmos controlos (mover, apontar, carregar), por isso cinco comandos chegam para os três.
+- **Ficou de fora:** um comando por tecla, à maneira do slide (`JumpCommand`, `FireCommand`…). Os nossos três minijogos partilham os mesmos controlos (mover, apontar, carregar), por isso seis comandos chegam para os três.
 - **Ficou de fora:** ler o teclado com `pygame.key.get_pressed()` em cada tick. Era mais curto, mas perdia os toques curtos e prendia o controlador ao estado global do pygame (ADR 0010).
-- **Ainda não está:** o desfazer (p.7). Entra na petanca, para desfazer o último lançamento contra a IA.
+- **O desfazer (p.7) guarda o estado, e não desfaz comandos.** No slide, cada comando tem um `undo()` que desfaz o seu `execute`. Na petanca, o que se desfaz é um lançamento e tudo o que a física fez depois: choques, o bolim empurrado, bolas fora. Desfazer o `Release` não traz nada disso de volta. Por isso a simulação guarda a mesa de antes de cada lançamento, e o comando `Undo` pede-lhe para a repor (ADR 0053). Guardar o estado para o repor é o padrão Memento, que não está nos slides.
 
 ### Números
 
-Um comando tem 5 bytes de cabeçalho (tipo e tick), mais 8 no `Move`, 4 no `Aim` e 0 no `Charge`, no `Release` e no `Neutral`.
+Um comando tem 5 bytes de cabeçalho (tipo e tick), mais 8 no `Move`, 4 no `Aim` e 0 no `Charge`, no `Release`, no `Neutral` e no `Undo`.
 
 O teclado e a IA juntos acrescentaram 0,4 µs a cada tick (de 4,0 para 4,4 µs, medido antes e depois no mesmo dia), e a memória temporária por tick ficou nos 648 bytes. A IA, a 200 unidades do alvo, chega em 46 ticks (0,77 s) e manda 22 comandos pelo caminho.
 
@@ -87,10 +87,60 @@ O teclado e a IA juntos acrescentaram 0,4 µs a cada tick (de 4,0 para 4,4 µs, 
 
 1. **Que problema resolve o Command aqui?** Há três fontes de comandos (teclado, IA, rede) e um só minijogo. Sem o padrão, o minijogo teria de saber de onde vem cada pedido.
 2. **Qual é a diferença para o slide?** O recetor: no slide é o ator, aqui é a intenção do jogador. Assim, o comando não depende da física. E a tabela de teclas vai da ação para a tecla, porque os eixos dependem de duas teclas.
-3. **Onde está o desfazer?** Ainda não: entra na petanca (M3).
+3. **Onde está o desfazer?** Na petanca, contra a IA: a tecla U manda um `Undo`, e a simulação repõe a mesa de antes do último lançamento do jogador, com a resposta da IA também desfeita (secção seguinte).
 4. **Como provam que o minijogo não sabe quem joga?** O loop recebe uma lista de controladores e só lhes chama o `poll`. A `app.py` põe o teclado num lugar e a IA no outro, e um jogo IA contra IA é só trocar o teclado por outra `HockeyAI`. Os testes do teclado e da IA comparam os mesmos objetos `Move`.
 5. **Porque é que o teclado não manda um `Move` em cada tick?** Porque a intenção guarda o último. Mandar só quando muda dá o mesmo resultado com menos objetos e, no M2, com menos mensagens na rede.
 6. **Como mudaram a forma de carregar sem mexer nos minijogos?** Com o modo de dois toques (`--tap-to-charge`, #80), para quem não consegue segurar uma tecla: o primeiro toque no Espaço manda `Charge` e o segundo `Release`. Só o teclado muda ([`codigo/party/core/keyboard.md`](codigo/party/core/keyboard.md)). Os comandos são os mesmos, e a simulação, a IA e a rede não sabem do modo. É o Command a separar quem pede de quem executa.
+
+## Desfazer: o último lançamento da petanca (p.7)
+
+### O conceito
+
+- **Desfazer** é voltar ao estado de antes de uma ação. A P4 p.7 fá-lo com o Command: cada comando sabe desfazer-se (`undo()`), e uma pilha guarda os que se executaram. Desfazer é tirar o último da pilha e chamar-lhe o `undo()`.
+- Isto funciona quando cada comando sabe o seu contrário (mover para a direita ↔ mover para a esquerda). Quando a ação tem consequências que o comando não controla, como uma bola que bate noutras, o contrário não existe. Então guarda-se o estado de antes e repõe-se: é o padrão **Memento**, que não está nos slides.
+
+Um exemplo pequeno, fora do nosso código (testado):
+
+```python
+history: list[list[int]] = []
+field = [1, 2]
+history.append(list(field)); field.append(3)   # antes de cada ação, uma cópia do estado
+history.append(list(field)); field.remove(1)   # mesmo que a ação mexa em tudo
+field = history.pop()                          # desfazer: repor a cópia
+print(field)                                   # [1, 2, 3]
+```
+
+### Onde está no nosso código
+
+- O pedido é o comando `Undo` (`party/core/commands.py`), que o teclado manda com a tecla U ([`codigo/party/core/commands.md`](codigo/party/core/commands.md), [`codigo/party/core/keyboard.md`](codigo/party/core/keyboard.md)).
+- O desfazer está no `PetanqueSimulation._undo` (`party/minigames/petanque/simulation.py`, [`codigo/party/minigames/petanque/simulation.md`](codigo/party/minigames/petanque/simulation.md)).
+
+```python
+        history = self._history
+        if not any(table.thrower == seat for table in history):
+            return
+        while history[-1].thrower != seat:
+            history.pop()
+        self.set_table(history.pop())
+        self._emit(PetanqueEvent.UNDO)
+```
+
+- **A pilha** é o `_history`: antes de cada lançamento da ronda, a simulação guarda a `Table` (a mesa parada: bolim, bolas, quem lança, bolas que faltam). É a mesma mesa que a procura da IA usa (P10).
+- **Desfazer** tira da pilha até à última mesa em que o jogador lançou, e repõe-na. As mesas de cima são as respostas da IA, e vão com ela: desfazer o lançamento do jogador desfaz também o que a IA fez depois.
+- Só contra a IA (`undo_seat=0`, na `app.py`), só enquanto se aponta, e só na ronda em curso.
+
+### Porquê assim, e o que ficou de fora
+
+- **Guardar o estado, e não desfazer comandos** (ADR 0053): o `undo()` de cada comando não traz de volta os choques nem as bolas fora.
+- **O pedido é um comando**, como no slide, e não uma tecla tratada à parte: passa pela mesma fila e pelo mesmo `execute`, e o minijogo não sabe se veio do teclado.
+- **Ficou de fora:** refazer (redo). A pilha permitia-o, mas a issue não o pede, e contra a IA o jogador lança outra vez.
+- **Ficou de fora:** desfazer em rede. Os dois PCs teriam de concordar com o desfazer; contra a IA, só há um jogador a decidir.
+
+### Perguntas que o júri pode fazer
+
+1. **Onde está a pilha do Command da p.7?** É o `_history`, mas guarda mesas e não comandos. Desfazer é repor a mesa, e não chamar um `undo()`.
+2. **Porque não um `undo()` em cada comando, como no slide?** Porque o comando só escreve na intenção («larga a carga»). O que importa desfazer é o que a física fez depois, e isso nenhum comando sabe.
+3. **E a jogada da IA?** Sai com o desfazer: a pilha tira as mesas até à do último lançamento do jogador. Se a IA estava a meio de uma carga, manda um `Neutral` para a largar.
 
 ## Game Loop (p.24)
 
