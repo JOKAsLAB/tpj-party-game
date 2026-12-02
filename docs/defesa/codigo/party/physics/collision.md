@@ -7,7 +7,7 @@
 Imagina duas peças de cartão em cima de uma mesa, vistas de cima. Para saber se se sobrepõem:
 
 - **Duas moedas:** basta medir a distância entre os centros. Se for menor do que a soma dos raios, tocam-se.
-- **Uma moeda e um cartão retangular:** procura-se o ponto do cartão mais perto do centro da moeda. Se esse ponto estiver a menos de um raio, tocam-se.
+- **Uma moeda e um cartão retangular:** procura-se o ponto do cartão mais perto do centro da moeda. Se esse ponto estiver a menos de um raio, tocam-se. Esse ponto encontra-o o **GJK** (P6 p.16), em `gjk.py` ([`gjk.md`](gjk.md)).
 - **Dois cartões:** aponta-se uma lanterna e olha-se para as sombras na parede. Se houver uma direção da lanterna em que as duas sombras não se tocam, os cartões não se tocam. Para polígonos convexos, basta experimentar as direções perpendiculares aos lados de cada um. É o **SAT**, teorema do eixo separador (P6 pp.13–15).
 
 Quando se tocam, o ficheiro devolve a **normal**, a direção em que as separar, e a **profundidade**, quanto se sobrepõem. O mundo da física (`world.md`) usa-as para o impulso e para desfazer a sobreposição.
@@ -26,6 +26,7 @@ A segunda pergunta é a da **deteção contínua** (P6 pp.17–18). Pensa numa f
 import math
 
 from party.physics.body import Body, Circle, Compound, Point, Polygon, Shape
+from party.physics.gjk import gjk_point
 
 Hit = tuple[float, float, float]  # normal x, normal y (a unit vector from a to b), depth
 
@@ -161,28 +162,34 @@ def _winding(points: tuple[Point, ...]) -> float:
 
 ```python
 def _polygon_circle(body: Body, polygon: Polygon, circle: Body, radius: float) -> Hit | None:
-    """Circle against a convex polygon (P6 pp.9-10): they overlap when the centre is closer to the
-    polygon than the radius. The normal goes from the polygon to the circle."""
-    normal_x, normal_y, distance = _polygon_point(body, polygon, circle.x, circle.y)
+    distance, (closest_x, closest_y) = gjk_point(body, polygon, circle.x, circle.y)
     if distance >= radius:
         return None
-    return normal_x, normal_y, radius - distance
+    if distance == 0.0:
+        normal_x, normal_y, inside = _polygon_point(body, polygon, circle.x, circle.y)
+        return normal_x, normal_y, radius - inside
+    return (circle.x - closest_x) / distance, (circle.y - closest_y) / distance, radius - distance
 ```
 
-- O trabalho está no `_polygon_point` (abaixo), que diz a que distância o centro do círculo está do polígono e em que direção.
-- Se essa distância for igual ou maior do que o raio, não se tocam. Senão, a profundidade é o raio menos a distância, e a normal é a do ponto mais perto para o centro.
-- Até à tarefa da deteção contínua, estas contas estavam todas aqui. Passaram para o `_polygon_point` porque o time of impact precisa da mesma distância, mesmo quando os corpos ainda estão afastados.
+- **O GJK** ([`gjk.md`](gjk.md), P6 p.16) dá a distância do centro do círculo ao polígono e o ponto do polígono mais perto dele (ADR 0049).
+- Se a distância for igual ou maior do que o raio, não se tocam.
+- Senão, a **normal** é a seta do ponto mais perto para o centro, dividida pela distância para ter comprimento 1. A **profundidade** é o raio menos a distância.
+- **Centro lá dentro** (distância 0): o GJK diz que se sobrepõem, mas não quanto (isso pedia o EPA, que não está nos slides). Então pergunta-se ao `_polygon_point` (abaixo), que dá a aresta mais perto, com a distância negativa: `radius − inside` soma, e a bola sai pela aresta mais perto.
+- Antes da #34, era o `_polygon_point` que fazia tudo. Os testes (`test_physics_gjk.py`) mostram que o GJK dá a mesma distância em 1000 casos ao calhas.
 
 ### `_polygon_point`: a distância de um ponto a um polígono
 
 **Problema:** saber a que distância um ponto está de um polígono rodado (com sinal: negativa lá dentro) e em que direção, sem passar os cantos do polígono para o mundo a cada tick.
+
+Desde o GJK (ADR 0049), a física só lhe pergunta pelo caso do ponto lá dentro, para saber quão fundo está. Os testes do GJK usam-no como referência: os dois têm de dar a mesma distância.
 
 ```python
 def _polygon_point(body: Body, polygon: Polygon, x: float, y: float) -> Hit:
     """How far the point (x, y) is from a convex polygon, signed (below 0 inside), and the unit
     normal from the polygon to it. The closest point of the polygon gives both; a point inside
     leaves through the nearest edge. It works in the polygon's own frame: only the point is
-    turned, never the corners."""
+    turned, never the corners. Since GJK (ADR 0049) the physics asks it only about a point
+    inside, for the depth, and the tests compare GJK with it."""
     cos, sin = math.cos(body.angle), math.sin(body.angle)
     dx, dy = x - body.x, y - body.y
     centre_x, centre_y = dx * cos + dy * sin, dy * cos - dx * sin
@@ -455,17 +462,17 @@ def _impact(
 **Problema:** o avanço conservador precisa de medir a distância de um círculo, num sítio qualquer, a uma forma convexa.
 
 ```python
-def _circle_distance(x: float, y: float, radius: float, body: Body, shape: Circle | Polygon) -> float:
-    """How far a circle at (x, y) is from a convex shape, at the body's position and angle: above
-    0 apart, below 0 overlapping."""
     if isinstance(shape, Circle):
         return math.hypot(x - body.x, y - body.y) - radius - shape.radius
-    return _polygon_point(body, shape, x, y)[2] - radius
+    distance = gjk_point(body, shape, x, y)[0]  # GJK, P6 p.16
+    if distance == 0.0:
+        distance = _polygon_point(body, shape, x, y)[2]  # inside: how deep, from the nearest edge
+    return distance - radius
 ```
 
 - É a "função da distância entre os dois corpos ao longo do tempo" da P6 p.18, medida num instante: o círculo vai em (x, y), e o outro corpo fica onde está, porque a velocidade já é a relativa.
 - Dois círculos: distância entre os centros, menos os dois raios.
-- Um polígono: a distância do centro ao polígono (`_polygon_point`, com sinal), menos o raio.
+- Um polígono: a distância do centro ao polígono pelo GJK, menos o raio. Com o centro lá dentro, o GJK dá 0, e a distância negativa (quão fundo) vem do `_polygon_point`, como no `_polygon_circle`.
 - O tipo `Circle | Polygon` diz que aqui só entram formas convexas: as compostas foram partidas antes, no `_impact`.
 
 ## Números
@@ -496,6 +503,7 @@ Deteção contínua, medida a 2026-11-02 com o ramo anterior e este lado a lado 
 | Convex hull como teste rápido | P6 p.11 | `_compound` testa o hull primeiro |
 | Decomposição convexa | P6 p.12 | `_compound` testa cada parte convexa |
 | Formas convexas | P6 p.10 | o "dentro" do `_polygon_circle` só vale para convexos |
+| GJK: distância e ponto mais próximo | P6 p.16 | `_polygon_circle` e `_circle_distance` usam o `gjk_point` |
 | SAT: há um eixo que separa as sombras | P6 pp.13–14 | `_polygon_polygon`, `_least_overlap` |
 | Normais das arestas como eixos, a apontar para fora | P6 p.15 | `_winding`, as normais em `_least_overlap` |
 | Tunneling e deteção contínua | P6 p.17 | `time_of_impact` |
@@ -516,7 +524,7 @@ Fora dos slides: o avanço conservador e a regra de paragem pela convexidade da 
 2. **Porque é que basta testar as normais das arestas?** Para polígonos convexos, se existir um eixo separador, uma das normais das arestas também separa (P6 p.15). Dois retângulos dão no máximo 8 eixos.
 3. **E se as formas forem côncavas?** O SAT deixa de valer: há côncavos cujas sombras se sobrepõem em todos os eixos sem se tocarem. Por isso o `Polygon` só aceita convexos, e o L decompõe-se em dois retângulos (P6 p.12).
 4. **Como se obtém a normal e a profundidade?** O eixo com a menor sobreposição é a direção mais curta para separar os dois; a sobreposição nesse eixo é a profundidade. O sentido acerta-se pelas sombras, para apontar de `a` para `b`.
-5. **Como é o teste do disco contra uma parede ou uma barra?** Procura-se o ponto do retângulo mais perto do centro do disco. Se estiver a menos de um raio, há choque: a normal vai desse ponto para o centro, e a profundidade é o raio menos a distância. Se o centro estiver dentro, sai pela aresta mais perto. Contra o taco, que é um círculo desde o ADR 0020, o teste é círculo contra círculo: a distância entre os centros contra a soma dos raios.
+5. **Como é o teste do disco contra uma parede ou uma barra?** O GJK dá o ponto do retângulo mais perto do centro do disco (ADR 0049). Se estiver a menos de um raio, há choque: a normal vai desse ponto para o centro, e a profundidade é o raio menos a distância. Se o centro estiver dentro, sai pela aresta mais perto. Contra o taco, que é um círculo desde o ADR 0020, o teste é círculo contra círculo: a distância entre os centros contra a soma dos raios.
 6. **Porque não rodam os cantos para o mundo?** Porque criava uma lista de cantos por par e por tick. Rodar só o centro, ou só o eixo, dá o mesmo resultado com uma rotação.
 7. **Onde está a broad phase?** Ainda não há: testam-se todos os pares, porque o hóquei tem 7 corpos. A broad phase com AABB e grelha entra na Pinta, com centenas de gotas (P6 pp.5–8).
 8. **Quanto custa?** O tick do hóquei passou de 9,7 para 72 µs, 0,43% de um frame. Está medido, e não se otimizou por não ser preciso.

@@ -52,7 +52,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 1. [`bases.md`](bases.md): o Python que o código usa, do zero. Salta o que já souberes.
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
-4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor` e `tools/measure_broadphase`.
+4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `debug`) → Pinta (`shots`, `state`, `drops`, `player`, `simulation`, `ai`, `renderer`) → petanca (`state`, `stones`, `simulation`, `ai`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `gjk`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor`, `tools/measure_broadphase` e `tools/measure_gjk`.
 5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
@@ -111,9 +111,10 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/paint/drops.py` | as gotas dos salpicos em ECS: um array por componente, feitos uma vez, e os sistemas do voo e da aterragem | ECS e data oriented design (P9); balística (ficha) |
 | `party/minigames/paint/ai.py` | IA da Pinta como controlador: vai à casa por pintar mais próxima e carrega o que faz a bola lá cair | Command (P4), NPC (P10) |
 | `party/minigames/petanque/state.py` | estado da petanca: a fase da ronda, quem lança, a mira e a carga, as bolas que faltam, o bolim e as bolas em jogo, em 110 bytes fixos | máquina de estados (P5), Double Buffer (P4), MTU (P8) |
-| `party/minigames/petanque/simulation.py` | regras da petanca: um lança de cada vez, a bola voa, cai com 35% da velocidade e rola com atrito; lança quem não tem o ponto; pontos no fim da ronda; fim aos 5 (ADR 0045) | Subclass Sandbox, Update Method (P4); leis de Newton (P6); balística (ficha) |
+| `party/minigames/petanque/stones.py` | as pedras do campo, polígonos convexos irregulares lidos do `stones.json`, com o erro no ficheiro apanhado ao ler | convexo (P6); dados fora do código |
+| `party/minigames/petanque/simulation.py` | regras da petanca: um lança de cada vez, a bola voa, cai com 35% da velocidade e rola com atrito, e bate nas pedras; lança quem não tem o ponto; pontos no fim da ronda; fim aos 5 (ADR 0045); recusa pedras em cima do círculo ou do bolim (ADR 0049) | Subclass Sandbox, Update Method (P4); leis de Newton, GJK (P6); balística (ficha) |
 | `party/minigames/petanque/ai.py` | IA da petanca como controlador: roda para o bolim e carrega a força que a faz parar um pouco antes dele, pela inversa da travagem, com um erro pequeno em ciclo | Command (P4), NPC (P10), leis de Newton (P6) |
-| `party/minigames/petanque/renderer.py` | desenho da petanca: o campo, o círculo, o bolim, as bolas com a sombra e um ponto nas do lugar 1, a mira, o anel de onde cai, as bolas que faltam e o anel dos pontos no fim da ronda | Double Buffer (P4); balística (ficha) |
+| `party/minigames/petanque/renderer.py` | desenho da petanca: o campo, o círculo, as pedras, o bolim, as bolas com a sombra e um ponto nas do lugar 1, a mira, o anel de onde cai, as bolas que faltam e o anel dos pontos no fim da ronda | Double Buffer (P4); balística (ficha) |
 | `party/net/link.py` | a ligação TCP do lobby: uma thread por ligação, que mete o que chega numa fila lida uma vez por frame; o socket do anfitrião que espera pelo convidado | sockets e TCP (P8); Event Queue (P4); trabalhadores (P7) |
 | `party/net/lobby.py` | as regras do lobby, sem rede: as cinco mensagens, o corte do fluxo em mensagens, o anfitrião árbitro dos dois sins e o número de cada partida | TCP, framing, validação, protocolo binário (P8) |
 | `party/net/match.py` | o número da partida, no início de cada datagrama, para um datagrama atrasado da partida anterior não entrar na nova | UDP, protocolo binário (P8) |
@@ -125,7 +126,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/body.py` | corpos, círculos, polígonos convexos e formas compostas (hull e partes); massa, restituição, atrito e altura | Newton, convexo e côncavo, hull, decomposição (P6); balística (ficha) |
 | `party/physics/world.py` | mundo da física, passo fixo: atrito, movimento até ao time of impact, voo em arco até aterrar, pares pela grelha e impulsos | Game Loop (P4); Newton, broad phase, deteção contínua (P6); balística e gravidade (ficha) |
 | `party/physics/broadphase.py` | broad phase: a caixa (AABB) de cada forma numa grelha uniforme; os pares de caixas que se tocam, cada um uma vez, pela ordem de um ciclo duplo | broad phase, AABB, grelha uniforme (P6) |
-| `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono, SAT e formas compostas; time of impact | narrow phase, SAT, deteção contínua (P6) |
+| `party/physics/collision.py` | narrow phase: círculo-círculo, círculo-polígono (pelo GJK), SAT e formas compostas; time of impact | narrow phase, SAT, GJK, deteção contínua (P6) |
+| `party/physics/gjk.py` | GJK: a distância entre dois convexos e o ponto mais próximo, pela função de suporte da diferença de Minkowski e um simplex de 1 a 3 pontos (ADR 0049) | GJK, convexo (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
 | `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, e inscreve o HUD enquanto está no ecrã), a pausa e o fim; o painel dos menus, com o marcador filho da linha escolhida | State, Observer (P4); objetos de estado, ciclo de vida (P5); produtor, vida de um listener (P7); scene graph (P9) |
@@ -137,6 +139,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `tools/measure_drops.py` | as gotas em ECS contra um `Sprite` e contra um objeto por gota, de 18 a 10 000 gotas, em tempo e memória; o tick e o frame da Pinta | ECS e data oriented design (P9) |
 | `tools/measure_own_goals.py` | autogolos, golos e custo da IA do hóquei contra um jogador ao acaso, antes e depois de uma mudança | NPC (P10): medir o comportamento |
 | `tools/measure_broadphase.py` | passo da física com 10 a 1000 bolas, com todos os pares (outro commit) e com a grelha; a grelha com células de 8 a 256 | broad phase (P6); orçamento do frame (P4) |
+| `tools/measure_gjk.py` | o GJK contra o teste aresta a aresta e contra o SAT, em 20 000 pares ao calhas: tempo por teste e em quantos dão o mesmo | GJK, SAT (P6) |
 
 ## P2 História e hardware: `p02_hardware.md`
 
@@ -181,7 +184,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Narrow phase: disco contra taco e barras
 - [X] SAT: polígono contra polígono, na física e nos testes. Desde os tacos redondos (ADR 0020), não corre durante a partida; volta ao jogo na petanca, comparado com o GJK
 - [X] Convexo e côncavo, convex hull e decomposição: a peça em L do hóquei
-- [ ] GJK: bola contra as pedras da petanca, comparado com o SAT
+- [X] GJK: bola contra as pedras da petanca, e o círculo contra polígono de toda a física (ADR 0049); comparado com o SAT e com o teste antigo em 20 000 pares, com `tools/measure_gjk`
 - [X] Deteção contínua e time of impact: o disco rápido que atravessaria uma barra; a IA do hóquei usa-a para ver se a linha de tiro bate num obstáculo
 
 ## P7 Eventos: `p07_eventos.md`

@@ -17,6 +17,7 @@ from party.minigames.petanque.renderer import (
     SHADOW_COLOUR,
     SPARE_GAP,
     SPARE_STEP,
+    STONE_COLOUR,
     TARGET_RADIUS,
     PetanqueRenderer,
 )
@@ -32,6 +33,7 @@ from party.minigames.petanque.simulation import (
     landing_point,
 )
 from party.minigames.petanque.state import BALLS_PER_SEAT, BallState, JackState, PetanqueState, Phase
+from party.minigames.petanque.stones import STONES
 
 WIDTH: int = int(FIELD_WIDTH)
 HEIGHT: int = int(FIELD_HEIGHT)
@@ -77,6 +79,14 @@ class PetanqueRendererTest(unittest.TestCase):
         self.assertEqual(_colour(frame, *EMPTY_SPOT), FIELD_COLOUR)
         self.assertEqual(_colour(frame, CIRCLE_X + CIRCLE_RADIUS - 1, CIRCLE_Y), CIRCLE_COLOUR)
         self.assertEqual(_colour(frame, *JACK), JACK_COLOUR)
+
+    def test_the_stones_are_drawn_where_the_physics_has_them(self) -> None:
+        frame = _frame(PetanqueRenderer(), START_STATE)
+        bare = _frame(PetanqueRenderer(stones=()), START_STATE)
+        for stone in STONES:
+            with self.subTest(stone=stone):
+                self.assertEqual(_colour(frame, stone.x, stone.y), STONE_COLOUR)
+                self.assertEqual(_colour(bare, stone.x, stone.y), FIELD_COLOUR)
 
     def test_a_jack_off_the_field_is_not_drawn(self) -> None:
         frame = _frame(PetanqueRenderer(), _round_over((), JackState(*JACK, in_play=False)))

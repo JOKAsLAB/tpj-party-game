@@ -1,6 +1,7 @@
 """Draws the petanque states with pygame. It reads states and never changes them."""
 
 import math
+from collections.abc import Sequence
 
 import pygame
 
@@ -15,6 +16,7 @@ from party.minigames.petanque.simulation import (
     score_round,
 )
 from party.minigames.petanque.state import BallState, JackState, PetanqueState, Phase
+from party.minigames.petanque.stones import STONES, Stone
 
 Colour = tuple[int, int, int]
 
@@ -38,6 +40,9 @@ SPARE_STEP: float = 2 * BALL_RADIUS + 6.0  # pixels between the centres of two b
 SPARE_SIDES: tuple[int, int] = (-1, 1)  # each seat's balls still to throw: left of the circle, then right
 POINT_RING_COLOUR: Colour = (245, 245, 245)
 POINT_RING_WIDTH: int = 2
+STONE_COLOUR: Colour = (128, 124, 116)  # grey rock on the earth
+STONE_EDGE_COLOUR: Colour = (80, 76, 70)
+STONE_EDGE_WIDTH: int = 2
 
 
 class PetanqueRenderer:
@@ -51,16 +56,24 @@ class PetanqueRenderer:
     ring marks where the throw would land. The balls each seat has still to throw wait beside the
     circle, the left seat's on the left; the thrower's next one is in its hand, in the circle, so
     whose turn it is shows by place and by the dot, not by colour alone. When a round is over, a ring round the jack passes
-    through the best ball of the seat without the point: the balls inside it are the points."""
+    through the best ball of the seat without the point: the balls inside it are the points.
+    The stones are drawn from the same outlines the physics tests, under everything else; they
+    never move, so they are not in the state and the renderer gets them as the simulation does."""
 
-    __slots__ = ("debug",)
+    __slots__ = ("debug", "_stones")
 
-    def __init__(self) -> None:
+    def __init__(self, stones: Sequence[Stone] = STONES) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._stones: tuple[tuple[tuple[float, float], ...], ...] = tuple(
+            tuple((stone.x + x, stone.y + y) for x, y in stone.polygon.points) for stone in stones
+        )  # each stone's corners where it lies, worked out once
 
     def draw(self, surface: pygame.Surface, previous: PetanqueState, current: PetanqueState, alpha: float) -> None:
         surface.fill(FIELD_COLOUR)
         pygame.draw.circle(surface, CIRCLE_COLOUR, (CIRCLE_X, CIRCLE_Y), CIRCLE_RADIUS, CIRCLE_WIDTH)
+        for corners in self._stones:
+            pygame.draw.polygon(surface, STONE_COLOUR, corners)
+            pygame.draw.polygon(surface, STONE_EDGE_COLOUR, corners, STONE_EDGE_WIDTH)
         aiming = current.phase is Phase.AIMING
         self._draw_spares(surface, current.balls_left, current.thrower if aiming else None)
         rolling = previous.phase is Phase.MOVING

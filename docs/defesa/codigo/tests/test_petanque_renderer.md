@@ -1,8 +1,8 @@
 # `tests/test_petanque_renderer.py`
 
-**Em resumo:** desenha estados da petanca numa superfície sem janela e lê a cor de píxeis escolhidos: o campo, o círculo, o bolim, a sombra das bolas no ar, o ponto nas bolas do lugar 1, as bolas que faltam, a mira, o anel de onde cai, a interpolação e o anel dos pontos.
+**Em resumo:** desenha estados da petanca numa superfície sem janela e lê a cor de píxeis escolhidos: o campo, o círculo, as pedras, o bolim, a sombra das bolas no ar, o ponto nas bolas do lugar 1, as bolas que faltam, a mira, o anel de onde cai, a interpolação e o anel dos pontos.
 
-Os testes do desenho da petanca (`party/minigames/petanque/renderer.py`, [explicação](../party/minigames/petanque/renderer.md)). Comando: `python -m unittest tests.test_petanque_renderer`, na raiz e com o `.venv` ativo. São 14 testes.
+Os testes do desenho da petanca (`party/minigames/petanque/renderer.py`, [explicação](../party/minigames/petanque/renderer.md)). Comando: `python -m unittest tests.test_petanque_renderer`, na raiz e com o `.venv` ativo. São 15 testes.
 
 ## O código, bloco a bloco
 
@@ -30,6 +30,7 @@ def _frame(renderer: PetanqueRenderer, state: PetanqueState, previous: PetanqueS
 ```
 
 - **Campo, círculo e bolim:** a cor da terra num sítio vazio, a do círculo no contorno, a do bolim no seu centro. O bolim fora não se desenha.
+- **Pedras:** o centro de cada pedra do `stones.json` tem a cor da pedra; um desenho sem pedras (`stones=()`) tem lá a terra. Prova que o desenho usa as pedras que recebe.
 - **Sombra:** uma bola a 60 de altura tem a sombra no chão e a bola 30 px acima.
 - **O ponto:** a bola do lugar 1 tem o centro escuro e a borda azul; a do lugar 0 é lisa.
 - **Bolas que faltam:** com (3, 1), três vermelhas à esquerda, uma com ponto à direita e terra no 2.º lugar da direita.

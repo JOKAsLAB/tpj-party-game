@@ -1,6 +1,6 @@
 # `party/minigames/petanque/simulation.py`
 
-**Em resumo:** as regras da petanca. Um jogador de cada vez roda a mira e carrega a força; a bola voa em arco, cai, rola com atrito e choca com as outras. Quando tudo para, lança quem não tem o ponto. Depois da última bola, a ronda dá os pontos a quem tem bolas mais perto do bolim, e ganha quem chega a 5.
+**Em resumo:** as regras da petanca. Um jogador de cada vez roda a mira e carrega a força; a bola voa em arco, cai, rola com atrito e choca com as outras. Quando tudo para, lança quem não tem o ponto. Depois da última bola, a ronda dá os pontos a quem tem bolas mais perto do bolim, e ganha quem chega a 5. No campo há pedras, onde as bolas batem e ressaltam.
 
 ## A ideia, sem código
 
@@ -160,7 +160,32 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 
 - Herda de `Minigame` (`core/minigame.py`): a base trata do tick, do placar e do fim da partida; a petanca só escreve as regras no `_play`, o método sandbox (Subclass Sandbox, P4 pp.28–29).
 - Guarda os sítios do bolim, o número da ronda, o corpo do bolim e se está em jogo, as bolas com o lugar de cada uma, quantas cada lugar lançou, a fase, quem lança, quem começou, a mira de cada lugar, a carga e a pausa.
-- **`__init__`** recusa uma lista de sítios vazia ou com um sítio fora do campo: o erro aparece logo, e não a meio de uma ronda.
+- **`__init__`** recusa uma lista de sítios vazia ou com um sítio fora do campo: o erro aparece logo, e não a meio de uma ronda. Recebe também as pedras (`stones`, por omissão as do `stones.json`; [`stones.md`](stones.md)), e põe-nas no mundo com o `_place_stones`.
+
+### `_place_stones`: as pedras no campo
+
+**Problema:** as pedras têm de entrar na física como obstáculos parados, e uma pedra mal posta (em cima do bolim, a tapar o círculo) tem de ser recusada logo.
+
+```python
+STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle and the jack's spots: two balls
+
+    def _place_stones(self, stones: Sequence[Stone]) -> None:
+        keep_clear = ((CIRCLE_X, CIRCLE_Y), *self._spots)
+        for stone in stones:
+            body = Body(stone.polygon, stone.x, stone.y, restitution=STONE_RESTITUTION, is_static=True)
+            if not all(_inside(stone.x + x, stone.y + y) for x, y in stone.polygon.points):
+                raise ValueError(f"a stone must lie on the field, got {stone}")
+            if any(gjk_point(body, stone.polygon, x, y)[0] < STONE_CLEARANCE for x, y in keep_clear):
+                raise ValueError(...)
+            self._add_body(body)
+```
+
+- Cada pedra vira um **corpo parado** (`is_static`): massa infinita, nunca se mexe. No choque, só a bola muda de velocidade (P6 p.2).
+- **Todos os cantos dentro do campo:** uma pedra meio fora não faz sentido num campo sem paredes.
+- **48 de folga** (`STONE_CLEARANCE`, dois diâmetros de bola) até ao círculo e a cada sítio do bolim: a bola sai sempre do círculo, e o bolim nunca nasce dentro de uma pedra.
+- A folga mede-se com o **GJK** (`gjk_point`, P6 p.16; [`gjk.md`](../../physics/gjk.md)): a distância de cada ponto à pedra, e não ao centro dela. É o mesmo teste que a física usa quando a bola lhe bate.
+- `*self._spots` espalha a lista de sítios dentro do tuplo ([`bases.md`](../../../../bases.md#funções)).
+- O estado não leva as pedras: nunca mudam, e os dois PCs leem o mesmo ficheiro.
 
 ### `_play`: um tick
 
@@ -306,6 +331,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 ## Números
 
 - 38 testes (`test_petanque_simulation.py` e `test_petanque_state.py`). Os mutantes da regra B, da bola fora e da travagem morrem (passo 2, 30 nov).
+- Com as pedras (#34), medido a 2026-12-01 com um script à parte, o mais rápido de 5 em três corridas: num jogo IA contra IA, o tick passou de 42–45 para 86–91 µs (0,5% do frame). A grelha da física volta a pôr as 4 pedras em cada passo, e as bolas perto delas fazem mais testes.
 - Dois jogos IA contra IA acabam aos 105 s de jogo, 5–2, sempre iguais (30 nov, `test_petanque_ai.py`).
 
 ## Porquê assim, e o que ficou de fora
@@ -314,7 +340,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 - **Bolim parado num sítio,** e não lançado: menos um lançamento a sincronizar, e os sítios testam-se.
 - **Sem paredes:** uma bola que sai do campo está morta. Com paredes, a petanca seria um bilhar.
 - **35% ao cair:** com mais, a bola rolava muito e a carga deixava de decidir onde fica.
-- **As pedras do campo e o GJK** ficam para a issue deles; a IA com procura, também.
+- **As pedras fixas num JSON,** e não geradas por semente: o tópico aqui é o GJK (ADR 0049). A IA ainda não as vê; a procura com MINIMAX (#35) simula-as.
 
 ## Matéria usada
 
@@ -325,6 +351,7 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 | Leis de Newton: atrito e impulsos | P6 p.2 | a travagem constante e os choques entre bolas e bolim |
 | Balística e gravidade | ficha da UC | o voo de 0,78 s; a velocidade pelo alcance |
 | Máquina de estados (DFA) | P5 p.8 | AIMING, MOVING e ROUND_OVER |
+| GJK | P6 p.16 | a folga das pedras no `_place_stones`; a bola contra as pedras, na física |
 
 ## O que dizer na defesa
 
@@ -337,5 +364,6 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
 2. **Porque é que o mesmo jogador pode lançar duas vezes seguidas?** É a regra da petanca: lança quem não tem o ponto, até o tomar ou ficar sem bolas.
 3. **E se as duas melhores bolas estiverem à mesma distância?** Ninguém tem o ponto: lança outra vez quem lançou por último; no fim, a ronda não dá pontos.
 4. **Porque é que uma bola no ar não sai logo que passa a borda?** Julga-se onde cai, como na Pinta (ADR 0036): o que conta é o chão, e vê-se a bola cair fora antes de sair. Não há bolas que passem a borda no ar e voltem a cair dentro: vista de cima, o voo é uma reta que parte de dentro de um retângulo.
+5. **O que impede uma pedra de tapar o bolim?** O `_place_stones` recusa-a ao arrancar: cada pedra fica a 48 do círculo e de cada sítio do bolim, medido com o GJK.
 
 Testes: [`tests/test_petanque_simulation.py`](../../../tests/test_petanque_simulation.md).

@@ -14,7 +14,9 @@ from party.minigames.petanque.state import (
     PetanqueState,
     Phase,
 )
+from party.minigames.petanque.stones import STONE_RESTITUTION, STONES, Stone
 from party.physics.body import Body, Circle
+from party.physics.gjk import gjk_point
 from party.physics.world import GRAVITY, time_to_land
 
 FIELD_WIDTH: float = 800.0  # world units, as the hockey's rink: the same window
@@ -40,6 +42,7 @@ CHARGE_SECONDS: float = 1.2  # holding the charge this long reaches the full ran
 POINTS_TO_WIN: int = 5  # design.md
 ROUND_PAUSE_TICKS: int = 3 * TICK_RATE  # how long the end of a round shows its points
 FIRST_STARTER: int = 0  # the seat that throws first in the first round
+STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle and the jack's spots: two balls
 # Where the jack waits, a spot a round, in turn: all of them reachable, at different distances and sides.
 JACK_SPOTS: tuple[tuple[float, float], ...] = (
     (400.0, 260.0), (300.0, 200.0), (520.0, 170.0), (400.0, 320.0), (470.0, 230.0),
@@ -114,7 +117,9 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
     pp.28-29). One seat throws at a time, from the circle: it turns the aim and charges, and the ball
     flies in an arc in the physics world (ballistics, ficha; ADR 0036), lands, keeps LANDING_KEEP of
     its speed and rolls, slowed by the ground and hitting the other balls and the jack with impulses
-    (P6 p.2). A ball or the jack that leaves the field is out. Once everything has stopped, the seat
+    (P6 p.2). Stones lie on the field, static convex polygons that a rolling ball or the jack hits
+    and bounces off, tested with GJK (P6 p.16; ADR 0049); a ball in the air flies over them. A ball
+    or the jack that leaves the field is out. Once everything has stopped, the seat
     without the point throws (`next_thrower`); after the last ball, the round gives its points
     (`score_round`) and, after a pause, the next round starts with the jack at the next spot. The
     base ends the match when a seat reaches POINTS_TO_WIN (ADR 0045). The round goes through three
@@ -125,8 +130,12 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         "_aims", "_charged", "_pause",
     )
 
-    def __init__(self, jack_spots: Sequence[tuple[float, float]] = JACK_SPOTS) -> None:
-        """`jack_spots` are where the jack waits, a spot a round, in turn; each must be on the field."""
+    def __init__(
+        self, jack_spots: Sequence[tuple[float, float]] = JACK_SPOTS, stones: Sequence[Stone] = STONES
+    ) -> None:
+        """`jack_spots` are where the jack waits, a spot a round, in turn; each must be on the field.
+        `stones` lie on the field all match, static: each must be on it, with STONE_CLEARANCE round
+        the circle and every jack spot (`_place_stones`)."""
         super().__init__(PetanqueEvent(0), POINTS_TO_WIN)
         if not jack_spots:
             raise ValueError("the jack needs at least one spot")
@@ -145,6 +154,21 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         self._charged: float = 0.0  # seconds the thrower has held the charge, up to CHARGE_SECONDS
         self._pause: int = 0  # ticks left of the end of the round
         self._add_body(self._jack)
+        self._place_stones(stones)
+
+    def _place_stones(self, stones: Sequence[Stone]) -> None:
+        """Each stone becomes a static body. One that would leave a corner off the field, or come
+        closer than STONE_CLEARANCE to the circle or a jack spot, raises ValueError: a ball must
+        always leave the circle, and reach the jack. The gap is measured with GJK (P6 p.16), the
+        same test the physics uses against the stone."""
+        keep_clear = ((CIRCLE_X, CIRCLE_Y), *self._spots)
+        for stone in stones:
+            body = Body(stone.polygon, stone.x, stone.y, restitution=STONE_RESTITUTION, is_static=True)
+            if not all(_inside(stone.x + x, stone.y + y) for x, y in stone.polygon.points):
+                raise ValueError(f"a stone must lie on the field, got {stone}")
+            if any(gjk_point(body, stone.polygon, x, y)[0] < STONE_CLEARANCE for x, y in keep_clear):
+                raise ValueError(f"a stone must keep {STONE_CLEARANCE} from the circle and the jack spots, got {stone}")
+            self._add_body(body)
 
     def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
         """One tick of the petanque: while the round waits for a throw, the thrower plays its intent

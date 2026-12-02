@@ -100,6 +100,7 @@ print(area(*size))           # o mesmo que area(3.0, 4.0): dá 12.0
 ```
 
 - Uma **list comprehension** cria uma lista ou um dicionário numa linha: `{c.TYPE_ID: c for c in types}` lê-se "para cada `c` em `types`, a chave `c.TYPE_ID` com o valor `c`".
+- Um **`lambda`** é uma função pequena, sem nome, numa linha: `lambda dx, dy: dx + dy` é o mesmo que um `def` que recebe `dx` e `dy` e devolve a soma. Usa-se para passar uma função a outra, como a função de suporte ao GJK (`party/physics/gjk.py`). Uma função definida dentro de outra (um `def` dentro de um `def`) faz o mesmo com mais linhas, e vê as variáveis da de fora.
 
 ## match: escolher pelo valor
 

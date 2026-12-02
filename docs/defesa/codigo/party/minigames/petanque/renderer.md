@@ -1,6 +1,6 @@
 # `party/minigames/petanque/renderer.py`
 
-**Em resumo:** desenha a petanca no ecrã: o campo de terra, o círculo de lançamento, o bolim, as bolas com a sombra, a mira de quem lança e as bolas que faltam a cada um. No fim de uma ronda, um anel à volta do bolim mostra que bolas pontuaram. Só lê o estado; nunca o muda.
+**Em resumo:** desenha a petanca no ecrã: o campo de terra, o círculo de lançamento, as pedras, o bolim, as bolas com a sombra, a mira de quem lança e as bolas que faltam a cada um. No fim de uma ronda, um anel à volta do bolim mostra que bolas pontuaram. Só lê o estado; nunca o muda.
 
 ## A ideia, sem código
 
@@ -34,7 +34,25 @@ MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more t
         self._draw_spares(surface, current.balls_left, current.thrower if aiming else None)
 ```
 
-- Primeiro o campo, depois o círculo (só o contorno: o último argumento é a espessura) e as bolas que faltam. O que se desenha depois fica por cima.
+- Primeiro o campo, depois o círculo (só o contorno: o último argumento é a espessura), as pedras e as bolas que faltam. O que se desenha depois fica por cima.
+
+**Problema:** as pedras desenham-se com a forma que a física testa, e os cantos no mundo não mudam.
+
+```python
+    def __init__(self, stones: Sequence[Stone] = STONES) -> None:
+        self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._stones: tuple[tuple[tuple[float, float], ...], ...] = tuple(
+            tuple((stone.x + x, stone.y + y) for x, y in stone.polygon.points) for stone in stones
+        )  # each stone's corners where it lies, worked out once
+
+        for corners in self._stones:
+            pygame.draw.polygon(surface, STONE_COLOUR, corners)
+            pygame.draw.polygon(surface, STONE_EDGE_COLOUR, corners, STONE_EDGE_WIDTH)
+```
+
+- Os cantos de cada pedra no campo calculam-se uma vez, no construtor: as pedras nunca se mexem, e assim não se cria nenhum tuplo por frame.
+- Cinzento por dentro e um contorno mais escuro, por baixo do bolim e das bolas.
+- Recebe as pedras como a simulação (por omissão as do `stones.json`; [`stones.md`](stones.md)): não vêm no estado, porque nunca mudam.
 - Enquanto se aponta, a próxima bola de quem lança está na mão, no círculo, e não na fila (`_draw_aim`). O `None` diz que, nas outras fases, ninguém tem bola na mão.
 
 **Problema:** o bolim e as bolas desenham-se entre os dois últimos ticks só quando estão a rolar. Numa ronda nova, ou com uma bola acabada de lançar, não há caminho entre os dois ticks.
@@ -152,6 +170,7 @@ MARKED_SEAT: int = 1  # its balls carry a dot, so the two seats differ by more t
 | Double Buffer e interpolação | P4 p.23 | as bolas e o bolim a meio entre dois ticks |
 | Balística | ficha da UC | a sombra no chão e a bola acima dela; o anel de onde cai |
 | Representação de artefactos multimédia | ficha da UC | formas desenhadas por código, sem imagens |
+| Formas convexas | P6 p.10 | as pedras desenham-se com o polígono que a física testa |
 
 ## O que dizer na defesa
 
