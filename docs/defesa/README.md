@@ -141,6 +141,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/ui/node.py` | a árvore da interface: nós com a posição em relação ao pai, desenhados da raiz para baixo, cada um antes dos filhos; nós que mostram uma imagem ou pintam um retângulo | scene graph (P9); herança (P3) |
 | `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 | `tools/measure_tick.py` | medição do tick e do desenho, com o HUD: tempo, perfil e memória | Game Loop (P4): orçamento do frame |
+| `tools/measure_minigames.py` | o tick e o desenho da Pinta e da petanca, em partidas inteiras IA contra IA: os números das Medições do README | Game Loop (P4): orçamento do frame |
 | `tools/measure_draw.py` | tempo de desenhar os menus, o fim e o HUD, antes e depois de uma mudança na interface | Game Loop (P4): orçamento do frame; scene graph (P9) |
 | `tools/measure_paint_network.py` | o tamanho dos datagramas da Pinta com o estado inteiro e só com as casas, o custo de escrever e ler, e o chão do convidado com perdas | diferenças e MTU (P8) |
 | `tools/measure_floor.py` | a tinta do chão com e sem partilha: a memória de um objeto e um ladrilho por casa contra 3 partilhados, e o tempo de desenhar o chão inteiro | Flyweight (P4) |

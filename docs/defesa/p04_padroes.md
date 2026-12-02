@@ -211,6 +211,8 @@ As três exigências: o `event.get()` não bloqueia; o `clock.tick(120)` control
 
 Um tick do hóquei, já com o teclado e a IA, demora 4,4 µs: 0,03% dos 16,6 ms de um frame a 60 FPS (`python -m tools.measure_tick`, ver [`codigo/tools/measure_tick.md`](codigo/tools/measure_tick.md)). Antes dos controladores eram 4,0 µs.
 
+Os outros dois minijogos medem-se com `python -m tools.measure_minigames`, em partidas inteiras IA contra IA, porque o custo da petanca muda com a fase da vez. A 2026-12-02, no mesmo portátil: um tick da Pinta custa 87,8 a 89,0 µs (0,53% do frame) e um da petanca 44,9 a 46,2 µs (0,27%); desenhar um frame, com o HUD, 122 a 127 µs e 71,3 a 71,8 µs ([`codigo/tools/measure_minigames.md`](codigo/tools/measure_minigames.md)).
+
 ### Perguntas que o júri pode fazer
 
 1. **Porque passo fixo?** Para a física não depender dos FPS. Com passo variável, um PC lento simula outra coisa.
