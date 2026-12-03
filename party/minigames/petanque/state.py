@@ -30,12 +30,15 @@ class Phase(IntEnum):
 
 
 class PetanqueEvent(IntFlag):
-    """What happened this tick, one bit each."""
+    """What happened this tick, one bit each: several hits of one kind in one tick make one sound."""
 
     THROW = 1  # a ball left the throwing circle
     LAND = 2  # a ball touched the ground and started to roll
     OUT = 4  # a ball or the jack left the field and is out of the round
     UNDO = 8  # the field went back to before a throw (#38)
+    BALL_HIT = 16  # two balls hit each other
+    JACK_HIT = 32  # a ball and the jack hit each other
+    STONE_HIT = 64  # a ball or the jack hit a stone
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +82,10 @@ class PetanqueState(State[PetanqueEvent]):
     balls: tuple[BallState, ...]
 
     MINIGAME = MinigameId.PETANQUE
-    EVENT_BITS = PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT | PetanqueEvent.UNDO
+    EVENT_BITS = (
+        PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT | PetanqueEvent.UNDO
+        | PetanqueEvent.BALL_HIT | PetanqueEvent.JACK_HIT | PetanqueEvent.STONE_HIT
+    )
     BODY = struct.Struct(f"!{_TURN}{_JACK}B{_BALL * MAX_BALLS}")
 
     def _validate(self) -> None:

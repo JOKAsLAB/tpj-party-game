@@ -73,6 +73,11 @@ class PetanqueStateTest(unittest.TestCase):
             with self.subTest(name), self.assertRaises(ValueError):
                 replace(_state(), **change)
 
+    def test_the_hit_bits_survive(self) -> None:
+        hits = PetanqueEvent.BALL_HIT | PetanqueEvent.JACK_HIT | PetanqueEvent.STONE_HIT
+        state = replace(_state(), events=hits)
+        self.assertEqual(PetanqueState.unpack(state.pack()).events, hits)
+
 
 if __name__ == "__main__":
     unittest.main()

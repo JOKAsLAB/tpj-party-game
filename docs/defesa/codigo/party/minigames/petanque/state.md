@@ -43,18 +43,25 @@ class Phase(IntEnum):
 
 ### `PetanqueEvent`: o que aconteceu neste tick
 
-**Problema:** o som e o ecrã precisam de saber que uma bola saiu, caiu ou foi para fora, mesmo que o momento tenha passado entre dois frames.
+**Problema:** o som e o ecrã precisam de saber que uma bola saiu, caiu, bateu ou foi para fora, mesmo que o momento tenha passado entre dois frames.
 
 ```python
 class PetanqueEvent(IntFlag):
+    """What happened this tick, one bit each: several hits of one kind in one tick make one sound."""
+
     THROW = 1  # a ball left the throwing circle
     LAND = 2  # a ball touched the ground and started to roll
     OUT = 4  # a ball or the jack left the field and is out of the round
     UNDO = 8  # the field went back to before a throw (#38)
+    BALL_HIT = 16  # two balls hit each other
+    JACK_HIT = 32  # a ball and the jack hit each other
+    STONE_HIT = 64  # a ball or the jack hit a stone
 ```
 
 - Um bit por acontecimento, como no hóquei e na Pinta: no mesmo tick podem acontecer vários, e somam-se com `|`.
 - **`UNDO`** (#38): o jogador desfez o seu último lançamento, e o campo voltou atrás ([`simulation.md`](simulation.md)). Cabe no mesmo byte dos eventos, e o tamanho do estado não muda.
+- **Os três choques** (#44): bola contra bola, contra o bolim, e bola ou bolim contra uma pedra. O `_hits` da simulação liga-os a partir dos contactos da física ([`simulation.md`](simulation.md)). Três choques do mesmo tipo no mesmo tick dão um bit, e por isso um som. Os eventos ocupam agora 7 dos 8 bits do byte do cabeçalho; o tamanho do estado continua igual.
+- **Dois tipos de bit.** `THROW`, `LAND`, `OUT` e `UNDO` são factos de um tick: acontecem num tick e acabam. Os choques podem ficar ligados vários ticks seguidos, quando as bolas amontoadas passam o choque umas às outras. Os sons tratam-nos de maneira diferente ([`sounds.md`](sounds.md)).
 
 ### `JackState` e `BallState`
 
@@ -86,12 +93,16 @@ class JackState:
     balls: tuple[BallState, ...]
 
     MINIGAME = MinigameId.PETANQUE
-    EVENT_BITS = PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT | PetanqueEvent.UNDO
+    EVENT_BITS = (
+        PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT | PetanqueEvent.UNDO
+        | PetanqueEvent.BALL_HIT | PetanqueEvent.JACK_HIT | PetanqueEvent.STONE_HIT
+    )
     BODY = struct.Struct(f"!{_TURN}{_JACK}B{_BALL * MAX_BALLS}")
 ```
 
 - Herda de `State` (`core/state.py`): o tick, os eventos, o placar e o resultado vêm do cabeçalho comum.
 - **`aim` e `charge` são só de quem lança.** Quem espera não tem nada a mostrar.
+- **`EVENT_BITS`** junta todos os bits que existem. O cabeçalho comum recusa um estado com um bit ligado que não esteja aqui ([`core/state.md`](../../core/state.md)): por isso os três choques novos (#44) tiveram de entrar, e o teste `test_the_hit_bits_survive` prova que passam pelo `pack` e pelo `unpack`.
 - **`balls_left`** conta o que cada lugar ainda pode lançar. Uma bola que saiu do campo deixa `balls`, mas conta como lançada.
 - **`BODY`:** a fase e a vez, o bolim, um byte com quantas bolas há, e 6 lugares de bola. Os lugares vazios vão a zeros (`EMPTY_BALL`), por isso o estado tem sempre 100 bytes de corpo e 110 com o cabeçalho, muito abaixo dos 1472 de um datagrama (P8 p.7).
 

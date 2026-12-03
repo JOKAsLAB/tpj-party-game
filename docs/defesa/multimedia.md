@@ -167,6 +167,38 @@ Os sons leem os estados, como no hóquei, num objeto à parte: o `PaintSounds`, 
 
 **A carga cheia também se vê.** Os outros seis sons já tinham um par no ecrã: a bola, a tinta, as gotas, a marca no chão, o anel do jogador que a apanhou. A carga cheia não tinha: o anel do alvo só parava de andar. Agora, com a carga cheia, um ponto claro enche o meio do anel ([`renderer.py`](codigo/party/minigames/paint/renderer.md)). O som e o ponto saem do mesmo `FULL_CHARGE` do estado. O [UX] pediu o sinal no anel, onde o jogador já está a olhar enquanto aponta. O [ACESSIBILIDADE] confirmou que muda a forma, e não só a cor, e que não pisca. Um disco cheio ficou de fora porque parecia a marca de um pick-up. O ponto é claro, e não da cor do jogador, por causa do contraste. Da cor do jogador, sobre a tinta, ficava em 1,6 a 2,0:1. A regra 1.4.11 das WCAG pede 3:1 para um gráfico de que o jogador precisa, e no fim da partida o chão está quase todo pintado. Claro, fica em 5,6 a 13,2:1 sobre o chão nu e as duas tintas, e há um teste que o confere.
 
+### Os sons da petanca (#44)
+
+A petanca tem sete sons novos e usa três dos outros minijogos. Soa pouco: numa partida IA contra IA, cerca de 67 sons por minuto, perto do hóquei e longe da Pinta. Os dois mais frequentes, lançar e cair, ficam baixos; os choques, que mudam a jogada, ficam por cima (o [AUDIO]):
+
+| Ação | Som | Porquê assim |
+|---|---|---|
+| A bola sai da mão | ruído, 400 → 1600 Hz, 0,13 s, ataque de 20 ms, volume 0,3 | um «fuu» que sobe, de algo que corta o ar. Cerca de 20 por minuto |
+| A bola cai na terra | ruído grave, 500 → 150 Hz, 91 ms, volume 0,4 | um baque surdo. Cerca de 20 por minuto |
+| Bola contra bola | quadrada aguda, 1800 → 1500 Hz, 74 ms, volume 0,5 | um «clac» metálico, o som da petanca a sério. Cerca de 18 por minuto |
+| Bola contra o bolim | seno, 990 → 660 Hz, 66 ms, volume 0,65 | um «toc» mais grave e mais redondo: o bolim é de madeira. Mexer no bolim muda quem tem o ponto, por isso tem de se distinguir do «clac» |
+| Bola ou bolim contra uma pedra | o `PUCK_HIT_WALL` do hóquei | o mesmo facto, bater em algo parado: o mesmo som |
+| Bola ou bolim sai do campo | seno, 660 → 165 Hz, 0,24 s, volume 0,5 | cai duas oitavas: algo que se perde |
+| Desfazer um lançamento | quadrada, 990 → 330 Hz, 0,12 s, volume 0,45 | desce depressa, como uma fita a andar para trás |
+| A carga chega ao máximo | o `CHARGE_FULL` da Pinta | o mesmo «ting»: segurar mais já não leva a bola mais longe |
+| A ronda acaba sem pontos | quadrada grave, 330 → 165 Hz, 0,36 s, volume 0,35 | um «buu» que desce uma oitava. Abaixo do golo, que é o momento maior |
+| Começa uma ronda nova | o `PUCK_SERVED` do hóquei | o mesmo facto: o jogo para e espera que alguém jogue |
+
+A ronda com pontos já soava: o placar sobe e toca o golo, pelo evento de jogo (#41). O fim da partida também (#41).
+
+Os sons leem os estados num objeto à parte, o `PetanqueSounds`, em `party/minigames/petanque/sounds.py` ([explicação](codigo/party/minigames/petanque/sounds.md)). Junta as duas maneiras de ler bits que vieram antes:
+
+- **Lançar, cair, sair e desfazer são factos de um tick**, como na Pinta: soam em cada estado que os traz, no máximo uma vez por frame.
+- **Os choques soam na subida**, como no hóquei. Quando uma bola bate num monte, o choque passa de bola em bola, e o bit fica ligado até 7 ticks seguidos. Contado em cada estado, era um zumbido.
+- **A carga cheia, a ronda sem pontos e a ronda nova leem-se da carga e da fase** de cada estado, para o convidado as ouvir mesmo que perca o estado da mudança por UDP.
+
+**Os choques vêm da física.** A petanca não tinha bits para eles. A física já devolve, em cada passo, os contactos que resolveu; o `_hits` da simulação liga um bit por tipo ([`simulation.md`](codigo/party/minigames/petanque/simulation.md)). Conta como choque só o que se afasta a 20 u/s ou mais, ou seja, uma bola que chega a outra ou ao bolim a ~33 u/s ou mais (a restituição é 0,6), ou a uma pedra a 50 (0,4): duas bolas encostadas tocam-se em cada tick, sem bater.
+
+**O que não se via passou a ver-se.** O lançamento, a queda, os choques e a bola fora veem-se no movimento, e o desfazer vê-se no campo a voltar atrás. Dois sons não tinham par no ecrã ([`renderer.md`](codigo/party/minigames/petanque/renderer.md)):
+
+- **A carga cheia** ganhou o ponto da Pinta, no meio do anel do alvo, com um aro escuro. Na Pinta o alvo cai no chão ou na tinta; aqui pode cair numa bola azul, onde o claro só dá 2,8:1. O escuro dá 4,4:1 ou mais contra as bolas e o bolim. Com os dois tons, há sempre um acima dos 3:1 da regra 1.4.11 das WCAG, e um teste mede-o contra cada fundo.
+- **A ronda sem pontos** passou a escrever «SEM PONTOS» debaixo do placar, durante a pausa de 3 s. Antes, a pausa passava sem nada e o placar não mudava. Ficaram as palavras, e não uma cruz onde o bolim saiu, porque a cruz não serve o empate, em que o bolim fica no campo. Texto grande, branco, sobre um fundo escuro como o do resultado do HUD: 18:1, muito acima dos 3:1 que a WCAG pede para texto grande. Sem o fundo, dava ~6,0:1 sobre a terra e ~3,8:1 sobre uma pedra, mas só 2,8:1 sobre uma bola azul e 1,3:1 sobre o bolim, e as palavras podem cair em cima deles (apontado pelo `qa`). Um teste põe as duas bolas e o bolim debaixo das palavras e confirma que nenhuma das cores deles aparece entre as letras.
+
 ### Porquê assim, e o que ficou de fora
 
 - **Ficaram de fora os ficheiros `.wav`**, como no slide (ADR 0055). Feitos à mão num gerador de fora, eram binários no repositório, um ficheiro por tom, e cada mudança era refazê-los lá. Com o sintetizador, um som muda-se num número do JSON, e não há sons de terceiros nem licenças.
@@ -182,6 +214,9 @@ Os sons leem os estados, como no hóquei, num objeto à parte: o `PaintSounds`, 
 - **Na Pinta, ficou de fora um som que sobe enquanto se carrega** (ADR 0057). Era o mais expressivo, mas tinha de parar quando o jogador larga cedo e de mudar de tom: o serviço só tem `play`. Um `stop` e um tom mudavam a interface do áudio e os dois providers. O «ting» da carga cheia diz a parte que importa.
 - **Também ficaram de fora os passos e a mira**, que são contínuos e só fariam ruído, e o choque entre os dois jogadores, que o estado não diz.
 - **A Pinta não tem IA com sons.** A IA da Pinta não é uma máquina de estados: procura o caminho com A\* e escolhe um alvo de meio em meio segundo (P10). Não há transições para fazer soar.
+- **Na petanca, passar a vez não tem som** (ADR 0058). Acontece depois de cada lançamento, sempre ao mesmo ritmo, e a bola na mão já mostra de quem é a vez. Um som a cada vez cansava sem dizer nada de novo. Também ficaram de fora a mira a rodar e a carga a subir, contínuas, como na Pinta.
+- **Na petanca, o volume também não segue a força do choque.** Uma bola de raspão soa como um tiro de frente. É o mesmo contrato `play(sound)`.
+- **A pedra soa baixo.** O estalo da parede do hóquei é curto (46 ms), e em 400 ms fica abaixo dos sons frequentes da petanca. Ficou assim pela coerência entre os minijogos; se não se ouvir, sobe no `sounds.json` e sobe nos dois.
 
 ### Números
 
@@ -225,6 +260,32 @@ O ouvido faz algo parecido com a segunda: um som de 50 ms soa mais baixo do que 
 
 Os três frequentes ficam abaixo dos quatro raros nas duas medidas. Com os volumes da primeira versão, o disparo, a quadrada, ficava acima da mancha no RMS (−19,8 contra −21,2 dBFS), e a carga cheia abaixo do disparo em 400 ms (−29,8 contra −28,8). A revisão independente apontou o primeiro; o segundo apareceu ao medir. Mudaram só os volumes: o disparo de 0,3 para 0,2, a mancha de 0,45 para 0,4, o fim do tipo de 0,35 para 0,5 e a carga cheia de 0,3 para 0,55. O número de amostras não muda, por isso os tempos e a memória de cima continuam a valer.
 
+Com os 7 sons da petanca (#44), a 2026-12-03, no mesmo portátil ([`measure_sounds.md`](codigo/tools/measure_sounds.md)):
+
+- 24 sons × 3 tons = 72 sons, 12,62 s de som ao todo.
+- O `MixerAudio` inteiro: 74,3 ms numa placa mono e 105,3 ms numa estéreo (antes, 54,1 e 74,9). **Em estéreo, passou os 100 ms.** São seis frames, uma vez, antes de a janela mostrar alguma coisa. Não se otimizou; se for preciso, a cópia para estéreo, em Python, é ~31 ms desses 105.
+- Memória: 544 KiB em mono, 1087 KiB em estéreo.
+- Numa partida IA contra IA (105 s, 5–1), sons por minuto: lançamento e queda 20 cada, bola contra bola 18, bolim 4,6, ronda nova 2,9, pedra, bola fora e ronda sem pontos 0,6 cada; a carga cheia nenhum, porque a IA não carrega até ao fim. Com um script à parte, que não ficou no repositório.
+- O `hear` da petanca com um estado por frame: 2,1 µs. O `_hits` na simulação, chamado só nos ticks com contactos, não mexe no custo da procura da IA (medido à vez com a `main`; [`simulation.md`](codigo/party/minigames/petanque/simulation.md)).
+
+O que se ouve de cada som da petanca, com as mesmas duas medidas e, ao lado, os de outros minijogos que servem de régua:
+
+| Som | Quantos | RMS no som | Em 400 ms |
+|---|---|---|---|
+| Pedra (a parede do hóquei) | 0,6 por minuto | −22,5 dBFS | −31,9 dBFS |
+| Lançamento | 20 por minuto | −24,3 dBFS | −29,2 dBFS |
+| Queda | 20 por minuto | −22,1 dBFS | −28,6 dBFS |
+| Bolim | 4,6 por minuto | −16,9 dBFS | −24,8 dBFS |
+| Carga cheia (a da Pinta) | ao segurar | −18,1 dBFS | −24,6 dBFS |
+| Bola contra bola | 18 por minuto | −16,5 dBFS | −23,8 dBFS |
+| Desfazer | a pedido, contra a IA | −16,5 dBFS | −21,7 dBFS |
+| Bola fora | 0,6 por minuto | −17,6 dBFS | −19,9 dBFS |
+| Ronda sem pontos | 0,6 por minuto | −17,3 dBFS | −17,7 dBFS |
+| Ronda nova (o serviço do hóquei) | 2,9 por minuto | −17,4 dBFS | −17,5 dBFS |
+| Golo, a ronda com pontos | ao pontuar | −15,1 dBFS | −15,0 dBFS |
+
+Lançar e cair, os mais frequentes, ficam abaixo de tudo menos da pedra. Os dois choques ficam juntos, e o golo por cima de todos. Na primeira versão, a ronda sem pontos ficava acima do golo (−13,8 dBFS) e o bolim abaixo do «clac» (−27,0); os picos acertaram-se a 0,35 e a 0,65. A última palavra é ao ouvido.
+
 ### O que dizer na defesa
 
 - "Um som digital é uma lista de amostras, medidas a uma taxa fixa. Os nossos são 22 050 por segundo, de 16 bits, o formato que pedimos ao mixer do pygame, o da PyGame 101 p.14."
@@ -232,6 +293,7 @@ Os três frequentes ficam abaixo dos quatro raros nas duas medidas. Com os volum
 - "A interface tem um canal só dela e toca mais baixo do que o jogo; cada som tem três tons, à vez, para não cansar."
 - "No hóquei, os sons leem os estados, como o desenho: cada toque soa na subida do bit, uma vez por contacto, e lemos todos os estados do frame. O serviço lê-se do disco parado no ponto de serviço, e não do bit, para o convidado o ouvir mesmo que perca esse estado por UDP; e vê-se num anel na cor de quem serve."
 - "Na Pinta, os bits são factos de um tick, por isso soam em cada estado que os traz, e não na subida. O pick-up, o tipo de tiro e a carga cheia leem-se do que o estado mostra. A carga cheia vê-se num ponto claro no meio do anel do alvo. Os frequentes soam abaixo dos raros, medidos pela energia, e não pelo volume, que é só o pico."
+- "Na petanca juntam-se as duas: lançar, cair, sair e desfazer são factos de um tick; os choques, que passam de bola em bola durante vários ticks, soam na subida. Os choques vêm dos contactos que a física já resolveu, e só contam a partir de 20 u/s. A carga cheia e a ronda sem pontos também se veem: o ponto com aro escuro e as palavras «SEM PONTOS», sobre um fundo escuro."
 
 ### Perguntas que o júri pode fazer
 
@@ -251,3 +313,7 @@ Os três frequentes ficam abaixo dos quatro raros nas duas medidas. Com os volum
 14. **Porque é que apanhar o pick-up da Pinta soa como o power-up do hóquei?** Porque é o mesmo facto. Os minijogos coerentes entre si são um pilar do projeto, e o mesmo som diz o mesmo nos dois.
 15. **O disparo tem volume 0,2 e a carga cheia 0,55. Então a carga cheia soa quase três vezes mais alto?** Não. O volume é o pico da onda, e o que se ouve depende também da forma e da duração. Uma quadrada tem mais energia do que um seno com o mesmo pico, e um som curto conta menos do que um longo. Por isso medimos a energia de cada som e acertámos os picos até a ordem estar certa (secção Números).
 16. **Em rede, os dois PCs ouvem a carga cheia do outro?** Ouvem. Como no hóquei, os sons dizem o que acontece na arena, e não de quem é. Ouvir a carga do outro cheia é informação: vem aí um tiro longo. O ponto mostra de quem é, no anel da cor do jogador.
+17. **Na petanca, porque é que os choques usam a subida e as quedas não?** Uma queda acontece num tick: duas seguidas são duas bolas. Um choque num monte passa de bola em bola durante vários ticks, e ao ouvido é um «clac» só.
+18. **Como é que a petanca sabe que houve um choque, se não tinha bit para isso?** A física devolve os contactos que resolveu em cada passo. A simulação olha para a velocidade a que os dois corpos se afastam ao longo da normal, depois do impulso: a partir de 20 u/s é um choque (~33 u/s à chegada entre bolas, 50 contra uma pedra), e duas bolas encostadas, que se afastam a 0, não contam.
+19. **Porque é que a ronda nova da petanca toca o serviço do hóquei, e a pedra a parede?** Porque dizem o mesmo facto: o jogo espera que alguém jogue; bateu-se em algo parado. Os minijogos coerentes entre si são um pilar, e o mesmo som diz o mesmo nos três.
+20. **O arranque passou os 100 ms em estéreo. Não é um problema?** São 105 ms, uma vez, antes de a janela mostrar alguma coisa. Medimos e decidimos não otimizar; se um dia for preciso, sabemos onde: a cópia para estéreo, em Python, é ~31 ms desses 105.

@@ -27,9 +27,9 @@ class Sound(Enum):
     MENU_CONFIRM = auto()  # an option chosen, or a yes said
     MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
     PUCK_HIT_PADDLE = auto()  # hockey: the puck hit a paddle
-    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle
+    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle; petanque: a ball or the jack hit a stone
     POWERUP_TAKEN = auto()  # hockey: the puck took a power-up; Pinta: a player took a pick-up
-    PUCK_SERVED = auto()  # hockey: the puck waits for a serve
+    PUCK_SERVED = auto()  # hockey: the puck waits for a serve; petanque: a new round waits for its first throw
     AI_ATTACK = auto()  # hockey AI: it went for the puck (a Mealy output of its FSM, P5 pp.14-15)
     AI_ALARM = auto()  # hockey AI: a shot sent it back to defend (the same)
     PAINT_SHOT = auto()  # Pinta: a ball left a player
@@ -37,15 +37,23 @@ class Sound(Enum):
     PAINT_DRIP = auto()  # Pinta: the drops of a splash landed and painted
     POWERUP_SHOWN = auto()  # Pinta: a pick-up showed on the floor
     POWERUP_ENDED = auto()  # Pinta: a picked-up kind of shot ran out
-    CHARGE_FULL = auto()  # Pinta: a charge reached its furthest
+    CHARGE_FULL = auto()  # Pinta and petanque: a charge reached its furthest
+    BALL_THROWN = auto()  # petanque: a ball left the circle
+    BALL_LANDED = auto()  # petanque: a ball touched the ground
+    BALLS_CLACK = auto()  # petanque: two balls hit each other
+    JACK_HIT = auto()  # petanque: a ball and the jack hit each other
+    BALL_OUT = auto()  # petanque: a ball or the jack left the field
+    THROW_UNDONE = auto()  # petanque: the field went back to before a throw
+    ROUND_VOID = auto()  # petanque: a round ended with no points
 ```
 
 - `ABC` e `abstractmethod` servem para escrever a interface (bloco seguinte). `Enum` e `auto` servem para os nomes dos sons.
 - **`Sound` é uma enumeração:** uma lista fechada de nomes ([bases: Enum, IntEnum e IntFlag](../../../bases.md#enum-intenum-e-intflag)). `Sound.GOAL` com uma gralha (`Sound.GOAL_`) dá erro logo, ao correr, e o editor sublinha-a antes disso. Uma string com uma gralha tocava silêncio sem aviso.
 - O `auto()` dá a cada nome um valor qualquer, diferente dos outros. O valor não interessa a ninguém, só o nome, por isso não se escreve à mão.
-- **Dezassete sons:** o golo e o fim da partida, os dois eventos de jogo (ADR 0033), e os três da interface (#41). O `MENU_MOVE` é a escolha a mexer, num menu ou na lista das salas. O `MENU_CONFIRM` é uma opção escolhida ou um «sim» no lobby. O `MENU_BACK` é o Esc: recuar, sair de uma sala ou abrir a pausa.
+- **Vinte e quatro sons:** o golo e o fim da partida, os dois eventos de jogo (ADR 0033), e os três da interface (#41). O `MENU_MOVE` é a escolha a mexer, num menu ou na lista das salas. O `MENU_CONFIRM` é uma opção escolhida ou um «sim» no lobby. O `MENU_BACK` é o Esc: recuar, sair de uma sala ou abrir a pausa.
 - **Os seis do hóquei (#42, ADR 0056):** o disco bate num taco (`PUCK_HIT_PADDLE`), numa parede ou num obstáculo (`PUCK_HIT_WALL`), apanha um power-up (`POWERUP_TAKEN`), e espera pelo serviço (`PUCK_SERVED`). Os dois da IA são as saídas da sua máquina de estados, na transição: vai buscar o disco (`AI_ATTACK`) ou um remate manda-a defender (`AI_ALARM`). É o Mealy da P5 pp.14–15 ([`ai.md`](../minigames/hockey/ai.md)). Os toques e o serviço toca-os o `HockeySounds` ([`sounds.md`](../minigames/hockey/sounds.md)).
-- **Os seis da Pinta (#43, ADR 0057):** uma bola sai de um jogador (`PAINT_SHOT`), cai e pinta (`PAINT_SPLAT`), as gotas do salpico caem e pintam (`PAINT_DRIP`), aparece um pick-up no chão (`POWERUP_SHOWN`), o tipo de tiro apanhado acaba (`POWERUP_ENDED`) e a carga chega ao máximo (`CHARGE_FULL`). Apanhar um pick-up toca o `POWERUP_TAKEN` do hóquei: é o mesmo facto, e o mesmo som diz o mesmo nos dois minijogos. Toca-os o `PaintSounds` ([`sounds.md`](../minigames/paint/sounds.md)). A petanca junta os seus no #44.
+- **Os seis da Pinta (#43, ADR 0057):** uma bola sai de um jogador (`PAINT_SHOT`), cai e pinta (`PAINT_SPLAT`), as gotas do salpico caem e pintam (`PAINT_DRIP`), aparece um pick-up no chão (`POWERUP_SHOWN`), o tipo de tiro apanhado acaba (`POWERUP_ENDED`) e a carga chega ao máximo (`CHARGE_FULL`). Apanhar um pick-up toca o `POWERUP_TAKEN` do hóquei: é o mesmo facto, e o mesmo som diz o mesmo nos dois minijogos. Toca-os o `PaintSounds` ([`sounds.md`](../minigames/paint/sounds.md)).
+- **Os sete da petanca (#44, ADR 0058):** a bola sai do círculo (`BALL_THROWN`), cai (`BALL_LANDED`), bate noutra (`BALLS_CLACK`) ou no bolim (`JACK_HIT`), sai do campo (`BALL_OUT`), um lançamento desfaz-se (`THROW_UNDONE`) e uma ronda acaba sem pontos (`ROUND_VOID`). Três vêm dos outros minijogos, porque dizem o mesmo facto: bater numa pedra é a parede do hóquei (`PUCK_HIT_WALL`), a ronda nova é o serviço (`PUCK_SERVED`) e a carga cheia é a da Pinta (`CHARGE_FULL`). Toca-os o `PetanqueSounds` ([`sounds.md`](../minigames/petanque/sounds.md)).
 - Três sons chegam para a interface toda, porque o jogador só faz três coisas num menu: mexe, escolhe e recua. Um som por ecrã cansava e não dizia mais nada.
 - O `Sound` diz *que* som se quer, não *como* soa. Como soa cada nome está no `sounds.json`, e quem o faz é o provider ([`synth.md`](synth.md), [`mixer_audio.md`](mixer_audio.md)).
 

@@ -10,8 +10,16 @@ from party.minigames.petanque.renderer import (
     CIRCLE_COLOUR,
     DOT_COLOUR,
     FIELD_COLOUR,
+    FULL_DOT_COLOUR,
+    FULL_DOT_EDGE_COLOUR,
+    FULL_DOT_RADIUS,
     JACK_COLOUR,
     MARKED_SEAT,
+    NO_POINTS_BACKDROP_COLOUR,
+    NO_POINTS_COLOUR,
+    NO_POINTS_PADDING,
+    NO_POINTS_SIZE,
+    NO_POINTS_Y,
     PLAYER_COLOURS,
     POINT_RING_COLOUR,
     SHADOW_COLOUR,
@@ -32,8 +40,9 @@ from party.minigames.petanque.simulation import (
     PetanqueSimulation,
     landing_point,
 )
-from party.minigames.petanque.state import BALLS_PER_SEAT, BallState, JackState, PetanqueState, Phase
+from party.minigames.petanque.state import BALLS_PER_SEAT, CHARGE_MAX, BallState, JackState, PetanqueState, Phase
 from party.minigames.petanque.stones import STONES
+from tests.wcag import GRAPHICS_CONTRAST, contrast
 
 WIDTH: int = int(FIELD_WIDTH)
 HEIGHT: int = int(FIELD_HEIGHT)
@@ -42,6 +51,7 @@ HALFWAY: float = 0.5  # alpha: a frame drawn halfway between two ticks
 START_STATE: PetanqueState = PetanqueSimulation(jack_spots=(JACK,)).initial_state()
 EMPTY_SPOT: tuple[int, int] = (100, 100)  # away from the circle, the jack and the score
 NO_BALLS_LEFT: tuple[int, int] = (0, 0)
+CENTRING_SLACK: float = 2.0  # pixels: the first and last letters' sides are not quite the same
 
 
 def _frame(renderer: PetanqueRenderer, state: PetanqueState, previous: PetanqueState | None = None) -> pygame.Surface:
@@ -186,6 +196,67 @@ class PetanqueRendererTest(unittest.TestCase):
                 frame = _frame(PetanqueRenderer(), state)
                 ring = {_colour(frame, jack_x + 50.0 * math.cos(a), jack_y + 49.0 * math.sin(a)) for a in (1.0, 2.0, 4.0)}
                 self.assertNotIn(POINT_RING_COLOUR, ring)
+
+    def test_a_round_with_no_points_says_so_under_the_score(self) -> None:
+        jack_x, jack_y = JACK
+        cases = {
+            "jack out": (_round_over((BallState(0, jack_x + 30.0, jack_y),), JackState(*JACK, in_play=False)), True),
+            "tie": (_round_over((BallState(0, jack_x + 50.0, jack_y), BallState(1, jack_x - 50.0, jack_y))), True),
+            "points": (_round_over((BallState(0, jack_x + 50.0, jack_y),)), False),
+        }
+        top = round(NO_POINTS_Y) - NO_POINTS_SIZE // 2
+        for name, (state, says) in cases.items():
+            with self.subTest(name):
+                band = _frame(PetanqueRenderer(), state).subsurface(pygame.Rect(0, top, WIDTH, NO_POINTS_SIZE))
+                colours = {band.get_at((x, y))[:3] for x in range(band.get_width()) for y in range(band.get_height())}
+                self.assertEqual(NO_POINTS_COLOUR in colours, says)
+
+    def test_the_no_points_words_are_centred_on_a_dark_backdrop_that_hides_what_lies_under_them(self) -> None:
+        # a tie round the jack, right under the words: neither ball nor the jack shows through them
+        middle = FIELD_WIDTH / 2
+        side = 3 * BALL_RADIUS
+        balls = (BallState(0, middle - side, NO_POINTS_Y), BallState(1, middle + side, NO_POINTS_Y))
+        frame = _frame(PetanqueRenderer(), _round_over(balls, JackState(middle, NO_POINTS_Y)))
+        top = round(NO_POINTS_Y) - NO_POINTS_SIZE // 2
+        band = frame.subsurface(pygame.Rect(0, top, WIDTH, NO_POINTS_SIZE))
+        lit = [x for x in range(WIDTH) for y in range(NO_POINTS_SIZE) if band.get_at((x, y))[:3] == NO_POINTS_COLOUR]
+        self.assertAlmostEqual((min(lit) + max(lit)) / 2, middle, delta=CENTRING_SLACK)
+        dark = [
+            x for x in range(WIDTH) for y in range(NO_POINTS_SIZE)
+            if band.get_at((x, y))[:3] == NO_POINTS_BACKDROP_COLOUR
+        ]
+        self.assertGreaterEqual(min(lit) - min(dark), NO_POINTS_PADDING)  # a margin of backdrop each side of the words
+        self.assertGreaterEqual(max(dark) - max(lit), NO_POINTS_PADDING)
+        reach = side + BALL_RADIUS
+        under = band.subsurface(pygame.Rect(round(middle - reach), 0, round(2 * reach), NO_POINTS_SIZE))
+        colours = {under.get_at((x, y))[:3] for x in range(under.get_width()) for y in range(under.get_height())}
+        self.assertTrue(colours.isdisjoint({*PLAYER_COLOURS, DOT_COLOUR, JACK_COLOUR}))
+        self.assertLessEqual({NO_POINTS_COLOUR, NO_POINTS_BACKDROP_COLOUR}, colours)
+        self.assertGreaterEqual(contrast(NO_POINTS_COLOUR, NO_POINTS_BACKDROP_COLOUR), GRAPHICS_CONTRAST)
+
+    def test_a_full_charge_puts_a_light_dot_rimmed_in_dark_in_the_target_ring(self) -> None:
+        for charge, middle in (
+            (CHARGE_MAX / 2, FIELD_COLOUR), (CHARGE_MAX * 0.99, FIELD_COLOUR), (CHARGE_MAX, FULL_DOT_COLOUR)
+        ):
+            with self.subTest(charge=charge):
+                state = replace(START_STATE, charge=charge)  # aims straight ahead, over bare earth
+                x, y = landing_point(state.aim, charge)
+                frame = _frame(PetanqueRenderer(), state)
+                self.assertEqual(_colour(frame, x, y), middle)
+        self.assertEqual(_colour(frame, x + FULL_DOT_RADIUS, y), FULL_DOT_EDGE_COLOUR)
+
+    def test_the_full_charge_dot_stands_out_on_whatever_it_lies_on(self) -> None:
+        state = replace(START_STATE, charge=CHARGE_MAX)
+        x, y = landing_point(state.aim, CHARGE_MAX)
+        frame = _frame(PetanqueRenderer(), state)
+        light, dark = _colour(frame, x, y), _colour(frame, x + FULL_DOT_RADIUS, y)
+        grounds = {
+            "earth": FIELD_COLOUR, "stone": STONE_COLOUR, "left ball": PLAYER_COLOURS[0],
+            "right ball": PLAYER_COLOURS[1], "jack": JACK_COLOUR,
+        }
+        for name, ground in grounds.items():
+            with self.subTest(name):  # one of its two tones, at least, stands out
+                self.assertGreaterEqual(max(contrast(light, ground), contrast(dark, ground)), GRAPHICS_CONTRAST)
 
     def test_the_debug_view_draws_more(self) -> None:
         renderer = PetanqueRenderer()
