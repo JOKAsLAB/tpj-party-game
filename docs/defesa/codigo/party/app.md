@@ -288,9 +288,11 @@ def build_flow(
     session: RoomSession,
     events: GameEvents,
     choice: MinigameChoice,
+    codes: Mapping[str, Callable[[], None]] | None = None,
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). Each option of the minigame menu writes its
-    minigame into `choice`, which the mode menu and `playing` read. ..."""
+    minigame into `choice`, which the mode menu and `playing` read. ... `codes` are what each code
+    typed on the main menu does (#40)."""
     def play_level(level: int) -> None:
         choice.choose_level(level)
         playing.new_match()
@@ -311,7 +313,7 @@ def build_flow(
         return options + rooms if choice.networked else options
 
     flow: Flow[Screen] = Flow({
-        ScreenId.MAIN_MENU: MainMenuScreen(),
+        ScreenId.MAIN_MENU: MainMenuScreen(codes),
         ScreenId.CHOOSE_MINIGAME: MenuScreen("ESCOLHE O MINIJOGO", tuple(
             MenuItem(MINIGAME_NAMES[minigame], FlowEvent.PICKED, partial(choice.choose, minigame))
             for minigame in choice.minigames
@@ -356,6 +358,25 @@ def build_flow(
 - **Uma função dentro de outra.** O `end_match` é definido dentro do `build_flow` e usa a variável `flow` de lá. O Python guarda essa ligação, e a função continua a ver o `flow` depois de o `build_flow` acabar (chama-se *closure*). Assim, o handler é a forma funcional do Observer da P4 p.14: uma função inscrita, sem classe nenhuma.
 - **Inscreve-se uma vez e nunca sai.** O fluxo dura o jogo todo, por isso o handler também. A regra da P7 p.25 (inscrever ao ativar, tirar ao desativar) cumpre-se: o fluxo está ativo do arranque ao fecho. Os ecrãs, que entram e saem, tiram os seus handlers no `exit`.
 - **Porque não fica num ecrã.** O handler muda de ecrã, e nenhum ecrã deve escolher o seguinte: isso é da tabela (ADR 0024). Quem tem o fluxo é a `app.py`, por isso o handler vive aqui.
+- **Os códigos do menu principal** (#40) chegam pelo último parâmetro, `codes`, e vão direitos ao `MainMenuScreen` ([`screens.md`](screens.md)). Têm `None` por omissão, para os testes que não falam de códigos montarem o fluxo como antes. O `run` dá-lhe o `paint_codes`, abaixo.
+
+### `paint_codes`: o que cada código do menu faz
+
+**Problema:** o menu principal reconhece os códigos, mas não deve saber o que eles fazem; e o que fazem (trocar as cores da Pinta) tem de chegar ao renderer da Pinta que o jogo usa.
+
+```python
+def paint_codes(renderer: PaintRenderer) -> dict[str, Callable[[], None]]:
+    """The main menu's codes (#40): each is the name of a palette of the Pinta, and typing it makes
+    `renderer` draw with that palette, on this PC only and for as long as the game is open. Against
+    the AI or in a room, the same renderer draws the Pinta, so the palette holds for both."""
+    return {code: partial(renderer.use_palette, palette) for code, palette in PALETTES.items()}
+```
+
+- **Os códigos são os nomes das paletas** do `PALETTES` da Pinta: `coral`, `cobre` e `ciano` ([`renderer.md`](minigames/paint/renderer.md)). Uma paleta nova no `PALETTES` é um código novo, sem mexer aqui nem no menu.
+- **Cada valor é uma função sem argumentos**: `partial(renderer.use_palette, palette)` guarda o renderer e a paleta, e chamá-la troca a paleta. O menu só chama a função; não sabe de paletas nem de Pinta.
+- **O mesmo renderer nos dois modos:** o `run` faz um só `PaintRenderer` e dá-o ao `MinigameRenderers`, que os ecrãs da partida contra a IA e em rede partilham. Por isso a paleta vale nos dois.
+- **Só o desenho deste PC muda.** O estado e a rede ficam iguais, e o outro PC desenha com a sua paleta (ADR 0061).
+- A matéria, o NDFA que reconhece os códigos, está em [`p05_fsm.md`](../../p05_fsm.md#os-códigos-do-menu-um-ndfa-simulado-com-um-conjunto-de-estados-pp1113).
 
 ### `play_goal`, `play_match_over` e `subscribe_sounds`: os sons do golo e do fim
 
@@ -553,8 +574,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
         paths = AIPaths()  # the Pinta AI's plan, which its renderer draws in debug
+        paint_renderer = PaintRenderer(paths)
         renderer = MinigameRenderers({
-            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(paths),
+            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: paint_renderer,
             MinigameId.PETANQUE: PetanqueRenderer(),
         })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
@@ -570,7 +592,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events, sounds=sounds)
         flow = build_flow(
             playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,
-            choice,
+            choice, paint_codes(paint_renderer),
         )
         subscribe_sounds(events)
         for key in keys:
@@ -584,6 +606,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - **A sala:** o `RoomSession` nasce vazio, antes da janela, e dura o jogo todo. Recebe o minijogo, os números e duas funções que abrem a rede: o `open_port` abre a porta UDP da sala ([`datagrams.md`](net/datagrams.md)) e o `connect` liga o convidado ao anfitrião por TCP ([`link.md`](net/link.md)). Nenhuma delas corre aqui: correm quando o jogador cria uma sala ou escolhe uma ([`session.md`](net/session.md)). Não precisa do pygame, por isso fica antes do `pygame.init()`.
 - O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre ([bases: Erros](../../bases.md#erros-raise-try-e-with)). Também garante a saída da sala (bloco seguinte).
 - **O caminho da IA da Pinta** (#31): um `AIPaths` criado aqui vai para o desenho da Pinta e, pelo `partial`, para cada partida da Pinta contra a IA. O `|` junta dois dicionários: o `AGAINST_AI` com a Pinta trocada pela versão que leva o `paths`. Assim, o F3 desenha o caminho que a IA da partida aberta planeia, sem nenhum objeto global ([`ai.md`](minigames/paint/ai.md)).
+- **O desenho da Pinta numa variável sua** (#40): o `paint_renderer` vai para o `MinigameRenderers` e para o `paint_codes`, que dá ao menu principal os códigos que lhe trocam a paleta. É o mesmo objeto nos dois sítios, por isso um código escrito no menu muda a Pinta que se joga a seguir.
 - **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida do minijogo escolhido (`choice.against_ai`), o desenho de cada minijogo e o HUD. O ecrã da partida em rede recebe a sala, o mesmo teclado, a função que cria a partida em rede e o mesmo desenho; os seus dois HUD cria-os ele, um por lado ([`screens.md`](screens.md)). O `build_flow` faz os outros ecrãs à volta destes dois. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
 - **Um só teclado para as duas partidas.** Este PC tem um jogador e um teclado, e só uma partida está aberta de cada vez. Partilhar o objeto também quer dizer que as teclas (`KeyBindings`) são as mesmas contra a IA e em rede.
 - **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.
@@ -662,6 +685,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 | Vida de um listener: inscrever duas vezes é um bug | P7 p.25 | os handlers dos sons ao nível do módulo, e o segundo `subscribe_sounds` dá erro |
 | TCP para o lobby, UDP para a partida | P8 pp.11 e 14–17 | o `connect` e o `open_listener` (TCP), o `open_port` (UDP), entregues à sala |
 | Cliente e servidor: o anfitrião é a autoridade | P8 Expanded p.30 | `match_in_room`: o anfitrião monta o `HostMatch`, o convidado o `GuestMatch` |
+| NDFA: o que fazer quando um código é reconhecido | P5 pp.11–13 | o `paint_codes`, entregue ao menu principal pelo `build_flow` |
 
 Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o vsync, o tearing e o recurso sem vsync, com o `warnings.catch_warnings` (ADR 0059); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio, o F3 do modo de debug fora do fluxo (ADR 0016 e 0024), o primeiro número de partida ao calhas (ADR 0029), a sala como um objeto partilhado pelos ecrãs (ADR 0030), a função genérica `match_in_room` e os três ecrãs da partida em rede (ADR 0032), o handler do fim como *closure* dentro do `build_flow` (ADR 0033), os handlers dos sons a pedir o provider a cada som (ADR 0034).
 
@@ -701,3 +725,5 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 32. **Porque é que o áudio se dá antes da janela e as imagens depois?** O áudio só precisa do mixer, que o `pygame.init()` já abriu. As imagens convertem-se para o formato de píxeis da janela, com `convert` e `convert_alpha`, e sem janela não há formato: o pygame dá erro (PyGame 101 p.7). O `RunImagesTest` confirma que, no `open_window`, o locator ainda tem o nulo, e no primeiro `flip` já tem as imagens.
 33. **E se alguém apagar um PNG da pasta do jogo?** O `load_images` dá `FileNotFoundError`, o `start_images` apanha-o, escreve no terminal que ficheiro faltou e o comando que refaz as imagens, e devolve `None`. O locator fica com o serviço nulo e o jogo desenha tudo por código, como antes das imagens. Com um PNG estragado é igual, com um `pygame.error`. O `StartImagesTest` prova os três caminhos numa cópia das imagens.
 34. **Porque é que o som falha calado e as imagens avisam?** Um PC sem placa de som é uma coisa normal, e o jogo calado explica-se sozinho. Uma imagem em falta é uma cópia do jogo estragada, que se conserta com um comando: o aviso diz qual.
+35. **Como é que um código escrito no menu chega à Pinta?** O `run` faz um só `PaintRenderer` e dá-o a dois sítios: ao `MinigameRenderers`, que desenha as partidas, e ao `paint_codes`, que faz uma função por código para o menu principal. Quando o menu chama uma, o mesmo renderer passa a usar a paleta nova (ADR 0061).
+36. **Um código muda alguma coisa no outro PC?** Não. Só muda o renderer deste PC; o estado da Pinta, que vai pela rede, não tem cores, só o byte de quem pintou cada casa.

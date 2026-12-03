@@ -31,7 +31,7 @@ from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.arena import MAX_SEED, OPEN_SEED
 from party.minigames.paint.ai import AIPaths, PaintAI
 from party.minigames.paint.codec import PaintCodec
-from party.minigames.paint.renderer import PaintRenderer
+from party.minigames.paint.renderer import PALETTES, PaintRenderer
 from party.minigames.paint.simulation import PaintSimulation
 from party.minigames.paint.sounds import PaintSounds
 from party.minigames.paint.state import PaintState
@@ -345,6 +345,7 @@ def build_flow(
     session: RoomSession,
     events: GameEvents,
     choice: MinigameChoice,
+    codes: Mapping[str, Callable[[], None]] | None = None,
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). Each option of the minigame menu writes its
     minigame into `choice`, which the mode menu and `playing` read. `playing` is the match against
@@ -355,7 +356,8 @@ def build_flow(
     `listen` open the network of the room screens, so the tests give them a network of their own.
     `session` is the room this PC is in, which the screens of a room share. "Contra a IA" stays
     first: it plays with no network. `events` carries the game events: the end of a match, which
-    either match screen publishes, moves the flow (ADR 0033)."""
+    either match screen publishes, moves the flow (ADR 0033). `codes` are what each code typed on
+    the main menu does (#40)."""
     def play_level(level: int) -> None:
         choice.choose_level(level)
         playing.new_match()
@@ -376,7 +378,7 @@ def build_flow(
         return options + rooms if choice.networked else options
 
     flow: Flow[Screen] = Flow({
-        ScreenId.MAIN_MENU: MainMenuScreen(),
+        ScreenId.MAIN_MENU: MainMenuScreen(codes),
         ScreenId.CHOOSE_MINIGAME: MenuScreen("ESCOLHE O MINIJOGO", tuple(
             MenuItem(MINIGAME_NAMES[minigame], FlowEvent.PICKED, partial(choice.choose, minigame))
             for minigame in choice.minigames
@@ -403,6 +405,13 @@ def build_flow(
 
     events.subscribe(MATCH_OVER, end_match)  # for the flow's whole life, which is the game's
     return flow
+
+
+def paint_codes(renderer: PaintRenderer) -> dict[str, Callable[[], None]]:
+    """The main menu's codes (#40): each is the name of a palette of the Pinta, and typing it makes
+    `renderer` draw with that palette, on this PC only and for as long as the game is open. Against
+    the AI or in a room, the same renderer draws the Pinta, so the palette holds for both."""
+    return {code: partial(renderer.use_palette, palette) for code, palette in PALETTES.items()}
 
 
 def play_goal(_event: pygame.event.Event) -> None:
@@ -512,8 +521,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
         paths = AIPaths()  # the Pinta AI's plan, which its renderer draws in debug
+        paint_renderer = PaintRenderer(paths)
         renderer = MinigameRenderers({
-            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: PaintRenderer(paths),
+            MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: paint_renderer,
             MinigameId.PETANQUE: PetanqueRenderer(),
         })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
@@ -529,7 +539,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events, sounds=sounds)
         flow = build_flow(
             playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,
-            choice,
+            choice, paint_codes(paint_renderer),
         )
         subscribe_sounds(events)
         for key in keys:

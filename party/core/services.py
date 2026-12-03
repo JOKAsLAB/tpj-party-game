@@ -20,6 +20,7 @@ class Sound(Enum):
     MENU_MOVE = auto()  # the choice moved, in any menu or list
     MENU_CONFIRM = auto()  # an option chosen, or a yes said
     MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
+    CODE_ACCEPTED = auto()  # a code typed on the main menu unlocked something (#40)
     PUCK_HIT_PADDLE = auto()  # hockey: the puck hit a paddle
     PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle; petanque: a ball or the jack hit a stone
     POWERUP_TAKEN = auto()  # hockey: the puck took a power-up; Pinta: a player took a pick-up

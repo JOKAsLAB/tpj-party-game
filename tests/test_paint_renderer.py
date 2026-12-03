@@ -10,12 +10,15 @@ from party.minigames.paint.renderer import (
     BALL_LIFT,
     CLOCK_BOTTOM,
     CLOCK_SIZE,
+    DEFAULT_PALETTE,
     FLOOR_COLOUR,
     FULL_DOT_COLOUR,
     PAINT_COLOURS,
+    PALETTES,
     PLAYER_COLOURS,
     SHOT_RING_GAP,
     SHADOW_COLOUR,
+    PaintPalette,
     PaintRenderer,
 )
 from party.minigames.paint.simulation import (
@@ -178,15 +181,51 @@ class PaintRendererTest(unittest.TestCase):
                 frame = _frame(PaintRenderer(), replace(START_STATE, players=(player, right)))
                 self.assertEqual(frame.get_at((round(target_x), round(target_y)))[:3], middle)
 
-    def test_the_full_charge_dot_stands_out_on_every_paint(self) -> None:
+    def test_the_full_charge_dot_stands_out_on_every_paint_of_every_palette(self) -> None:
         left, right = START_STATE.players
         player = replace(left, x=100.0, y=100.0, aim=0.0, charge=FULL_CHARGE)
         target_x, target_y = landing_point(player)
-        for byte, paint in enumerate(PAINT_COLOURS):
-            with self.subTest(byte=byte):
-                state = replace(START_STATE, players=(player, right), floor=bytes([byte]) * CELLS)
-                dot = _frame(PaintRenderer(), state).get_at((round(target_x), round(target_y)))
-                self.assertGreaterEqual(_contrast(tuple(dot), paint), GRAPHICS_CONTRAST)
+        for name, palette in {"default": DEFAULT_PALETTE, **PALETTES}.items():
+            renderer = PaintRenderer()
+            renderer.use_palette(palette)
+            for byte, paint in enumerate(palette.paints):
+                with self.subTest(palette=name, byte=byte):
+                    state = replace(START_STATE, players=(player, right), floor=bytes([byte]) * CELLS)
+                    dot = _frame(renderer, state).get_at((round(target_x), round(target_y)))
+                    self.assertGreaterEqual(_contrast(tuple(dot), paint), GRAPHICS_CONTRAST)
+
+    def test_the_default_palette_is_the_usual_colours(self) -> None:
+        self.assertEqual(PaintRenderer().palette, DEFAULT_PALETTE)
+        self.assertEqual(DEFAULT_PALETTE, PaintPalette(PLAYER_COLOURS, PAINT_COLOURS))
+
+    def test_every_palette_keeps_the_floor_and_tells_the_seats_apart(self) -> None:
+        for name, palette in PALETTES.items():
+            with self.subTest(palette=name):
+                self.assertEqual(palette.paints[NO_PAINT], FLOOR_COLOUR)
+                self.assertEqual(len(set(palette.paints)), len(palette.paints))
+                self.assertEqual(len(set(palette.players)), len(palette.players))
+                self.assertNotIn(SHOTS.prototypes[1].colour, palette.players)  # a pick-up ring stays its own
+                self.assertNotIn(SHOTS.prototypes[2].colour, palette.players)
+
+    def test_a_new_palette_paints_the_players_and_the_cells_already_painted(self) -> None:
+        palette = PALETTES["coral"]
+        renderer = PaintRenderer()
+        state = replace(START_STATE, floor=_floor(PAINTED_CELL, paint_of(1)))
+        _frame(renderer, state)  # the floor is drawn once with the usual paint
+        renderer.use_palette(palette)
+        frame = _frame(renderer, state)  # the same state: only the palette changed
+        self.assertEqual(frame.get_at(_centre(PAINTED_CELL))[:3], palette.paints[paint_of(1)])
+        self.assertEqual(frame.get_at(_centre(PAINTED_CELL + 1))[:3], FLOOR_COLOUR)
+        for seat, (x, y, _aim) in enumerate(START):
+            with self.subTest(seat=seat):
+                self.assertEqual(frame.get_at((int(x), int(y)))[:3], palette.players[seat])
+
+    def test_a_new_palette_paints_the_balls_too(self) -> None:
+        x, y, z = 400.0, 150.0, 60.0
+        renderer = PaintRenderer()
+        renderer.use_palette(PALETTES["ciano"])
+        frame = _frame(renderer, replace(START_STATE, balls=(BallState(1, x, y, z),)))
+        self.assertEqual(frame.get_at((int(x), int(y - z * BALL_LIFT)))[:3], PALETTES["ciano"].players[1])
 
     def test_the_clock_shows_at_the_bottom(self) -> None:
         frame = _frame(PaintRenderer(), START_STATE)

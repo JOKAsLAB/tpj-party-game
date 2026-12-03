@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim, dois que o arranque dá o som verdadeiro quando há placa de som e o silêncio quando não há, e um que o jogo dá esse som antes de abrir a janela e o tira ao fechar. Outro confirma que as imagens chegam depois de a janela abrir e saem ao fechar. Quatro testes jogam o Espaço largado num alt-tab, contra a IA e em rede, cada um com o seu controlo. São 69 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim, dois que o arranque dá o som verdadeiro quando há placa de som e o silêncio quando não há, e um que o jogo dá esse som antes de abrir a janela e o tira ao fechar. Outro confirma que as imagens chegam depois de a janela abrir e saem ao fechar. Quatro testes jogam o Espaço largado num alt-tab, contra a IA e em rede, cada um com o seu controlo. Outros quatro escrevem os códigos do menu principal e veem a paleta da Pinta mudar. São 76 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -892,6 +892,32 @@ class RoomMatchToTheEndTest(_TwoPcsInARoom):
 - O terceiro teste, `test_leaving_from_the_end_tells_the_other_pc_which_waits_on_the_lobby`, é o «sair a meio» feito no fim: «Sair da sala» leva o anfitrião ao modo, e o convidado ao lobby com `OTHER_LEFT`.
 - Estes doze testes são o único sítio onde dois fluxos falam um com o outro. O protocolo do lobby testa-se sozinho no [`test_lobby.md`](test_lobby.md), e com sockets verdadeiros no [`test_link.md`](test_link.md); a partida, sem ecrãs, no [`test_remote_match.md`](test_remote_match.md).
 
+### Os códigos do menu, montados como no `run`: `PaintCodesTest` (#40)
+
+**Problema:** o `test_screens.py` prova que o menu reconhece os códigos, com funções de mentira. Falta provar o jogo montado: que um código escrito no menu principal muda mesmo as cores da Pinta, e só lá.
+
+```python
+        self.paint: PaintRenderer = PaintRenderer()
+        self.flow: Flow[Screen] = build_flow(
+            ...
+            net.listen, session, events, choice, paint_codes(self.paint),
+        )
+
+    def _type(self, word: str) -> None:
+        for letter in word:
+            _tap(self.flow, getattr(pygame, f"K_{letter}"))
+```
+
+- O `setUp` monta o fluxo como o `AgainstAi` dos outros testes, mas com um `PaintRenderer` seu e os códigos que o `run` lhe dá: `paint_codes(self.paint)` ([`app.md`](../party/app.md)). É uma classe à parte, e não uma subclasse do `AppTest`, para não correr outra vez todos os testes dele.
+- O `_type` carrega em cada letra pelo `_tap`, o mesmo caminho de uma tecla verdadeira até ao ecrã do fluxo.
+
+Os testes:
+
+- **Um código por paleta, e dois com prefixo comum:** os nomes dos códigos são os das paletas (`PALETTES`), e pelo menos dois começam pelas mesmas duas letras. Sem prefixo comum, um NDFA não era preciso, e o tópico da P5 pp.11–13 ficava sem razão.
+- **Nenhum código tem uma letra que mexe no menu:** junta os símbolos das teclas de subir, descer e confirmar (W, S, e as outras, que são `OTHER_KEY`) e confirma que nenhum código os tem. Assim escrever um código nunca muda a opção escolhida. Lê as teclas verdadeiras do `screens.py`: se alguém juntar uma letra às teclas do menu, este teste avisa.
+- **Um código no menu principal muda a paleta, e mais nada:** antes, a paleta de sempre; depois de «cobre», a do cobre, e o jogo continua no menu principal; depois de «coral», a do coral. A última escrita é a que fica.
+- **Num outro ecrã, um código não faz nada:** o Enter leva ao menu dos minijogos, e «ciano» escrito lá deixa a paleta de sempre. Só o menu principal tem o NDFA.
+
 ### O F3, fora do fluxo
 
 **Problema:** o F3 tem de ligar e desligar o modo de debug sem nunca chegar ao fluxo, e todos os outros eventos têm de seguir para ele.
@@ -1242,6 +1268,7 @@ class StartImagesTest(unittest.TestCase):
 | `convert` depois do `set_mode` | PyGame 101 p.7 | `RunImagesTest`: a janela abre antes de o `run` carregar as imagens |
 | Níveis da IA: a profundidade da procura | P10 pp.10–11 | os níveis da petanca no menu e no `MinigameChoiceTest` |
 | Estado imutável lido por quem precisa | P4 p.24, ADR 0008 | o `MinigameSounds` dá os estados de cada minijogo só aos sons dele |
+| NDFA: prefixos comuns | P5 pp.11–13 | `PaintCodesTest`: os códigos das paletas, dois com o mesmo começo, escritos no menu principal |
 
 Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver de vídeo `dummy` do SDL e o `mock.patch.dict` para a fila verdadeira; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket`, `FakeRoomNetwork` e `RecordingAudio`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda; a pasta temporária e o `redirect_stderr` do `StartImagesTest`.
 
@@ -1274,3 +1301,5 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver 
 24. **Para que serve o teste que lança?** É o controlo. Com o `KEYUP` um frame antes, um tick lê o lançamento e a bola sai. Prova que o teste consegue ver uma bola; sem ele, o teste que não lança passava mesmo que o Espaço nunca lançasse por outra razão. Com o `let_go` desligado, o teste do lote falha e o controlo passa.
 25. **Porque é que o `RunImagesTest` abre uma janela, se os outros testes não abrem?** Porque as imagens verdadeiras precisam dela: o `convert` lê o formato de píxeis da janela. Abre-a no driver `dummy` do SDL, que não mostra nada no ecrã, e fecha-a no fim do teste.
 26. **Como sabem que as imagens chegam depois da janela e antes do primeiro frame?** Dois espiões apontam o serviço de imagens em dois momentos: quando a janela abre, ainda é o nulo; no fim do primeiro frame, já são as verdadeiras. Uma linha fora do sítio muda a lista, e o teste falha.
+27. **Como sabem que escrever um código não muda a opção do menu?** Por dois testes. O `PaintCodesTest` confirma que nenhum código tem uma letra das teclas do menu, lidas do `screens.py`; o `MainMenuCodesTest`, em [`test_screens.md`](test_screens.md), confirma que cada letra devolve `None` e a escolha fica em Jogar.
+28. **E se escreverem um código no menu dos minijogos?** Não faz nada: o NDFA só existe no menu principal. Um teste escreve «ciano» nesse menu e confirma que a paleta é a de sempre.

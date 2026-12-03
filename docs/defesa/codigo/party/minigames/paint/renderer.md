@@ -35,15 +35,46 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 - **`DROP_RADIUS`:** a gota não tem tamanho nas regras (não choca com nada), por isso o raio é só do desenho: um ponto de 3 píxeis.
 - **`FULL_DOT_RADIUS` e `FULL_DOT_COLOUR`** (#43): o ponto claro de 4 píxeis que enche o meio do anel do alvo quando a carga está no máximo (bloco do `_draw_player`).
 
+### As paletas: `PaintPalette`, `DEFAULT_PALETTE` e `PALETTES`
+
+**Problema:** os códigos do menu principal (#40) trocam as cores da Pinta. As cores dos jogadores e as das tintas têm de mudar juntas, e o desenho tem de saber que cores está a usar.
+
+```python
+@dataclass(frozen=True, slots=True)
+class PaintPalette:
+    """The colours of the two seats in the Pinta: each player's, for the player, its aim and its
+    balls, and each one's paint, a darker shade of it, by the floor's byte."""
+
+    players: tuple[Colour, Colour]
+    paints: tuple[Colour, Colour, Colour]
+
+
+DEFAULT_PALETTE: PaintPalette = PaintPalette(PLAYER_COLOURS, PAINT_COLOURS)
+# The palettes the menu's codes unlock (#40), by code. Each paint is about 0.65 of its player's
+# colour, as the default's, and dark enough for the full-charge dot to stand out on it (WCAG).
+PALETTES: dict[str, PaintPalette] = {
+    "coral": PaintPalette(((255, 127, 80), (110, 120, 240)), (FLOOR_COLOUR, (166, 83, 52), (72, 78, 156))),
+    "cobre": PaintPalette(((205, 120, 55), (160, 100, 230)), (FLOOR_COLOUR, (133, 78, 36), (104, 65, 150))),
+    "ciano": PaintPalette(((50, 200, 230), (230, 70, 180)), (FLOOR_COLOUR, (33, 130, 150), (150, 46, 117))),
+}
+```
+
+- **Uma paleta** junta as duas listas de cores numa dataclass imutável ([bases: dataclasses](../../../../bases.md#dataclasses)): `players`, a cor de cada lugar, e `paints`, pela ordem do byte da casa, como o `PAINT_COLOURS`. O chão é sempre o mesmo, `FLOOR_COLOUR`.
+- **A paleta de sempre** é a `DEFAULT_PALETTE`, feita das constantes de cima. Por isso o desenho sem códigos é igual ao de antes, e os testes antigos não mudaram.
+- **As três paletas dos códigos**, pelo nome do código que as desbloqueia: coral contra azul-lavanda, cobre contra violeta, ciano contra magenta. A chave do dicionário é o código que se escreve no menu ([`app.md`](../../app.md), `paint_codes`).
+- **As tintas são ~0,65 da cor do jogador**, como na paleta de sempre: o jogador vê-se por cima da sua tinta.
+- **Contraste:** o ponto claro da carga cheia tem de ter 3:1 contra todas as tintas (WCAG 1.4.11). Um teste verifica-o em todas as paletas. As cores dos jogadores também evitam as dos disparos apanhados (amarelo e verde), para o anel desses continuar a ver-se.
+- **Só o desenho muda.** A simulação e a rede não sabem de cores: o chão leva um byte por casa, o dono, e cada PC pinta esse byte com a sua paleta (ADR 0042 e 0061).
+
 ### `ink_tile`: o ladrilho de uma tinta
 
 **Problema:** a tinta tem salpicos, e desenhá-los em cada casa, de cada vez, seria repetir o mesmo desenho centenas de vezes.
 
 ```python
-def ink_tile(byte: int) -> pygame.Surface:
+def ink_tile(byte: int, palette: PaintPalette = DEFAULT_PALETTE) -> pygame.Surface:
     size = int(CELL_SIZE)
     tile = pygame.Surface((size, size))
-    colour = PAINT_COLOURS[byte]
+    colour = palette.paints[byte]
     tile.fill(colour)
     if INKS[byte].owner is not None:
         speckle = tuple(int(channel * SPECKLE_SHADE) for channel in colour)
@@ -53,6 +84,7 @@ def ink_tile(byte: int) -> pygame.Surface:
 ```
 
 - Faz a imagem de uma casa de uma tinta: a cor e, se a tinta tem dono, quatro salpicos mais escuros. O chão limpo fica liso.
+- A cor vem da paleta, a de sempre por omissão. A ferramenta `measure_floor` chama-o só com o byte, e continua a medir o mesmo.
 - **É o objeto partilhado do Flyweight** (P4 pp.8–11): faz-se um por tinta, no `__init__`, e todas as casas dessa tinta desenham-se com ele. É a textura da árvore do slide p.10, que todas as árvores partilham.
 - É público porque a ferramenta `measure_floor` o usa para medir a versão sem partilha ([`measure_floor.md`](../../../tools/measure_floor.md)).
 
@@ -64,19 +96,44 @@ def ink_tile(byte: int) -> pygame.Surface:
     def __init__(self, paths: AIPaths | None = None) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
         self._paths: AIPaths | None = paths
-        self._tiles: tuple[pygame.Surface, ...] = tuple(ink_tile(ink.byte) for ink in INKS)  # by the floor's byte
+        self._palette: PaintPalette = DEFAULT_PALETTE
+        self._tiles: tuple[pygame.Surface, ...] = ()  # by the floor's byte, made by `use_palette`
         self._floor: pygame.Surface = pygame.Surface((int(ARENA_WIDTH), int(ARENA_HEIGHT)))
-        self._floor.fill(FLOOR_COLOUR)
         self._shown: bytes = bytes(CELLS)  # the floor `_floor` shows
+        self.use_palette(DEFAULT_PALETTE)
         self._arena: Arena = generate_arena(OPEN_SEED)  # the last state's arena, made again only when its seed changes
         ...
 ```
 
 - **`_floor`** é uma imagem do chão que vive de frame para frame. **`_shown`** é o chão que essa imagem mostra.
-- **`_tiles`:** os três ladrilhos, um por tinta, pela ordem do byte.
+- **`_palette` e `_tiles`:** a paleta com que se desenha e os três ladrilhos dela, um por tinta, pela ordem do byte. O construtor não os faz à mão: chama o `use_palette` com a paleta de sempre, o mesmo caminho que um código do menu usa. Assim, há um só sítio que faz os ladrilhos e limpa o chão.
 - **`_arena`:** a arena do último estado desenhado, gerada a partir da semente dele (#30). Começa no chão sem blocos.
 - **`debug`** liga a vista de debug; o F3 muda-o, pela `app.py`.
 - **`_paths`:** o caminho que a IA planeia, que o debug desenha (#31). Chega pelo construtor, o mesmo objeto que a `app.py` dá à IA ([`ai.md`](ai.md)); sem ele, não há caminho para desenhar.
+
+### `palette` e `use_palette`: trocar as cores
+
+**Problema:** um código do menu troca a paleta a meio do jogo, e as casas já pintadas na imagem guardada do chão estão nas cores antigas.
+
+```python
+    @property
+    def palette(self) -> PaintPalette:
+        return self._palette
+
+    def use_palette(self, palette: PaintPalette) -> None:
+        """Draw with `palette` from the next frame on: one new tile per ink, and the floor bare
+        again, so the next frame paints every painted cell with the new tiles. Only the drawing
+        changes; the state, and the other PC's drawing, stay as they were."""
+        self._palette = palette
+        self._tiles = tuple(ink_tile(ink.byte, palette) for ink in INKS)
+        self._floor.fill(FLOOR_COLOUR)
+        self._shown = bytes(CELLS)
+```
+
+- **Ladrilhos novos:** os três fazem-se outra vez com as cores da paleta. Continua a haver um por tinta, partilhado por todas as casas (Flyweight, P4 pp.8–11).
+- **O chão volta a liso, e o `_shown` diz que está liso.** No frame seguinte, o `_paint_floor` compara o chão do estado com um chão liso e repinta todas as casas pintadas, já com os ladrilhos novos. Não é preciso outro código para repintar: é o mesmo caminho da revanche.
+- Só se troca a paleta no menu principal, fora da partida, por isso a repintura inteira acontece no primeiro frame da partida seguinte, como numa partida nova.
+- O `palette` deixa os testes perguntarem com que paleta o renderer está.
 
 ### `draw`: um frame
 
@@ -89,17 +146,20 @@ def ink_tile(byte: int) -> pygame.Surface:
             self._draw_grid(surface)
         if current.pickup is not None:
             self._draw_pickup(surface, current.pickup)
+        colours = self._palette.players
         for ball in current.balls:
             radius = SHOTS.prototypes[ball.kind].ball_radius
             pygame.draw.circle(surface, SHADOW_COLOUR, (ball.x, ball.y), radius)
-            pygame.draw.circle(surface, PLAYER_COLOURS[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), radius)
+            pygame.draw.circle(surface, colours[ball.seat], (ball.x, ball.y - ball.z * BALL_LIFT), radius)
         for drop in current.drops:
             pygame.draw.circle(surface, SHADOW_COLOUR, (drop.x, drop.y), DROP_RADIUS)
-            pygame.draw.circle(surface, PLAYER_COLOURS[drop.seat], (drop.x, drop.y - drop.z * BALL_LIFT), DROP_RADIUS)
-        for colour, before, after in zip(PLAYER_COLOURS, previous.players, current.players):
+            pygame.draw.circle(surface, colours[drop.seat], (drop.x, drop.y - drop.z * BALL_LIFT), DROP_RADIUS)
+        for colour, before, after in zip(colours, previous.players, current.players):
             self._draw_player(surface, colour, before, after, alpha)
         self._draw_clock(surface, current.ticks_left)
 ```
+
+- **As cores dos jogadores vêm da paleta** (`colours`), e não do `PLAYER_COLOURS`: um código do menu muda-as.
 
 - **Por camadas, de baixo para cima:** o chão, os blocos, a grelha (só em debug), a marca no chão, as bolas, as gotas, os jogadores, o relógio. O HUD, com a percentagem de cada um, vem depois, por cima, desenhado pelo ecrã da partida ([`hud.md`](../../core/hud.md)).
 - **As bolas:** a sombra no x e y do estado, e a bola acima dela, com o raio do seu tipo de disparo, lido do protótipo ([`shots.md`](shots.md)). Não se interpolam: as bolas aparecem e desaparecem, e o mesmo lugar do estado pode ter outra bola no tick seguinte. A 60 ticks por segundo não se nota.
@@ -189,7 +249,7 @@ def ink_tile(byte: int) -> pygame.Surface:
 ```python
         if self._paths is None:
             return
-        for colour, cells in zip(PLAYER_COLOURS, self._paths.cells):
+        for colour, cells in zip(self._palette.players, self._paths.cells):
             if len(cells) > 1:
                 points = [((cell % COLUMNS + 0.5) * CELL_SIZE, (cell // COLUMNS + 0.5) * CELL_SIZE) for cell in cells]
                 pygame.draw.lines(surface, colour, False, points, PATH_WIDTH)
@@ -218,8 +278,9 @@ O ponto da carga cheia (#43), medido a 2026-12-02 com um script à parte, três 
 | Prototype: o tamanho e a cor vêm do protótipo do tipo | P4 pp.15–17 | as bolas, a marca e o anel |
 | Desenhar com pygame | PyGame 101 | `fill`, `blit`, `draw.circle`, `draw.line`, `font` |
 | Representação multimédia: imagem e som do mesmo facto | ficha da UC | o ponto da carga cheia e o som `CHARGE_FULL` saem do mesmo `FULL_CHARGE` |
+| NDFA: o que os códigos desbloqueiam | P5 pp.11–13 | `PALETTES` e `use_palette`, chamados quando o menu reconhece um código |
 
-Fora dos slides: a cache do chão e do relógio.
+Fora dos slides: a cache do chão e do relógio; o contraste da WCAG 1.4.11 nas paletas.
 
 ## O que dizer na defesa
 
@@ -235,5 +296,7 @@ Fora dos slides: a cache do chão e do relógio.
 5. **Porque é que os salpicos não se desenham em cada casa?** Porque eram 4 círculos por casa, sempre iguais. O ladrilho faz-se uma vez por tinta e cola-se: medido, desenhar o chão inteiro passa de 5,3 ms para 2,2 ms, e os píxeis de 1875 KiB (um ladrilho por casa) para 4,7 KiB.
 6. **Como é que o desenho sabe onde estão os blocos?** O estado leva a semente. O desenho gera a arena a partir dela, como a simulação, e guarda-a até a semente mudar. O outro PC faz o mesmo, sem nunca receber os blocos.
 7. **Porque é que a carga cheia tem um ponto, se já tem um som?** Porque há quem jogue sem som, e o jogo não tem volume nem mudo. Cada som da Pinta tem um sinal que se vê: a bola, a tinta, a marca no chão, o anel do jogador. A carga cheia era o único sem sinal próprio, porque o anel só parava de andar. O ponto e o som saem do mesmo `FULL_CHARGE` (ADR 0057).
+8. **Como é que um código troca as cores das casas já pintadas?** O `use_palette` faz os ladrilhos novos, pinta a imagem guardada do chão de liso e diz que o chão mostrado está liso. No frame seguinte, o `_paint_floor` vê todas as casas pintadas como mudadas e cola-lhes os ladrilhos novos. É o mesmo caminho de uma revanche.
+9. **Porque é que a paleta não vai no estado?** Porque é só desenho. O estado diz de quem é cada casa, num byte; a cor desse byte é escolha de cada PC. Assim, o formato do estado e da rede não mudou com os códigos (ADR 0061).
 
 Testes: [`tests/test_paint_renderer.py`](../../../tests/test_paint_renderer.md).
