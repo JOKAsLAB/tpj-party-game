@@ -260,11 +260,11 @@ class AppTest(unittest.TestCase):
 
 ### O alt-tab com uma tecla premida
 
-**Problema:** se o jogador largar uma tecla noutra janela, o `KEYUP` nunca chega, e o taco não pode ficar a andar quando o jogo continuar.
+**Problema:** se o jogador largar uma tecla noutra janela e o `KEYUP` se perder, o taco não pode ficar a andar quando o jogo continuar.
 
 ```python
     def test_a_key_held_through_an_alt_tab_stops_on_the_first_tick_back(self) -> None:
-        """The key goes up in another window, so its release never arrives; the Neutral stops it."""
+        """If the key's release is lost with the focus, the Neutral stops it on the first tick back."""
         loop = self._start_match()
         handle_event(_key(pygame.KEYDOWN, pygame.K_d), self.flow)
         self._tick()

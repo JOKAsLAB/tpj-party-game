@@ -254,7 +254,7 @@ class AppTest(unittest.TestCase):
         self.assertIs(self.flow.current, ScreenId.MAIN_MENU)
 
     def test_a_key_held_through_an_alt_tab_stops_on_the_first_tick_back(self) -> None:
-        """The key goes up in another window, so its release never arrives; the Neutral stops it."""
+        """If the key's release is lost with the focus, the Neutral stops it on the first tick back."""
         loop = self._start_match()
         handle_event(_key(pygame.KEYDOWN, pygame.K_d), self.flow)
         self._tick()
