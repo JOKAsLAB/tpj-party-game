@@ -281,7 +281,7 @@ def room_match(session: RoomSession, number: int, keyboard: KeyboardController) 
 ```python
 def build_flow(
     playing: PlayingScreen[Any],
-    room: RoomMatchScreen[HockeyState],
+    room: RoomMatchScreen[Any],
     announce: Callable[[], RoomAnnouncer],
     find: Callable[[], RoomFinder],
     listen: Callable[[], Listener],
@@ -290,7 +290,15 @@ def build_flow(
     choice: MinigameChoice,
 ) -> Flow[Screen]:
     """One object per state of the DFA (P5 pp.20-24). Each option of the minigame menu writes its
-    minigame into `choice`, which the mode menu and `playing` read. ..."""
+    minigame into `choice`, which the mode menu and `playing` read. `playing` is the match against
+    the AI and `room` the match between two PCs, each with the screens over it. The mode menu has
+    an option for each of the minigame's options against the AI (the petanque's levels), which
+    writes it into `choice` too; rooms are offered
+    only for a minigame already played over the network (NETWORKED). `announce`, `find` and
+    `listen` open the network of the room screens, so the tests give them a network of their own.
+    `session` is the room this PC is in, which the screens of a room share. "Contra a IA" stays
+    first: it plays with no network. `events` carries the game events: the end of a match, which
+    either match screen publishes, moves the flow (ADR 0033)."""
     def play_level(level: int) -> None:
         choice.choose_level(level)
         playing.new_match()
@@ -342,7 +350,7 @@ def build_flow(
 
 - É a lista dos objetos de estado da P5 pp.20–24: um por cada `ScreenId`. O `Flow` confirma que não falta nenhum ([`flow.md`](core/flow.md)).
 - **O menu dos minijogos** tem uma opção por minijogo da `choice`, pela ordem dela, com o nome do `MINIGAME_NAMES`, o mesmo que as salas mostram. A ação de cada opção é `partial(choice.choose, minigame)`: o `partial` (do módulo `functools`) faz uma função nova, sem argumentos, que chama o `choose` com aquele minijogo. A Petanca entra quando existir, para nenhuma opção ser um beco sem saída (ADR 0024).
-- **O menu dos modos muda com o minijogo** (`ChangingMenuScreen`, [`screens.md`](screens.md)). O hóquei tem as três opções: «Contra a IA» em primeiro, que se joga sem rede, e os três Enter do smoke test continuam a levar a uma partida; «Criar sala» e «Procurar sala» levam aos ecrãs das salas da #18. A Pinta só tem «Contra a IA» até se jogar em rede (#32): uma sala da Pinta abria um jogo que ainda não sabe ir pela rede (ADR 0039). A petanca tem «Contra a IA: fácil», «médio» (#35) e «difícil» (#36). A função `modes`, dentro do `build_flow`, dá as opções do minijogo escolhido; o menu pergunta-lhe em cada visita.
+- **O menu dos modos muda com o minijogo** (`ChangingMenuScreen`, [`screens.md`](screens.md)). O hóquei tem as três opções: «Contra a IA» em primeiro, que se joga sem rede, e os três Enter do smoke test continuam a levar a uma partida; «Criar sala» e «Procurar sala» levam aos ecrãs das salas da #18. As salas só aparecem nos minijogos do `NETWORKED`, que hoje são os três: a Pinta entrou com a #32 e a petanca com a #39 (até lá, uma sala abria um jogo que ainda não sabia ir pela rede, ADR 0039). A petanca tem «Contra a IA: fácil», «médio» (#35) e «difícil» (#36). A função `modes`, dentro do `build_flow`, dá as opções do minijogo escolhido; o menu pergunta-lhe em cada visita.
 - **Uma opção por nível.** A ação de cada opção contra a IA é `partial(play_level, level)`: escreve o nível na `choice` e começa a partida. As opções fazem-se uma vez, ao montar o fluxo, e guardam-se por minijogo. O `ChangingMenuScreen` só refaz o painel quando as opções mudam, e compara-as com `==`. Um `partial` novo nunca é igual a outro, por isso, se as opções se fizessem em cada visita, o painel refazia-se sempre.
 - **Os quatro ecrãs de uma sala:** o anfitrião espera na sua sala (`HOST_ROOM`) até um convidado se ligar e dizer quem é, e passa ao lobby. O convidado escolhe uma sala da lista (`FIND_ROOM`), espera pela ligação (`JOINING`) e passa ao lobby (`LOBBY`) (ADR 0030).
 - **Os três ecrãs da partida em rede** (ADR 0032): a partida (`ROOM_MATCH`), o menu por cima dela (`ROOM_MENU`) e o fim (`ROOM_MATCH_OVER`). O lobby recebe o ecrã da partida (`room`), porque é ele que cria a partida quando o lobby a começa. O menu e o fim desenham-no por baixo e chamam o `update` dele, e assim a partida continua com o menu aberto. Os dois recebem a sala, porque «Sair da sala» e a revanche falam com ela.

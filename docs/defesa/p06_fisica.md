@@ -296,18 +296,18 @@ print(closest_on_segment(-3, 2, 0, 0, 4, 0))  # (0.0, 0.0): antes do início, fi
 ### Onde está no nosso código
 
 - `party/physics/collision.py`: o `collide(a, b)` escolhe o teste pelo par de formas e devolve a normal (de `a` para `b`) e a profundidade, ou `None`. Explicação em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
-- `party/physics/world.py`: o `_find_contacts` percorre todos os pares, chama o `collide` e junta os corpos num `Contact`. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
+- `party/physics/world.py`: o `_find_contacts` recebe da broad phase os pares cujas caixas se tocam, chama o `collide` em cada um e junta os corpos num `Contact`. Explicação em [`codigo/party/physics/world.md`](codigo/party/physics/world.md).
 - `party/minigames/hockey/simulation.py`: as quatro paredes são retângulos estáticos, e o hóquei lê os contactos para saber se o disco bateu num taco ou numa parede (os eventos do tick). Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
 
-O teste círculo-polígono trabalha "do ponto de vista do polígono": roda o centro do círculo, uma vez, em vez de rodar os cantos.
+O teste círculo-polígono pede ao GJK a distância do centro ao polígono (secção do GJK, abaixo). Com o centro já lá dentro, o GJK só diz "sobrepõem-se", e a profundidade vem do `_polygon_point`, que trabalha "do ponto de vista do polígono": roda o ponto, uma vez, em vez de rodar os cantos.
 
 ```python
     cos, sin = math.cos(body.angle), math.sin(body.angle)
-    dx, dy = circle.x - body.x, circle.y - body.y
+    dx, dy = x - body.x, y - body.y
     centre_x, centre_y = dx * cos + dy * sin, dy * cos - dx * sin
 ```
 
-- Depois procura, aresta a aresta, o ponto mais perto (como no exemplo) e a aresta mais perto, para o caso de o centro já estar dentro. No fim, a normal roda de volta para o mundo.
+- Depois procura, aresta a aresta, o ponto mais perto (como no exemplo) e a aresta mais perto, por onde o centro sai. No fim, a normal roda de volta para o mundo.
 
 ### Porquê assim, e o que ficou de fora
 

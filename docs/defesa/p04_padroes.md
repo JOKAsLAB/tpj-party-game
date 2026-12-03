@@ -54,8 +54,7 @@ Em cada tick, o minijogo pede comandos aos dois controladores (`poll`) e executa
 E a IA chega ao mesmo `Move` por outro caminho, a partir do alvo que a sua máquina de estados escolhe ([`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md)):
 
 ```python
-        move_x = _stick(self._target[0] - paddle.x)
-        move_y = _stick(self._target[1] - paddle.y)
+        move_x, move_y = _stick(self._target[0] - paddle.x, self._target[1] - paddle.y)
         if move_x != self._move_x or move_y != self._move_y:
             self._move_x, self._move_y = move_x, move_y
             commands.append(Move(tick, move_x, move_y))
@@ -182,20 +181,23 @@ O ciclo da janela passa cada frame ao ecrã que estiver aberto (o padrão State,
             clock.tick(frame_cap)
 ```
 
-O `events.dispatch` fica com os eventos de jogo (o golo e o fim, [`p07_eventos.md`](p07_eventos.md)), o `switch_debug` com o F3 do modo de debug, e os outros eventos vão para o fluxo pelo `handle_event` ([`app.md`](codigo/party/app.md)). O `update_screen` chama o `update` do ecrã aberto. No ecrã do jogo, o `update` avança a partida e publica o que mudou nela, e o `draw` desenha-a:
+O `events.dispatch` fica com os eventos de jogo (o golo e o fim, [`p07_eventos.md`](p07_eventos.md)), o `switch_debug` com o F3 do modo de debug, e os outros eventos vão para o fluxo pelo `handle_event` ([`app.md`](codigo/party/app.md)). O `update_screen` chama o `update` do ecrã aberto. No ecrã do jogo, o `update` avança a partida, publica o que mudou nela e passa aos sons os estados dos ticks do frame; o `draw` desenha-a, com o placar por cima:
 
 ```python
     def update(self, frame_ns: int) -> FlowEvent | None:
-        """The match's frame, then what changed in it goes out as game events (P7 p.3). The screen
-        says nothing to the flow: the end reaches it as an event, at the start of the next frame."""
+        """The match's frame, then what changed in it goes out as game events (P7 p.3), and its
+        states to the sounds. The screen says nothing to the flow: the end reaches it as an event,
+        at the start of the next frame."""
         loop = self._loop()
         loop.advance(frame_ns)
         self._match_events.watch(loop.current)
+        self._sounds.hear(loop.frame_states)
         return None
 
     def draw(self, surface: pygame.Surface) -> None:
         loop = self._loop()
         self._renderer.draw(surface, loop.previous, loop.current, loop.alpha)
+        self._hud.draw(surface, loop.current)  # over the minigame: the score, and who won at the end
 ```
 
 As três exigências: o `event.get()` não bloqueia; o `clock.tick(frame_cap)` controla o ritmo do desenho (120 FPS sem vsync; com vsync, o ritmo é o do ecrã, e o limite é só uma guarda, ADR 0059); o acumulador separa o tempo de jogo (ticks de 1/60 s, arredondados a 16 666 666 ns) do tempo real (frames do tamanho que tiverem). Nos menus e na pausa, o `update` do ecrã não avança a partida, e o tempo do jogo fica parado.
