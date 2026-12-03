@@ -95,7 +95,7 @@ NO_POINTS_PADDING: int = 12  # pixels of backdrop round the words
             self._draw_ball(surface, before, after, alpha)
 ```
 
-- **Entre dois ticks** (Double Buffer do game loop, P4 p.23): o ecrã desenha até 120 FPS e a física corre a 60. Um frame a meio põe as bolas a meio do caminho entre os dois estados, com `alpha` entre 0 e 1.
+- **Entre dois ticks** (Double Buffer do game loop, P4 p.23): o ecrã desenha ao seu ritmo (com vsync, ADR 0059) ou até 120 FPS, e a física corre a 60. Um frame a meio põe as bolas a meio do caminho entre os dois estados, com `alpha` entre 0 e 1.
 - **Só depois de um tick de MOVING** os dois estados têm as mesmas bolas. Num lançamento aparece uma bola nova; numa ronda nova, o bolim salta para outro sítio. Nesses casos não há "a meio": desenha-se onde está o tick atual. Por isso, quando não interpola, o `zip` emparelha as bolas atuais consigo próprias.
 - **Uma bola que sai do campo** muda o número de bolas: nesse tick também se desenha sem interpolar.
 - O bolim fora do campo não se desenha.

@@ -466,7 +466,7 @@ Fora dos slides: desenhar o texto e calcular as posições só quando o que eles
 ## Perguntas que o docente pode fazer
 
 1. **Porque é que o HUD está em `core/` e não no hóquei?** Porque só usa o marcador e o resultado, que estão no cabeçalho de todos os estados (ADR 0021). Assim, nenhum minijogo tem de o repetir. Só as palavras do fim são do hóquei, porque dizem os lados.
-2. **Porque não desenhar o texto em cada frame?** Porque o `font.render` cria uma superfície nova em cada chamada. Até 120 frames por segundo, isso era lixo constante. O HUD compara o que vai mostrar com o que já tem e só redesenha quando muda.
+2. **Porque não desenhar o texto em cada frame?** Porque o `font.render` cria uma superfície nova em cada chamada. A 120 frames por segundo, ou ao ritmo do ecrã com vsync (240 num ecrã de 240 Hz), isso era lixo constante. O HUD compara o que vai mostrar com o que já tem e só redesenha quando muda.
 3. **Como sabe o jogador de quem é cada número?** Pela posição: o da esquerda é de quem joga à esquerda, e o da direita de quem joga à direita. A cor não é precisa, o que conta para quem não distingue cores.
 4. **O que aparece no fim?** A frase de quem ganhou e o resultado, num painel escuro ao centro, por cima do mundo parado. A revanche e o sair são do ecrã de fim, no fluxo do jogo (o DFA do ADR 0024, `flow.md`).
 5. **E o empate, na Pinta?** O `Outcome` ganhou o `DRAW` com a Pinta (ADR 0037), e o `WINNER_TEXT` a frase dele, «EMPATE». Quando o `DRAW` entrou sem frase, o teste `test_every_end_of_a_match_has_words_that_name_the_winning_side` falhou antes de o jogo dar erro. Em rede, o `result_text` tem um caso para o empate: sem ele, um resultado que não é a vitória deste lugar dava «PERDESTE» aos dois.

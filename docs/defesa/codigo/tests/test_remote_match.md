@@ -35,7 +35,7 @@ Script = Mapping[int, Sequence[Callable[[int], Command]]]
 - `MATCH_NUMBER` e `OTHER_MATCH` são o número desta partida e o da anterior ([`match.md`](../party/net/match.md)). O segundo serve para fazer chegar um datagrama atrasado de outra partida.
 - Os IPs e as portas são só texto e números: nada liga a lado nenhum. Servem para apontar as portas de mentira, como a sala faz.
 - `BURST_TICKS` é um frame com 3 ticks, como depois de um frame lento ([explicação do loop](../party/core/loop.md)).
-- `HALF_TICK_NS` é o contrário: um frame com meio tick. O desenho corre até 120 frames por segundo e o tick a 60, por isso há frames em que não corre tick nenhum, e o desenho fica a meio entre dois estados. `//` é a divisão inteira.
+- `HALF_TICK_NS` é o contrário: um frame com meio tick. O desenho corre a 120 frames por segundo sem vsync, ou ao ritmo do ecrã com ele (ADR 0059), e o tick a 60, por isso há frames em que não corre tick nenhum, e o desenho fica a meio entre dois estados. `//` é a divisão inteira.
 - `QUARTER_TICK_NS` é o quarto de tick que sobra de um frame de um tick e um quarto. Com o meio tick do frame seguinte, faz três quartos: esse frame não corre tick nenhum.
 - `SLOW_FRAME_TICKS` é um primeiro frame lento, de 5 ticks. Com 5 estados, o convidado desenha 3 ticks atrás do 5, entre o 2 e o 3. Com 3 ou menos, ficava parado no primeiro estado, e o teste não via se o desenho andou.
 - O teste importa também o `PLAYOUT_DELAY_TICKS`, a reserva de 3 ticks do convidado ([`remote_state.md`](../party/net/remote_state.md)), para o limite do atraso não ser um número solto.

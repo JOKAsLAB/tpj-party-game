@@ -11,7 +11,7 @@
 
 ## O caminho de um tick
 
-Tudo no jogo acontece num ciclo que se repete 60 vezes por segundo (`TICK_RATE`), mais os frames desenhados até 120 vezes por segundo (`MAX_FPS`). Seguir um tick do princípio ao fim é a melhor forma de perceber como as peças encaixam:
+Tudo no jogo acontece num ciclo que se repete 60 vezes por segundo (`TICK_RATE`), mais os frames desenhados ao ritmo do ecrã, com vsync, ou até 120 vezes por segundo sem ele (`MAX_FPS`, ADR 0059). Seguir um tick do princípio ao fim é a melhor forma de perceber como as peças encaixam:
 
 ```text
  tecla premida
@@ -156,6 +156,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `tools/measure_gjk.py` | o GJK contra o teste aresta a aresta e contra o SAT, em 20 000 pares ao calhas: tempo por teste e em quantos dão o mesmo | GJK, SAT (P6) |
 | `tools/train_petanque_net.py` | treina a rede com 3000 lançamentos simulados, grava o `net.json` e mede, em 500 lançamentos novos, quão perto do ponto a bola para, com a rede e com a fórmula | redes neuronais (P10) |
 | `tools/measure_sounds.py` | quanto custam os sons no arranque: o tempo do sintetizador e do `MixerAudio` inteiro, e a memória que os sons ocupam | som (ficha); Game Loop (P4): o arranque |
+| `tools/measure_vsync.py` | o ritmo dos frames numa janela real, com e sem vsync, nos três minijogos: o FPS, a regularidade e o processador (ADR 0059) | Game Loop (P4) e limitar o ritmo (P7 p.6); Double Buffer (P4 p.23) |
 | `tools/measure_petanque_ai.py` | os níveis da petanca uns contra os outros e contra o NPC simples, 10 partidas por confronto: vitórias, lançamentos simulados, tempo a pensar e tick | MINIMAX, MCTS (P10) |
 
 ## P2 História e hardware: `p02_hardware.md`

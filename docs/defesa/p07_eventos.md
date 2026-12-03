@@ -88,7 +88,7 @@ A p.11 diz como desenhar os dados: um facto útil (`EnemyDestroyed(enemy_id=42, 
 
 ### O conceito
 
-O game loop das pp.6–7 tem três fases: tratar os eventos pendentes, avançar a simulação, desenhar e esperar. A p.12 compara duas entregas: no **despacho imediato**, quem publica chama os handlers antes de voltar, e um erro num handler interrompe quem publicou; no **despacho em fila**, quem publica deixa os dados numa fila, e os handlers correm quando alguém a esvazia. A p.12 pede que se escreva em que fase se entrega e o que acontece aos eventos criados durante a entrega.
+O game loop das pp.6–7 tem três fases: tratar os eventos pendentes, avançar a simulação, desenhar e esperar. No nosso código, a espera da última fase é o `flip` com vsync, ou o `Clock.tick(120)` num PC sem vsync: o `open_window` escolhe uma das duas ([`app.md`](codigo/party/app.md), ADR 0059). A p.12 compara duas entregas: no **despacho imediato**, quem publica chama os handlers antes de voltar, e um erro num handler interrompe quem publicou; no **despacho em fila**, quem publica deixa os dados numa fila, e os handlers correm quando alguém a esvazia. A p.12 pede que se escreva em que fase se entrega e o que acontece aos eventos criados durante a entrega.
 
 A p.13 dá a política: esvaziar a fila do pygame uma vez, no início do frame. No frame 10, lê-se o input, o tratamento das colisões publica `EnemyDestroyed`, e desenha-se. Quando é que o handler do marcador o vê? No início do frame 11.
 

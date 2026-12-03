@@ -156,7 +156,7 @@ class HockeyRenderer:
 - O power-up desenha-se se houver um no estado atual, com a cor do seu tipo: o tipo k é o elemento k − 1 dos tipos do `powerups.json` (`powerups.md`). Não se interpola, porque não se mexe. No outro PC desenha-se igual, porque o tipo e a posição vêm no estado.
 - Cada obstáculo desenha-se pelo contorno, de uma vez, com a cor do seu tipo: o `pygame.draw.polygon` aceita formas côncavas, como o L. O que se vê é a união das partes da física, ou seja, a hitbox.
 - Com o `debug` ligado, cada peça ganha por cima o seu desenho de debug: as peças fixas logo a seguir aos obstáculos (com o hull e o corte entre as partes do L), o disco com a seta da velocidade, e cada taco logo a seguir a ser desenhado (abaixo). Com ele desligado, é só uma pergunta por peça, que não custa nada que se meça.
-- A posição do disco é a interpolação entre o tick anterior e o atual: com `alpha` 0,25, o disco aparece a um quarto do caminho. É isto que deixa o movimento suave a qualquer ritmo de desenho (até 120 FPS, o limite da `app.py`), com a simulação a 60 (ver `loop.md`). Sem vsync pode haver tearing; o vsync fica por decidir.
+- A posição do disco é a interpolação entre o tick anterior e o atual: com `alpha` 0,25, o disco aparece a um quarto do caminho. É isto que deixa o movimento suave a qualquer ritmo de desenho (com vsync, ao ritmo do ecrã; sem ele, até 120 FPS), com a simulação a 60 (ver `loop.md`). O vsync, que dá um frame por refresh, está no `open_window` da [`app.py`](../../app.md) (ADR 0059).
 - O desenho é feito na superfície da janela, que é o buffer de trás. Só aparece no ecrã com o `pygame.display.flip()` da `app.py`: o Double Buffer da P4 p.23 ao nível do ecrã.
 
 ### `_draw_serve_ring`: o sinal do serviço que se vê
@@ -236,7 +236,7 @@ Fora dos slides: a interpolação entre ticks, a matriz de rotação 2D, o eixo 
 
 ## Perguntas que o docente pode fazer
 
-1. **Porque é que o desenho recebe dois estados?** Para desenhar entre eles. O desenho vai até 120 FPS e a simulação a 60; sem interpolar, o disco parava em alguns frames e saltava noutros.
+1. **Porque é que o desenho recebe dois estados?** Para desenhar entre eles. O desenho vai ao ritmo do ecrã (240 FPS num ecrã de 240 Hz, com vsync) e a simulação a 60; sem interpolar, o disco parava em alguns frames e saltava noutros.
 2. **O desenho pode alterar o estado?** Não: os estados são imutáveis, e o desenho só os lê. Isto deixa o mesmo desenho servir o anfitrião e o outro PC.
 3. **Como é que se desenha um obstáculo rodado?** Roda-se cada canto da forma da física com a matriz de rotação, uma vez, porque não se mexe, e desenha-se o polígono. Como a forma é a da física, o que se vê é a hitbox.
 4. **Porque é que o taco já não usa o `lerp_angle`?** Porque é redondo e não roda, e um círculo desenha-se só com o centro e o raio. Desde a #14, o estado do taco nem leva o ângulo: só o centro.
