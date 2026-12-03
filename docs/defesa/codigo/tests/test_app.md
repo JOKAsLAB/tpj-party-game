@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim, dois que o arranque dá o som verdadeiro quando há placa de som e o silêncio quando não há, e um que o jogo dá esse som antes de abrir a janela e o tira ao fechar. São 58 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim, dois que o arranque dá o som verdadeiro quando há placa de som e o silêncio quando não há, e um que o jogo dá esse som antes de abrir a janela e o tira ao fechar. Quatro testes jogam o Espaço largado num alt-tab, contra a IA e em rede, cada um com o seu controlo. São 68 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -276,8 +276,52 @@ class AppTest(unittest.TestCase):
         self.assertEqual(loop.current.paddles[0].x, moved_to)
 ```
 
-- O caso que motivou o `Neutral` (ADR 0009): o jogador tem o D premido, faz alt-tab e larga a tecla noutra janela. O `KEYUP` nunca chega ao jogo. Ao voltar, escolhe Continuar, e o primeiro tick já não move o taco.
+- O caso que motivou o `Neutral` (ADR 0009): o jogador tem o D premido, faz alt-tab e larga a tecla noutra janela. O `KEYUP` da mão nunca chega ao jogo. Ao voltar, escolhe Continuar, e o primeiro tick já não move o taco.
+- A medição da #48 mostrou que o SDL 2.32, no Windows, manda ele próprio um `KEYUP` de cada tecla premida, logo antes da perda de foco ([`measure_focus_keys.md`](../tools/measure_focus_keys.md)). O teste não o manda: cobre o pior caso, o de um sistema que não o mande, e aí só o `Neutral` para o taco.
 - O `self.down` está vazio: o SDL diria que nenhuma tecla está em baixo, por isso o `hold_pressed` não junta nada.
+
+### O Espaço largado no frame do alt-tab (#48)
+
+**Problema:** num alt-tab com o Espaço premido, o SDL manda o `KEYUP` do Espaço e a perda de foco no mesmo frame, por esta ordem, e esse `KEYUP` não pode lançar.
+
+```python
+    def _hold_the_space_in_the_pinta(self) -> GameLoop[Any]:
+        """Into the Pinta against the AI, with the space held long enough to be charging."""
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # Pinta a arena
+        _tap(self.flow, pygame.K_RETURN)  # Contra a IA
+        handle_event(_key(pygame.KEYDOWN, pygame.K_SPACE), self.flow)
+        self._tick(ALT_TAB_CHARGE_FRAMES)
+        return self._match()
+
+    def test_a_charge_let_go_in_the_frame_of_an_alt_tab_does_not_shoot(self) -> None:
+        """What SDL sent at an alt-tab with the space held (#48): its KEYUP, then the focus loss, in
+        one frame's events. The release waits in the keyboard's queue, the focus loss opens the
+        pause, and the match screen's exit lets go of it before any tick."""
+        loop = self._hold_the_space_in_the_pinta()
+        deliver_events([_key(pygame.KEYUP, pygame.K_SPACE), FOCUS_LOST], self.events, self.flow, self.renderer)
+        _tap(self.flow, pygame.K_RETURN)  # Continuar
+        self._tick()
+        self.assertEqual(_balls_of(loop.current, KEYBOARD_SEAT), 0)
+
+    def test_a_charge_let_go_a_frame_before_the_alt_tab_shoots(self) -> None:
+        """The control of the test above: with the KEYUP one frame earlier, that frame's tick reads
+        the release before the focus loss comes, and the ball goes."""
+        loop = self._hold_the_space_in_the_pinta()
+        deliver_events([_key(pygame.KEYUP, pygame.K_SPACE)], self.events, self.flow, self.renderer)
+        self._tick()
+        deliver_events([FOCUS_LOST], self.events, self.flow, self.renderer)
+        _tap(self.flow, pygame.K_RETURN)  # Continuar
+        self._tick()
+        self.assertEqual(_balls_of(loop.current, KEYBOARD_SEAT), 1)
+```
+
+- **Porquê a Pinta:** o hóquei não usa o Espaço. Na Pinta, largar o Espaço lança uma bola, que fica no ar 49 ticks e aparece no estado (`balls`), com o lugar de quem a lançou. O `_balls_of` conta as bolas de um lugar, e o `KEYBOARD_SEAT` (0) é o lugar do teclado contra a IA. As bolas da IA, no lugar 1, não contam.
+- O `_hold_the_space_in_the_pinta` entra na Pinta pelo menu e segura o Espaço durante `ALT_TAB_CHARGE_FRAMES` (10) frames de um tick: a carga está a meio quando vem o alt-tab.
+- **O lote:** o `deliver_events` recebe os dois eventos numa lista, como o `run` recebe a lista do `pygame.event.get()` no início de um frame. O `KEYUP` põe um `Release` na fila do teclado. A perda de foco abre a pausa, e o `exit` do `PlayingScreen` chama o `let_go`, que esvazia a fila. Depois de Continuar, o tick seguinte não lança nada.
+- **O controlo:** o mesmo, com um frame pelo meio. O `KEYUP` chega num frame, o `update` desse frame corre um tick, que lê o `Release` e lança, e só depois vem a perda de foco. A bola está no ar. Sem o controlo, um teste que nunca lançasse por outra razão (o Espaço mal escolhido, a Pinta sem bolas no estado) passava no primeiro sem provar nada.
+- Com o `let_go` desligado, o primeiro teste falha e o controlo continua a passar. Assim se vê que é o `let_go` que trava o lançamento.
 
 ### Sair da pausa, o fim e a revanche
 
@@ -553,6 +597,42 @@ class AppTest(unittest.TestCase):
 - **A mesma arena:** com a partida a começar, o estado do anfitrião e o do convidado têm a semente que o anfitrião sorteou no `Start`. O do convidado ainda é o seu estado do tick 0, feito com a mesma semente.
 - **O tiro do convidado pinta nos dois:** um toque no Espaço do convidado e 70 frames depois (a bola voa 49 ticks, e o convidado desenha uns ticks atrás), o chão dos dois PCs tem casas do lugar 1. No convidado, essas casas chegaram pelo `PaintCodec`, só como as casas que mudaram.
 - Escritos antes do código, falhavam: o `room_match` ainda não existia.
+
+**Problema:** em rede não há pausa, e o mesmo lote também não pode lançar, com a partida a continuar debaixo do menu da sala.
+
+```python
+    def _hold_the_space_on_the_host(self) -> None:
+        """Into the match on both PCs, with the space held on the host long enough to be charging."""
+        self._start()
+        handle_event(_key(pygame.KEYDOWN, pygame.K_SPACE), self.host.flow)
+        self._frames(ALT_TAB_CHARGE_FRAMES)
+
+    def _deliver_to_the_host(self, *pending: pygame.event.Event) -> None:
+        """Window events at the start of the host's next frame, in this order."""
+        deliver_events(pending, self.host.queue.events, self.host.flow, self.host.renderer)
+
+    def test_a_charge_let_go_in_the_frame_of_an_alt_tab_does_not_shoot(self) -> None:
+        """As against the AI (#48), but with no pause: the focus loss opens the menu over the match,
+        which goes on, and the room screen's exit lets go of the release before the next tick."""
+        self._hold_the_space_on_the_host()
+        self._deliver_to_the_host(_key(pygame.KEYUP, pygame.K_SPACE), FOCUS_LOST)
+        self.assertIs(self.host.flow.current, ScreenId.ROOM_MENU)
+        self._frames(1)
+        self.assertEqual(_balls_of(self.host.match().current, HOST_SEAT), 0)
+
+    def test_a_charge_let_go_a_frame_before_the_alt_tab_shoots(self) -> None:
+        """The control: with the KEYUP one frame earlier, the host's tick reads the release first."""
+        self._hold_the_space_on_the_host()
+        self._deliver_to_the_host(_key(pygame.KEYUP, pygame.K_SPACE))
+        self._frames(1)
+        self._deliver_to_the_host(FOCUS_LOST)
+        self._frames(1)
+        self.assertEqual(_balls_of(self.host.match().current, HOST_SEAT), 1)
+```
+
+- **O alt-tab em rede (#48):** o mesmo par de testes, no anfitrião. A perda de foco leva ao menu da sala (`ROOM_MENU`), e a partida continua por baixo: o frame seguinte corre um tick. O `exit` do `RoomMatchScreen` chama o `let_go` como o do `PlayingScreen`, e esse tick já não encontra o `Release`.
+- O anfitrião é o lugar 0 (`HOST_SEAT`, da `remote_match.py`), e corre a simulação, por isso a bola aparece logo no seu estado. O `*pending` recebe os eventos soltos e passa-os ao `deliver_events` como um tuplo, pela ordem dada.
+- São os primeiros testes da perda de foco numa partida em rede, com o jogo inteiro montado.
 
 ### A petanca em dois PCs: `PetanqueOnTwoPcsTest` (#39)
 
@@ -1068,12 +1148,13 @@ RUN_CAP: int = 77  # a cap no constant of the game has, to see that `run` uses t
 | DFA: os caminhos do jogador e os laços | P5 pp.7–8 | os testes do menu, da pausa e do foco |
 | State: o Esc pausa no jogo e retoma na pausa | P4 pp.20–22 | `test_esc_pauses_a_match_and_esc_again_resumes_it` |
 | Um tick: as transições e depois o trabalho do estado | P5 p.23 | o `_tick`, pelo `_frame`; o fim da partida |
-| Ciclo de vida: o exit corre em qualquer saída | P5 p.19 | o socket fecha no Esc e ao fechar a janela |
+| Ciclo de vida: o exit corre em qualquer saída | P5 p.19 | o socket fecha no Esc e ao fechar a janela; o `exit` do ecrã da partida chama o `let_go` na pausa e no menu da sala (#48) |
 | Recetor e emissor de multicast | P8 pp.18–19 | criar sala manda um anúncio; procurar sala ouve-o |
 | Cliente e servidor TCP: o servidor espera, o cliente liga-se | P8 pp.14–17 | `RoomOnTwoPcsTest`: o anfitrião espera, o convidado liga para o IP do anúncio |
 | Servidor com autoridade: o cliente propõe, o servidor decide | P8 Expanded p.30 | a tecla do convidado mexe o taco dele pelo anfitrião, nos dois PCs |
 | DFA: a partida em rede, o menu sem pausa, o fim e a revanche | P5 pp.7–8, 20–24 | `RoomOnTwoPcsTest` e `RoomMatchToTheEndTest` |
-| Esvaziar a fila de eventos uma vez, no início do frame | P7 p.13 | o `_frame`: `deliver_events` e depois `update_screen`; o `EVENT_DELAY_FRAMES` |
+| Esvaziar a fila de eventos uma vez, no início do frame | P7 p.13 | o `_frame`: `deliver_events` e depois `update_screen`; o `EVENT_DELAY_FRAMES`; o `KEYUP` e a perda de foco num só lote, antes do tick (#48) |
+| Event Queue: a fila do teclado guarda o lançamento até ao tick | P4 pp.34–35 | os testes do Espaço largado no alt-tab: o `let_go` esvazia-a antes de o tick a ler |
 | Testar eventos com a fila injetada | P7 p.28 | cada jogo montado com a sua `EventQueue`; um teste com a fila verdadeira do pygame |
 | DFA completo: o fim tem regra na pausa | P5 p.8 | `test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause` |
 | Limitar o ritmo dos frames: o limite que vai com a janela | P7 p.6 | `OpenWindowTest`: 120 sem vsync, a guarda de 500 com ele, e o `run` usa o que recebeu (o vsync em si fica fora dos slides) |
@@ -1108,3 +1189,5 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver 
 21. **Como testam a Pinta em rede sem dois PCs?** Como o hóquei: dois jogos inteiros no mesmo teste, com uma rede de mentira que passa os datagramas de um para o outro. O teste confirma que a sala diz «Pinta», que os dois jogam na mesma arena e que o tiro do convidado pinta o chão nos dois, com o chão a chegar aos bocados pelo codec.
 21. **Como sabem que a revanche da petanca joga no mesmo nível?** O nível fica no `MinigameChoice`, e a revanche chama o mesmo `against_ai`. Só escolher outro minijogo o volta ao primeiro, e um teste confirma-o.
 22. **Há algum teste de que o `run` liga os sons do hóquei?** Não. Os testes montam o jogo pelo `_assemble`, sem sons, e o `MinigameSounds` testa-se sozinho. A linha do `run` que o cria fica sem teste; é dívida registada no PR da #42. O smoke test corre-a, mas sem placa de som não ouve nada.
+23. **Num alt-tab com o Espaço premido, a bola sai?** Não, e há quatro testes que o mostram. O SDL manda o `KEYUP` do Espaço e a perda de foco no mesmo frame. Os testes dão os dois ao `deliver_events` num só lote: o `KEYUP` põe o lançamento na fila, a perda de foco tira o jogo do ecrã da partida, e o `exit` desse ecrã chama o `let_go`, que esvazia a fila antes do tick. Contra a IA vai para a pausa; em rede vai para o menu da sala, e a partida continua, mas o tick seguinte já não encontra o lançamento.
+24. **Para que serve o teste que lança?** É o controlo. Com o `KEYUP` um frame antes, um tick lê o lançamento e a bola sai. Prova que o teste consegue ver uma bola; sem ele, o teste que não lança passava mesmo que o Espaço nunca lançasse por outra razão. Com o `let_go` desligado, o teste do lote falha e o controlo passa.

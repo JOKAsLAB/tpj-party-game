@@ -169,6 +169,8 @@ O fluxo do jogo é o DFA da P5 ([`p05_fsm.md`](p05_fsm.md#o-fluxo-do-jogo-um-dfa
 
 O SDL, a biblioteca por baixo do pygame, também mete alguns eventos na fila noutras alturas (a janela que aparece, um dispositivo de som ligado). Para as teclas e o foco não se conseguiu trocar a ordem, mas não está provado que nunca aconteça. Por isso a tabela tem também o par (`PAUSED`, `MATCH_ENDED`) → `MATCH_OVER`: se o foco sair antes do fim e abrir a pausa, o fim chega na mesma ao ecrã de fim. A pausa para a partida, por isso um fim ouvido nela foi jogado antes dela. Sem este par, o fim, que só se publica uma vez, perdia-se no laço da pausa, e o «Continuar» voltava a uma partida acabada.
 
+**A ordem num alt-tab com teclas premidas (#48):** o SDL larga cada tecla premida e só depois avisa da perda de foco, e os dois chegam no mesmo frame. O `KEYUP` do Espaço põe um lançamento na fila do teclado. A perda de foco tira o jogo do ecrã da partida (para a pausa, contra a IA, ou para o menu da sala, em rede), e o `exit` desse ecrã chama o `let_go`, que esvazia a fila. Os ticks correm no `update`, depois dos eventos do frame, por isso nenhum chega a ler o lançamento: a bola não sai. Medido com o [`measure_focus_keys`](codigo/tools/measure_focus_keys.md), no Windows 11 com o SDL 2.32, em seis perdas de foco, com teclas simuladas. Se o `KEYUP` chegasse um frame antes, o `update` desse frame podia correr um tick e lançar (ADR 0010). Os testes da app jogam os dois casos com a Pinta ([`test_app.md`](codigo/tests/test_app.md)).
+
 ### Porquê assim, e o que ficou de fora
 
 - **Um handler, uma linha.** A decisão de para onde ir fica na tabela δ, onde já estão as outras. O handler não pergunta em que ecrã está.
