@@ -58,8 +58,8 @@ from party.net.match import MATCH_NUMBERS
 ```python
 MAGIC: bytes = b"TPJL"  # first in the guest's first message: a connection from another program is dropped
 # A guest of another version is dropped, since the two could not play together (3: the seed in
-# Start; 4: the petanque's throws).
-VERSION: int = 4
+# Start; 4: the petanque's throws; 5: the petanque's hit bits).
+VERSION: int = 5
 MIN_PORT: int = 1  # port 0 means "any" to the system, so it is never where the other PC sends
 MAX_PORT: int = 65535  # a port has 16 bits
 NO_SEED: int = 0  # the seed of a match that draws nothing from one; a drawn seed is never it
@@ -70,7 +70,7 @@ JOIN_TIMEOUT_NS: int = 5 * NANOSECONDS_PER_SECOND
 ```
 
 - `MAGIC` é a **marca**: quatro letras que vão à frente da primeira mensagem do convidado. Um browser ou outro programa que se ligue à porta não as manda, e a ligação fecha. O `b` antes das aspas faz bytes, e não texto. As salas usam outra marca, `TPJR` (ADR 0028), para um anúncio nunca se confundir com uma mensagem do lobby.
-- `VERSION` é a versão do protocolo. Duas versões do jogo podiam ter mensagens diferentes, e não jogavam juntas; assim, a diferença vê-se logo na entrada. Passou de 1 para 2 na #14, quando o estado do hóquei perdeu o ângulo dos tacos e ficou com 51 bytes em vez de 59; para 3 com a semente no `Start` (#32); e para 4 com o `Throw` da petanca (#39). Sem isso, um PC com o jogo antigo entrava na sala, e cada estado com o tamanho errado era deitado fora no outro PC: o ecrã do convidado ficava parado, sem aviso. As salas usam esta mesma constante ([`rooms.md`](rooms.md)), e um teste prende o tamanho do estado à versão ([`test_lobby.md`](../../tests/test_lobby.md)).
+- `VERSION` é a versão do protocolo. Duas versões do jogo podiam ter mensagens diferentes, e não jogavam juntas; assim, a diferença vê-se logo na entrada. Passou de 1 para 2 na #14, quando o estado do hóquei perdeu o ângulo dos tacos e ficou com 51 bytes em vez de 59; para 3 com a semente no `Start` (#32); para 4 com o `Throw` da petanca (#39); e para 5 com os bits de choque da petanca (#44). Nesta última o estado não mudou de tamanho: o byte dos eventos ganhou valores novos, e um jogo antigo recusava cada estado com um choque. Sem isso, um PC com o jogo antigo entrava na sala, e cada estado com o tamanho errado era deitado fora no outro PC: o ecrã do convidado ficava parado, sem aviso. As salas usam esta mesma constante ([`rooms.md`](rooms.md)), e um teste prende o tamanho do estado à versão ([`test_lobby.md`](../../tests/test_lobby.md)).
 - `MIN_PORT` e `MAX_PORT` são os limites de uma porta UDP. Uma porta tem 16 bits, por isso vai até 65535. A porta 0 não serve: para o sistema quer dizer «escolhe tu uma», e nunca é uma porta para onde o outro PC possa mandar.
 - `JOIN_TIMEOUT_NS` é o **prazo** para os dois se conhecerem: a partir da ligação, o outro lado tem 5 s para dizer quem é. Um programa que se liga e não diz nada prendia a sala para sempre, porque o anfitrião deixa de escutar depois da primeira ligação ([`link.md`](link.md)). O número vem de uma medição: no hotspot, abrir a ligação e trocar uma mensagem levou 60 a 277 ms (ADR 0007). 5 s ficam muito acima disso, dão tempo ao TCP para reenviar um segmento perdido, e são o mesmo prazo do `connect` do convidado.
 
