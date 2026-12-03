@@ -4,6 +4,7 @@ from dataclasses import replace
 import pygame
 
 from party.core.loop import TICK_RATE
+from party.core.services import Spark, services
 from party.core.state import Outcome
 from party.minigames.hockey.renderer import (
     BACKGROUND,
@@ -26,6 +27,7 @@ from party.minigames.hockey.simulation import (
     serve_spot,
 )
 from party.minigames.hockey.state import HockeyEvent, HockeyState, PaddleState, PuckState
+from tests.doubles import STUB_SPARK_COLOURS, STUB_SPARK_SIZES, StubImages
 
 IN_THE_LEFT_GOAL: PuckState = PuckState(-2 * PUCK_RADIUS, ARENA_HEIGHT / 2, 0.0, 0.0)
 MOUTH_Y: int = round(ARENA_HEIGHT / 2)  # the middle of a goal's mouth
@@ -144,6 +146,106 @@ class ServeRingTest(unittest.TestCase):
         later = _waiting(0, 2 + half_period)  # served again, half a period after the first wait began
         renderer.draw(surface, later, later, 0.0)
         self.assertEqual(_colour_at(surface, *near), PLAYER_COLOURS[0])
+
+
+WINDOW: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))
+SPARK_AT: tuple[float, float] = (400.0, 150.0)  # a puck far from the paddles where the match begins
+OTHER_SPARK_AT: tuple[float, float] = (400.0, 450.0)
+INSIDE_BOTH: int = round(PUCK_RADIUS) + 6  # pixels right of the puck's centre: past the puck, in either spark
+# Pixels right of the puck's centre, halfway between the two sparks' half sides: inside the
+# paddle's spark and past the wall's.
+ONLY_PADDLES: int = (STUB_SPARK_SIZES[Spark.WALL] + STUB_SPARK_SIZES[Spark.PADDLE]) // 4
+PADDLE_HIT: HockeyEvent = HockeyEvent.PUCK_HIT_PADDLE
+WALL_HIT: HockeyEvent = HockeyEvent.PUCK_HIT_WALL
+
+
+def _at(tick: int, events: HockeyEvent = HockeyEvent(0), where: tuple[float, float] = SPARK_AT) -> HockeyState:
+    """A state of tick `tick` with the puck at rest at `where`, which is no serve spot."""
+    return replace(HockeySimulation().initial_state(), tick=tick, events=events, puck=PuckState(*where, 0.0, 0.0))
+
+
+class SparkTest(unittest.TestCase):
+    """The spark of each hit (ADR 0060), with the stub's pictures: each frame in a colour of its own,
+    so a pixel says which frame is on."""
+
+    def setUp(self) -> None:
+        services.provide_images(StubImages(WINDOW))
+        self.addCleanup(services.provide_images, None)  # the null service back, for the tests after
+        self.renderer = HockeyRenderer()
+        self.surface = pygame.Surface(WINDOW)
+        self._draw(_at(1), _at(1))  # the first state drawn, with no hit
+
+    def _draw(self, previous: HockeyState, current: HockeyState, alpha: float = 1.0) -> None:
+        self.renderer.draw(self.surface, previous, current, alpha)
+
+    def _frame(self, reach: int, where: tuple[float, float] = SPARK_AT) -> int | None:
+        """The spark's frame `reach` pixels right of `where`, or None where no spark is."""
+        colour = _colour_at(self.surface, round(where[0]) + reach, round(where[1]))
+        return STUB_SPARK_COLOURS.index(colour) if colour in STUB_SPARK_COLOURS else None
+
+    def test_a_hit_on_a_paddle_starts_a_spark_on_the_puck_and_under_it(self) -> None:
+        self._draw(_at(1), _at(2, PADDLE_HIT), 0.0)
+        self.assertEqual(self._frame(INSIDE_BOTH), 0)
+        self.assertEqual(_colour_at(self.surface, *(round(value) for value in SPARK_AT)), PUCK_COLOUR)
+
+    def test_a_hit_on_a_wall_starts_the_smaller_spark_and_both_at_once_the_paddles(self) -> None:
+        for events, at_the_paddles_reach in ((WALL_HIT, None), (PADDLE_HIT, 0), (PADDLE_HIT | WALL_HIT, 0)):
+            with self.subTest(events=events):
+                self.setUp()
+                self._draw(_at(1), _at(2, events), 0.0)
+                self.assertEqual(self._frame(INSIDE_BOTH), 0)
+                self.assertEqual(self._frame(ONLY_PADDLES), at_the_paddles_reach)
+
+    def test_the_frames_follow_the_games_time_with_alpha_and_the_spark_goes_after_the_last(self) -> None:
+        # Hit on tick 2; a frame lasts 25 ms, 1.5 ticks at 60 ticks a second, so the frame drawn is
+        # the ticks since the hit, divided by 1.5, rounded down; at 9 ticks the 6 frames are over.
+        self._draw(_at(1), _at(2, PADDLE_HIT), 0.0)
+        for previous, alpha, frame in ((3, 0.2, 0), (3, 0.8, 1), (5, 0.5, 2), (9, 0.2, 4), (10, 0.0, 5), (11, 0.5, None)):
+            with self.subTest(shown_tick=previous + alpha):
+                self._draw(_at(previous), _at(previous + 1), alpha)
+                self.assertEqual(self._frame(INSIDE_BOTH), frame)
+        self._draw(_at(12), _at(13))
+        self.assertIsNone(self._frame(INSIDE_BOTH))  # gone, not only hidden
+
+    def test_a_contact_over_many_ticks_starts_one_spark_and_a_new_contact_another(self) -> None:
+        for tick in range(2, 14):  # the bit on for 12 ticks: longer than a spark lasts
+            self._draw(_at(tick - 1, PADDLE_HIT if tick > 2 else HockeyEvent(0)), _at(tick, PADDLE_HIT))
+        self.assertIsNone(self._frame(INSIDE_BOTH))
+        self._draw(_at(13, PADDLE_HIT), _at(14))
+        self._draw(_at(14), _at(15, PADDLE_HIT), 0.0)
+        self.assertEqual(self._frame(INSIDE_BOTH), 0)
+
+    def test_many_frames_in_one_tick_start_one_spark_and_hold_it_still_in_a_pause(self) -> None:
+        # A fast screen draws the same two states several times, with alpha growing; the pause draws
+        # them again and again with alpha still. The spark starts once and its time stands still too.
+        self._draw(_at(1), _at(2, PADDLE_HIT), 0.0)
+        self._draw(_at(2, PADDLE_HIT), _at(3), HALFWAY)
+        frame = self._frame(INSIDE_BOTH)
+        for _ in range(100):  # longer than a spark lasts, if each frame drawn counted
+            self._draw(_at(2, PADDLE_HIT), _at(3), HALFWAY)
+            self.assertEqual(self._frame(INSIDE_BOTH), frame)
+        for tick in range(3, 12):  # the match goes on: the spark plays out and goes, and none starts again
+            self._draw(_at(tick), _at(tick + 1))
+        self.assertIsNone(self._frame(INSIDE_BOTH))
+
+    def test_a_frame_of_two_ticks_misses_neither_hit(self) -> None:
+        self._draw(_at(2, PADDLE_HIT, SPARK_AT), _at(3, WALL_HIT, OTHER_SPARK_AT), HALFWAY)
+        self.assertEqual(self._frame(INSIDE_BOTH, SPARK_AT), 0)
+        self.assertEqual(self._frame(INSIDE_BOTH, OTHER_SPARK_AT), 0)
+
+    def test_a_new_match_takes_none_of_the_old_sparks(self) -> None:
+        self._draw(_at(100), _at(101, PADDLE_HIT), 0.0)
+        self._draw(_at(0), _at(1))
+        self.assertIsNone(self._frame(INSIDE_BOTH))
+
+    def test_with_no_pictures_a_hit_draws_what_it_drew_before(self) -> None:
+        services.provide_images(None)
+        frames: list[bytes] = []
+        for events in (HockeyEvent(0), PADDLE_HIT):
+            surface = pygame.Surface(WINDOW)
+            HockeyRenderer().draw(surface, _at(1), _at(2, events), 0.0)
+            frames.append(pygame.image.tobytes(surface, "RGB"))
+        self.assertEqual(frames[0], frames[1])
 
 
 if __name__ == "__main__":

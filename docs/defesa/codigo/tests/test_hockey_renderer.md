@@ -1,8 +1,8 @@
 # `tests/test_hockey_renderer.py`
 
-**Em resumo:** estes testes desenham um frame do hóquei numa imagem fora do ecrã e olham para pixels escolhidos. As bocas das balizas têm de estar pintadas na borda, com a cor de quem as defende, a palavra «GOLO» só pode aparecer enquanto o disco está numa baliza e a partida continua, e no serviço o disco aparece logo no sítio novo, sem deslizar até lá, mesmo que o convidado tenha perdido o estado do serviço. Enquanto o disco espera pelo serviço, tem à volta um anel na cor de quem serve, que nasce no disco, se afasta e recomeça.
+**Em resumo:** estes testes desenham um frame do hóquei numa imagem fora do ecrã e olham para pixels escolhidos. As bocas das balizas têm de estar pintadas na borda, com a cor de quem as defende, a palavra «GOLO» só pode aparecer enquanto o disco está numa baliza e a partida continua, e no serviço o disco aparece logo no sítio novo, sem deslizar até lá, mesmo que o convidado tenha perdido o estado do serviço. Enquanto o disco espera pelo serviço, tem à volta um anel na cor de quem serve, que nasce no disco, se afasta e recomeça. Por fim, cada toque do disco num taco ou numa parede acende uma faísca debaixo dele, que passa pelas suas imagens ao ritmo do tempo do jogo e desaparece.
 
-Os testes das balizas, do serviço e do anel do serviço em `party/minigames/hockey/renderer.py` ([explicação](../party/minigames/hockey/renderer.md)). Comando: `python -m unittest tests.test_hockey_renderer`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 8 testes. Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória. Os testes do desenho de debug estão à parte, em `test_hockey_debug.py`.
+Os testes das balizas, do serviço, do anel do serviço e da faísca em `party/minigames/hockey/renderer.py` ([explicação](../party/minigames/hockey/renderer.md)). Comando: `python -m unittest tests.test_hockey_renderer`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 15 testes: 4 das balizas e do serviço (`HockeyRendererTest`), 4 do anel (`ServeRingTest`) e 7 da faísca (`SparkTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória. Os testes do desenho de debug estão à parte, em `test_hockey_debug.py`.
 
 ## O código, bloco a bloco
 
@@ -188,12 +188,170 @@ class ServeRingTest(unittest.TestCase):
 - **O tempo conta-se em ticks desde o início da espera**, e não do relógio do jogo: o mesmo estado desenha sempre o mesmo anel. O teste usa o tick 50, e não o 0, para provar que a fase não vem do número do tick.
 - **Uma espera nova recomeça o anel.** O disco espera no tick 1, um toque tira-o (tick 2), e volta a esperar meio período depois. Se o desenho não esquecesse a primeira espera, o anel ia a meio caminho; recomeçou, e o ponto `near` tem a cor.
 
+### A faísca de cada toque (`SparkTest`, #49)
+
+**Problema:** provar que cada toque acende uma faísca no sítio certo, do tamanho certo, que as imagens dela seguem o tempo do jogo, que um contacto comprido acende uma só, que muitos frames no mesmo tick, ou a pausa, não a fazem andar, e que sem imagens o hóquei desenha como antes.
+
+```python
+WINDOW: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))
+SPARK_AT: tuple[float, float] = (400.0, 150.0)  # a puck far from the paddles where the match begins
+OTHER_SPARK_AT: tuple[float, float] = (400.0, 450.0)
+INSIDE_BOTH: int = round(PUCK_RADIUS) + 6  # pixels right of the puck's centre: past the puck, in either spark
+ONLY_PADDLES: int = (STUB_SPARK_SIZES[Spark.WALL] + STUB_SPARK_SIZES[Spark.PADDLE]) // 4
+PADDLE_HIT: HockeyEvent = HockeyEvent.PUCK_HIT_PADDLE
+WALL_HIT: HockeyEvent = HockeyEvent.PUCK_HIT_WALL
+```
+
+- **`SPARK_AT` e `OTHER_SPARK_AT`:** dois sítios do disco longe dos tacos do arranque, para nenhum taco tapar a faísca.
+- **Dois pontos à direita do disco**, onde o teste lê a cor. O `INSIDE_BOTH` fica a 18 px do centro: já fora do disco (raio 12) e dentro das duas faíscas (a da parede tem 64 px, metade são 32). O `ONLY_PADDLES` fica a meio caminho entre as duas bordas: a soma dos dois tamanhos a dividir por 4 é a média das duas metades, (32 + 40) / 2 = 36 px. Fica dentro da faísca do taco (80 px, metade 40) e fora da da parede. Com os dois pontos, o teste diz que faísca acendeu sem medir o tamanho.
+- **O `ONLY_PADDLES` calcula-se dos tamanhos do duplo** (`STUB_SPARK_SIZES`, [`doubles.md`](doubles.md)), que por sua vez vêm das escalas do jogo. Se uma escala mudar, o ponto acompanha, e fica sempre a 4 px de cada borda.
+
+```python
+def _at(tick: int, events: HockeyEvent = HockeyEvent(0), where: tuple[float, float] = SPARK_AT) -> HockeyState:
+    """A state of tick `tick` with the puck at rest at `where`, which is no serve spot."""
+    return replace(HockeySimulation().initial_state(), tick=tick, events=events, puck=PuckState(*where, 0.0, 0.0))
+```
+
+- Um estado feito à mão: o tick, os eventos desse tick e o disco parado num sítio que não é ponto de serviço, para o anel do serviço não aparecer ao lado da faísca. O `replace` copia o estado inicial e troca só esses campos ([bases: dataclasses](../../bases.md#dataclasses)).
+
+```python
+class SparkTest(unittest.TestCase):
+    """The spark of each hit (ADR 0060), with the stub's pictures: each frame in a colour of its own,
+    so a pixel says which frame is on."""
+
+    def setUp(self) -> None:
+        services.provide_images(StubImages(WINDOW))
+        self.addCleanup(services.provide_images, None)  # the null service back, for the tests after
+        self.renderer = HockeyRenderer()
+        self.surface = pygame.Surface(WINDOW)
+        self._draw(_at(1), _at(1))  # the first state drawn, with no hit
+
+    def _draw(self, previous: HockeyState, current: HockeyState, alpha: float = 1.0) -> None:
+        self.renderer.draw(self.surface, previous, current, alpha)
+
+    def _frame(self, reach: int, where: tuple[float, float] = SPARK_AT) -> int | None:
+        """The spark's frame `reach` pixels right of `where`, or None where no spark is."""
+        colour = _colour_at(self.surface, round(where[0]) + reach, round(where[1]))
+        return STUB_SPARK_COLOURS.index(colour) if colour in STUB_SPARK_COLOURS else None
+```
+
+- **As imagens de mentira** ([`doubles.md`](doubles.md#as-imagens-de-mentira-stubimages)): seis quadrados por faísca, cada um da sua cor. O `addCleanup` devolve o serviço nulo no fim, para os outros testes desenharem sem faíscas.
+- **O primeiro desenho, sem toque,** dá ao renderer um estado já visto. Um toque no estado seguinte é então novo, como no jogo.
+- **O `_frame` traduz a cor em número:** lê o píxel e diz em que imagem da faísca vai (0 a 5), ou `None` se ali não há faísca. É o que deixa testar uma animação sem a ver.
+
+```python
+    def test_a_hit_on_a_paddle_starts_a_spark_on_the_puck_and_under_it(self) -> None:
+        self._draw(_at(1), _at(2, PADDLE_HIT), 0.0)
+        self.assertEqual(self._frame(INSIDE_BOTH), 0)
+        self.assertEqual(_colour_at(self.surface, *(round(value) for value in SPARK_AT)), PUCK_COLOUR)
+```
+
+- **Um toque acende a primeira imagem à volta do disco**, e o disco fica por cima: o centro tem a cor do disco. A faísca desenha-se antes do disco e dos tacos, para não os tapar ([`renderer.md`](../party/minigames/hockey/renderer.md)).
+- **Com `alpha` 0, o desenho mostra o tick anterior ao do toque**, e a faísca já lá está, na imagem 0. O estado do toque chega um tick antes de o disco ser desenhado lá, como o som; por isso o tempo da faísca conta de 0 até lá chegar.
+
+```python
+    def test_a_hit_on_a_wall_starts_the_smaller_spark_and_both_at_once_the_paddles(self) -> None:
+        for events, at_the_paddles_reach in ((WALL_HIT, None), (PADDLE_HIT, 0), (PADDLE_HIT | WALL_HIT, 0)):
+            with self.subTest(events=events):
+                self.setUp()
+                self._draw(_at(1), _at(2, events), 0.0)
+                self.assertEqual(self._frame(INSIDE_BOTH), 0)
+                self.assertEqual(self._frame(ONLY_PADDLES), at_the_paddles_reach)
+```
+
+- **Três casos numa tabela:** parede, taco, e os dois no mesmo tick. Cada caso recomeça com um `setUp` novo, para nenhum herdar a faísca do anterior.
+- **A da parede é mais pequena:** acende no ponto de dentro e não no de fora. A do taco acende nos dois.
+- **Taco e parede no mesmo tick dão a do taco**, a maior, porque é o toque do jogador (o `if`/`elif` do `_start_sparks`).
+
+```python
+    def test_the_frames_follow_the_games_time_with_alpha_and_the_spark_goes_after_the_last(self) -> None:
+        # Hit on tick 2; a frame lasts 25 ms, 1.5 ticks at 60 ticks a second, so the frame drawn is
+        # the ticks since the hit, divided by 1.5, rounded down; at 9 ticks the 6 frames are over.
+        self._draw(_at(1), _at(2, PADDLE_HIT), 0.0)
+        for previous, alpha, frame in ((3, 0.2, 0), (3, 0.8, 1), (5, 0.5, 2), (9, 0.2, 4), (10, 0.0, 5), (11, 0.5, None)):
+            with self.subTest(shown_tick=previous + alpha):
+                self._draw(_at(previous), _at(previous + 1), alpha)
+                self.assertEqual(self._frame(INSIDE_BOTH), frame)
+        self._draw(_at(12), _at(13))
+        self.assertIsNone(self._frame(INSIDE_BOTH))  # gone, not only hidden
+```
+
+- **A animação segue o tempo do jogo, não os frames** (animação, ficha da UC). Cada imagem dura 25 ms, que a 60 ticks por segundo são 1,5 ticks. A imagem certa é o número de ticks desde o toque, a dividir por 1,5, arredondado para baixo.
+- **O `alpha` conta:** o momento do desenho é `previous + alpha` em ticks, como na interpolação do disco. No tick 3,2 passaram 1,2 ticks, imagem 0; no 3,8 passaram 1,8, imagem 1. Um ecrã mais rápido desenha mais frames, mas cada um mostra a imagem do seu momento.
+- **Depois da última, a faísca vai-se:** aos 9 ticks (0,15 s) as seis imagens acabaram, e no 11,5 já não há cor. O último desenho prova que a faísca saiu do grupo (`kill`), em vez de ficar escondida a gastar tempo a cada frame (Group, PyGame 101 pp.8–9).
+
+```python
+    def test_a_contact_over_many_ticks_starts_one_spark_and_a_new_contact_another(self) -> None:
+        for tick in range(2, 14):  # the bit on for 12 ticks: longer than a spark lasts
+            self._draw(_at(tick - 1, PADDLE_HIT if tick > 2 else HockeyEvent(0)), _at(tick, PADDLE_HIT))
+        self.assertIsNone(self._frame(INSIDE_BOTH))
+        self._draw(_at(13, PADDLE_HIT), _at(14))
+        self._draw(_at(14), _at(15, PADDLE_HIT), 0.0)
+        self.assertEqual(self._frame(INSIDE_BOTH), 0)
+```
+
+- **Um taco a empurrar o disco** deixa o bit do toque ligado em muitos ticks seguidos. A faísca nasce só na subida do bit, no primeiro tick do contacto (`state.events & ~last.events`, como o som). Se nascesse uma por tick, ao fim de 12 ticks ainda havia faísca acesa; não há.
+- **Um contacto novo acende outra:** o bit desliga-se no tick 14 e volta a ligar-se no 15, e a imagem 0 aparece.
+
+```python
+    def test_many_frames_in_one_tick_start_one_spark_and_hold_it_still_in_a_pause(self) -> None:
+        # A fast screen draws the same two states several times, with alpha growing; the pause draws
+        # them again and again with alpha still. The spark starts once and its time stands still too.
+        self._draw(_at(1), _at(2, PADDLE_HIT), 0.0)
+        self._draw(_at(2, PADDLE_HIT), _at(3), HALFWAY)
+        frame = self._frame(INSIDE_BOTH)
+        for _ in range(100):  # longer than a spark lasts, if each frame drawn counted
+            self._draw(_at(2, PADDLE_HIT), _at(3), HALFWAY)
+            self.assertEqual(self._frame(INSIDE_BOTH), frame)
+        for tick in range(3, 12):  # the match goes on: the spark plays out and goes, and none starts again
+            self._draw(_at(tick), _at(tick + 1))
+        self.assertIsNone(self._frame(INSIDE_BOTH))
+```
+
+- **Muitos frames no mesmo tick.** Num ecrã de 240 Hz desenham-se 4 frames por tick, todos com os mesmos dois estados e o `alpha` a subir. Na pausa, desenham-se os mesmos dois estados vezes sem conta, com o `alpha` parado. O teste faz o pior caso: 100 frames iguais.
+- **Nasce uma faísca só.** O renderer guarda o último estado que viu (`_last_seen`) e só olha para um estado de um tick mais novo. Os 100 frames repetem o tick 3, por isso nenhum acende outra faísca.
+- **O tempo dela fica parado.** A imagem lê-se 100 vezes e é sempre a mesma: a faísca conta o tempo do jogo (`lerp` entre os ticks dos dois estados, com o `alpha`), não os frames desenhados. Se contasse frames, ao fim de 100 já tinha acabado.
+- **Depois, a partida continua:** nove ticks mais tarde a faísca acabou e saiu, e nenhuma outra nasceu.
+- **Um mutante que não se consegue matar.** No renderer, o `if state.tick <= last.tick: continue` salta os estados já vistos. Trocado por `<`, um estado do mesmo tick que o último passava. Mas não acendia nada: dois estados do mesmo tick têm os mesmos bits, e a subida (`state.events & ~last.events`) é zero. O mutante é equivalente, e nenhum teste o pode distinguir. Fica o `<=`, que diz a intenção.
+
+```python
+    def test_a_frame_of_two_ticks_misses_neither_hit(self) -> None:
+        self._draw(_at(2, PADDLE_HIT, SPARK_AT), _at(3, WALL_HIT, OTHER_SPARK_AT), HALFWAY)
+        self.assertEqual(self._frame(INSIDE_BOTH, SPARK_AT), 0)
+        self.assertEqual(self._frame(INSIDE_BOTH, OTHER_SPARK_AT), 0)
+```
+
+- **Um frame que correu dois ticks** recebe dois estados novos, cada um com o seu toque, em sítios diferentes. O renderer olha para os dois, e nenhum toque se perde. Com três ticks ou mais num frame, os do meio perdem-se, porque o desenho só recebe os dois últimos estados (Double Buffer, P4 p.23).
+
+```python
+    def test_a_new_match_takes_none_of_the_old_sparks(self) -> None:
+        self._draw(_at(100), _at(101, PADDLE_HIT), 0.0)
+        self._draw(_at(0), _at(1))
+        self.assertIsNone(self._frame(INSIDE_BOTH))
+```
+
+- **Uma partida nova**, numa revanche, recomeça os ticks. O renderer vê o tick a andar para trás e esvazia o grupo, para a faísca da partida velha não aparecer na nova.
+
+```python
+    def test_with_no_pictures_a_hit_draws_what_it_drew_before(self) -> None:
+        services.provide_images(None)
+        frames: list[bytes] = []
+        for events in (HockeyEvent(0), PADDLE_HIT):
+            surface = pygame.Surface(WINDOW)
+            HockeyRenderer().draw(surface, _at(1), _at(2, events), 0.0)
+            frames.append(pygame.image.tobytes(surface, "RGB"))
+        self.assertEqual(frames[0], frames[1])
+```
+
+- **Sem imagens, um toque não muda nada no ecrã:** o frame com toque e o frame sem toque são iguais byte a byte (`tobytes` dá os píxeis todos numa sequência de bytes). O hóquei desenha como antes da #49, que é o caminho de todos os outros testes deste ficheiro.
+
 ## O que dizer na defesa
 
 - "O desenho testa-se desenhando numa imagem na memória e lendo pixels. As bocas das balizas estão na borda da janela, com a cor de quem as defende."
 - "O «GOLO» sai do estado: aparece enquanto o disco está numa baliza e a partida continua. Não há um campo no estado para isso, por isso o outro PC vê o mesmo sem mais bytes na rede."
 - "No tick do serviço, o desenho não interpola: o serviço é um salto, e o teste confirma que, a meio de dois ticks, o disco já está no ponto de serviço. Também o confirma no convidado que perdeu o estado do serviço."
 - "O anel do serviço testa-se pela cor de quem serve à volta do disco e por um ponto que tem a cor no início de cada ciclo e não a meio. O tempo do anel conta em ticks, por isso o teste é exato."
+- "A faísca testa-se com imagens de mentira, uma cor por imagem: o píxel diz em que imagem da animação vai. O teste prova que a imagem segue o tempo do jogo, com o `alpha`, que um contacto comprido acende uma só faísca, e que ela sai do grupo depois da última imagem."
 
 ## Perguntas que o docente pode fazer
 
@@ -206,3 +364,8 @@ class ServeRingTest(unittest.TestCase):
 7. **Como é que o desenho sabe que houve serviço, se o convidado perdeu o estado com o evento?** Pelo disco: agora espera por um serviço e antes não esperava. É a mesma pergunta que o anel e o som fazem (`waiting_server`). O teste tira o estado do serviço e confirma que o disco não desliza.
 8. **Como testam o anel sem o ver a mexer?** Desenham três frames de tempos escolhidos e leem o mesmo pixel: no início do ciclo tem a cor, a meio não, no início do ciclo seguinte outra vez. O tempo do anel vem dos ticks do estado, e não de um relógio, por isso o resultado é sempre o mesmo.
 9. **Como sabem que o anel não é o taco?** O quadrado onde contam os pixels vai só até ao alcance do anel, e o taco de quem serve fica a 100 px do ponto de serviço, fora dele.
+10. **Como testam uma animação sem a ver?** Cada imagem da faísca de mentira tem a sua cor. O teste desenha em momentos escolhidos e lê um píxel ao lado do disco; a cor diz o número da imagem. As contas do momento estão escritas no comentário do teste.
+11. **Porque é que a faísca não acende uma vez por tick enquanto o taco empurra o disco?** Porque nasce na subida do bit do toque, como o som: só no primeiro tick do contacto. O teste deixa o bit ligado 12 ticks, mais do que a faísca dura, e no fim não há faísca acesa.
+12. **E se um frame demorar dois ticks?** O desenho recebe os dois últimos estados e olha para os dois, por isso nenhum dos toques se perde. Com três ou mais ticks, os do meio perdem-se, e isso está escrito na docstring do `_start_sparks`.
+13. **Como provam que a faísca desaparece, e não fica só invisível?** O último desenho do teste dos tempos já não tem cor nenhuma no sítio dela. Depois da última imagem, o `update` do sprite chama o `kill`, que o tira do grupo, e o grupo deixa de o atualizar e desenhar.
+14. **Sem imagens, o hóquei fica igual ao de antes?** Fica. O teste desenha o mesmo frame com e sem toque, com o serviço nulo, e compara os bytes: são iguais.

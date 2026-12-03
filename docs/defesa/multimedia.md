@@ -1,6 +1,6 @@
 # Multimédia, ficha e PyGame 101, no nosso código
 
-**Em resumo:** a ficha da UC põe a representação de som, imagem e animação na matéria, e a PyGame 101 mostra como o pygame toca um som. Aqui está como o party game faz os seus sons: não os lê de ficheiros, faz-os com contas no arranque e dá-os ao pygame para tocar. No hóquei, cada toque do disco, o power-up, o serviço e a IA a mudar de ideias têm um som, tirado do que o estado de cada tick diz. Por agora há a secção do som; as imagens e a animação entram quando o código delas entrar.
+**Em resumo:** a ficha da UC põe a representação de som, imagem e animação na matéria, e a PyGame 101 mostra como o pygame toca um som. Aqui está como o party game faz os seus sons: não os lê de ficheiros, faz-os com contas no arranque e dá-os ao pygame para tocar. No hóquei, cada toque do disco, o power-up, o serviço e a IA a mudar de ideias têm um som, tirado do que o estado de cada tick diz. As imagens seguem o caminho do slide: um script nosso desenha quatro PNG, o jogo lê-os uma vez depois de abrir a janela e converte-os para o formato dela. Os menus têm um fundo, cada jogador tem um avatar de forma própria ao lado do seu número, e cada toque do disco do hóquei solta uma faísca animada, um sprite com seis frames tirados de uma sprite sheet.
 
 ## Som (PyGame 101 p.14; ficha)
 
@@ -317,3 +317,132 @@ Lançar e cair, os mais frequentes, ficam abaixo de tudo menos da pedra. Os dois
 18. **Como é que a petanca sabe que houve um choque, se não tinha bit para isso?** A física devolve os contactos que resolveu em cada passo. A simulação olha para a velocidade a que os dois corpos se afastam ao longo da normal, depois do impulso: a partir de 20 u/s é um choque (~33 u/s à chegada entre bolas, 50 contra uma pedra), e duas bolas encostadas, que se afastam a 0, não contam.
 19. **Porque é que a ronda nova da petanca toca o serviço do hóquei, e a pedra a parede?** Porque dizem o mesmo facto: o jogo espera que alguém jogue; bateu-se em algo parado. Os minijogos coerentes entre si são um pilar, e o mesmo som diz o mesmo nos três.
 20. **O arranque passou os 100 ms em estéreo. Não é um problema?** São 105 ms, uma vez, antes de a janela mostrar alguma coisa. Medimos e decidimos não otimizar; se um dia for preciso, sabemos onde: a cópia para estéreo, em Python, é ~31 ms desses 105.
+
+## Imagens, transparência e animação (PyGame 101 pp.5–9; ficha)
+
+A issue #49 e o ADR 0060. Até aqui, tudo se desenhava por código a partir das formas da física (ADR 0003), e dois tópicos da ficha ficavam sem código: imagens com transparência, e animação. Agora há uma imagem por tópico, o mínimo que os cobre.
+
+### O conceito
+
+- **Uma imagem é uma grelha de píxeis.** Cada píxel guarda uma cor em três números de 0 a 255: vermelho, verde e azul. No pygame, uma imagem é uma `Surface`, e a janela também é uma (PyGame 101 p.5). Desenhar uma imagem é copiar os píxeis dela para outra surface, numa posição: o `blit`.
+- **Cada surface guarda os píxeis num formato.** O formato diz quantos bytes tem cada píxel e por que ordem vêm as cores. Um PNG lido do disco vem no formato do ficheiro, e a janela tem o seu. Se forem diferentes, cada `blit` converte píxel a píxel, em cada frame. O `convert()` converte a imagem uma vez, ao carregar, e os `blit` seguintes só copiam (PyGame 101 p.7). Precisa do formato da janela, por isso só funciona depois do `set_mode`.
+- **Transparência** (ficha; os slides não a explicam). Um quarto número por píxel, o **alfa**, diz quanto ele tapa: 0 é invisível, 255 tapa tudo. Num `blit`, o pygame mistura as duas cores: com alfa 128, o resultado fica a meio caminho entre a cor nova e a que lá estava. O pygame tem três formas de transparência:
+  - a **colorkey**: uma cor que nunca se desenha, como o verde de um ecrã de cinema. Ou tapa ou não tapa, por isso as bordas ficam em escada;
+  - o **alfa da surface inteira** (`set_alpha`): a imagem toda meio transparente, como um fantasma;
+  - o **alfa por píxel** (surfaces `SRCALPHA`, e o `convert_alpha()` ao carregar): cada píxel com o seu alfa. As bordas podem ser meio transparentes, e ficam suaves.
+- **Sprite e Group** (PyGame 101 pp.6–9). Um `Sprite` é um objeto que se desenha: o `image` diz o quê, o `rect` diz onde, e o `update` muda-o de um frame para o outro (pp.6–7). Um `Group` junta sprites: o `update` do grupo chama o de cada um, e o `draw` cola o `image` de cada um no seu `rect` (pp.8–9). O `kill` tira um sprite de todos os grupos onde está.
+- **Animação por frames** (ficha; fora dos slides). Uma animação 2D é uma lista de imagens, mostradas uma a seguir à outra, como um livro de folhear. Uma **sprite sheet** junta os frames lado a lado numa só imagem, e o jogo corta-a. O ritmo tem de vir do tempo, e não do número de frames que o jogo desenha: senão, num ecrã de 240 Hz, a animação acabava quatro vezes mais depressa do que num de 60 Hz.
+- **Antialiasing por supersampling** (fora dos slides). Uma linha desenhada píxel a píxel fica em escada. Desenhar a imagem quatro vezes maior e reduzi-la com `smoothscale`, que faz a média de cada bloco de 4×4 píxeis, dá a um píxel que a borda corta uma cor a meio caminho, e numa imagem transparente um alfa a meio caminho. A borda fica suave.
+
+### Onde está no nosso código
+
+O caminho de uma imagem, do script até ao ecrã:
+
+1. **`tools/make_images.py`** desenha as quatro imagens com o pygame e grava-as como PNG em `party/assets/images/`: o fundo dos menus, um avatar por lugar e a sprite sheet da faísca. Corre-se à mão (`python -m tools.make_images`), e os PNG vão para o git. Explicação em [`codigo/tools/make_images.md`](codigo/tools/make_images.md).
+   - Cada imagem desenha-se 4 vezes maior e reduz-se (o supersampling acima).
+   - O que é ao calhas (onde ficam os anéis do fundo, a direção dos riscos da faísca) sai de uma semente fixa, a 49. E o `smoothscale` corre na versão em C simples do pygame, e não na que usa as instruções vetoriais do processador, que noutro processador podia arredondar de outra forma. No PC 1, as duas versões deram os mesmos bytes: é uma precaução, verificada só nesse PC. Assim, o script dá os mesmos píxeis em qualquer corrida, e um teste confirma que os PNG guardados são o que ele desenha.
+2. **`party/core/services.py`** ganha o serviço das imagens, ao lado do áudio ([`codigo/party/core/services.md`](codigo/party/core/services.md)): a interface `Images`, o serviço nulo `NullImages`, que não tem imagens, e o `provide_images` e o `get_images` do locator (Service Locator, P4 pp.36–37; [`p04_padroes.md`](p04_padroes.md#service-locator-pp3637)).
+
+```python
+class Images(ABC):
+    @abstractmethod
+    def menu_background(self) -> Surface | None:
+        """What the menus outside a match go over, as big as the window."""
+
+    @abstractmethod
+    def avatar(self, seat: int) -> Surface | None:
+        """The mark of the player in `seat`, with alpha per pixel: transparent around its shape."""
+
+    @abstractmethod
+    def spark_frames(self, spark: Spark) -> tuple[Surface, ...]:
+        """The frames of `spark`'s animation, in the order they show."""
+```
+
+Excerto sem a docstring da classe nem o `__slots__`. O corpo de cada método é só a docstring: quem dá o código é cada serviço.
+
+3. **`party/core/images.py`** lê os PNG, uma vez ([`codigo/party/core/images.md`](codigo/party/core/images.md)):
+
+```python
+    menu_background = pygame.image.load(directory / MENU_BACKGROUND_FILE).convert()
+    first, second = (pygame.image.load(directory / name).convert_alpha() for name in AVATAR_FILES)
+    sheet = pygame.image.load(directory / SPARK_SHEET_FILE).convert_alpha()
+    frames = slice_sheet(sheet, SPARK_FRAME_SIZE)
+```
+
+- O fundo tapa a janela toda e não tem nada transparente: `convert()`, como no slide. Os avatares e a folha da faísca são transparentes à volta das formas: `convert_alpha()`, que guarda o alfa de cada píxel.
+- O `slice_sheet` corta a folha em 6 frames com `subsurface`: cada frame é uma janela sobre os píxeis da folha, e cortar não copia nada.
+- O `frame_at` diz que frame mostrar ao fim de um tempo: o tempo a dividir pela duração de um frame (25 ms), arredondado para baixo, ou `None` antes de começar e depois do último.
+
+4. **`party/app.py`**: o `run` dá as imagens ao locator logo depois de abrir a janela, porque o `convert` precisa do formato dela, e põe o serviço nulo de volta no fim, como faz com o áudio. Se um PNG faltar ou estiver estragado, o `start_images` avisa no terminal e deixa o serviço nulo, e o jogo desenha por código ([`codigo/party/app.md`](codigo/party/app.md)).
+5. **O fundo dos menus**, no `draw_menu_background` de `party/screens.py`: os menus fora da partida colam o fundo no canto da janela, sem escalar, porque já tem o tamanho dela. Com o serviço nulo, pintam a cor lisa de antes ([`codigo/party/screens.md`](codigo/party/screens.md)).
+6. **Os avatares**, no `Hud` ([`codigo/party/core/hud.md`](codigo/party/core/hud.md)). Cada lugar tem uma forma sua, o círculo e o losango, na cor do jogador. Ficam por fora do número de cada um, a 16 px, nos três minijogos e nos dois modos. O HUD pede-os uma vez, quando nasce, e guarda uma cópia de cada com o alfa da surface inteira a 160, como os números: o disco vê-se por baixo. A cópia deixa a imagem do serviço como estava.
+7. **A faísca**, no renderer do hóquei ([`codigo/party/minigames/hockey/renderer.md`](codigo/party/minigames/hockey/renderer.md)):
+
+```python
+class SparkSprite(pygame.sprite.Sprite):
+    def update(self, shown_tick: float) -> None:
+        seconds = max(shown_tick - self._born_tick, 0.0) / TICK_RATE
+        index = frame_at(seconds, SPARK_FRAME_SECONDS, len(self._frames))
+        if index is None:
+            self.kill()
+        else:
+            self.image = self._frames[index]
+```
+
+- Cada toque do disco num taco ou numa parede cria uma `SparkSprite` no ponto do disco, num `Group` do renderer. É o momento em que o som do toque toca (#42): no primeiro tick do contacto, na subida do bit, e por isso um taco a empurrar o disco faz uma faísca só.
+- O `update` recebe o tick que o frame mostra, entre os dois estados (`lerp` com o `alpha`), e escolhe o frame pelo tempo que passou desde o toque. O tempo vem do jogo, e não dos frames desenhados: a faísca dura 0,15 s a 60 Hz e a 240 Hz.
+- Depois do último frame, o `kill` tira o sprite do grupo, e o grupo esquece-o.
+- O grupo desenha-se por baixo do disco e dos tacos: a faísca nunca tapa o que o jogador segue.
+- Um toque numa parede ou num obstáculo tem a faísca do tamanho da folha, 64×64 px; num taco, 1,25 vezes, 80×80 px. É a mesma folha, ampliada uma vez ao carregar, e nunca durante o jogo.
+
+### Porquê assim, e o que ficou de fora
+
+- **Uma imagem por tópico** (ADR 0060, opção b). A issue pedia também texturas do gelo e da terra e a tinta a rebentar. A arte não é avaliada, e as imagens são o primeiro corte do roadmap: o que fica cobre os tópicos todos com o mínimo de código.
+- **PNG no disco, e não desenhados no arranque.** O tópico é carregar imagens: ler um ficheiro e convertê-lo, como no slide. Desenhá-las no arranque saltava esse passo. Ficam no git, e o teste que as compara com o script apanha um PNG esquecido depois de mudar o desenho.
+- **Feitas por script, e não à mão nem por IA.** Mudam-se num número, saem iguais em qualquer PC e não trazem licenças.
+- **Pelo Service Locator, e não pelo construtor** de cada ecrã e renderer. Assim nenhum construtor muda. O custo é mais estado global, o da P9 p.5, que o ADR 0028 já aceitou para o áudio. O serviço nulo deixa os testes e as ferramentas sem janela a desenhar como antes.
+- **Alfa por píxel, e não colorkey**, nos avatares e na faísca. Com a colorkey, cada píxel ou tapa ou não tapa, e as bordas ficavam em escada.
+- **O fundo só nos menus fora da partida.** O ecrã do fim e a pausa desenham-se por cima da partida, e um fundo tapava-a.
+- **Os avatares diferem na forma, e não só na cor.** Quem não distingue o vermelho do azul distingue o círculo do losango, e cada avatar fica do lado do seu número. Mas a ligação do avatar ao taco, à tinta ou à bola do jogador é só a cor: no hóquei o lado ajuda, porque cada taco joga na sua metade; na Pinta e na petanca, não. Fica como dívida: pôr nos tacos e nas bolas a marca da forma do avatar ([ACESSIBILIDADE], [UX] e [ARTE], a 2026-12-03).
+- **A faísca não é um clarão perigoso.** A regra 2.3.1 das WCAG tem duas saídas: nada pisca mais de 3 vezes por segundo, ou os clarões ficam abaixo do limiar, que é ocuparem até 25% de um campo de visão de 10°. Num jogo rápido, o disco pode bater mais de 3 vezes num segundo, por isso a faísca conta com a segunda. A W3C estima esse campo em 341×256 px num ecrã de 1024×768, e 25% dele são uns 21 800 px²; num ecrã de resolução maior são mais píxeis ([W3C, técnica G176](https://www.w3.org/WAI/WCAG21/Techniques/general/G176)). A faísca maior ocupa 80×80 px, 6400 px², e duas ao mesmo tempo ficam nos 12 800.
+- **A faísca da parede tem o tamanho da folha, e a do taco 1,25 vezes.** Com a da parede a 3/4 (48 px), os riscos ficavam escondidos debaixo do disco de 24 px, e só o clarão se via ([ARTE], a 2026-12-03). A do taco continua a maior, porque é a ação do jogador e o taco tapa o lado de onde bateu. Ampliar 64 para 80 deixa as bordas um pouco mais macias, o que não se nota em 0,15 s.
+- **Num frame com três ou mais ticks perde-se a faísca do meio.** O renderer só vê os dois últimos estados do frame. É o mesmo limite do som, e só acontece com o jogo muito atrasado. No convidado perde-se também a de um tick perdido por UDP.
+- **A `SparkSprite` não tem `__slots__`**, ao contrário das nossas classes. O `Sprite` do pygame guarda os campos num dicionário, e os slots não poupavam nada.
+
+### Números
+
+Medido a 2026-12-03, já com a faísca do taco a 80 px, com `python -m tools.measure_draw` ([`codigo/tools/measure_draw.md`](codigo/tools/measure_draw.md)), três corridas: cada parte sem imagens (como antes da #49) e com as imagens do jogo, na mesma corrida. A parte do frame usa o pior valor com imagens.
+
+| Desenho | Sem imagens | Com imagens | Parte de um frame a 60 Hz (16,7 ms) | A 240 Hz (4,17 ms) |
+|---|---|---|---|---|
+| Menu principal | 93,2–95,0 µs | 110,8–117,5 µs | 0,70% | 2,8% |
+| HUD, marcador | 2,8–2,9 µs | 5,3–5,8 µs | 0,03% | 0,14% |
+| HUD, marcador e «TU» | 3,7–3,8 µs | 6,1–6,5 µs | 0,04% | 0,16% |
+| HUD, marcador e resultado | 90,3–91,3 µs | 92,0–95,6 µs | 0,57% | 2,3% |
+| Hóquei, logo a seguir a um toque | 66,6–69,2 µs | 74,6–79,1 µs | 0,47% | 1,9% |
+
+- Com imagens, cada parte fica abaixo de 1% de um frame a 60 Hz e de 3% a 240 Hz: não se otimiza.
+- O que pesa é o fundo do menu, uma imagem do tamanho da janela: +16 a +23 µs. A faísca soma +6 a +10 µs, perto do que varia entre corridas: o `qa` mediu +0,4 µs com a faísca de 64 px.
+- Os PNG ocupam 47 KiB: o fundo 34 KiB, a folha da faísca 10 KiB, os avatares 1,6 e 0,7 KiB.
+
+### O que dizer na defesa
+
+- "Um script nosso desenha as imagens e grava-as em PNG. O jogo lê-as uma vez, depois de abrir a janela, e converte-as para o formato dela: `convert` no fundo, que é opaco, e `convert_alpha` nos avatares e na faísca, que têm alfa por píxel. Assim, cada `blit` só copia."
+- "As imagens chegam pelo Service Locator, como o som. Com o serviço nulo, os testes desenham como antes."
+- "A faísca é um `Sprite` num `Group`. Os seis frames vêm de uma sprite sheet, cortada com `subsurface`, sem copiar píxeis. O frame escolhe-se pelo tempo do jogo, por isso a animação dura o mesmo a 60 e a 240 Hz."
+- "Os avatares têm formas diferentes, para se distinguirem sem a cor. A ligação de cada um ao taco ou à bola do jogador ainda é só a cor, e isso ficou como dívida."
+
+### Perguntas que o júri pode fazer
+
+1. **Porque é que o `convert` tem de vir depois do `set_mode`?** Porque converte para o formato de píxeis da janela, e antes de a janela existir não há formato. Um teste confirma que o `load_images` sem janela dá erro.
+2. **Qual a diferença entre `convert` e `convert_alpha`?** O `convert` deita fora o alfa: serve a imagens que tapam tudo, como o fundo. O `convert_alpha` guarda o alfa de cada píxel, para as bordas suaves dos avatares e da faísca.
+3. **Porque não carregam a imagem cada vez que a desenham?** Ler do disco e converter custa muito mais do que um `blit`. Carregar uma vez e partilhar é o espírito do Flyweight (P4 pp.8–11): as duas faíscas de taco usam as mesmas surfaces.
+4. **O que é uma sprite sheet, e como a cortam?** São os frames de uma animação lado a lado numa só imagem. O `subsurface` dá uma janela sobre os píxeis da folha, de 64 px de largura por frame, sem os copiar. Um teste pinta a folha e vê a cor mudar no frame.
+5. **Como é que a animação não fica mais rápida num ecrã de 240 Hz?** O frame sai do tempo, e não do número de frames desenhados: o tempo desde o toque a dividir por 25 ms. Um ecrã mais rápido mostra cada frame mais vezes, e a faísca dura os mesmos 0,15 s. Há um teste para 60 e 240 Hz.
+6. **De onde vem esse tempo?** Do tick que o frame mostra, entre os dois estados: o `lerp` dos ticks com o `alpha` do Double Buffer. É o tempo do jogo, e por isso a faísca anda com o disco, mesmo quando o jogo atrasa.
+7. **Um taco a empurrar o disco não faz uma chuva de faíscas?** Não. A faísca nasce na subida do bit do toque, no primeiro tick do contacto, como o som. Os ticks seguintes do mesmo contacto não fazem nada.
+8. **Porque desenham a faísca por baixo do disco?** O disco é o que o jogador segue. A faísca diz onde o toque aconteceu, e não o pode tapar.
+9. **Porque não usaram uma colorkey, que é mais simples?** Com a colorkey, cada píxel ou se vê ou não se vê, e as bordas ficam em escada. O alfa por píxel deixa as bordas meio transparentes.
+10. **Porque é que os PNG são iguais em todos os PCs?** O que é ao calhas sai de uma semente fixa, e a redução usa a versão do `smoothscale` em C simples, que não depende das instruções do processador. No PC 1, a versão SSE2 deu os mesmos bytes, por isso a escolha é uma precaução, verificada só nesse PC. Um teste compara os ficheiros com o que o script desenha, píxel a píxel.
+11. **E se faltar um PNG?** O jogo arranca na mesma e desenha por código, como antes das imagens. O `start_images` da `app.py` apanha o erro do `load_images` (`FileNotFoundError` se faltar um ficheiro, `pygame.error` se estiver estragado), escreve no terminal o que falhou e como refazer os PNG, e deixa o serviço nulo. É tudo ou nada: nenhum ecrã fica com metade das imagens. Há um teste para cada caso.
+12. **Porque é que a faísca não é um perigo para quem tem epilepsia?** A regra 2.3.1 das WCAG passa de duas maneiras: nada pisca mais de 3 vezes por segundo, ou os clarões ficam abaixo de 25% de um campo de visão de 10°. Num jogo rápido o disco pode bater mais de 3 vezes num segundo, por isso conta a segunda. A W3C estima esse campo em 341×256 px num ecrã de 1024×768 (técnica G176), e 25% são uns 21 800 px². A faísca maior tem 80×80 px, 6400 px², e dura 0,15 s.

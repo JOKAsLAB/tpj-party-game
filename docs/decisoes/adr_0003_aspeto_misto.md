@@ -1,7 +1,7 @@
 # ADR 0003: aspeto misto, com formas desenhadas por código e imagens só no que não colide
 
 Data: 2026-09-30. Quem decidiu: Joaquim Martins. A proposta inicial do grupo era fazer a arte toda com IA de imagem.
-Estado: a mudar (2026-11-02). As imagens deixam de vir de pacotes CC0 ou de IA de imagem e passam a ser PNG gerados por script, como extra do M4; o ADR que substitui este escreve-se quando a arte começar.
+Estado: substituído pelo ADR 0060 (2026-12-03). A 2026-11-02, as imagens deixaram de vir de pacotes CC0 ou de IA de imagem e passaram a ser PNG gerados por script, como extra do M4.
 
 Contexto: a arte não é avaliada (dito em aula) e o esforço vai para o código. Mas quase tudo o que aparece no ecrã tem forma exata na física (círculos, retângulos rodados, os polígonos do GJK), os obstáculos da Pinta só existem depois de gerada a semente, e sprites, transparência, animação e som são matéria (PyGame 101 e ficha).
 

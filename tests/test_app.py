@@ -1,7 +1,12 @@
+import contextlib
+import io
 import os
+import shutil
+import tempfile
 import unittest
 import warnings
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -29,6 +34,7 @@ from party.app import (
     paint_against_ai,
     run,
     start_audio,
+    start_images,
     subscribe_sounds,
     switch_debug,
     update_screen,
@@ -39,7 +45,8 @@ from party.core.hud import Hud
 from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, TICK_NS, GameLoop
 from party.core.mixer_audio import MixerAudio, ask_for_mixer
-from party.core.services import Audio, NullAudio, Sound, services
+from party.core.images import AVATAR_FILES, IMAGES_DIR, SPARK_SHEET_FILE, LoadedImages
+from party.core.services import Audio, Images, NullAudio, NullImages, Sound, services
 from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
@@ -954,6 +961,46 @@ class StartAudioTest(unittest.TestCase):
         self.assertIsNone(start_audio())
 
 
+class StartImagesTest(unittest.TestCase):
+    """A missing or broken PNG leaves the game drawing by code, as before the images, with a warning
+    in the terminal, instead of stopping it (ADR 0060). Each test works on a copy of the pictures in
+    a folder of its own, and the game's stay as they are."""
+
+    def setUp(self) -> None:
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}))
+        pygame.display.init()
+        self.addCleanup(pygame.display.quit)
+        pygame.display.set_mode(WINDOW_SIZE)  # convert needs the window's pixel format
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for picture in IMAGES_DIR.glob("*.png"):
+            shutil.copy(picture, self.folder)
+
+    def _start(self) -> tuple[Images | None, str]:
+        """What `start_images` gives with the copy, and what it wrote to the terminal."""
+        terminal = io.StringIO()
+        with contextlib.redirect_stderr(terminal):
+            images = start_images(self.folder)
+        return images, terminal.getvalue()
+
+    def test_with_every_picture_the_real_provider_starts_in_silence(self) -> None:
+        images, terminal = self._start()
+        self.assertIsInstance(images, LoadedImages)
+        self.assertEqual(terminal, "")
+
+    def test_with_a_picture_missing_the_game_draws_without_them_and_says_which(self) -> None:
+        (self.folder / AVATAR_FILES[1]).unlink()
+        images, terminal = self._start()
+        self.assertIsNone(images)
+        self.assertIn(AVATAR_FILES[1], terminal)
+        self.assertIn("tools.make_images", terminal)
+
+    def test_with_a_broken_picture_the_game_draws_without_them(self) -> None:
+        (self.folder / SPARK_SHEET_FILE).write_bytes(b"not a png")
+        images, terminal = self._start()
+        self.assertIsNone(images)
+        self.assertIn("tools.make_images", terminal)
+
+
 class _AtTheWindow(Exception):
     """Stops `run` where it opens the window, before any frame."""
 
@@ -1035,6 +1082,29 @@ class OpenWindowTest(unittest.TestCase):
         self.addCleanup(services.provide_audio, None)
         run(max_seconds=0)  # one frame
         clock.tick.assert_called_once_with(RUN_CAP)
+
+
+class RunImagesTest(unittest.TestCase):
+    def test_the_game_gets_the_pictures_after_the_window_opens_and_the_null_service_back_at_the_end(self) -> None:
+        seen: list[type[Images]] = []
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy", "SDL_VIDEODRIVER": "dummy"}))
+        pygame.display.init()
+        self.addCleanup(pygame.display.quit)  # no window left for the tests after
+        window = pygame.display.set_mode(WINDOW_SIZE)
+
+        def open_window() -> tuple[pygame.Surface, int]:
+            seen.append(type(services.get_images()))
+            return window, RUN_CAP
+
+        self.enterContext(mock.patch("party.app.open_window", open_window))
+        self.enterContext(mock.patch("pygame.display.flip", lambda: seen.append(type(services.get_images()))))
+        self.enterContext(mock.patch("pygame.quit"))  # the tests after this one keep their pygame
+        self.addCleanup(pygame.mixer.quit)
+        self.addCleanup(services.provide_audio, None)
+        self.addCleanup(services.provide_images, None)
+        run(max_seconds=0)  # one frame
+        self.assertEqual(seen, [NullImages, LoadedImages])
+        self.assertIsInstance(services.get_images(), NullImages)
 
 
 if __name__ == "__main__":

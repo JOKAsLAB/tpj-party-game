@@ -73,6 +73,17 @@ def interface_sound(sound: Sound) -> None:
     services.get_audio().play(sound)
 
 
+def draw_menu_background(surface: pygame.Surface) -> None:
+    """What the menus outside a match go over: the picture from the images service, asked for on
+    each frame as the sounds are (P4 pp.36-37; ADR 0060), or the plain colour with the null
+    service. A blit at the corner and no scaling: the picture is made at the window's size."""
+    picture = services.get_images().menu_background()
+    if picture is None:
+        surface.fill(MENU_BACKGROUND)
+    else:
+        surface.blit(picture, (0, 0))
+
+
 class Screen:
     """State (P4 pp.20-22; P5 p.20): one object per screen of the flow. Here every call does
     nothing, and each screen redefines only what it needs, so the window loop makes the same calls
@@ -247,8 +258,8 @@ class MenuScreen(Screen):
         draw_panel(surface, self._panel, self._panel_top(surface, self._panel.node.size[1]))
 
     def _draw_under(self, surface: pygame.Surface) -> None:
-        """What the menu goes over: a plain background, unless a subclass says otherwise."""
-        surface.fill(MENU_BACKGROUND)
+        """What the menu goes over: the menus' background, unless a subclass says otherwise."""
+        draw_menu_background(surface)
 
     def _panel_top(self, surface: pygame.Surface, height: int) -> int:
         """Where the menu's panel, `height` pixels tall, starts: centred, unless a subclass says otherwise."""
@@ -326,7 +337,7 @@ class PanelScreen(Screen, ABC):
         return None
 
     def draw(self, surface: pygame.Surface) -> None:
-        surface.fill(MENU_BACKGROUND)
+        draw_menu_background(surface)
         version = self._version()
         if self._panel is None or version != self._shown:
             self._panel = MenuPanel(self._title, (*self._text(), self._hint), self._choices())

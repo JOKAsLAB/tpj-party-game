@@ -2,8 +2,10 @@
 
 import pygame
 
+from party.core.images import SPARK_FRAME_SECONDS, frame_at
 from party.core.interpolation import lerp
 from party.core.loop import TICK_RATE
+from party.core.services import Spark, services
 from party.core.state import Outcome
 from party.core.data import Colour
 from party.minigames.hockey.debug import HockeyDebugView
@@ -39,6 +41,32 @@ SERVE_RING_SECONDS: float = 0.8  # from the puck to the reach: 1.25 rings a seco
 SERVE_RING_WIDTHS: tuple[int, int] = (4, 1)  # pixels of line as it starts and as it ends: it thins as it spreads
 
 
+class SparkSprite(pygame.sprite.Sprite):
+    """A spark where the puck hit something: a Sprite (PyGame 101 pp.6-7), whose `image` and `rect`
+    say what to draw and where, in a Group that updates and draws them all (pp.8-9). It is an
+    animation (ficha da UC): `update` picks the frame of the moment from the game's time, and the
+    spark leaves its group once its last frame is over. pygame's Sprite keeps its fields in a
+    dictionary, so `__slots__` here would save nothing."""
+
+    def __init__(self, frames: tuple[pygame.Surface, ...], centre: tuple[float, float], born_tick: int) -> None:
+        super().__init__()
+        self._frames: tuple[pygame.Surface, ...] = frames
+        self._born_tick: int = born_tick  # the tick of the state with the hit
+        self.image: pygame.Surface = frames[0]
+        self.rect: pygame.Rect = self.image.get_rect(center=(round(centre[0]), round(centre[1])))
+
+    def update(self, shown_tick: float) -> None:
+        """Show the frame of `shown_tick`, the moment the frame draws in ticks, between two states.
+        The hit's state arrives a tick before the puck is drawn there, as its sound plays: the spark
+        starts with the sound, so its time counts from 0 until then."""
+        seconds = max(shown_tick - self._born_tick, 0.0) / TICK_RATE
+        index = frame_at(seconds, SPARK_FRAME_SECONDS, len(self._frames))
+        if index is None:
+            self.kill()
+        else:
+            self.image = self._frames[index]
+
+
 class HockeyRenderer:
     """Draws between the last two states (the Double Buffer of the game loop, P4 p.23): `alpha` 0
     is the previous tick, 1 the current one, so motion is smooth at any frame rate. One world
@@ -49,11 +77,13 @@ class HockeyRenderer:
     they are drawn where they are: sliding there would show a puck where it never was. The guest
     may lose that tick's state by UDP, so a puck that waits for a serve now and did not before is
     a jump too. While the puck waits for a serve (`waiting_server`), a ring in the server's colour
-    spreads from it, again and again: the picture of the serve's sound (#42, ADR 0056). With
-    `debug` on, the debug view draws the physics on top."""
+    spreads from it, again and again: the picture of the serve's sound (#42, ADR 0056). Each hit
+    of the puck starts a spark under it, the picture of the hit's sound (ADR 0060). With `debug`
+    on, the debug view draws the physics on top."""
 
     __slots__ = (
         "debug", "_obstacles", "_debug_view", "_goal_marks", "_goal_text", "_goal_text_at", "_waiting_since",
+        "_sparks", "_last_seen",
     )
 
     def __init__(self) -> None:
@@ -75,10 +105,13 @@ class HockeyRenderer:
             (ARENA_WIDTH - text.get_width()) / 2, (ARENA_HEIGHT - text.get_height()) / 2,
         )
         self._waiting_since: int | None = None  # the tick of the first state drawn in this wait for a serve
+        self._sparks: pygame.sprite.Group[SparkSprite] = pygame.sprite.Group()
+        self._last_seen: HockeyState | None = None  # the newest state drawn, to tell which ones are new
 
     def draw(
         self, surface: pygame.Surface, previous: HockeyState, current: HockeyState, alpha: float
     ) -> None:
+        self._start_sparks(previous, current)
         server = waiting_server(current.puck)
         if HockeyEvent.SERVE in current.events or (server is not None and waiting_server(previous.puck) is None):
             previous = current  # a jump, not a motion: nothing to draw between the two
@@ -99,6 +132,8 @@ class HockeyRenderer:
             if self.debug:
                 self._debug_view.draw_powerup(surface, centre)
         self._draw_serve_ring(surface, current, server)
+        self._sparks.update(lerp(previous.tick, current.tick, alpha))
+        self._sparks.draw(surface)
         puck_x = lerp(previous.puck.x, current.puck.x, alpha)
         puck_y = lerp(previous.puck.y, current.puck.y, alpha)
         pygame.draw.circle(surface, PUCK_COLOUR, (puck_x, puck_y), PUCK_RADIUS)
@@ -108,6 +143,35 @@ class HockeyRenderer:
             self._draw_paddle(surface, before, after, alpha, colour)
         if current.outcome is Outcome.PLAYING and goal_holding_puck(current.puck.x) is not None:
             surface.blit(self._goal_text, self._goal_text_at)
+
+    def _start_sparks(self, previous: HockeyState, current: HockeyState) -> None:
+        """A spark for each hit that starts in a state not drawn before, as the hit's sound: on the
+        first tick of a contact, so a paddle pushing the puck along makes one. A frame that ran two
+        ticks hands both states, and neither hit is lost; with three or more, the middle ones are.
+        A tick older than the last one seen is a new match, whose first state says nothing new and
+        which takes no spark of the old one with it. A hit on a paddle and on a wall in one tick
+        shows the paddle's spark, the bigger one: it is the player's hit."""
+        last = self._last_seen
+        if last is None or current.tick < last.tick:
+            self._sparks.empty()
+            last = previous
+        for state in (previous, current):
+            if state.tick <= last.tick:
+                continue
+            started = state.events & ~last.events
+            if started & HockeyEvent.PUCK_HIT_PADDLE:
+                self._start_spark(Spark.PADDLE, state)
+            elif started & HockeyEvent.PUCK_HIT_WALL:
+                self._start_spark(Spark.WALL, state)
+            last = state
+        self._last_seen = last
+
+    def _start_spark(self, spark: Spark, state: HockeyState) -> None:
+        """A spark on the puck of `state`, the tick of the hit, if the images service has its
+        frames; with the null service the hockey draws as it did before the images."""
+        frames = services.get_images().spark_frames(spark)
+        if frames:
+            self._sparks.add(SparkSprite(frames, (state.puck.x, state.puck.y), state.tick))
 
     def _draw_serve_ring(self, surface: pygame.Surface, current: HockeyState, server: int | None) -> None:
         """The serve's ring, under the puck, while it waits for `server`'s serve. It starts at the

@@ -1,12 +1,12 @@
 # `tests/doubles.py`
 
-**Em resumo:** guarda as peças de mentira que mais de um ficheiro de testes usa. Uma partida de hóquei que a esquerda ganha logo no primeiro tick: com ela, um teste chega num instante ao fim da partida, que no jogo leva minutos. Um socket que não toca na rede: com ele, testam-se as salas, as placas desligadas e a rede a cair sem rede nenhuma. E a rede de uma sala sem sockets: a ligação, quem espera pelo convidado e a porta UDP, com que dois PCs se encontram dentro de um teste. Uma fila de avisos numa lista, que o teste esvazia quando quer, no lugar da fila do pygame. Por fim, um serviço de som que não toca nada e anota os sons que lhe pedem.
+**Em resumo:** guarda as peças de mentira que mais de um ficheiro de testes usa. Uma partida de hóquei que a esquerda ganha logo no primeiro tick: com ela, um teste chega num instante ao fim da partida, que no jogo leva minutos. Um socket que não toca na rede: com ele, testam-se as salas, as placas desligadas e a rede a cair sem rede nenhuma. E a rede de uma sala sem sockets: a ligação, quem espera pelo convidado e a porta UDP, com que dois PCs se encontram dentro de um teste. Uma fila de avisos numa lista, que o teste esvazia quando quer, no lugar da fila do pygame. Um serviço de som que não toca nada e anota os sons que lhe pedem. Por fim, um serviço de imagens com quadrados de cores fáceis de reconhecer, para um teste saber pela cor de um píxel que imagem foi desenhada.
 
 ## A ideia, sem código
 
 Num ensaio de teatro, não é preciso esperar pelo último ato para ensaiar os agradecimentos: alguém diz «agora é o fim», e o elenco ensaia o que vem depois. A partida de mentira faz isso. Diz «a esquerda ganhou» logo no primeiro tick, e o teste ensaia o que vem a seguir: o ecrã do fim e a revanche. O socket de mentira é como um telefone de palco: o ator fala para ele, e alguém nos bastidores anota o que foi dito e faz tocar a campainha quando a cena o pede.
 
-Em testes, chama-se *duplo de teste* (*test double*) a um objeto que toma o lugar de um verdadeiro. Este ficheiro não tem testes, e o nome não começa por `test`, por isso o `unittest` não o corre: só o importam os testes que precisam dele. Está à parte porque cada peça é usada por mais de um ficheiro: a partida pelo [`test_screens.md`](test_screens.md) e pelo [`test_app.md`](test_app.md), e o socket por esses dois e pelo [`test_rooms.md`](test_rooms.md). A ligação de mentira serve o [`test_lobby.md`](test_lobby.md) e o [`test_session.md`](test_session.md), e a rede da sala serve o `test_session.md`, o `test_screens.md` e o `test_app.md`. A fila de eventos serve o [`test_events.md`](test_events.md), o `test_screens.md` e o `test_app.md`, e o áudio que regista serve o [`test_services.md`](test_services.md) e o `test_app.md`.
+Em testes, chama-se *duplo de teste* (*test double*) a um objeto que toma o lugar de um verdadeiro. Este ficheiro não tem testes, e o nome não começa por `test`, por isso o `unittest` não o corre: só o importam os testes que precisam dele. Está à parte porque cada peça é usada por mais de um ficheiro: a partida pelo [`test_screens.md`](test_screens.md) e pelo [`test_app.md`](test_app.md), e o socket por esses dois e pelo [`test_rooms.md`](test_rooms.md). A ligação de mentira serve o [`test_lobby.md`](test_lobby.md) e o [`test_session.md`](test_session.md), e a rede da sala serve o `test_session.md`, o `test_screens.md` e o `test_app.md`. A fila de eventos serve o [`test_events.md`](test_events.md), o `test_screens.md` e o `test_app.md`, e o áudio que regista serve o [`test_services.md`](test_services.md) e o `test_app.md`. As imagens de mentira servem o [`test_hud.md`](test_hud.md), o [`test_hockey_renderer.md`](test_hockey_renderer.md), o `test_screens.md`, o `test_services.md` e o `test_app.md`.
 
 ## O código, bloco a bloco
 
@@ -150,6 +150,66 @@ class RecordingSounds[S]:
 - O `started` fica com o primeiro estado de cada partida; o `heard`, com uma lista por frame.
 - **Copia a lista de cada frame.** O `GameLoop` volta a usar a mesma lista no frame seguinte, para não criar objetos a cada frame. Sem a cópia, todas as entradas do `heard` acabavam iguais à do último frame.
 - É usado pelo [`test_screens.md`](test_screens.md), nos dois ecrãs da partida, e pelo [`test_app.md`](test_app.md), no `MinigameSounds`.
+
+### As imagens de mentira: `StubImages`
+
+**Problema:** as imagens verdadeiras precisam de uma janela aberta, por causa do `convert` ([`images.md`](../party/core/images.md)), e os testes correm sem janela. E um teste quer saber que imagem foi desenhada, e onde, o que num desenho a sério não se lê com facilidade.
+
+```python
+STUB_BACKGROUND: tuple[int, int, int] = (40, 0, 40)  # the stub's colours: none is drawn by the game
+STUB_AVATAR_COLOURS: tuple[tuple[int, int, int], tuple[int, int, int]] = ((0, 200, 0), (0, 0, 200))
+STUB_AVATAR_SIZE: int = 48
+STUB_SPARK_COLOURS: tuple[tuple[int, int, int], ...] = tuple(  # one per frame
+    (250, 40 * index, 0) for index in range(SPARK_FRAME_COUNT)
+)
+STUB_SPARK_SIZES: dict[Spark, int] = {spark: round(SPARK_FRAME_SIZE * scale) for spark, scale in SPARK_SCALES.items()}
+```
+
+- **Cada imagem tem uma cor só dela**, que o jogo nunca usa: o fundo é roxo escuro, os avatares são verde e azul puros, e cada imagem da faísca tem o seu vermelho-amarelo (`40 * index` sobe o verde de 0 a 200). Um teste lê um píxel e sabe que imagem lá está, e em que imagem da animação vai.
+- **Os tamanhos são os do jogo, calculados das constantes do jogo.** Os avatares têm 48 px, como os PNG ([`make_images.md`](../tools/make_images.md)). A faísca tem tantos frames como o `SPARK_FRAME_COUNT`, e cada uma o tamanho que o `load_images` lhe dá: o `SPARK_FRAME_SIZE` vezes a escala do `SPARK_SCALES` ([`images.md`](../party/core/images.md)), 80 px no taco e 64 px na parede. Com os números copiados, mudar uma escala no jogo deixava o duplo com o tamanho velho, e os testes de posição passavam a conferir contas que o jogo já não faz.
+- São constantes do módulo para o teste as importar e comparar com o que leu, em vez de repetir números.
+
+```python
+def _square(size: int, colour: tuple[int, int, int]) -> pygame.Surface:
+    square = pygame.Surface((size, size), pygame.SRCALPHA)
+    square.fill(colour)
+    return square
+```
+
+- Uma superfície quadrada, pintada de uma cor. O `SRCALPHA` dá-lhe transparência por píxel, como as imagens verdadeiras dos avatares e da faísca, que são `convert_alpha` ([multimedia: Imagens, transparência e animação](../../multimedia.md#imagens-transparência-e-animação-pygame-101-pp59-ficha)). Assim, o teste desenha o mesmo tipo de superfície que o jogo, com a mesma mistura de alfa quando o HUD a torna meio transparente.
+
+```python
+class StubImages(Images):
+    """An images provider with plain squares made in memory, each picture and each frame in a
+    colour of its own, so a test tells by a pixel which one was drawn. It needs no window, which
+    `load_images` does."""
+
+    __slots__ = ("background", "avatars", "sparks")
+
+    def __init__(self, size: tuple[int, int]) -> None:
+        self.background: pygame.Surface = pygame.Surface(size)
+        self.background.fill(STUB_BACKGROUND)
+        self.avatars: tuple[pygame.Surface, ...] = tuple(_square(STUB_AVATAR_SIZE, c) for c in STUB_AVATAR_COLOURS)
+        self.sparks: dict[Spark, tuple[pygame.Surface, ...]] = {
+            spark: tuple(_square(side, colour) for colour in STUB_SPARK_COLOURS)
+            for spark, side in STUB_SPARK_SIZES.items()
+        }
+
+    def menu_background(self) -> pygame.Surface | None:
+        return self.background
+
+    def avatar(self, seat: int) -> pygame.Surface | None:
+        return self.avatars[seat]
+
+    def spark_frames(self, spark: Spark) -> tuple[pygame.Surface, ...]:
+        return self.sparks[spark]
+```
+
+- **É um provider como os outros:** herda da interface `Images` e cumpre os três métodos ([`services.md`](../party/core/services.md)). O locator entrega-o a quem pede as imagens, e o HUD, os menus e o renderer do hóquei não notam a diferença. É o mesmo papel do `RecordingAudio` no som (Service Locator, P4 p.36).
+- **O fundo tem o tamanho que o teste lhe der** (`size`), em regra o da superfície onde desenha. Os avatares e a faísca têm tamanho fixo.
+- **A faísca tem seis imagens**, uma por cor, como a folha verdadeira tem seis. O `spark_frames` devolve as do tipo pedido, do taco ou da parede.
+- As superfícies fazem-se uma vez, no construtor, e o teste pode lê-las pelos atributos públicos (`background`, `avatars`, `sparks`) quando precisa de comparar.
+- É usado pelo [`test_hud.md`](test_hud.md) (os avatares), pelo [`test_hockey_renderer.md`](test_hockey_renderer.md) (a faísca), pelo [`test_screens.md`](test_screens.md) (o fundo dos menus), pelo [`test_services.md`](test_services.md) (o locator entrega o provider que lhe deram) e pelo [`test_app.md`](test_app.md).
 
 ### O socket de mentira: `FakeSocket`
 
@@ -395,6 +455,9 @@ class FakeRoomNetwork:
 | Esvaziar a fila uma vez no início do frame; testar eventos | P7 pp.13 e 28 | o `take` e o `deliver` do `EventQueue`, com a fila injetada no `GameEvents` |
 | Service Locator: um provider concreto da interface do serviço | P4 p.36 | o `RecordingAudio`, um provider de `Audio` |
 | Game Loop: o estado de cada tick, lido por quem precisa | P4 p.24 | o `RecordingSounds` guarda os estados de cada frame que os ecrãs lhe dão |
+| Service Locator: outro provider da mesma interface | P4 p.36 | o `StubImages`, um provider de `Images` que não precisa de janela |
+| Surface: uma imagem em memória, pintada com `fill` | PyGame 101 p.5 | o `_square` e o fundo do `StubImages` |
+| Transparência por píxel (`SRCALPHA`) | ficha da UC | os quadrados do `StubImages`, como os PNG `convert_alpha` |
 
 Fora dos slides: os duplos de teste, a composição em vez da herança, o `replace` das dataclasses, os sockets que não bloqueiam e o provider que regista, à maneira do `LoggedAudio` de Nystrom.
 
@@ -410,3 +473,4 @@ Fora dos slides: os duplos de teste, a composição em vez da herança, o `repla
 8. **Porque é que o `FakePort` não perde datagramas, se o UDP perde?** Porque cada peça de mentira faz uma coisa. A porta só regista e entrega; quem decide o que se perde, se repete ou troca de ordem é o teste da partida, que leva os datagramas de uma porta para a outra. Assim, cada teste diz no próprio corpo que rede está a simular.
 9. **Porque não usam o `NullAudio` nos testes dos sons?** Porque o nulo não diz nada: um golo que não pedisse som passava na mesma. O `RecordingAudio` anota cada pedido, e o teste vê se o golo pediu o som do golo. O `NullAudio` fica para todos os outros testes, que não querem saber do som.
 10. **Porque é que o `RecordingSounds` copia a lista de cada frame?** Porque o game loop reutiliza a mesma lista de frame para frame, para não criar objetos. Guardada sem cópia, a lista do primeiro frame mudava no segundo, e o teste lia o último frame em todas as entradas.
+11. **Porque não usam os PNG verdadeiros nos testes do HUD, dos menus e do hóquei?** Por duas razões. O `load_images` precisa de uma janela aberta, por causa do `convert`, e esses testes correm sem janela. E num desenho a sério não se sabe por um píxel que imagem lá está; com uma cor por imagem, sabe-se. Os PNG verdadeiros têm os seus testes no [`test_images.md`](test_images.md) e no [`test_make_images.md`](test_make_images.md).
