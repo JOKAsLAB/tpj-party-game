@@ -2,6 +2,7 @@
 
 import random
 import time
+import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -72,7 +73,24 @@ from party.screens import (
 
 WINDOW_TITLE: str = "Party game"
 WINDOW_SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))  # one world unit per pixel
-MAX_FPS: int = 120  # cap on drawing only; the simulation keeps its own tick rate
+MAX_FPS: int = 120  # cap on drawing without vsync; the simulation keeps its own tick rate
+VSYNC_GUARD_FPS: int = 500  # with vsync, above common screens (up to 360 Hz): it only stops a driver that never waits
+NO_FAST_RENDERER: str = "no fast renderer available"  # pygame's warning when SDL draws without a graphics card
+
+
+def open_window() -> tuple[pygame.Surface, int]:
+    """The game's window, with vsync if the PC gives it, and the cap of `Clock.tick` that goes with
+    it: the pace of the frames in the game loop (P7 p.6; ADR 0059). With vsync, the flip waits for the screen to end a refresh, so the frames come at
+    the screen's own rate and each one is shown whole; the cap is only a guard for a driver that
+    accepts the vsync and never waits. A PC with no vsync raises pygame.error, and one where SDL
+    draws without a graphics card (the dummy driver of the tests) only warns: both open the window
+    without vsync, capped at MAX_FPS."""
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message=NO_FAST_RENDERER)
+            return pygame.display.set_mode(WINDOW_SIZE, vsync=1), VSYNC_GUARD_FPS
+    except (pygame.error, Warning):
+        return pygame.display.set_mode(WINDOW_SIZE), MAX_FPS
 
 
 def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
@@ -470,7 +488,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
     pygame.init()
     try:
         services.provide_audio(start_audio())
-        window = pygame.display.set_mode(WINDOW_SIZE)
+        window, frame_cap = open_window()
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
@@ -507,7 +525,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
             last = now
             flow.screen.draw(window)
             pygame.display.flip()  # Double Buffer (P4 p.23): the finished frame goes on screen at once
-            clock.tick(MAX_FPS)
+            clock.tick(frame_cap)
             if max_ns is not None and now - started >= max_ns:
                 break
         return 0 if playing.match is None else playing.match.current.tick

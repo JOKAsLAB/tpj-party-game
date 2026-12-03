@@ -1,5 +1,6 @@
 import os
 import unittest
+import warnings
 from collections.abc import Callable
 from typing import Any
 from unittest import mock
@@ -9,7 +10,9 @@ import pygame
 from party.app import (
     AGAINST_AI,
     AGAINST_AI_LABEL,
+    MAX_FPS,
     NETWORKED,
+    VSYNC_GUARD_FPS,
     WINDOW_SIZE,
     AIOption,
     MinigameChoice,
@@ -21,6 +24,7 @@ from party.app import (
     hockey_against_ai,
     hockey_in_room,
     match_in_room,
+    open_window,
     room_match,
     paint_against_ai,
     run,
@@ -892,7 +896,7 @@ class RunAudioTest(unittest.TestCase):
     def test_the_game_gets_the_real_sound_before_the_window_and_the_null_one_back_at_the_end(self) -> None:
         heard: list[type[Audio]] = []
 
-        def open_window(_size: tuple[int, int]) -> pygame.Surface:
+        def open_window(_size: tuple[int, int], vsync: int = 0) -> pygame.Surface:
             heard.append(type(services.get_audio()))
             raise _AtTheWindow
 
@@ -905,6 +909,66 @@ class RunAudioTest(unittest.TestCase):
             run()
         self.assertEqual(heard, [MixerAudio])
         self.assertIsInstance(services.get_audio(), NullAudio)
+
+
+FASTEST_SCREEN_HZ: int = 360  # the fastest refresh rate of common laptop and desktop screens
+RUN_CAP: int = 77  # a cap no constant of the game has, to see that `run` uses the one it was given
+
+
+class OpenWindowTest(unittest.TestCase):
+    """The window and its pace (ADR 0059), on SDL's dummy driver: no screen, no graphics card."""
+
+    def setUp(self) -> None:
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}))
+        pygame.display.init()
+        self.addCleanup(pygame.display.quit)
+
+    def test_with_no_fast_renderer_the_window_opens_without_vsync_and_capped(self) -> None:
+        """The dummy driver accepts the vsync and only warns: nothing would wait, and the loop would
+        draw as fast as the PC goes."""
+        with warnings.catch_warnings(record=True) as heard:
+            warnings.simplefilter("always")  # every warning that comes out is recorded, none raised
+            window, cap = open_window()
+        self.assertEqual(heard, [])
+        self.assertEqual(window.get_size(), WINDOW_SIZE)
+        self.assertFalse(pygame.display.is_vsync())
+        self.assertEqual(cap, MAX_FPS)
+
+    def test_a_driver_that_refuses_the_vsync_gets_the_window_without_it(self) -> None:
+        real_set_mode = pygame.display.set_mode
+
+        def refuse_vsync(size: tuple[int, int], vsync: int = 0) -> pygame.Surface:
+            if vsync:
+                raise pygame.error("vsync not available")  # what pygame-ce raises (its docs)
+            return real_set_mode(size)
+
+        self.enterContext(mock.patch("pygame.display.set_mode", refuse_vsync))
+        window, cap = open_window()
+        self.assertEqual(window.get_size(), WINDOW_SIZE)
+        self.assertEqual(cap, MAX_FPS)
+
+    def test_with_vsync_the_screen_sets_the_pace_and_the_cap_only_guards(self) -> None:
+        set_mode = self.enterContext(mock.patch("pygame.display.set_mode", return_value=pygame.Surface(WINDOW_SIZE)))
+        _window, cap = open_window()
+        set_mode.assert_called_once_with(WINDOW_SIZE, vsync=1)
+        self.assertEqual(cap, VSYNC_GUARD_FPS)
+
+    def test_the_guard_never_adds_a_wait_on_a_fast_screen(self) -> None:
+        """`Clock.tick` waits only when a frame was shorter than 1/cap. With the guard above the
+        fastest screens, a frame paced by the vsync is always longer, and the two waits never meet
+        (pygame-ce's docs warn that together they skip frames)."""
+        self.assertGreater(VSYNC_GUARD_FPS, FASTEST_SCREEN_HZ)
+
+    def test_run_caps_the_frames_with_the_cap_that_came_with_the_window(self) -> None:
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy"}))
+        window = pygame.display.set_mode(WINDOW_SIZE)
+        self.enterContext(mock.patch("party.app.open_window", return_value=(window, RUN_CAP)))
+        clock = self.enterContext(mock.patch("pygame.time.Clock")).return_value
+        self.enterContext(mock.patch("pygame.quit"))  # the tests after this one keep their pygame
+        self.addCleanup(pygame.mixer.quit)
+        self.addCleanup(services.provide_audio, None)
+        run(max_seconds=0)  # one frame
+        clock.tick.assert_called_once_with(RUN_CAP)
 
 
 if __name__ == "__main__":
