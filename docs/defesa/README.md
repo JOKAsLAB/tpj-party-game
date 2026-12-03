@@ -53,7 +53,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
 4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `sounds`, `debug`) → Pinta (`shots`, `state`, `arena`, `pathfinding`, `codec`, `drops`, `player`, `simulation`, `ai`, `renderer`, `sounds`) → petanca (`state`, `stones`, `simulation`, `ai`, `search`, `mcts`, `net`, `room`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → o som (`services`, `synth`, `mixer_audio`) → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `gjk`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor`, `tools/measure_broadphase`, `tools/measure_gjk`, `tools/measure_paint_network`, `tools/measure_petanque_ai`, `tools/measure_sounds`, `tools/measure_focus_keys` e `tools/train_petanque_net`.
-5. [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md), [`multimedia.md`](multimedia.md) e os outros ficheiros por aula, à medida que forem existindo.
+5. [`p02_hardware.md`](p02_hardware.md), [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md), [`p11_bibliotecas.md`](p11_bibliotecas.md), [`multimedia.md`](multimedia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
 
@@ -162,7 +162,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P2 História e hardware: `p02_hardware.md`
 
-- [ ] Limitações do hardware: contexto no README
+- [X] Limitações do hardware: o tempo de um frame, o tamanho de um datagrama e a placa de som; a memória não aperta (README, secção Hardware)
 
 ## P3 OOP: `p03_oop.md`
 
@@ -241,7 +241,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P11 Engines e bibliotecas: `p11_bibliotecas.md`
 
-- [ ] Porquê PyGame e SDL (README)
+- [X] Porquê PyGame e SDL: uma biblioteca de base e não um engine, para o motor ser nosso; pygame-ce desde o primeiro commit, e hoje o único dos dois com versão compilada para Python 3.14 no Windows (README, secção Porquê PyGame e SDL)
 
 ## Multimédia, ficha e PyGame 101: `multimedia.md`
 
