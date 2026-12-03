@@ -17,11 +17,37 @@ Aqui, o contrarregra é a `app.py`, o guião é a tabela do fluxo e os atores s�
 ```python
 WINDOW_TITLE: str = "Party game"
 WINDOW_SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))  # one world unit per pixel
-MAX_FPS: int = 120  # cap on drawing only; the simulation keeps its own tick rate
+MAX_FPS: int = 120  # cap on drawing without vsync; the simulation keeps its own tick rate
+VSYNC_GUARD_FPS: int = 500  # with vsync, above common screens (up to 360 Hz): it only stops a driver that never waits
+NO_FAST_RENDERER: str = "no fast renderer available"  # pygame's warning when SDL draws without a graphics card
 ```
 
 - A janela tem o tamanho da arena, com uma unidade do mundo por píxel. A arena da Pinta tem o mesmo tamanho (800 × 600), e um teste confirma-o. Se um dia a janela mudar de tamanho, a escala entra no desenho, e a física não muda.
-- `MAX_FPS` limita só o desenho: sem ele, o loop desenhava milhares de frames por segundo e gastava um núcleo do processador para nada. A simulação corre a 60 ticks por segundo seja qual for este valor, por causa do acumulador.
+- `MAX_FPS` limita o desenho quando não há vsync: sem ele, o loop desenhava milhares de frames por segundo e gastava um núcleo do processador para nada. A simulação corre a 60 ticks por segundo seja qual for este valor, por causa do acumulador.
+- `VSYNC_GUARD_FPS` é o limite quando há vsync. Aí quem marca o ritmo é o ecrã; os 500 só travam um driver que aceita o vsync e não espera (o bloco seguinte).
+- `NO_FAST_RENDERER` é o texto do aviso que o pygame dá quando o SDL desenha sem placa gráfica. Tem nome porque o `open_window` o procura.
+
+### `open_window`: a janela e o ritmo do desenho
+
+**Problema:** um ecrã refresca a um ritmo fixo (60, 144, 240 vezes por segundo). Se o jogo acabar os frames fora desse ritmo, uns ficam no ecrã mais tempo do que outros, e o movimento sai aos solavancos.
+
+```python
+def open_window() -> tuple[pygame.Surface, int]:
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message=NO_FAST_RENDERER)
+            return pygame.display.set_mode(WINDOW_SIZE, vsync=1), VSYNC_GUARD_FPS
+    except (pygame.error, Warning):
+        return pygame.display.set_mode(WINDOW_SIZE), MAX_FPS
+```
+
+- O **vsync** (sincronização vertical) faz o `flip` esperar que o ecrã acabe um refresh antes de trocar a imagem. Pense-se num comboio que passa a horas certas: o jogo deixa de chegar à estação a horas quaisquer e passa a apanhar cada comboio, e cada frame fica no ecrã o mesmo tempo. Em geral, o vsync também evita o **tearing**: o ecrã ler meia imagem velha e meia nova. No nosso jogo, numa janela do Windows, esse não era o problema. Desde o Windows 8 o sistema compõe sempre as janelas ([DwmEnableComposition](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmenablecomposition)), e uma janela só faz tearing se o pedir com flags próprias do DXGI ([Variable refresh rate displays](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/variable-refresh-rate-displays)). Não medimos tearing antes do vsync: o ganho medido é o ritmo dos frames. O vsync e o tearing não vêm nos slides; o que vem é o Double Buffer (P4 p.23), que o vsync completa do lado do ecrã, e o «limitar o ritmo dos frames» do game loop (P7 p.6).
+- A função devolve dois valores, a janela e o limite do `Clock.tick` que vai com ela, num **tuplo** ([`bases.md`](../../bases.md)). O `run` desembrulha-os: `window, frame_cap = open_window()`.
+- `pygame.display.set_mode(WINDOW_SIZE, vsync=1)` pede o vsync. A documentação do pygame-ce diz que o pedido pode falhar com `pygame.error` num PC sem aceleração gráfica, e que o resultado depende do driver.
+- **O recurso**, no `except`: a janela abre sem vsync e com o limite de 120, como antes. Apanha duas coisas. Uma é o `pygame.error` de um PC que recusa o vsync. A outra é o aviso «no fast renderer available»: o SDL não tem placa gráfica para desenhar (é o caso do driver `dummy` dos testes) e aceita o vsync sem esperar por nada.
+- `warnings.catch_warnings()` com `filterwarnings("error", message=...)` transforma **só esse aviso** numa exceção, e só dentro do `with`. Os outros avisos continuam avisos. Sem isto, o driver `dummy` dizia que o vsync estava ligado (`is_vsync()` dá `True`) e o loop ficava só com a guarda de 500, sem nada que esperasse pelo ecrã.
+- **A guarda de 500:** o `Clock.tick(500)` só espera quando um frame durou menos de 2 ms. Com vsync, um frame dura um refresh inteiro: 4,17 ms a 240 Hz, 2,78 ms a 360 Hz. Por isso a guarda nunca espera num PC com vsync a funcionar, e as duas esperas não se cruzam. Há ecrãs de 500 Hz ou mais, raros: aí as duas esperas podem cruzar-se (ADR 0059). A documentação do pygame-ce avisa que, juntas, saltam frames, e a medição confirmou-o com o limite de 120 (ADR 0059).
+- Medido com o [`measure_vsync`](../../tools/measure_vsync.md), num ecrã de 240 Hz, 9 corridas por modo: sem vsync, frames de 7,4 a 9,9 ms (percentis 1 a 99); com vsync, de 2,6 a 5,4 ms, a 240 FPS, com no máximo 0,6% dos frames a perder um refresh. O preço é o processador, de 4–9% para 22–27% de um núcleo.
 
 ### `hockey_against_ai`: montar a partida
 
@@ -494,7 +520,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
     pygame.init()
     try:
         services.provide_audio(start_audio())
-        window = pygame.display.set_mode(WINDOW_SIZE)
+        window, frame_cap = open_window()
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
@@ -556,7 +582,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
             last = now
             flow.screen.draw(window)
             pygame.display.flip()  # Double Buffer (P4 p.23): the finished frame goes on screen at once
-            clock.tick(MAX_FPS)
+            clock.tick(frame_cap)
             if max_ns is not None and now - started >= max_ns:
                 break
         return 0 if playing.match is None else playing.match.current.tick
@@ -571,8 +597,8 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - **Os eventos vão todos para o `deliver_events`** do bloco acima, uma vez por frame, antes do `update`.
 - **O update é do ecrã aberto**, pelo `update_screen` do bloco anterior, com o tempo real do frame (`now - last`).
 - **O desenho é do ecrã aberto:** o jogo desenha o hóquei e o HUD; a pausa e o fim desenham o jogo parado e o menu por cima; em rede, o menu e o fim desenham a partida, que continua a mexer, e o painel por cima ([`screens.md`](screens.md)).
-- `pygame.display.flip()` é o Double Buffer do ecrã (P4 p.23): o desenho foi feito numa superfície que não se vê (o buffer de trás), e o `flip` mostra-a de uma vez. Sem isto, o monitor podia mostrar um frame a meio de ser desenhado.
-- `clock.tick(MAX_FPS)` espera o que falta para o frame durar pelo menos 1/120 s. É a segunda exigência do game loop: controlar o ritmo. O tempo da espera conta no frame seguinte, porque o `now` se mede antes do `update`. Assim, nada do tempo real se perde.
+- `pygame.display.flip()` é o Double Buffer do ecrã (P4 p.23): o desenho foi feito numa superfície que não se vê (o buffer de trás), e o `flip` mostra-a de uma vez. Sem isto, o monitor podia mostrar um frame a meio de ser desenhado. Com vsync, o `flip` também espera pelo fim do refresh do ecrã (bloco do `open_window`).
+- `clock.tick(frame_cap)` espera o que falta para o frame durar pelo menos 1/`frame_cap` s: 1/120 s sem vsync; com vsync, quem espera é o `flip`, e a guarda de 500 não chega a esperar. É a segunda exigência do game loop: controlar o ritmo (P7 p.6). O tempo da espera conta no frame seguinte, porque o `now` se mede antes do `update`. Assim, nada do tempo real se perde.
 - O `run` devolve o último tick da partida, ou 0 se nenhuma começou. Se o menu não levar o smoke test até à partida, o smoke falha com 0 ticks.
 - **Fechar a janela no lobby, ou numa partida em rede, também é sair da sala.** Em «Criar sala» e «A entrar», o `exit` do ecrã já sai, e o fluxo corre o `exit` em qualquer saída, até ao fechar da janela. O lobby e os três ecrãs da partida em rede saem pelas suas opções e pelo Esc, e nenhum sai da sala no `exit`, porque o fluxo passa de um para o outro com a sala aberta: fechar a janela leva o fluxo ao EXIT sem passar por essas opções. Por isso o `finally` chama o `session.leave()`: o outro PC recebe o aviso de saída, se a ligação ainda servir, e a ligação e a porta UDP fecham. Fora de uma sala, ou numa sala que um `exit` já fechou, o `leave` não faz nada.
 - **O nulo volta antes do `pygame.quit()`.** O `quit` fecha o mixer, e os sons do `MixerAudio` deixam de valer. O locator é global e dura mais do que o `run`: se ficasse com o `MixerAudio`, um `play` depois do fecho (um segundo `run` no mesmo processo, ou um teste a seguir) tocava num mixer fechado.
@@ -585,6 +611,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 |---|---|---|
 | Game Loop: o ciclo input, update, render | P4 p.24 | `event.get()`, `clock.tick`, o `update` e o `draw` do ecrã |
 | Double Buffer | P4 p.23 | `pygame.display.flip()` |
+| Limitar o ritmo dos frames | P7 p.6 | `clock.tick(frame_cap)`, com o limite que o `open_window` escolhe |
 | State: a mesma chamada, no ecrã que estiver aberto | P4 pp.20–22 | `flow.screen.key_down`, `update` e `draw` |
 | Objetos de estado, um por estado | P5 pp.20–24 | `build_flow` |
 | O DFA só se lembra do estado | P5 p.7 | o minijogo escolhido vive no `MinigameChoice`, fora de Q |
@@ -603,12 +630,12 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 | TCP para o lobby, UDP para a partida | P8 pp.11 e 14–17 | o `connect` e o `open_listener` (TCP), o `open_port` (UDP), entregues à sala |
 | Cliente e servidor: o anfitrião é a autoridade | P8 Expanded p.30 | `match_in_room`: o anfitrião monta o `HostMatch`, o convidado o `GuestMatch` |
 
-Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio, o F3 do modo de debug fora do fluxo (ADR 0016 e 0024), o primeiro número de partida ao calhas (ADR 0029), a sala como um objeto partilhado pelos ecrãs (ADR 0030), a função genérica `match_in_room` e os três ecrãs da partida em rede (ADR 0032), o handler do fim como *closure* dentro do `build_flow` (ADR 0033), os handlers dos sons a pedir o provider a cada som (ADR 0034).
+Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm do livro que a P4 segue (Nystrom, capítulo "Game Loop"); o vsync, o tearing e o recurso sem vsync, com o `warnings.catch_warnings` (ADR 0059); o `perf_counter_ns`, os eventos de foco do pygame-ce (`WINDOWFOCUSLOST`), o `pygame.event.post`, o `try … finally`, o `lambda` que abre o anúncio, o F3 do modo de debug fora do fluxo (ADR 0016 e 0024), o primeiro número de partida ao calhas (ADR 0029), a sala como um objeto partilhado pelos ecrãs (ADR 0030), a função genérica `match_in_room` e os três ecrãs da partida em rede (ADR 0032), o handler do fim como *closure* dentro do `build_flow` (ADR 0033), os handlers dos sons a pedir o provider a cada som (ADR 0034).
 
 ## Perguntas que o docente pode fazer
 
 1. **O que faz o loop se o jogador não carregar em nada?** Continua: o `event.get()` não espera. No jogo, os ticks correm e o desenho continua.
-2. **Para que serve o `clock.tick(120)`, se a simulação tem o seu próprio ritmo?** Para não desenhar milhares de frames por segundo e gastar o processador. A simulação continua a 60 ticks por segundo graças ao acumulador.
+2. **Para que serve o `clock.tick`, se a simulação tem o seu próprio ritmo?** Para não desenhar milhares de frames por segundo e gastar o processador. Sem vsync, limita a 120; com vsync, o ecrã já marca o ritmo e o limite de 500 é só uma guarda. A simulação continua a 60 ticks por segundo graças ao acumulador.
 3. **Onde está o Double Buffer no ecrã?** No `pygame.display.flip()`: desenha-se na superfície de trás e mostra-se de uma vez.
 4. **O que acontece no alt-tab?** A janela perde o foco e o fluxo recebe o `FOCUS_LOST`. No jogo, abre a pausa: o `exit` do jogo para o relógio e o teclado larga tudo. Ao voltar à janela, a pausa continua aberta até o jogador escolher Continuar. No primeiro tick depois disso, o `Neutral` para o taco, mesmo que a tecla tenha sido largada noutra janela. Numa partida em rede, abre o menu «Continuar / Sair da sala» e a partida continua, com o taco deste jogador parado. Num menu, perder o foco não faz nada.
 5. **Como testam isto sem fazer alt-tab nem abrir janela?** A reação aos eventos está no `handle_event`, e os testes dão-lhe eventos criados com `pygame.event.Event`. Os frames correm pelo `update_screen`, o mesmo passo do `run`. O ecrã do jogo recebe a pergunta das teclas premidas de fora, e os testes dão-lhe um conjunto de teclas.
@@ -636,3 +663,5 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 27. **Porque é que o `start_audio` só apanha o `pygame.error`?** Porque é o erro de um PC sem som, que não é culpa nossa. Um erro de outro tipo é um bug nosso, e esconder um bug num silêncio era pior do que rebentar.
 28. **Como é que o mesmo ecrã toca os sons do hóquei, os da Pinta e os da petanca?** O ecrã tem um `MinigameSounds`, que escolhe pelo id do estado, como o desenho. O hóquei tem o `HockeySounds`, a Pinta o `PaintSounds` e a petanca o `PetanqueSounds`. O golo e o fim não estão em nenhum deles: vêm dos eventos de jogo, iguais nos três.
 29. **Porque é que os sons do minijogo chegam por parâmetro, e o áudio pelo locator?** O objeto dos sons só serve aos dois ecrãs da partida, que lhe dão os estados: passa-se a quem o usa, como o desenho. O áudio pede-se de muitos sítios longe uns dos outros (menus, eventos, IA, sons do minijogo), e é aí que o Service Locator compensa (P4 pp.36–37).
+30. **Porque ligaram o vsync, e o que acontece num PC que não o tem?** Porque, num ecrã de 240 Hz, os frames a 120 FPS chegavam com intervalos de 7,4 a 9,9 ms e ficavam no ecrã 2 ou 3 refreshes: o disco andava aos solavancos. Com vsync, chega um frame por refresh, e no máximo 0,6% perdem um (ADR 0059). Num PC que o recusa, ou sem placa gráfica para o SDL, a janela abre sem vsync e com o limite de 120, como antes.
+31. **Porque não o `Clock.tick_busy_loop`, que a documentação do pygame-ce dá como mais exato?** Porque acerta a espera a gastar o processador enquanto espera, como a própria documentação avisa. E, mesmo exato, um limite de 120 continua sem saber quando o ecrã refresca: os frames ficavam fora do ritmo do ecrã na mesma. O vsync resolve as duas coisas, porque quem espera é o `flip`, preso ao refresh (ADR 0059).

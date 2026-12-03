@@ -179,7 +179,7 @@ O ciclo da janela passa cada frame ao ecrã que estiver aberto (o padrão State,
             last = now
             flow.screen.draw(window)
             pygame.display.flip()  # Double Buffer (P4 p.23): the finished frame goes on screen at once
-            clock.tick(MAX_FPS)
+            clock.tick(frame_cap)
 ```
 
 O `events.dispatch` fica com os eventos de jogo (o golo e o fim, [`p07_eventos.md`](p07_eventos.md)), o `switch_debug` com o F3 do modo de debug, e os outros eventos vão para o fluxo pelo `handle_event` ([`app.md`](codigo/party/app.md)). O `update_screen` chama o `update` do ecrã aberto. No ecrã do jogo, o `update` avança a partida e publica o que mudou nela, e o `draw` desenha-a:
@@ -198,7 +198,7 @@ O `events.dispatch` fica com os eventos de jogo (o golo e o fim, [`p07_eventos.m
         self._renderer.draw(surface, loop.previous, loop.current, loop.alpha)
 ```
 
-As três exigências: o `event.get()` não bloqueia; o `clock.tick(120)` controla o ritmo do desenho; o acumulador separa o tempo de jogo (ticks de 1/60 s, arredondados a 16 666 666 ns) do tempo real (frames do tamanho que tiverem). Nos menus e na pausa, o `update` do ecrã não avança a partida, e o tempo do jogo fica parado.
+As três exigências: o `event.get()` não bloqueia; o `clock.tick(frame_cap)` controla o ritmo do desenho (120 FPS sem vsync; com vsync, o ritmo é o do ecrã, e o limite é só uma guarda, ADR 0059); o acumulador separa o tempo de jogo (ticks de 1/60 s, arredondados a 16 666 666 ns) do tempo real (frames do tamanho que tiverem). Nos menus e na pausa, o `update` do ecrã não avança a partida, e o tempo do jogo fica parado.
 
 ### Porquê assim, e o que ficou de fora
 
@@ -292,7 +292,7 @@ O desenho usa os dois para interpolar: desenha `previous + (current − previous
 ### Porquê assim, e a diferença para o slide
 
 - No slide, os dois buffers reutilizam-se e trocam. Aqui, cada tick faz um `State` novo, porque o estado também vai para a rede e para a IA, e um objeto imutável pode ser lido por todos sem cuidados. O custo está medido: 648 bytes temporários por tick, sem fuga.
-- A interpolação deixa o movimento suave a qualquer ritmo de desenho, com a simulação a 60: a 120 FPS (o limite da `app.py`), cada frame mostra o disco num ponto novo. Sem ela, o disco parava em alguns frames e saltava noutros. O preço é ver o jogo até um tick atrás (cerca de 17 ms). A interpolação não resolve tudo: sem vsync pode haver tearing, e um ecrã de 144 Hz recebe os 120 frames com cadência irregular. O vsync fica por decidir. Em rede, o PC que não é anfitrião interpola da mesma maneira os estados que recebe, 3 ticks atrás do mais recente, para um estado perdido não se notar (ADR 0027, [explicação](codigo/party/net/remote_state.md)).
+- A interpolação deixa o movimento suave a qualquer ritmo de desenho, com a simulação a 60: a 240 FPS num ecrã de 240 Hz, cada frame mostra o disco num ponto novo. Sem ela, o disco parava em alguns frames e saltava noutros. O preço é ver o jogo até um tick atrás (cerca de 17 ms). A interpolação não resolve tudo: o ecrã também tem de receber os frames a ritmo certo. A 120 FPS sem vsync, num ecrã de 240 Hz, os frames chegavam com intervalos de 7,4 a 9,9 ms e ficavam no ecrã 2 ou 3 refreshes. Por isso o `flip` espera pelo fim do refresh (o **vsync**, que não vem nos slides): um frame por refresh, a ritmo certo ([ADR 0059](../decisoes/adr_0059_vsync.md), medido com o [`measure_vsync`](codigo/tools/measure_vsync.md)). Em rede, o PC que não é anfitrião interpola da mesma maneira os estados que recebe, 3 ticks atrás do mais recente, para um estado perdido não se notar (ADR 0027, [explicação](codigo/party/net/remote_state.md)).
 - Num frame com vários ticks, o golo de um tick do meio não está no `current`. Por isso o loop entrega os estados de todos os ticks do frame (`frame_states`), e o som percorre-os todos.
 
 ### Números

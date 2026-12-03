@@ -969,7 +969,7 @@ class RunAudioTest(unittest.TestCase):
     def test_the_game_gets_the_real_sound_before_the_window_and_the_null_one_back_at_the_end(self) -> None:
         heard: list[type[Audio]] = []
 
-        def open_window(_size: tuple[int, int]) -> pygame.Surface:
+        def open_window(_size: tuple[int, int], vsync: int = 0) -> pygame.Surface:
             heard.append(type(services.get_audio()))
             raise _AtTheWindow
 
@@ -988,6 +988,76 @@ class RunAudioTest(unittest.TestCase):
 - **O que prova:** no momento da janela, o locator já tem o `MixerAudio` (o `run` deu-o logo ao arrancar). A exceção faz correr o `finally` do `run`, como fechar a janela faria; depois dele, o locator voltou ao `NullAudio`.
 - O `pygame.quit` do `finally` também se troca, por um que não faz nada: o verdadeiro fechava o pygame aos testes que correm a seguir.
 - Confirmado com duas mutações: sem o `provide_audio(start_audio())` ou sem o `provide_audio(None)` do `finally`, o teste falha.
+- A função do teste aceita o `vsync`, porque o `run` pede a janela com `vsync=1` desde o ADR 0059. O teste não o usa: só para o `run` na janela.
+
+### A janela e o ritmo: `OpenWindowTest`
+
+**Problema:** o `open_window` tem três caminhos (vsync, PC que o recusa, SDL sem placa gráfica), e nos testes não há ecrã. Cada caminho tem de se provar sem abrir uma janela a sério.
+
+```python
+FASTEST_SCREEN_HZ: int = 360  # the fastest refresh rate of common laptop and desktop screens
+RUN_CAP: int = 77  # a cap no constant of the game has, to see that `run` uses the one it was given
+```
+
+- `FASTEST_SCREEN_HZ`: os ecrãs mais rápidos à venda em portáteis e monitores comuns. A guarda tem de ficar acima.
+- `RUN_CAP = 77`: um número que nenhuma constante do jogo tem. Se o `run` usasse o 120 ou o 500 em vez do que recebeu, o teste via-o.
+
+```python
+    def test_with_no_fast_renderer_the_window_opens_without_vsync_and_capped(self) -> None:
+        with warnings.catch_warnings(record=True) as heard:
+            warnings.simplefilter("always")  # every warning that comes out is recorded, none raised
+            window, cap = open_window()
+        self.assertEqual(heard, [])
+        self.assertEqual(window.get_size(), WINDOW_SIZE)
+        self.assertFalse(pygame.display.is_vsync())
+        self.assertEqual(cap, MAX_FPS)
+```
+
+- O driver `dummy` do SDL não tem placa gráfica: aceita o vsync, avisa «no fast renderer available» e não espera por nada. O teste prova que o `open_window` trata esse aviso como uma recusa: a janela fica sem vsync e com o limite de 120.
+- `catch_warnings(record=True)` com `simplefilter("always")` guarda numa lista (`heard`) todos os avisos que saem, sem os transformar em exceções. Só o filtro do próprio `open_window` pode apanhar o aviso. Se ele faltar, o aviso chega à lista, e o `assertEqual(heard, [])` falha.
+- Porque não `simplefilter("error")`: transformava o aviso em exceção dentro do teste, e o `except (pygame.error, Warning)` do `open_window` apanhava-a. O teste passava mesmo sem o filtro do `open_window`, e foi isso que a revisão independente mostrou com uma mutação: sem o filtro, a janela abria com a guarda de 500, a suite passava, e só este teste novo falha.
+
+**Problema:** um PC que recusa o vsync não se encontra à mão para testar; tem de se imitar.
+
+```python
+        def refuse_vsync(size: tuple[int, int], vsync: int = 0) -> pygame.Surface:
+            if vsync:
+                raise pygame.error("vsync not available")  # what pygame-ce raises (its docs)
+            return real_set_mode(size)
+```
+
+- Um PC que recusa o vsync, imitado: com `vsync=1` lança o `pygame.error` que a documentação do pygame-ce descreve, e sem ele abre a janela verdadeira. O `open_window` tem de voltar ao limite de 120.
+
+**Problema:** no driver `dummy` o vsync nunca liga, por isso o caminho do vsync aceite também tem de se imitar.
+
+```python
+    def test_with_vsync_the_screen_sets_the_pace_and_the_cap_only_guards(self) -> None:
+        set_mode = self.enterContext(mock.patch("pygame.display.set_mode", return_value=pygame.Surface(WINDOW_SIZE)))
+        _window, cap = open_window()
+        set_mode.assert_called_once_with(WINDOW_SIZE, vsync=1)
+        self.assertEqual(cap, VSYNC_GUARD_FPS)
+```
+
+- Um PC que dá o vsync, imitado com um `mock` que devolve uma superfície. Prova que se pede o vsync uma vez e que o limite passa a ser a guarda.
+
+**Problema:** se alguém baixar a guarda, o `Clock.tick` volta a esperar por cima do vsync e salta frames, e nada no ecrã dos testes o mostra.
+
+```python
+    def test_the_guard_never_adds_a_wait_on_a_fast_screen(self) -> None:
+        self.assertGreater(VSYNC_GUARD_FPS, FASTEST_SCREEN_HZ)
+```
+
+- A regra da guarda escrita como teste: o `Clock.tick` só espera num frame mais curto do que 1/limite, e um frame marcado pelo vsync dura um refresh. Com a guarda acima dos 360 Hz, as duas esperas nunca se cruzam. Se alguém baixar a guarda para 120, como estava, este teste falha.
+- O que o teste não prova: compara duas constantes. Que as esperas não se cruzam num ecrã a sério mostra-o a medição ([`measure_vsync`](../tools/measure_vsync.md)). Num ecrã de 500 Hz ou mais, que já existem mas não são comuns, a guarda pode cruzar-se com o vsync (ADR 0059).
+
+**Problema:** o `open_window` dá o limite certo, mas é o `run` que o usa; falta provar que o recebe.
+
+```python
+        run(max_seconds=0)  # one frame
+        clock.tick.assert_called_once_with(RUN_CAP)
+```
+
+- O `run` com o `open_window` trocado por um que devolve uma janela `dummy` e o limite 77, e o `Clock` trocado por um `mock`. Um frame chega: o `run` tem de chamar o `tick` com o 77 que recebeu. Prova a ligação entre o `open_window` e o loop.
 
 ## Matéria usada
 
@@ -1006,6 +1076,7 @@ class RunAudioTest(unittest.TestCase):
 | Esvaziar a fila de eventos uma vez, no início do frame | P7 p.13 | o `_frame`: `deliver_events` e depois `update_screen`; o `EVENT_DELAY_FRAMES` |
 | Testar eventos com a fila injetada | P7 p.28 | cada jogo montado com a sua `EventQueue`; um teste com a fila verdadeira do pygame |
 | DFA completo: o fim tem regra na pausa | P5 p.8 | `test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause` |
+| Limitar o ritmo dos frames: o limite que vai com a janela | P7 p.6 | `OpenWindowTest`: 120 sem vsync, a guarda de 500 com ele, e o `run` usa o que recebeu (o vsync em si fica fora dos slides) |
 | Service Locator: o provider troca-se sem mexer em quem pede | P4 pp.36–37 | `SubscribeSoundsTest`: o provider que anota, dado ao `services`; `RunAudioTest`: o `run` dá o verdadeiro e repõe o nulo |
 | Níveis da IA: a profundidade da procura | P10 pp.10–11 | os níveis da petanca no menu e no `MinigameChoiceTest` |
 | Estado imutável lido por quem precisa | P4 p.24, ADR 0008 | o `MinigameSounds` dá os estados de cada minijogo só aos sons dele |
