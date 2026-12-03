@@ -50,7 +50,7 @@ from party.minigames.paint.simulation import ARENA_HEIGHT as PAINT_HEIGHT
 from party.minigames.paint.simulation import ARENA_WIDTH as PAINT_WIDTH
 from party.minigames.paint.state import PaintState, paint_of
 from party.net.lobby import LobbyEvent, MatchNumbers, Throw
-from party.net.remote_match import PEER_SILENCE_NS, GuestMatch, HostMatch
+from party.net.remote_match import HOST_SEAT, PEER_SILENCE_NS, GuestMatch, HostMatch
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder, pack_announcement, unpack_announcement
 from party.net.session import RoomSession
 from party.screens import (
@@ -80,6 +80,8 @@ PETANQUE_HOST_OPTION: int = 3  # the petanque's mode menu: its three levels, the
 PETANQUE_SETTLE_FRAMES: int = 20 * 60  # far longer than a throw takes to come to rest on both PCs
 PETANQUE_CHARGE_FRAMES: int = 20  # the guest holds the charge this long
 WATCHED_TICKS: int = 10  # the AI sees each state a tick late; ten ticks leave it time to answer
+ALT_TAB_CHARGE_FRAMES: int = 10  # the space held this long before the alt-tab: a charge under way
+KEYBOARD_SEAT: int = 0  # the seat of this PC's keyboard against the AI, the left one
 SOUND_TICK: int = 300  # any tick of a match: the sounds do not read it
 # A game event reaches its handlers at the start of the frame after the one that published it (P7 p.13).
 EVENT_DELAY_FRAMES: int = 1
@@ -103,6 +105,11 @@ def _key(event_type: int, key: int) -> pygame.event.Event:
 def _tap(flow: Flow[Screen], key: int) -> None:
     handle_event(_key(pygame.KEYDOWN, key), flow)
     handle_event(_key(pygame.KEYUP, key), flow)
+
+
+def _balls_of(state: PaintState, seat: int) -> int:
+    """How many of `seat`'s balls are in the air."""
+    return sum(1 for ball in state.balls if ball.seat == seat)
 
 
 def _renderers() -> MinigameRenderers:
@@ -247,7 +254,7 @@ class AppTest(unittest.TestCase):
         self.assertIs(self.flow.current, ScreenId.MAIN_MENU)
 
     def test_a_key_held_through_an_alt_tab_stops_on_the_first_tick_back(self) -> None:
-        """The key goes up in another window, so its release never arrives; the Neutral stops it."""
+        """If the key's release is lost with the focus, the Neutral stops it on the first tick back."""
         loop = self._start_match()
         handle_event(_key(pygame.KEYDOWN, pygame.K_d), self.flow)
         self._tick()
@@ -257,6 +264,37 @@ class AppTest(unittest.TestCase):
         _tap(self.flow, pygame.K_RETURN)  # Continuar
         self._tick()
         self.assertEqual(loop.current.paddles[0].x, moved_to)
+
+    def _hold_the_space_in_the_pinta(self) -> GameLoop[Any]:
+        """Into the Pinta against the AI, with the space held long enough to be charging."""
+        _tap(self.flow, pygame.K_RETURN)  # Jogar
+        _tap(self.flow, pygame.K_DOWN)
+        _tap(self.flow, pygame.K_RETURN)  # Pinta a arena
+        _tap(self.flow, pygame.K_RETURN)  # Contra a IA
+        handle_event(_key(pygame.KEYDOWN, pygame.K_SPACE), self.flow)
+        self._tick(ALT_TAB_CHARGE_FRAMES)
+        return self._match()
+
+    def test_a_charge_let_go_in_the_frame_of_an_alt_tab_does_not_shoot(self) -> None:
+        """What SDL sent at an alt-tab with the space held (#48): its KEYUP, then the focus loss, in
+        one frame's events. The release waits in the keyboard's queue, the focus loss opens the
+        pause, and the match screen's exit lets go of it before any tick."""
+        loop = self._hold_the_space_in_the_pinta()
+        deliver_events([_key(pygame.KEYUP, pygame.K_SPACE), FOCUS_LOST], self.events, self.flow, self.renderer)
+        _tap(self.flow, pygame.K_RETURN)  # Continuar
+        self._tick()
+        self.assertEqual(_balls_of(loop.current, KEYBOARD_SEAT), 0)
+
+    def test_a_charge_let_go_a_frame_before_the_alt_tab_shoots(self) -> None:
+        """The control of the test above: with the KEYUP one frame earlier, that frame's tick reads
+        the release before the focus loss comes, and the ball goes."""
+        loop = self._hold_the_space_in_the_pinta()
+        deliver_events([_key(pygame.KEYUP, pygame.K_SPACE)], self.events, self.flow, self.renderer)
+        self._tick()
+        deliver_events([FOCUS_LOST], self.events, self.flow, self.renderer)
+        _tap(self.flow, pygame.K_RETURN)  # Continuar
+        self._tick()
+        self.assertEqual(_balls_of(loop.current, KEYBOARD_SEAT), 1)
 
     def test_the_pause_leads_back_to_the_main_menu(self) -> None:
         self._start_match()
@@ -609,6 +647,34 @@ class PintaOnTwoPcsTest(_TwoPcsInARoom):
         on_host, on_guest = self.host.match().current, self.guest.match().current
         self.assertGreater(on_host.floor.count(paint_of(1)), 0)
         self.assertGreater(on_guest.floor.count(paint_of(1)), 0)  # the cells came over the network
+
+    def _hold_the_space_on_the_host(self) -> None:
+        """Into the match on both PCs, with the space held on the host long enough to be charging."""
+        self._start()
+        handle_event(_key(pygame.KEYDOWN, pygame.K_SPACE), self.host.flow)
+        self._frames(ALT_TAB_CHARGE_FRAMES)
+
+    def _deliver_to_the_host(self, *pending: pygame.event.Event) -> None:
+        """Window events at the start of the host's next frame, in this order."""
+        deliver_events(pending, self.host.queue.events, self.host.flow, self.host.renderer)
+
+    def test_a_charge_let_go_in_the_frame_of_an_alt_tab_does_not_shoot(self) -> None:
+        """As against the AI (#48), but with no pause: the focus loss opens the menu over the match,
+        which goes on, and the room screen's exit lets go of the release before the next tick."""
+        self._hold_the_space_on_the_host()
+        self._deliver_to_the_host(_key(pygame.KEYUP, pygame.K_SPACE), FOCUS_LOST)
+        self.assertIs(self.host.flow.current, ScreenId.ROOM_MENU)
+        self._frames(1)
+        self.assertEqual(_balls_of(self.host.match().current, HOST_SEAT), 0)
+
+    def test_a_charge_let_go_a_frame_before_the_alt_tab_shoots(self) -> None:
+        """The control: with the KEYUP one frame earlier, the host's tick reads the release first."""
+        self._hold_the_space_on_the_host()
+        self._deliver_to_the_host(_key(pygame.KEYUP, pygame.K_SPACE))
+        self._frames(1)
+        self._deliver_to_the_host(FOCUS_LOST)
+        self._frames(1)
+        self.assertEqual(_balls_of(self.host.match().current, HOST_SEAT), 1)
 
 
 class PetanqueOnTwoPcsTest(_TwoPcsInARoom):
