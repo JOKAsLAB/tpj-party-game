@@ -1,6 +1,6 @@
 # `tests/test_screens.py`
 
-**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. Nos dois ecrãs da partida, testa que o fim sai uma vez como aviso, também na revanche, que o marcador só ouve os golos com a partida no ecrã, do lado de cada PC, e que uma sala que cai não avisa nada do último frame. Por fim, testa que cada tecla que muda alguma coisa num menu soa, e que as que não fazem nada não soam. São 129 testes.
+**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. Nos dois ecrãs da partida, testa que o fim sai uma vez como aviso, também na revanche, que o marcador só ouve os golos com a partida no ecrã, do lado de cada PC, e que uma sala que cai não avisa nada do último frame. Testa ainda que cada tecla que muda alguma coisa num menu soa, e que as que não fazem nada não soam. Por fim, testa que os menus fora da partida ficam por cima da imagem de fundo, e da cor lisa quando não há imagens. São 133 testes.
 
 ## O código, bloco a bloco
 
@@ -1460,6 +1460,54 @@ def _listen(test: unittest.TestCase) -> RecordingAudio:
   - No fim em rede, depois do sim só o Esc soa, porque só ele faz alguma coisa.
 - Os casos calados das setas com uma só opção, do segundo Esc no menu principal e do sim a uma sala acabada vieram da revisão: escrevemos primeiro os testes, que falharam com o código de então, e só depois a correção.
 
+### O fundo dos menus: `MenuBackgroundTest` (#49)
+
+**Problema:** os menus fora da partida desenham-se por cima de uma imagem de fundo, quando o serviço de imagens a tem (ADR 0060). Há duas famílias de ecrãs que desenham o fundo, cada uma à sua maneira: os menus, no `_draw_under`, e os painéis sem menu, no `draw`. É preciso provar que as duas usam a imagem, e que sem ela voltam à cor lisa.
+
+```python
+class _Notice(PanelScreen):
+    """The smallest panel screen: one line."""
+
+    def _text(self) -> Sequence[str]:
+        return ("Uma linha",)
+```
+
+- **O painel mais pequeno possível:** o `PanelScreen` é abstrato, e cada painel a sério (as salas, a entrada na sala, o lobby) precisa de uma rede ou de uma sessão para existir. O `_Notice` cumpre o único método que falta, o `_text`, e fica um painel com uma linha, sem rede nenhuma ([bases: Herança e classes abstratas](../../bases.md#herança-e-classes-abstratas)).
+
+```python
+class MenuBackgroundTest(unittest.TestCase):
+    """What the menus outside a match go over (ADR 0060): a menu and a panel screen, which draw
+    their backgrounds each in its own way."""
+
+    def _corner(self, screen: Screen) -> tuple[int, ...]:
+        surface = pygame.Surface(SIZE)
+        screen.enter()
+        screen.draw(surface)
+        return tuple(surface.get_at((0, 0)))[:3]
+```
+
+- **O `_corner` desenha o ecrã e lê o píxel do canto de cima à esquerda.** O painel fica ao centro, por isso o canto mostra só o fundo.
+
+```python
+    def test_the_menus_go_over_the_picture_when_the_images_service_has_one(self) -> None:
+        services.provide_images(StubImages(SIZE))
+        self.addCleanup(services.provide_images, None)  # the null service back, for the tests after
+        for screen in (MainMenuScreen(), _Notice("Aviso")):
+            with self.subTest(screen=type(screen).__name__):
+                self.assertEqual(self._corner(screen), STUB_BACKGROUND)
+
+    def test_with_no_picture_they_go_over_the_plain_colour(self) -> None:
+        for screen in (MainMenuScreen(), _Notice("Aviso")):
+            with self.subTest(screen=type(screen).__name__):
+                self.assertEqual(self._corner(screen), MENU_BACKGROUND)
+```
+
+- **Com imagens**, o canto tem a cor do fundo de mentira (`STUB_BACKGROUND`, roxo escuro, [`doubles.md`](doubles.md#as-imagens-de-mentira-stubimages)), nos dois ecrãs. É uma cor que o jogo não usa, por isso só pode ter vindo da imagem.
+- **Sem imagens** (o serviço nulo, que os testes têm por defeito), o canto tem a cor lisa `MENU_BACKGROUND`, como antes da #49.
+- **Um ecrã de cada família:** o menu principal representa os menus, e o `_Notice` os painéis. Os dois chamam a mesma função, `draw_menu_background` ([`screens.md`](../party/screens.md)), mas de sítios diferentes, e o teste cobre os dois sítios.
+- **Os ecrãs por cima de uma partida** (a pausa, o fim, o menu da sala) não entram aqui: desenham por baixo a partida, e não o fundo, e os seus testes continuam a provar isso.
+- O `addCleanup` devolve o serviço nulo no fim, passe ou falhe, para os testes seguintes desenharem com a cor lisa.
+
 ## Matéria usada
 
 | Tópico | Slides | No teste |
@@ -1481,6 +1529,8 @@ def _listen(test: unittest.TestCase) -> RecordingAudio:
 | Scene graph | P9 p.16 | `MenuPanelTest`: o marcador é filho da linha escolhida e fica à esquerda dela, onde quer que o painel esteja |
 | Service Locator: trocar o provider sem os clientes saberem | P4 pp.36–37 | `_listen` dá aos ecrãs o `RecordingAudio`, e os sons da interface ficam numa lista |
 | Game Loop: vários ticks num frame, ou nenhum | P4 p.24 | os sons dos dois ecrãs da partida recebem os estados de cada frame, `[1, 2, 3]` e `[]` |
+| Service Locator: o serviço nulo e um provider | P4 pp.36–37 | `MenuBackgroundTest`: com o `StubImages`, o fundo é a imagem; com o nulo, a cor lisa |
+| Surface e blit | PyGame 101 p.5 | o fundo dos menus é uma imagem copiada para o canto da janela |
 
 Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboard`, o `_Painted`, o `_StubMatch`, o `_Matches`, e o `won_at_once`, o `FakeSocket` e o `FakeRoomNetwork` de [`doubles.md`](doubles.md)), a classe base de testes `_TwoPCsInARoom`, o `__call__`, os prazos do lobby (ADR 0029), a regra de a sala só contar como entrada se ainda estiver aberta no fim do frame (ADR 0030), o princípio de substituição de Liskov (o ecrã em rede não é uma subclasse do da partida contra a IA, ADR 0032), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
 
@@ -1509,3 +1559,5 @@ Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboa
 21. **Como testam o menu dos modos sem montar o jogo?** Dão ao `ChangingMenuScreen` uma função de opções que depende de uma variável do teste. Mudar a variável faz de mudar de minijogo; o teste vê que as opções e o desenho só mudam no `enter` seguinte e que a escolha volta à primeira.
 22. **Como testam os sons dos menus sem os ouvir?** Pelo Service Locator: o teste dá ao `services` um provider que aponta os sons numa lista, carrega nas teclas e compara a lista inteira. Uma tecla que não faz nada não pode aparecer nela.
 23. **E os sons do hóquei, como chegam ao ecrã nos testes?** Os ecrãs recebem um `RecordingSounds`, que anota o primeiro estado de cada partida e os estados de cada frame. Os testes daqui só provam que o ecrã os passa; o que soa com cada estado testa-se em [`test_hockey_sounds.md`](test_hockey_sounds.md).
+24. **Como sabem que o fundo é a imagem e não a cor lisa?** Pela cor do canto. A imagem de mentira é de um roxo escuro que o jogo não usa, por isso, se o canto tem essa cor, veio da imagem.
+25. **Porque testam um menu e um painel, se chamam a mesma função?** Porque a chamam de sítios diferentes: o menu no `_draw_under`, que a pausa e o fim trocam pela partida, e o painel no seu `draw`. Um teste só ao menu deixava passar um painel que se esquecesse da imagem.

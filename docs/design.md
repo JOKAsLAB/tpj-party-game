@@ -102,15 +102,15 @@ apresenta-o como extensão.
 ## Aspeto
 
 A arte não é avaliada e o esforço vai para o código (ADR 0003). O que colide desenha-se por código, a
-partir das formas da física; o que não colide pode ser imagem. Desde 2026-11-02 as imagens são PNG
-gerados por script e ficam para o M4, como extra (estado do ADR 0003); a tabela abaixo muda quando a arte começar.
+partir das formas da física; o que não colide pode ser imagem. As imagens são PNG gerados por script,
+uma por tópico da matéria (ADR 0060, que substitui o 0003).
 
 | O quê | Como | Matéria ou razão |
 |---|---|---|
 | Disco, tacos, barras, peça em L, bolas, bolim, pedras, obstáculos, grelha do chão pintado | desenhados por código a partir das formas da física | o que se vê é a hitbox; acompanha o JSON do Type Object e a semente |
 | Modo de debug | uma tecla mostra hitboxes, normais, a grelha da broad phase, o caminho do A* e os alvos do MCTS | sai da mesma geometria; serve o desenvolvimento e a defesa |
-| Texturas do gelo e da terra, salpicos de tinta, fundos do menu e do ecrã de fim, avatares | imagens geradas por IA ou de pacotes CC0, carregadas com `convert_alpha`; os salpicos são efeito, a área que conta é a da grelha | PyGame 101 pp.6–7: sprites; ficha: transparência |
-| Faíscas nos choques, tinta a rebentar quando a bola cai | sprite sheets desenhadas por um script que grava o PNG, animadas por tempo | ficha: animação; a IA de imagem não garante frames coerentes |
+| Fundo dos menus fora da partida; um avatar por lugar, ao lado do número de cada jogador no HUD | PNG gravados pelo `tools/make_images.py`; o fundo carregado com `convert`, os avatares com `convert_alpha`; chegam pelo Service Locator | PyGame 101 pp.6–7: imagens; ficha: transparência |
+| Faíscas nos toques do disco do hóquei | uma sprite sheet do mesmo script; um `Sprite` por toque, num `Group`, com o frame tirado do tempo de jogo | PyGame 101 pp.6–9: sprites e grupos; ficha: animação |
 | Som | um efeito por ação, feito num gerador do tipo sfxr | PyGame 101 p.14 e ficha: som; Definition of Done |
 | Paleta | poucas cores fixas, incluindo as de tinta desbloqueáveis; a cor de cada jogador em tudo o que é dele (taco, tinta, bolas) | formas e imagens a condizer |
 | Game feel | contorno e sombra em tudo; tremor de ecrã no golo, partículas nos choques, flash no impacto, bolas que achatam ao cair | Definition of Done: feedback visual e sonoro em todas as ações |

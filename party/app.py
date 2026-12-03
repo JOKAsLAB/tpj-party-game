@@ -1,11 +1,13 @@
 """The pygame side of the game: the window, its events, the frame time and the flow's screens."""
 
 import random
+import sys
 import time
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from typing import Any, Protocol
 
 import pygame
@@ -14,10 +16,11 @@ from party.core.controller import Controller
 from party.core.events import GOAL_SCORED, MATCH_OVER, GameEvents
 from party.core.flow import Flow, FlowEvent, ScreenId
 from party.core.hud import Hud
+from party.core.images import IMAGES_DIR, load_images
 from party.core.keyboard import DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulation
 from party.core.mixer_audio import MixerAudio, ask_for_mixer
-from party.core.services import Audio, Sound, services
+from party.core.services import Audio, Images, Sound, services
 from party.core.synth import SOUND_SHAPES
 from party.core.state import MinigameId, State
 from party.minigames.hockey.ai import HockeyAI
@@ -76,6 +79,9 @@ WINDOW_SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))  # one worl
 MAX_FPS: int = 120  # cap on drawing without vsync; the simulation keeps its own tick rate
 VSYNC_GUARD_FPS: int = 500  # with vsync, above common screens (up to 360 Hz): it only stops a driver that never waits
 NO_FAST_RENDERER: str = "no fast renderer available"  # pygame's warning when SDL draws without a graphics card
+IMAGES_NOT_LOADED: str = (
+    "The game's pictures did not load, so it draws without them; python -m tools.make_images makes them again"
+)
 
 
 def open_window() -> tuple[pygame.Surface, int]:
@@ -428,6 +434,18 @@ def start_audio() -> Audio | None:
         return None
 
 
+def start_images(directory: Path = IMAGES_DIR) -> Images | None:
+    """The real images service, after the window opens; None, which leaves the null service, when a
+    picture is missing or broken: the game then draws by code, as it did before the images, instead
+    of stopping (ADR 0060). All or none, so no screen shows half its pictures. The warning goes to
+    the terminal, with what failed and how to make the pictures again."""
+    try:
+        return load_images(directory)
+    except (FileNotFoundError, pygame.error) as error:
+        print(f"{IMAGES_NOT_LOADED} ({error})", file=sys.stderr)
+        return None
+
+
 def switch_debug(event: pygame.event.Event, renderer: Debuggable) -> bool:
     """F3 is the game's, not a screen's: going down, it switches the debug drawing on this PC only,
     on any screen, the pause too. Neither its press nor its release reaches the flow, so it is
@@ -489,6 +507,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
     try:
         services.provide_audio(start_audio())
         window, frame_cap = open_window()
+        services.provide_images(start_images())  # after the window: convert needs its pixel format
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
@@ -532,4 +551,5 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
     finally:
         session.leave()  # closing the window is a way out of a room too: the other side is told
         services.provide_audio(None)  # the null service back: no sound of a closed mixer is left to play
+        services.provide_images(None)  # and no picture of a closed window is left to draw
         pygame.quit()

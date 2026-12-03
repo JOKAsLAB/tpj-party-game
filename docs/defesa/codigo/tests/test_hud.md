@@ -1,8 +1,8 @@
 # `tests/test_hud.py`
 
-**Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda. Numa partida em rede, a palavra «TU» aparece só por baixo do número deste PC, e o fim diz «GANHASTE» ou «PERDESTE». Outros testes confirmam com contas onde fica cada peça: os números, o «TU» e o resultado. Quando o HUD ouve um golo, o número de quem marcou cresce e volta ao tamanho normal; os testes veem-no com um relógio que eles próprios avançam.
+**Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda. Numa partida em rede, a palavra «TU» aparece só por baixo do número deste PC, e o fim diz «GANHASTE» ou «PERDESTE». Outros testes confirmam com contas onde fica cada peça: os números, o «TU» e o resultado. Quando o HUD ouve um golo, o número de quem marcou cresce e volta ao tamanho normal; os testes veem-no com um relógio que eles próprios avançam. Por fim, a imagem de cada jogador fica ao lado do seu número, tão transparente como ele.
 
-Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 24: 9 do marcador e do resultado (`HudTest`), 6 do sítio de cada peça (`HudPlacesTest`) e 9 do pulso do golo (`HudPulseTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
+Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 31: 12 do marcador e do resultado (`HudTest`), 6 do sítio de cada peça (`HudPlacesTest`), 9 do pulso do golo (`HudPulseTest`) e 4 dos avatares (`HudAvatarTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
 
 ## O código, bloco a bloco
 
@@ -377,6 +377,79 @@ class HudPulseTest(unittest.TestCase):
 - **Os tamanhos fazem-se no golo, e não em cada frame:** logo depois do golo há 12 imagens, e um frame a meio do pulso não as troca (`assertIs`: o mesmo tuplo). Lê o campo privado `_pulse` (o `_` à frente do nome diz que é só da classe), porque o reaproveitamento não se vê nos píxeis e o HUD não dá uma propriedade para estas imagens.
 - **A curva:** começa no pico (1,5), acaba no tamanho normal (1), nunca sobe pelo caminho (a lista de tamanhos é igual a si própria ordenada do maior para o menor), e a primeira descida é maior do que a última. Isto é o *ease-out*: rápido no início, devagar no fim, para o número não dar um salto quando o pulso acaba.
 
+### Os avatares: `HudAvatarTest`
+
+**Problema:** o HUD pede a imagem de cada jogador ao serviço de imagens (ADR 0060). É preciso provar que cada uma fica ao lado do número certo, que acompanha o número quando ele alarga, que é tão transparente como ele, e que sem imagens o HUD continua a funcionar.
+
+```python
+class HudAvatarTest(unittest.TestCase):
+    """Each player's avatar beside its number (ADR 0060), with the stub's pictures: seat 0's green,
+    seat 1's blue."""
+
+    def setUp(self) -> None:
+        self.images = StubImages((WIDTH, HEIGHT))
+        services.provide_images(self.images)
+        self.addCleanup(services.provide_images, None)  # the null service back, for the tests after
+        self.surface = pygame.Surface((WIDTH, HEIGHT))
+```
+
+- **As imagens de mentira** ([`doubles.md`](doubles.md#as-imagens-de-mentira-stubimages)): quadrados de 48 px, verde no lugar 0 e azul no lugar 1. O teste dá-as ao locator antes de criar o HUD, porque o HUD pede os avatares ao ser criado.
+- **O `addCleanup` devolve o serviço nulo** no fim de cada teste, passe ou falhe. Sem isso, os testes seguintes, deste ficheiro ou de outro, desenhavam com as imagens de mentira (Service Locator, P4 p.36; [`services.md`](../party/core/services.md)).
+
+```python
+    def test_each_seats_avatar_sits_a_gap_outside_its_number_centred_on_its_height(self) -> None:
+        hud = Hud()
+        hud.draw(self.surface, replace(START, score=(10, 3)))
+        (left_avatar, right_avatar), (left, right) = hud.avatars, hud.numbers
+        x, y = left.global_position
+        left_place = (x - AVATAR_GAP - left_avatar.size[0], y + (left.size[1] - left_avatar.size[1]) // 2)
+        self.assertEqual(left_avatar.global_position, left_place)
+        x, y = right.global_position
+        right_place = (x + right.size[0] + AVATAR_GAP, y + (right.size[1] - right_avatar.size[1]) // 2)
+        self.assertEqual(right_avatar.global_position, right_place)
+        for avatar, channel in ((left_avatar, 1), (right_avatar, 2)):  # green on the left, blue on the right
+            x, y = avatar.global_position
+            middle = self.surface.get_at((x + avatar.size[0] // 2, y + avatar.size[1] // 2))
+            self.assertGreater(middle[channel], 0)
+```
+
+- **O sítio, por conta escrita à mão:** o avatar da esquerda fica à esquerda do número, a `AVATAR_GAP` píxeis dele; o da direita, à direita. Os dois ficam centrados na altura do número: o topo do número mais metade do que o número tem a mais.
+- **O placar 10–3** dá números de larguras diferentes, para a conta não acertar por acaso com dois números iguais.
+- **A cor, no ecrã:** o píxel do meio de cada avatar tem verde à esquerda (canal 1) e azul à direita (canal 2). O sítio sozinho não chegava: um HUD que trocasse os avatares de lado passava a conta. Com a cor, o teste vê que cada imagem é a do seu jogador.
+
+```python
+    def test_a_wider_number_on_the_right_takes_its_avatar_along(self) -> None:
+        hud = Hud()
+        hud.draw(self.surface, START)
+        before = hud.avatars[1].global_position[0]
+        narrow = hud.numbers[1].size[0]
+        hud.draw(self.surface, replace(START, score=(0, 10)))
+        self.assertEqual(hud.avatars[1].global_position[0] - before, hud.numbers[1].size[0] - narrow)
+```
+
+- **À direita, o número cresce para fora:** de 0 para 10, o número da direita alarga, e o avatar, que está para lá dele, tem de se afastar exatamente o que o número alargou.
+- **Porque só a direita:** do lado esquerdo, o avatar é filho do lado, e o lado inteiro já recua quando o número alarga (a linha do `_sides[LEFT_SIDE]` no `_place`). O avatar vai com ele sem conta própria, como num scene graph (P9 p.16). À direita, o lado fica no sítio, e é a conta do avatar que tem de usar a largura nova. O teste cobre o lado onde o erro podia estar: quando o texto muda, o HUD esquece o `_placed_for` e volta a correr o `_place` ([`hud.md`](../party/core/hud.md)).
+
+```python
+    def test_the_avatars_are_see_through_as_the_numbers_and_the_services_pictures_stay_as_they_were(self) -> None:
+        hud = Hud()
+        for avatar in hud.avatars:
+            self.assertEqual(avatar.image.get_alpha(), SCORE_ALPHA)
+        for picture in self.images.avatars:
+            self.assertIn(picture.get_alpha(), (None, 255))
+```
+
+- **Tão transparente como os números:** o alfa da superfície de cada avatar é o `SCORE_ALPHA`, o mesmo dos números, para o HUD não tapar o jogo (transparência, ficha da UC).
+- **A imagem do serviço não muda:** o HUD faz uma cópia antes de lhe mudar o alfa. Sem a cópia, mudava a imagem partilhada, e o próximo a pedi-la ao serviço recebia-a já meio transparente. O `get_alpha` de uma superfície a que nunca se deu alfa devolve `None` ou 255, conforme o formato, e o teste aceita os dois.
+
+```python
+    def test_with_no_pictures_the_hud_has_no_avatars(self) -> None:
+        services.provide_images(None)
+        self.assertEqual(Hud().avatars, ())
+```
+
+- **Sem imagens, sem avatares:** com o serviço nulo, o HUD não tem nós de avatar, e o resto funciona como antes. É o caminho de todos os outros testes deste ficheiro, que correm com o serviço nulo.
+
 ## O que dizer na defesa
 
 - "O HUD testa-se desenhando numa imagem preta e comparando zonas: quando um jogador marca, só muda a metade do ecrã dele, e o resultado só aparece quando alguém ganha."
@@ -384,6 +457,7 @@ class HudPulseTest(unittest.TestCase):
 - "Em rede, o «TU» marca o número de quem joga neste PC, e o fim diz «GANHASTE» ou «PERDESTE». A frase é uma função pura, por isso testa-se sem desenhar; o «TU» testa-se como os números, pela zona que muda."
 - "O pulso testa-se com um relógio que o teste avança à mão: no golo o número cresce, a meio está a voltar, e aos 400 ms o ecrã é igual ao de sem golo."
 - "Cada peça do HUD é um nó do scene graph (P9 p.16). Os testes leem a posição no ecrã de cada nó e comparam-na com contas escritas à mão. Quando o número cresce, o «TU» vai com ele, porque é filho do mesmo lado."
+- "Os avatares testam-se com imagens de mentira, uma cor por jogador: o teste confere o sítio com uma conta e o dono pela cor do píxel. A imagem do serviço não muda, porque o HUD faz a sua cópia antes de a tornar transparente."
 
 ## Perguntas que o docente pode fazer
 
@@ -401,3 +475,6 @@ class HudPulseTest(unittest.TestCase):
 12. **Como sabem que o número que pulsa é o certo, se não leem o texto?** Comparam picos entre si. O mesmo número de quem marcou dá o mesmo pico, seja qual for o número do outro lado; um número diferente dá outro pico. Não é preciso saber que imagem tem o «2»: basta que o pico só mude quando muda o número de quem marcou.
 13. **Porque é que um teste começa com o relógio a meio?** Porque no jogo o relógio nunca está no zero quando há um golo. Se o HUD contasse o pulso desde o zero do relógio, e não desde o golo, os testes que começam no zero passavam e o jogo não mostrava pulso nenhum.
 14. **Se já há testes de píxeis, para que servem os dos sítios?** Os de píxeis dizem de que lado ficou cada coisa, mas não o sítio exato: um «TU» 3 píxeis ao lado passava. Os dos sítios leem a posição de cada nó e comparam-na com a conta.
+15. **Porque é que o teste dos avatares lê a cor de um píxel, se já confere o sítio?** Porque o sítio não diz que imagem lá está. Um HUD que trocasse os avatares de lado acertava nas contas. As imagens de mentira têm uma cor por jogador, e o píxel do meio diz qual é.
+16. **Porque é que o HUD copia a imagem antes de lhe mudar a transparência?** Porque a imagem é do serviço, e outros podem pedi-la. Mudar-lhe o alfa mudava-a para todos. O teste confere as duas coisas: o avatar do HUD tem o `SCORE_ALPHA`, e a imagem do serviço continua opaca.
+17. **Os outros testes do HUD não ficam com as imagens de mentira?** Não. O `addCleanup` devolve o serviço nulo no fim de cada teste dos avatares, mesmo quando falha. Os outros correm sem avatares, como antes da #49.

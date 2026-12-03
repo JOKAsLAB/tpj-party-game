@@ -6,6 +6,8 @@ from typing import Any
 
 import pygame
 
+from party.core.minigame import PLAYERS
+from party.core.services import services
 from party.core.state import WON_BY, Outcome, ScoreKind, State
 from party.ui.node import BoxNode, ImageNode, Node
 from party.ui.panel import centred, column
@@ -17,6 +19,7 @@ SCORE_GAP: int = 24  # pixels between the centre line and each player's number
 SCORE_TOP: int = 8  # pixels from the top of the screen
 SCORE_ALPHA: int = 160  # of 255: the puck shows through the numbers, which stand out 7:1 on the ice
 YOU_SIZE: int = 40  # pixels: the default font's height for the word under this PC's number
+AVATAR_GAP: int = 16  # pixels between a number and its player's avatar, on the outer side: the pulse fits in it
 LEFT_SEAT: int = 0  # the seat whose number sits left of the centre line
 LEFT_SIDE: int = 0  # where a number sits: left of the centre line
 RIGHT_SIDE: int = 1  # or right of it
@@ -69,7 +72,10 @@ class Hud:
     state has (ADR 0021). Each number sits on its player's side of the centre line, so the place
     says whose it is without relying on colour, and the numbers are see-through, so the puck shows
     under them. In a room, `local_seat` is this PC's player: "TU" under that number says which one
-    is theirs, as nothing else tells the guest that it plays on the right (ADR 0032). pygame makes
+    is theirs, as nothing else tells the guest that it plays on the right (ADR 0032). Beside each
+    number, on the outer side, is its player's avatar, a shape of its own, so not even the
+    avatars rely on colour (ADR 0060); the HUD asks the images service for them once, as it is
+    made, and with the null service shows none. pygame makes
     a new surface each time it renders text, so the HUD renders only when the score or the outcome
     changes, and the frames in between reuse the surfaces (a cache; not in the slides). The words
     name the seats' sides, and a draw has its own (ADR 0037); a score that is a share reads with
@@ -79,7 +85,7 @@ class Hud:
 
     What it shows is a branch of the scene graph (P9 p.16). Under the root, a group sits on the
     centre line at the top, with one group per side; each side holds its number, the number's
-    pulse and, in a room, "TU" under this PC's number. The result hangs from the root, centred.
+    pulse, the avatar and, in a room, "TU" under this PC's number. The result hangs from the root, centred.
     Each node is placed relative to its parent: a side relative to the centre line, "TU" relative
     to its side. Only the places that hang on a size are worked out again, when the score, the
     outcome or the screen's size changes; the tree adds the parents' offsets as it draws."""
@@ -87,7 +93,7 @@ class Hud:
     __slots__ = (
         "_score_font", "_result_font", "_pulse_font", "_local_seat", "_now", "_score", "_outcome",
         "_root", "_centre", "_sides", "_numbers", "_glows", "_you", "_result", "_placed_for",
-        "_pulse", "_pulse_seat", "_pulse_started", "_score_kind",
+        "_pulse", "_pulse_seat", "_pulse_started", "_score_kind", "_avatars",
     )
 
     def __init__(self, local_seat: int | None = None, now: Callable[[], int] = time.perf_counter_ns) -> None:
@@ -111,6 +117,7 @@ class Hud:
         self._glows: tuple[ImageNode, ImageNode] = (left_side.add(ImageNode(left)), right_side.add(ImageNode(right)))
         for glow in self._glows:
             glow.visible = False  # the pulse, which shows in place of its side's number after a goal
+        self._avatars: tuple[ImageNode, ...] = self._add_avatars()  # in seat order; none with no pictures
         self._you: ImageNode | None = None  # the word never changes, so it is rendered once
         if local_seat is not None:
             you = pygame.font.Font(None, YOU_SIZE).render(YOU_TEXT, True, TEXT_COLOUR)
@@ -149,6 +156,11 @@ class Hud:
         return self._glows
 
     @property
+    def avatars(self) -> tuple[ImageNode, ...]:
+        """The nodes of the avatars, in seat order; none when the images service has no pictures."""
+        return self._avatars
+
+    @property
     def you(self) -> ImageNode | None:
         """The node of "TU", in a room; None against the AI."""
         return self._you
@@ -183,6 +195,11 @@ class Hud:
         if you is not None and self._local_seat is not None:  # centred under this PC's number
             number = self._numbers[side_of(self._local_seat)]
             you.offset = (centred(number.size[0], you.size[0]), number.size[1])
+        for seat, avatar in enumerate(self._avatars):  # outside its number, centred on its height
+            number_width, number_height = self._numbers[side_of(seat)].size
+            avatar_width, avatar_height = avatar.size
+            x = -AVATAR_GAP - avatar_width if side_of(seat) == LEFT_SIDE else number_width + AVATAR_GAP
+            avatar.offset = (x, centred(number_height, avatar_height))
         result = self._result
         if result is not None:
             result.offset = (centred(width, result.size[0]), centred(height, result.size[1]))
@@ -209,6 +226,21 @@ class Hud:
         if not 0 <= elapsed < PULSE_NS:
             return None
         return self._pulse[elapsed * PULSE_STEPS // PULSE_NS]
+
+    def _add_avatars(self) -> tuple[ImageNode, ...]:
+        """Hangs each seat's avatar on its side and returns their nodes, in seat order; none when
+        the images service has no pictures. Each is the HUD's own copy, see-through as the numbers
+        (SCORE_ALPHA), which leaves the service's picture as it was."""
+        images = services.get_images()
+        marks: list[pygame.Surface] = []
+        for seat in range(PLAYERS):
+            picture = images.avatar(seat)
+            if picture is None:
+                return ()
+            mark = picture.copy()
+            mark.set_alpha(SCORE_ALPHA)
+            marks.append(mark)
+        return tuple(self._sides[side_of(seat)].add(ImageNode(mark)) for seat, mark in enumerate(marks))
 
     def _render_numbers(self, score: tuple[int, int]) -> tuple[pygame.Surface, pygame.Surface]:
         left, right = (

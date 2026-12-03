@@ -13,9 +13,10 @@ import pygame
 
 from party.core.commands import PlayerIntent
 from party.core.events import GameEvents
+from party.core.images import SPARK_FRAME_COUNT, SPARK_FRAME_SIZE, SPARK_SCALES
 from party.core.keyboard import KeyboardController
 from party.core.loop import FixedStep, GameLoop
-from party.core.services import Audio, Sound
+from party.core.services import Audio, Images, Sound, Spark
 from party.core.state import BodyValue, Header, MinigameId, Outcome, ScoreKind, State
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.simulation import HockeySimulation
@@ -105,6 +106,47 @@ class RecordingAudio(Audio):
 
     def play(self, sound: Sound) -> None:
         self.played.append(sound)
+
+
+STUB_BACKGROUND: tuple[int, int, int] = (40, 0, 40)  # the stub's colours: none is drawn by the game
+STUB_AVATAR_COLOURS: tuple[tuple[int, int, int], tuple[int, int, int]] = ((0, 200, 0), (0, 0, 200))
+STUB_AVATAR_SIZE: int = 48
+STUB_SPARK_COLOURS: tuple[tuple[int, int, int], ...] = tuple(  # one per frame
+    (250, 40 * index, 0) for index in range(SPARK_FRAME_COUNT)
+)
+STUB_SPARK_SIZES: dict[Spark, int] = {spark: round(SPARK_FRAME_SIZE * scale) for spark, scale in SPARK_SCALES.items()}
+
+
+def _square(size: int, colour: tuple[int, int, int]) -> pygame.Surface:
+    square = pygame.Surface((size, size), pygame.SRCALPHA)
+    square.fill(colour)
+    return square
+
+
+class StubImages(Images):
+    """An images provider with plain squares made in memory, each picture and each frame in a
+    colour of its own, so a test tells by a pixel which one was drawn. It needs no window, which
+    `load_images` does."""
+
+    __slots__ = ("background", "avatars", "sparks")
+
+    def __init__(self, size: tuple[int, int]) -> None:
+        self.background: pygame.Surface = pygame.Surface(size)
+        self.background.fill(STUB_BACKGROUND)
+        self.avatars: tuple[pygame.Surface, ...] = tuple(_square(STUB_AVATAR_SIZE, c) for c in STUB_AVATAR_COLOURS)
+        self.sparks: dict[Spark, tuple[pygame.Surface, ...]] = {
+            spark: tuple(_square(side, colour) for colour in STUB_SPARK_COLOURS)
+            for spark, side in STUB_SPARK_SIZES.items()
+        }
+
+    def menu_background(self) -> pygame.Surface | None:
+        return self.background
+
+    def avatar(self, seat: int) -> pygame.Surface | None:
+        return self.avatars[seat]
+
+    def spark_frames(self, spark: Spark) -> tuple[pygame.Surface, ...]:
+        return self.sparks[spark]
 
 
 class RecordingSounds[S]:

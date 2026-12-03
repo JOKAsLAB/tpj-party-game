@@ -1,6 +1,6 @@
 # `party/screens.py`
 
-**Em resumo:** cada ecrã do jogo (o menu, a escolha, criar e procurar sala, entrar numa sala, o lobby, o jogo, a pausa, o fim, e a partida em rede com o menu por cima e o fim dela) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é. A mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu, abre a pausa no jogo contra a IA e, em rede, abre um menu sem parar a partida.
+**Em resumo:** cada ecrã do jogo (o menu, a escolha, criar e procurar sala, entrar numa sala, o lobby, o jogo, a pausa, o fim, e a partida em rede com o menu por cima e o fim dela) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é. A mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu, abre a pausa no jogo contra a IA e, em rede, abre um menu sem parar a partida. Os menus fora da partida desenham-se por cima do fundo do jogo, uma imagem que pedem ao mesmo balcão de onde vem o som.
 
 ## A ideia, sem código
 
@@ -66,6 +66,7 @@ MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line
 - **Os tamanhos de letra** são grandes por defeito, em constantes. Um tamanho ajustável fica para as Opções, quando existirem.
 - **O `END_INPUT_DELAY_NS`:** meio segundo, em nanossegundos, como o resto do tempo do jogo ([bases: Tempo em nanossegundos](../../bases.md#tempo-em-nanossegundos)). Explica-se no ecrã do fim.
 - A cor do texto e a do fundo dos painéis vêm do HUD (`TEXT_COLOUR`, `BACKDROP_COLOUR`), para os menus e o marcador terem o mesmo aspeto ([`hud.md`](core/hud.md)).
+- **O `MENU_BACKGROUND`** é a cor lisa por trás dos menus fora da partida. Desde a #49, só se pinta quando não há a imagem do fundo: nos testes e nas ferramentas, com o serviço de imagens nulo ([`draw_menu_background`](#o-fundo-dos-menus-draw_menu_background), abaixo).
 - **O nome de cada minijogo** vive num só sítio, o `MINIGAME_NAMES`: o menu da escolha e as salas mostram o mesmo. Tem os três: a Pinta e a petanca ganharam o seu nome com o seu id (`MinigameId.PAINT`, ADR 0037; `MinigameId.PETANQUE`, #33). Ter o nome não põe o minijogo no menu: o menu mostra só os que têm partida contra a IA (`AGAINST_AI`, na `app.py`). Cada minijogo novo acrescenta uma linha, e o teste `test_every_minigame_has_a_name_to_show` falha se faltar.
 - **Os textos das salas:** os dois títulos, a espera, a procura e o «Sem rede», que diz também o que fazer. O `BACK_HINT` só aparece nos ecrãs das salas: não têm opções, e sem ele nada dizia como sair. Nos menus, o Esc volta atrás por convenção.
 - **Os textos do lobby (#19).** Cada falha diz o que aconteceu e, quando há alguma coisa a fazer, o quê: «Este PC já tem uma sala. Fecha o outro jogo e volta.» O «sim» de cada jogador lê-se nas palavras («a postos», «a decidir»), e não numa cor. No lobby, a dica do Esc é outra, «Esc: sair da sala», porque aí o Esc acaba a sala para os dois.
@@ -89,6 +90,28 @@ def interface_sound(sound: Sound) -> None:
 - **Porque não pelo construtor:** os sons vêm de nove ecrãs. Pelo construtor, o áudio tinha de passar por todos, e pelos testes de todos, só para tocar um clique (ADR 0034).
 - **Três sons para a interface toda** (#41): `MENU_MOVE` quando a escolha mexe, `MENU_CONFIRM` quando se escolhe ou se diz «sim», `MENU_BACK` no Esc que volta atrás, sai de uma sala ou abre a pausa. Uma tecla que não faz nada não soa: o som diz que a tecla fez alguma coisa.
 - A função é uma linha, mas tem nome: lê-se `interface_sound(Sound.MENU_MOVE)` em vez de `services.get_audio().play(…)` em cada sítio, e a docstring diz o padrão uma vez.
+
+### O fundo dos menus: `draw_menu_background`
+
+**Problema:** os menus fora da partida passaram a ter uma imagem de fundo (#49, ADR 0060). Os ecrãs não sabem ler ficheiros, e nos testes não há imagens.
+
+```python
+def draw_menu_background(surface: pygame.Surface) -> None:
+    """What the menus outside a match go over: the picture from the images service, asked for on
+    each frame as the sounds are (P4 pp.36-37; ADR 0060), or the plain colour with the null
+    service. A blit at the corner and no scaling: the picture is made at the window's size."""
+    picture = services.get_images().menu_background()
+    if picture is None:
+        surface.fill(MENU_BACKGROUND)
+    else:
+        surface.blit(picture, (0, 0))
+```
+
+- **Service Locator (P4 pp.36–37), como o som:** o ecrã pede a imagem ao `services`. No jogo, responde o `LoadedImages`, com o PNG já convertido para o formato da janela ([`images.md`](core/images.md)); nos testes, o `NullImages`, que não tem imagem ([`services.md`](core/services.md)).
+- **Sem imagem, a cor lisa de antes.** Assim, os testes que já existiam continuam a ver o `MENU_BACKGROUND`, e nenhum mudou.
+- **Com imagem, um `blit` no canto** (PyGame 101 p.5): copia os píxeis do fundo para a janela. Não se escala, porque o script fez o fundo do tamanho da janela, e escalar em cada frame custava tempo.
+- **Pede em cada frame**, e não guarda a imagem: pedir é ler um campo, e assim o ecrã segue o provider que estiver no locator, como o `interface_sound`.
+- **Só os menus fora da partida** a usam: o menu principal, a escolha, as salas e o lobby. A pausa e o fim desenham-se por cima da partida, e um fundo tapava-a.
 
 ### A base: `Screen`
 
@@ -238,8 +261,8 @@ class MenuScreen(Screen):
         draw_panel(surface, self._panel, self._panel_top(surface, self._panel.node.size[1]))
 
     def _draw_under(self, surface: pygame.Surface) -> None:
-        """What the menu goes over: a plain background, unless a subclass says otherwise."""
-        surface.fill(MENU_BACKGROUND)
+        """What the menu goes over: the menus' background, unless a subclass says otherwise."""
+        draw_menu_background(surface)
 
     def _panel_top(self, surface: pygame.Surface, height: int) -> int:
         """Where the menu's panel, `height` pixels tall, starts: centred, unless a subclass says otherwise."""
@@ -440,7 +463,7 @@ class PanelScreen(Screen, ABC):
         return None
 
     def draw(self, surface: pygame.Surface) -> None:
-        surface.fill(MENU_BACKGROUND)
+        draw_menu_background(surface)
         version = self._version()
         if self._panel is None or version != self._shown:
             self._panel = MenuPanel(self._title, (*self._text(), self._hint), self._choices())
@@ -458,6 +481,7 @@ class PanelScreen(Screen, ABC):
 - O `(*self._text(), self._hint)` faz um tuplo com as linhas e a dica no fim: o `*` espalha as linhas lá dentro, como espalha os argumentos de uma função ([bases: Funções](../../bases.md#funções)).
 - O `_choices()` diz ao painel quantas das primeiras linhas se escolhem. O `choose(self._chosen_line())`, em cada frame, passa-lhe a escolhida; sem linhas para escolher, não faz nada.
 - O painel fica centrado na janela: o `centred` dá a altura, e o `draw_panel` centra na horizontal.
+- Por baixo do painel fica o fundo dos menus, como no `MenuScreen` ([`draw_menu_background`](#o-fundo-dos-menus-draw_menu_background)). Os dois desenham o fundo cada um à sua maneira (o menu no `_draw_under`, o painel no `draw`), e por isso um teste confirma o fundo nos dois.
 
 **Problema:** o `draw` precisa de saber, de cada ecrã, o texto, se mudou, quantas linhas se escolhem e qual está escolhida, e a maior parte dos ecrãs só tem texto.
 
@@ -1569,6 +1593,8 @@ class RoomMatchOverScreen(Screen):
 | Service Locator: o ecrã pede o áudio sem saber quem o faz | P4 pp.36–37 | `interface_sound`, chamado nas teclas dos menus, das salas e do Esc das partidas |
 | Estado imutável lido por quem precisa | P4 p.24 (Game Loop), ADR 0008 | os sons do minijogo ouvem os `frame_states` dos dois ecrãs da partida, como o desenho lê o `previous` e o `current` |
 | Som no PyGame | PyGame 101 p.14 | os três sons da interface, tocados pelo `MixerAudio` ([`mixer_audio.md`](core/mixer_audio.md)) |
+| Service Locator: o ecrã pede a imagem sem saber quem a tem | P4 pp.36–37 | `draw_menu_background` |
+| Surface e `blit` | PyGame 101 p.5 | o fundo dos menus colado no canto da janela |
 
 Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, as posições relativas ao pai no painel, o painel feito uma vez (uma cache, como no HUD) e refeito só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos, o `Silent` (Null Object, do capítulo do Service Locator do livro que a P4 segue, Nystrom, *Game Programming Patterns*).
 
@@ -1611,3 +1637,5 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 35. **Como é que o ecrã da partida toca os sons do hóquei sem saber que é hóquei?** Recebe um `MatchSounds`, um contrato com `start` e `hear`. Chama `start` com o primeiro estado de cada partida e `hear` com os estados de cada frame. A `app.py` dá-lhe o objeto que escolhe o minijogo; o do hóquei decide o que soa ([`sounds.md`](minigames/hockey/sounds.md)).
 36. **Porque é que os sons recebem todos os estados do frame, e o produtor do golo só o último?** Porque um toque pode durar um só tick, e um frame lento corre dois. O placar não volta atrás, e por isso o último estado basta para o golo. Um toque que só existiu no primeiro tick perdia-se.
 37. **Para que serve o `Silent`?** É o valor por defeito dos sons: um objeto com os mesmos métodos, que não faz nada (Null Object). O ecrã chama-o sempre, sem `if` para ver se há sons, e os testes que não ouvem nada criam o ecrã como antes. Não vem dos slides; vem do livro que a P4 segue, onde o serviço de áudio nulo faz o mesmo.
+38. **Porque é que a pausa e o fim não têm o fundo dos menus?** Porque se desenham por cima da partida, e o jogador continua a ver o campo por baixo. Um fundo tapava-o.
+39. **Como chega a imagem do fundo aos menus, sem passar pelos construtores?** Pelo Service Locator, como o som: o `draw_menu_background` pede-a ao `services` em cada frame. Com o serviço nulo, pinta a cor lisa de antes, e os testes dos menus não mudaram.

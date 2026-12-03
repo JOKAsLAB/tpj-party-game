@@ -20,12 +20,16 @@ WINDOW_SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))  # one worl
 MAX_FPS: int = 120  # cap on drawing without vsync; the simulation keeps its own tick rate
 VSYNC_GUARD_FPS: int = 500  # with vsync, above common screens (up to 360 Hz): it only stops a driver that never waits
 NO_FAST_RENDERER: str = "no fast renderer available"  # pygame's warning when SDL draws without a graphics card
+IMAGES_NOT_LOADED: str = (
+    "The game's pictures did not load, so it draws without them; python -m tools.make_images makes them again"
+)
 ```
 
 - A janela tem o tamanho da arena, com uma unidade do mundo por píxel. A arena da Pinta tem o mesmo tamanho (800 × 600), e um teste confirma-o. Se um dia a janela mudar de tamanho, a escala entra no desenho, e a física não muda.
 - `MAX_FPS` limita o desenho quando não há vsync: sem ele, o loop desenhava milhares de frames por segundo e gastava um núcleo do processador para nada. A simulação corre a 60 ticks por segundo seja qual for este valor, por causa do acumulador.
 - `VSYNC_GUARD_FPS` é o limite quando há vsync. Aí quem marca o ritmo é o ecrã; os 500 só travam um driver que aceita o vsync e não espera (o bloco seguinte).
 - `NO_FAST_RENDERER` é o texto do aviso que o pygame dá quando o SDL desenha sem placa gráfica. Tem nome porque o `open_window` o procura.
+- `IMAGES_NOT_LOADED` é o aviso que o `start_images` escreve no terminal quando as imagens não carregam: diz o que aconteceu e o comando que as refaz. Os parênteses só partem a linha; o texto é um só.
 
 ### `open_window`: a janela e o ritmo do desenho
 
@@ -406,6 +410,29 @@ def start_audio() -> Audio | None:
 - **Só apanha o `pygame.error`.** Um erro de outro tipo (um `ValueError` do sintetizador, por exemplo) é um bug nosso, e deve rebentar à vista, não ficar escondido num silêncio. Um `sounds.json` estragado nem chega aqui: rebenta ao importar o `synth.py`.
 - **O custo do nulo é o silêncio sem aviso** (Nystrom, capítulo «Service Locator»). Por isso, o `StartAudioTest` prova os dois caminhos: com o mixer aberto dá um `MixerAudio`; sem mixer, dá `None`. E o `RunAudioTest` corre o `run` até à janela, para provar que o locator já tem o `MixerAudio` e que o `finally` repõe o nulo ([`test_app.md`](../tests/test_app.md)).
 
+### `start_images`: as imagens, ou o desenho por código
+
+**Problema:** se um PNG faltar ou estiver estragado, o jogo não deve fechar ao arrancar. Desenhava-se tudo por código antes das imagens, e esse desenho continua lá.
+
+```python
+def start_images(directory: Path = IMAGES_DIR) -> Images | None:
+    """The real images service, after the window opens; None, which leaves the null service, when a
+    picture is missing or broken: the game then draws by code, as it did before the images, instead
+    of stopping (ADR 0060). All or none, so no screen shows half its pictures. The warning goes to
+    the terminal, with what failed and how to make the pictures again."""
+    try:
+        return load_images(directory)
+    except (FileNotFoundError, pygame.error) as error:
+        print(f"{IMAGES_NOT_LOADED} ({error})", file=sys.stderr)
+        return None
+```
+
+- **É o par do `start_audio`.** Tenta criar o provider verdadeiro, o `LoadedImages`, com o `load_images` ([`images.md`](core/images.md)). Se não der, devolve `None`, e o `provide_images(None)` deixa o serviço nulo. Com o nulo, cada desenho pergunta pela imagem, recebe `None` e desenha a forma por código, como antes da #49 ([`services.md`](core/services.md)).
+- **Apanha dois erros.** O `FileNotFoundError` vem de um PNG que falta; o `pygame.error`, de um ficheiro que existe mas não é um PNG que o pygame leia. Um erro de outro tipo é um bug nosso e rebenta à vista, como no `start_audio`.
+- **Tudo ou nada.** O `load_images` lê as quatro imagens antes de criar o serviço. Se a terceira falhar, não há serviço com duas: o jogo fica todo com o desenho por código. Assim nenhum ecrã mostra metade das imagens e metade das formas.
+- **Avisa, ao contrário do som.** Um PC sem placa de som é normal, e o silêncio explica-se sozinho. Um PNG em falta é um problema da cópia do jogo, que o jogador pode resolver: o aviso vai para o `stderr` (a saída de erros do terminal), com o erro do pygame, que diz que ficheiro foi, e o comando que refaz as imagens. O custo do nulo sem aviso (Nystrom, capítulo «Service Locator») fica assim coberto.
+- **O `directory` tem valor por defeito**, a pasta do jogo. Os testes dão-lhe uma cópia das imagens numa pasta temporária, apagam ou estragam um ficheiro, e veem o `None` e o aviso. As imagens do jogo não se tocam (`StartImagesTest`, [`test_app.md`](../tests/test_app.md)).
+
 ### `switch_debug`: o F3
 
 **Problema:** o F3 liga e desliga o modo de debug em qualquer ecrã, também na pausa, e não pode chegar aos ecrãs nem virar comando.
@@ -521,6 +548,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
     try:
         services.provide_audio(start_audio())
         window, frame_cap = open_window()
+        services.provide_images(start_images())  # after the window: convert needs its pixel format
         pygame.display.set_caption(WINDOW_TITLE)
         clock = pygame.time.Clock()
         # F3 switches their debug drawing, whatever screen is on
@@ -561,6 +589,8 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.
 - **O mixer pede-se antes do `pygame.init()`.** O `pygame.init()` abre o mixer, e o `ask_for_mixer` diz-lhe antes o formato das nossas amostras: 22 050 por segundo, 16 bits, mono, blocos de 512 ([`mixer_audio.md`](core/mixer_audio.md)). Depois do `init`, já não se podia mudar sem fechar e reabrir.
 - **O provider do áudio dá-se logo a seguir**, antes da janela e do primeiro frame: `services.provide_audio(start_audio())`. Com placa de som, o `MixerAudio`; sem ela, `None`, que deixa o nulo (bloco do `start_audio`). Está dentro do `try`, para o `finally` repor o nulo e fechar o pygame, aconteça o que acontecer.
+- **As imagens dão-se logo depois da janela** (#49, ADR 0060): `services.provide_images(start_images())`. O `load_images`, que o `start_images` chama, lê os PNG e converte-os para o formato de píxeis da janela, com `convert` e `convert_alpha`, e por isso só pode correr depois do `open_window` (PyGame 101 p.7; [`images.md`](core/images.md)). A partir daqui, os menus têm o fundo, o HUD os avatares e o hóquei as faíscas. Se faltar um PNG ou estiver estragado, o `start_images` avisa no terminal e devolve `None`, e o jogo desenha por código (bloco do `start_images`).
+- **No fim, o `finally` repõe o nulo também nas imagens:** `services.provide_images(None)`. As surfaces convertidas pertencem a uma janela que o `pygame.quit()` vai fechar, e nenhuma deve ficar no locator para um desenho seguinte.
 - **Os sons:** o `subscribe_sounds` inscreve no mesmo `GameEvents` os handlers do golo e do fim; os ecrãs tocam os da interface pelo mesmo locator ([`screens.md`](screens.md), `interface_sound`). O áudio não chega por parâmetro como a sala: é pedido de muito longe, dos menus, dos eventos e da IA do hóquei ([`services.md`](core/services.md)).
 - **Os sons de cada minijogo (#42 a #44):** um `MinigameSounds`, com o `HockeySounds` do hóquei, o `PaintSounds` da Pinta e o `PetanqueSounds` da petanca, e o mesmo objeto para os dois ecrãs da partida, como o `renderer`. Este chega por parâmetro, porque só os dois ecrãs da partida o usam e lhe passam os estados. Dentro dele, o som toca-se pelo locator, como os outros ([hóquei](minigames/hockey/sounds.md), [Pinta](minigames/paint/sounds.md), [petanca](minigames/petanque/sounds.md)). Esta linha não tem teste: os testes montam os ecrãs pelo `_assemble`, sem sons (dívida registada).
 - **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
@@ -589,6 +619,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
     finally:
         session.leave()  # closing the window is a way out of a room too: the other side is told
         services.provide_audio(None)  # the null service back: no sound of a closed mixer is left to play
+        services.provide_images(None)  # and no picture of a closed window is left to draw
         pygame.quit()
 ```
 
@@ -601,8 +632,8 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - `clock.tick(frame_cap)` espera o que falta para o frame durar pelo menos 1/`frame_cap` s: 1/120 s sem vsync; com vsync, quem espera é o `flip`, e a guarda de 500 não chega a esperar. É a segunda exigência do game loop: controlar o ritmo (P7 p.6). O tempo da espera conta no frame seguinte, porque o `now` se mede antes do `update`. Assim, nada do tempo real se perde.
 - O `run` devolve o último tick da partida, ou 0 se nenhuma começou. Se o menu não levar o smoke test até à partida, o smoke falha com 0 ticks.
 - **Fechar a janela no lobby, ou numa partida em rede, também é sair da sala.** Em «Criar sala» e «A entrar», o `exit` do ecrã já sai, e o fluxo corre o `exit` em qualquer saída, até ao fechar da janela. O lobby e os três ecrãs da partida em rede saem pelas suas opções e pelo Esc, e nenhum sai da sala no `exit`, porque o fluxo passa de um para o outro com a sala aberta: fechar a janela leva o fluxo ao EXIT sem passar por essas opções. Por isso o `finally` chama o `session.leave()`: o outro PC recebe o aviso de saída, se a ligação ainda servir, e a ligação e a porta UDP fecham. Fora de uma sala, ou numa sala que um `exit` já fechou, o `leave` não faz nada.
-- **O nulo volta antes do `pygame.quit()`.** O `quit` fecha o mixer, e os sons do `MixerAudio` deixam de valer. O locator é global e dura mais do que o `run`: se ficasse com o `MixerAudio`, um `play` depois do fecho (um segundo `run` no mesmo processo, ou um teste a seguir) tocava num mixer fechado.
-- Este caminho não tem teste, e as chamadas do `subscribe_sounds` e do `provide_audio` no `run` também não: tirá-las deixa a suite a passar, e o smoke test não ouve sons. O `start_audio` tem os seus testes; o `run` só o liga ao locator. Os testes chamam o `subscribe_sounds` diretamente, um deles num jogo montado, com uma partida até ao fim ([`test_app.md`](../tests/test_app.md)). O `run` cria a sala com o `open_port` e o `connect` verdadeiros, escritos lá dentro, e um teste não os consegue trocar pelos de mentira, como faz com o `build_flow`. O smoke test corre o `run` sem janela real, mas não entra numa sala. O `leave` testa-se sozinho ([`test_session.md`](../tests/test_session.md)), e o fecho da janela nos outros ecrãs da sala testa-se pelo `build_flow` ([`test_app.md`](../tests/test_app.md)).
+- **O nulo volta antes do `pygame.quit()`.** O `quit` fecha o mixer, e os sons do `MixerAudio` deixam de valer. O locator é global e dura mais do que o `run`: se ficasse com o `MixerAudio`, um `play` depois do fecho (um segundo `run` no mesmo processo, ou um teste a seguir) tocava num mixer fechado. O mesmo para as imagens: convertidas para o formato de uma janela fechada, não devem ficar no locator.
+- Este caminho não tem teste, e a chamada do `subscribe_sounds` no `run` também não: tirá-la deixa a suite a passar, e o smoke test não ouve sons. O `provide_audio` e o `provide_images` do `run` têm: o `RunAudioTest` e o `RunImagesTest` veem o locator antes e depois da janela, e no fim ([`test_app.md`](../tests/test_app.md)). O `start_audio` tem os seus testes; o `run` só o liga ao locator. Os testes chamam o `subscribe_sounds` diretamente, um deles num jogo montado, com uma partida até ao fim ([`test_app.md`](../tests/test_app.md)). O `run` cria a sala com o `open_port` e o `connect` verdadeiros, escritos lá dentro, e um teste não os consegue trocar pelos de mentira, como faz com o `build_flow`. O smoke test corre o `run` sem janela real, mas não entra numa sala. O `leave` testa-se sozinho ([`test_session.md`](../tests/test_session.md)), e o fecho da janela nos outros ecrãs da sala testa-se pelo `build_flow` ([`test_app.md`](../tests/test_app.md)).
 - Sobre o alt-tab, há um pormenor do SDL2: pelo código dele, a perda de foco parece gerar `KEYUP` para as teclas premidas, mas não o confirmámos a correr. O `Neutral` do teclado não depende disso: se esses `KEYUP` chegarem antes da perda de foco, no mesmo frame, o `let_go` tira-os da fila; se chegarem depois, já é a pausa que os recebe, e o teclado nunca os vê.
 
 ## Matéria usada
@@ -623,7 +654,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 | Observer, na forma funcional | P4 p.14 | o `end_match`, inscrito no `MATCH_OVER` |
 | Um evento de jogo vira um símbolo do DFA | P5 p.23, P7 p.3 | o `end_match` dispara o `MATCH_ENDED` |
 | Service Locator: pedir o serviço sem conhecer o provider | P4 pp.36–37 | o `play_goal` e o `play_match_over`: `services.get_audio().play(...)` a cada som |
-| Service Locator: quem escolhe o provider | P4 pp.36–37 | o `run` dá o `start_audio()` ao locator no arranque e repõe o nulo no fecho |
+| Service Locator: quem escolhe o provider | P4 pp.36–37 | o `run` dá o `start_audio()` e o `start_images()` ao locator no arranque e repõe os nulos no fecho |
+| Carregar imagens depois da janela | PyGame 101 p.7 | o `start_images()` logo a seguir ao `open_window()` |
+| Serviço nulo: o jogo continua sem o serviço | fora dos slides (Nystrom, «Service Locator») | o `start_audio` e o `start_images` devolvem `None` quando falham, e o locator fica com o nulo |
 | Estado imutável lido por quem precisa | P4 p.24 (Game Loop), ADR 0008 | o `MinigameSounds` passa os estados de cada frame aos sons do minijogo, como o `MinigameRenderers` os passa ao desenho |
 | Som no PyGame: abrir o mixer | PyGame 101 p.14 | `ask_for_mixer()` antes do `pygame.init()` |
 | Vida de um listener: inscrever duas vezes é um bug | P7 p.25 | os handlers dos sons ao nível do módulo, e o segundo `subscribe_sounds` dá erro |
@@ -665,3 +698,6 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 29. **Porque é que os sons do minijogo chegam por parâmetro, e o áudio pelo locator?** O objeto dos sons só serve aos dois ecrãs da partida, que lhe dão os estados: passa-se a quem o usa, como o desenho. O áudio pede-se de muitos sítios longe uns dos outros (menus, eventos, IA, sons do minijogo), e é aí que o Service Locator compensa (P4 pp.36–37).
 30. **Porque ligaram o vsync, e o que acontece num PC que não o tem?** Porque, num ecrã de 240 Hz, os frames a 120 FPS chegavam com intervalos de 7,4 a 9,9 ms e ficavam no ecrã 2 ou 3 refreshes: o disco andava aos solavancos. Com vsync, chega um frame por refresh, e no máximo 0,6% perdem um (ADR 0059). Num PC que o recusa, ou sem placa gráfica para o SDL, a janela abre sem vsync e com o limite de 120, como antes.
 31. **Porque não o `Clock.tick_busy_loop`, que a documentação do pygame-ce dá como mais exato?** Porque acerta a espera a gastar o processador enquanto espera, como a própria documentação avisa. E, mesmo exato, um limite de 120 continua sem saber quando o ecrã refresca: os frames ficavam fora do ritmo do ecrã na mesma. O vsync resolve as duas coisas, porque quem espera é o `flip`, preso ao refresh (ADR 0059).
+32. **Porque é que o áudio se dá antes da janela e as imagens depois?** O áudio só precisa do mixer, que o `pygame.init()` já abriu. As imagens convertem-se para o formato de píxeis da janela, com `convert` e `convert_alpha`, e sem janela não há formato: o pygame dá erro (PyGame 101 p.7). O `RunImagesTest` confirma que, no `open_window`, o locator ainda tem o nulo, e no primeiro `flip` já tem as imagens.
+33. **E se alguém apagar um PNG da pasta do jogo?** O `load_images` dá `FileNotFoundError`, o `start_images` apanha-o, escreve no terminal que ficheiro faltou e o comando que refaz as imagens, e devolve `None`. O locator fica com o serviço nulo e o jogo desenha tudo por código, como antes das imagens. Com um PNG estragado é igual, com um `pygame.error`. O `StartImagesTest` prova os três caminhos numa cópia das imagens.
+34. **Porque é que o som falha calado e as imagens avisam?** Um PC sem placa de som é uma coisa normal, e o jogo calado explica-se sozinho. Uma imagem em falta é uma cópia do jogo estragada, que se conserta com um comando: o aviso diz qual.

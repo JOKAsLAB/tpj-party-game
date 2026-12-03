@@ -59,6 +59,7 @@ from party.screens import (
     MenuItem,
     MenuPanel,
     MenuScreen,
+    PanelScreen,
     PauseScreen,
     PlayingScreen,
     RoomMatchOverScreen,
@@ -66,7 +67,9 @@ from party.screens import (
     RoomMenuScreen,
     Screen,
 )
-from tests.doubles import EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, RecordingSounds, won_at_once
+from tests.doubles import (
+    STUB_BACKGROUND, EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, RecordingSounds, StubImages, won_at_once,
+)
 
 SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))
 LOCAL_IP: str = "192.168.1.98"  # this PC's card, as the room screens see it
@@ -1526,6 +1529,36 @@ class RoomMatchOverScreenTest(_TwoPCsInARoom):
             result, lines = sorted(backdrops, key=lambda rect: rect.top)
             self.assertGreaterEqual(lines.top, result.bottom)
             self.assertLessEqual(lines.bottom, SIZE[1])
+
+
+class _Notice(PanelScreen):
+    """The smallest panel screen: one line."""
+
+    def _text(self) -> Sequence[str]:
+        return ("Uma linha",)
+
+
+class MenuBackgroundTest(unittest.TestCase):
+    """What the menus outside a match go over (ADR 0060): a menu and a panel screen, which draw
+    their backgrounds each in its own way."""
+
+    def _corner(self, screen: Screen) -> tuple[int, ...]:
+        surface = pygame.Surface(SIZE)
+        screen.enter()
+        screen.draw(surface)
+        return tuple(surface.get_at((0, 0)))[:3]
+
+    def test_the_menus_go_over_the_picture_when_the_images_service_has_one(self) -> None:
+        services.provide_images(StubImages(SIZE))
+        self.addCleanup(services.provide_images, None)  # the null service back, for the tests after
+        for screen in (MainMenuScreen(), _Notice("Aviso")):
+            with self.subTest(screen=type(screen).__name__):
+                self.assertEqual(self._corner(screen), STUB_BACKGROUND)
+
+    def test_with_no_picture_they_go_over_the_plain_colour(self) -> None:
+        for screen in (MainMenuScreen(), _Notice("Aviso")):
+            with self.subTest(screen=type(screen).__name__):
+                self.assertEqual(self._corner(screen), MENU_BACKGROUND)
 
 
 if __name__ == "__main__":

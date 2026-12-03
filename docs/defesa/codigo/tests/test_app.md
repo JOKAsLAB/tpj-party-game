@@ -1,6 +1,6 @@
 # `tests/test_app.py`
 
-**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim, dois que o arranque dá o som verdadeiro quando há placa de som e o silêncio quando não há, e um que o jogo dá esse som antes de abrir a janela e o tira ao fechar. Quatro testes jogam o Espaço largado num alt-tab, contra a IA e em rede, cada um com o seu controlo. São 68 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
+**Em resumo:** testa o jogo montado como na `app.py`, com o fluxo e os ecrãs todos, mas sem janela. Dá-lhe eventos feitos à mão (teclas, fechar a janela, perder o foco), corre frames pelo mesmo passo do `run` e vê para que ecrã o jogo vai e o que acontece aos tacos. Joga também uma partida até ao fim e à revanche, entra nos ecrãs das salas com um socket de mentira, junta dois jogos, um anfitrião e um convidado, do lobby à partida em rede, ao fim e à revanche, e confirma que o F3 liga o modo de debug sem chegar ao fluxo. Nos dois jogos, os datagramas passam de um para o outro em cada frame, e um teste corta-os para ver a ligação cair. Cada frame entrega primeiro os avisos da partida (o fim, um golo), pela mesma função do jogo, e só depois corre o ecrã; um teste fá-lo com a fila verdadeira do pygame, e outro confirma que essa entrega dá o F3 ao desenho e as outras teclas ao fluxo. Cinco testes confirmam que o golo e o fim pedem o seu som ao serviço de áudio, um deles com uma partida jogada até ao fim, dois que o arranque dá o som verdadeiro quando há placa de som e o silêncio quando não há, e um que o jogo dá esse som antes de abrir a janela e o tira ao fechar. Outro confirma que as imagens chegam depois de a janela abrir e saem ao fechar. Quatro testes jogam o Espaço largado num alt-tab, contra a IA e em rede, cada um com o seu controlo. São 69 testes. A janela, o relógio e o ecrã a sério ficam para o smoke test.
 
 ## O código, bloco a bloco
 
@@ -1139,6 +1139,86 @@ RUN_CAP: int = 77  # a cap no constant of the game has, to see that `run` uses t
 
 - O `run` com o `open_window` trocado por um que devolve uma janela `dummy` e o limite 77, e o `Clock` trocado por um `mock`. Um frame chega: o `run` tem de chamar o `tick` com o 77 que recebeu. Prova a ligação entre o `open_window` e o loop.
 
+### O `run` dá as imagens depois da janela: `RunImagesTest` (#49)
+
+**Problema:** o `load_images` converte cada imagem para o formato de píxeis da janela (`convert`, PyGame 101 p.7), por isso só pode correr depois de a janela abrir ([`images.md`](../party/core/images.md)). O `run` tem de dar as imagens ao locator nesse momento, antes do primeiro frame, e de repor o serviço nulo ao fechar. O teste prova as duas coisas sem um ecrã.
+
+```python
+class RunImagesTest(unittest.TestCase):
+    def test_the_game_gets_the_pictures_after_the_window_opens_and_the_null_service_back_at_the_end(self) -> None:
+        seen: list[type[Images]] = []
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy", "SDL_VIDEODRIVER": "dummy"}))
+        pygame.display.init()
+        self.addCleanup(pygame.display.quit)  # no window left for the tests after
+        window = pygame.display.set_mode(WINDOW_SIZE)
+
+        def open_window() -> tuple[pygame.Surface, int]:
+            seen.append(type(services.get_images()))
+            return window, RUN_CAP
+
+        self.enterContext(mock.patch("party.app.open_window", open_window))
+        self.enterContext(mock.patch("pygame.display.flip", lambda: seen.append(type(services.get_images()))))
+        self.enterContext(mock.patch("pygame.quit"))  # the tests after this one keep their pygame
+        self.addCleanup(pygame.mixer.quit)
+        self.addCleanup(services.provide_audio, None)
+        self.addCleanup(services.provide_images, None)
+        run(max_seconds=0)  # one frame
+        self.assertEqual(seen, [NullImages, LoadedImages])
+        self.assertIsInstance(services.get_images(), NullImages)
+```
+
+- **Uma janela de verdade, mas no driver `dummy`:** o `load_images` precisa de uma janela aberta para o `convert`. O driver `dummy` do SDL dá uma janela sem ecrã, e o `addCleanup` fecha-a no fim, para os testes seguintes não a herdarem.
+- **Dois espiões, duas perguntas:** o `open_window` do teste aponta que serviço de imagens o locator tem quando a janela abre; o `flip` trocado aponta o que tem no fim do primeiro frame. A lista tem de ser `[NullImages, LoadedImages]`: na janela ainda não há imagens, e no primeiro frame já há as verdadeiras.
+- **A ordem prova o sítio da linha:** no jogo, um `provide_images` antes do `open_window` rebentava no `convert`, sem janela. No teste a janela já existe, por isso não rebenta, mas a primeira entrada da lista seria `LoadedImages` e o teste falhava. Um `provide_images` depois do primeiro frame deixava esse frame sem fundo, e a segunda entrada seria `NullImages`.
+- **O fim:** depois do `run`, o locator voltou ao `NullImages`. O `finally` do `run` repõe-no, para nenhuma imagem de uma janela fechada ficar por desenhar (Service Locator, P4 pp.36–37).
+- **Um frame chega** (`max_seconds=0`): o `run` sai do loop no fim do primeiro frame. O `pygame.quit` do `finally` troca-se por um que não faz nada, como no `RunAudioTest`, e o som também se repõe no fim.
+
+### Um PNG em falta ou estragado: `StartImagesTest` (#49)
+
+**Problema:** sem um PNG, o jogo deve desenhar por código e avisar, em vez de fechar ([`app.md`](../party/app.md), bloco do `start_images`). Para o provar é preciso apagar e estragar ficheiros, sem tocar nas imagens do jogo.
+
+```python
+class StartImagesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}))
+        pygame.display.init()
+        self.addCleanup(pygame.display.quit)
+        pygame.display.set_mode(WINDOW_SIZE)  # convert needs the window's pixel format
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for picture in IMAGES_DIR.glob("*.png"):
+            shutil.copy(picture, self.folder)
+
+    def _start(self) -> tuple[Images | None, str]:
+        terminal = io.StringIO()
+        with contextlib.redirect_stderr(terminal):
+            images = start_images(self.folder)
+        return images, terminal.getvalue()
+
+    def test_with_every_picture_the_real_provider_starts_in_silence(self) -> None:
+        images, terminal = self._start()
+        self.assertIsInstance(images, LoadedImages)
+        self.assertEqual(terminal, "")
+
+    def test_with_a_picture_missing_the_game_draws_without_them_and_says_which(self) -> None:
+        (self.folder / AVATAR_FILES[1]).unlink()
+        images, terminal = self._start()
+        self.assertIsNone(images)
+        self.assertIn(AVATAR_FILES[1], terminal)
+        self.assertIn("tools.make_images", terminal)
+
+    def test_with_a_broken_picture_the_game_draws_without_them(self) -> None:
+        (self.folder / SPARK_SHEET_FILE).write_bytes(b"not a png")
+        images, terminal = self._start()
+        self.assertIsNone(images)
+        self.assertIn("tools.make_images", terminal)
+```
+
+- **O `setUp` corre antes de cada teste.** Abre uma janela no driver `dummy`, porque o `convert` precisa dela, e copia os PNG do jogo para uma pasta temporária. O `TemporaryDirectory` apaga a pasta no fim; o `enterContext` garante-o mesmo que o teste falhe. Cada teste estraga só a sua cópia.
+- **O `_start` apanha o terminal.** O `redirect_stderr` manda para um `StringIO`, um texto em memória, o que o `start_images` escreveria no `stderr`. Assim o teste lê o aviso.
+- **Com tudo:** o provider verdadeiro, e nenhum aviso. Prova que o aviso não sai sempre.
+- **Sem o segundo avatar:** `None`, e o aviso diz o nome do ficheiro que faltou e o comando que refaz as imagens. O `unlink` apaga o ficheiro da cópia.
+- **Com a folha estragada:** o ficheiro existe mas tem bytes que não são um PNG. O pygame dá `pygame.error`, e o resultado é o mesmo: `None` e o aviso. O avatar e a folha são ficheiros diferentes de propósito: o avatar falha à 3.ª das quatro leituras, a folha à última, e os dois dão o mesmo tudo-ou-nada.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -1158,11 +1238,12 @@ RUN_CAP: int = 77  # a cap no constant of the game has, to see that `run` uses t
 | Testar eventos com a fila injetada | P7 p.28 | cada jogo montado com a sua `EventQueue`; um teste com a fila verdadeira do pygame |
 | DFA completo: o fim tem regra na pausa | P5 p.8 | `test_an_end_heard_after_the_focus_went_still_shows_and_not_the_pause` |
 | Limitar o ritmo dos frames: o limite que vai com a janela | P7 p.6 | `OpenWindowTest`: 120 sem vsync, a guarda de 500 com ele, e o `run` usa o que recebeu (o vsync em si fica fora dos slides) |
-| Service Locator: o provider troca-se sem mexer em quem pede | P4 pp.36–37 | `SubscribeSoundsTest`: o provider que anota, dado ao `services`; `RunAudioTest`: o `run` dá o verdadeiro e repõe o nulo |
+| Service Locator: o provider troca-se sem mexer em quem pede | P4 pp.36–37 | `SubscribeSoundsTest`: o provider que anota, dado ao `services`; `RunAudioTest`: o `run` dá o verdadeiro e repõe o nulo; `RunImagesTest`: as imagens chegam depois da janela e saem no fim; `StartImagesTest`: sem um PNG, o nulo, com aviso |
+| `convert` depois do `set_mode` | PyGame 101 p.7 | `RunImagesTest`: a janela abre antes de o `run` carregar as imagens |
 | Níveis da IA: a profundidade da procura | P10 pp.10–11 | os níveis da petanca no menu e no `MinigameChoiceTest` |
 | Estado imutável lido por quem precisa | P4 p.24, ADR 0008 | o `MinigameSounds` dá os estados de cada minijogo só aos sons dele |
 
-Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver de vídeo `dummy` do SDL e o `mock.patch.dict` para a fila verdadeira; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket`, `FakeRoomNetwork` e `RecordingAudio`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda.
+Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver de vídeo `dummy` do SDL e o `mock.patch.dict` para a fila verdadeira; os duplos de teste (`won_at_once`, `WonAtOnce`, `FakeSocket`, `FakeRoomNetwork` e `RecordingAudio`); dois jogos inteiros ligados sem socket, com os datagramas levados à mão entre as portas de mentira; a classe base com o `_make_room` que cada subclasse muda; a pasta temporária e o `redirect_stderr` do `StartImagesTest`.
 
 ## Perguntas que o docente pode fazer
 
@@ -1191,3 +1272,5 @@ Fora dos slides: eventos sintéticos do pygame para testar sem janela; o driver 
 22. **Há algum teste de que o `run` liga os sons do hóquei?** Não. Os testes montam o jogo pelo `_assemble`, sem sons, e o `MinigameSounds` testa-se sozinho. A linha do `run` que o cria fica sem teste; é dívida registada no PR da #42. O smoke test corre-a, mas sem placa de som não ouve nada.
 23. **Num alt-tab com o Espaço premido, a bola sai?** Não, e há quatro testes que o mostram. O SDL manda o `KEYUP` do Espaço e a perda de foco no mesmo frame. Os testes dão os dois ao `deliver_events` num só lote: o `KEYUP` põe o lançamento na fila, a perda de foco tira o jogo do ecrã da partida, e o `exit` desse ecrã chama o `let_go`, que esvazia a fila antes do tick. Contra a IA vai para a pausa; em rede vai para o menu da sala, e a partida continua, mas o tick seguinte já não encontra o lançamento.
 24. **Para que serve o teste que lança?** É o controlo. Com o `KEYUP` um frame antes, um tick lê o lançamento e a bola sai. Prova que o teste consegue ver uma bola; sem ele, o teste que não lança passava mesmo que o Espaço nunca lançasse por outra razão. Com o `let_go` desligado, o teste do lote falha e o controlo passa.
+25. **Porque é que o `RunImagesTest` abre uma janela, se os outros testes não abrem?** Porque as imagens verdadeiras precisam dela: o `convert` lê o formato de píxeis da janela. Abre-a no driver `dummy` do SDL, que não mostra nada no ecrã, e fecha-a no fim do teste.
+26. **Como sabem que as imagens chegam depois da janela e antes do primeiro frame?** Dois espiões apontam o serviço de imagens em dois momentos: quando a janela abre, ainda é o nulo; no fim do primeiro frame, já são as verdadeiras. Uma linha fora do sítio muda a lista, e o teste falha.
