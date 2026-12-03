@@ -17,7 +17,17 @@ from party.minigames.paint.simulation import (
 )
 from party.minigames.paint.player import PLAYER_RADIUS
 from party.minigames.paint.shots import SHOTS
-from party.minigames.paint.state import CELLS, COLUMNS, INKS, ROWS, PaintState, PickupState, PlayerState
+from party.minigames.paint.state import (
+    CELLS,
+    COLUMNS,
+    FULL_CHARGE,
+    INKS,
+    ROWS,
+    USUAL_SHOT,
+    PaintState,
+    PickupState,
+    PlayerState,
+)
 
 Colour = tuple[int, int, int]
 
@@ -33,6 +43,8 @@ AIM_LENGTH: float = 14.0  # pixels the aim line goes past the player's edge
 AIM_WIDTH: int = 3
 TARGET_RADIUS: int = 10  # the ring where a charged shot would land
 TARGET_WIDTH: int = 2
+FULL_DOT_RADIUS: int = 4  # a full charge fills the middle of the target ring: a shape, not a colour, and still
+FULL_DOT_COLOUR: Colour = (245, 245, 245)  # light: 3:1 or more against the bare floor and both paints (WCAG)
 SHADOW_COLOUR: Colour = (15, 15, 18)
 BALL_LIFT: float = 0.5  # pixels up the screen per unit of height: a view from above, tilted a little
 DROP_RADIUS: int = 3  # pixels: a drop has no size in the rules, only a dot on the screen
@@ -74,9 +86,9 @@ class PaintRenderer:
     The floor is a surface kept from frame to frame: only the cells whose paint changed are drawn
     again, at most a splat's worth per tick, instead of 1200 every frame. Each cell is drawn with
     the tile of its ink, one tile per ink made once and shared by every cell of that ink (Flyweight,
-    P4 pp.8-11). While a player charges, a
-    ring marks where the shot would land. The clock shows the whole seconds left. With `debug` on,
-    the grid of cells is drawn too."""
+    P4 pp.8-11). While a player charges, a ring marks where the shot would land, with a light dot
+    in its middle once the charge is full, the picture of the sound of a full charge (ADR 0057).
+    The clock shows the whole seconds left. With `debug` on, the grid of cells is drawn too."""
 
     __slots__ = ("debug", "_paths", "_tiles", "_floor", "_shown", "_arena", "_font", "_clock", "_clock_seconds", "_clock_at")
 
@@ -133,13 +145,15 @@ class PaintRenderer:
         tip = (x + reach * math.cos(after.aim), y + reach * math.sin(after.aim))
         pygame.draw.line(surface, colour, (x, y), tip, AIM_WIDTH)
         pygame.draw.circle(surface, colour, (x, y), PLAYER_RADIUS)
-        if after.shot:
+        if after.shot != USUAL_SHOT:
             ring = PLAYER_RADIUS + SHOT_RING_GAP
             pygame.draw.circle(surface, SHOTS.prototypes[after.shot].colour, (x, y), ring, SHOT_RING_WIDTH)
         if after.charge > 0.0 or self.debug:
             target_x, target_y = landing_point(after)
             target = (target_x + x - after.x, target_y + y - after.y)  # the ring slides with the player
             pygame.draw.circle(surface, colour, target, TARGET_RADIUS, TARGET_WIDTH)
+            if after.charge >= FULL_CHARGE:
+                pygame.draw.circle(surface, FULL_DOT_COLOUR, target, FULL_DOT_RADIUS)
 
     def _draw_blocks(self, surface: pygame.Surface, seed: int) -> None:
         """The blocks of the state's arena, made from its seed (ADR 0046): the state carries only the

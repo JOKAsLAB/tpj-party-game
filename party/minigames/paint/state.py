@@ -19,6 +19,8 @@ MAX_DROPS: int = 16  # drops in the air at once; with them, the kinds of shot an
 NO_PICKUP: int = 255  # the kind byte of the pick-up slot when the floor has none
 OPEN_SEED: int = 0  # the seed of the arena with no blocks: the tests' floor, and a plain one
 MAX_SEED: int = 2**32 - 1  # a seed travels in four bytes
+USUAL_SHOT: int = 0  # the kind of shot a player holds unless it took a pick-up: the first in SHOTS
+FULL_CHARGE: float = 1.0  # a charge held this far reaches the furthest; holding longer adds nothing
 
 _PLAYER: str = "4fB"  # x, y, aim, charge, kind of shot
 _BALL: str = "B3fB"  # seat, x, y, z, kind of shot
@@ -57,14 +59,14 @@ class PaintEvent(IntFlag):
 @dataclass(frozen=True, slots=True)
 class PlayerState:
     """A player's centre, where it aims (radians, clockwise on screen from the right) and how far
-    its charge has got, from 0 (a tap) to 1 (a full charge), and the kind of shot it holds (its
-    place in SHOTS.prototypes; 0, the usual one, unless it took a pick-up)."""
+    its charge has got, from 0 (a tap) to FULL_CHARGE, and the kind of shot it holds (its place in
+    SHOTS.prototypes; USUAL_SHOT unless it took a pick-up)."""
 
     x: float
     y: float
     aim: float
     charge: float
-    shot: int = 0
+    shot: int = USUAL_SHOT
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +78,7 @@ class BallState:
     x: float
     y: float
     z: float
-    kind: int = 0
+    kind: int = USUAL_SHOT
 
 
 EMPTY_BALL: BallState = BallState(0, 0.0, 0.0, 0.0)  # fills the slots of the balls that are not in the air

@@ -16,6 +16,8 @@ FLOOR_COLOUR: Colour = (40, 42, 48)
 PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
 PAINT_COLOURS: tuple[Colour, Colour, Colour] = (FLOOR_COLOUR, (150, 55, 55), (50, 100, 160))  # by the floor's byte
 ...
+FULL_DOT_RADIUS: int = 4  # a full charge fills the middle of the target ring: a shape, not a colour, and still
+FULL_DOT_COLOUR: Colour = (245, 245, 245)  # light: 3:1 or more against the bare floor and both paints (WCAG)
 SHADOW_COLOUR: Colour = (15, 15, 18)
 BALL_LIFT: float = 0.5  # pixels up the screen per unit of height: a view from above, tilted a little
 DROP_RADIUS: int = 3  # pixels: a drop has no size in the rules, only a dot on the screen
@@ -31,6 +33,7 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 - **`SPECKLE_SHADE`, `SPECKLE_RADIUS` e `SPECKLES`:** os salpicos de cada ladrilho de tinta: 75% da cor, 2 píxeis de raio, em quatro sítios fixos dentro da casa, longe do centro. O centro fica na cor da tinta.
 - **`SHOT_RING_GAP`, `SHOT_RING_WIDTH` e `PICKUP_CORE`** (#29): o anel à volta do jogador que tem um disparo apanhado, 4 píxeis fora dele e com 2 de largura; e a marca no chão, um disco com o meio da cor do chão (metade do raio).
 - **`DROP_RADIUS`:** a gota não tem tamanho nas regras (não choca com nada), por isso o raio é só do desenho: um ponto de 3 píxeis.
+- **`FULL_DOT_RADIUS` e `FULL_DOT_COLOUR`** (#43): o ponto claro de 4 píxeis que enche o meio do anel do alvo quando a carga está no máximo (bloco do `_draw_player`).
 
 ### `ink_tile`: o ladrilho de uma tinta
 
@@ -129,14 +132,23 @@ def ink_tile(byte: int) -> pygame.Surface:
         tip = (x + reach * math.cos(after.aim), y + reach * math.sin(after.aim))
         pygame.draw.line(surface, colour, (x, y), tip, AIM_WIDTH)
         pygame.draw.circle(surface, colour, (x, y), PLAYER_RADIUS)
+        if after.shot != USUAL_SHOT:
+            ring = PLAYER_RADIUS + SHOT_RING_GAP
+            pygame.draw.circle(surface, SHOTS.prototypes[after.shot].colour, (x, y), ring, SHOT_RING_WIDTH)
         if after.charge > 0.0 or self.debug:
             target_x, target_y = landing_point(after)
             target = (target_x + x - after.x, target_y + y - after.y)  # the ring slides with the player
             pygame.draw.circle(surface, colour, target, TARGET_RADIUS, TARGET_WIDTH)
+            if after.charge >= FULL_CHARGE:
+                pygame.draw.circle(surface, FULL_DOT_COLOUR, target, FULL_DOT_RADIUS)
 ```
 
 - **A pontaria** é um risco que sai do jogador na direção do ângulo. Não se interpola, porque um ângulo que passa de π para −π daria uma volta inteira pelo meio.
+- **O anel do tipo de tiro** (#29): quem tem um tipo apanhado, e não o tiro de sempre (`USUAL_SHOT`, [`state.md`](state.md)), leva um anel da cor desse tipo à volta. Quando o tipo acaba, o anel sai: é o par visual do som `POWERUP_ENDED` ([`sounds.md`](sounds.md)).
 - **O alvo:** enquanto carrega, um anel onde a bola cairia se largasse agora (`landing_point`, [`simulation.md`](simulation.md)). É a sombra prevista de que o `design.md` fala: o jogador vê onde vai cair antes de largar. Em debug, aparece sempre.
+- **A carga cheia** (#43, ADR 0057): com a carga em `FULL_CHARGE` (1, um segundo a segurar), um ponto claro enche o meio do anel. Segurar mais já não leva a bola mais longe, e o ponto diz isso. É o par visual do som `CHARGE_FULL` ([`sounds.md`](sounds.md)): os dois saem do mesmo `FULL_CHARGE` do estado, e nenhum sinal do jogo depende só do som (ADR 0055).
+- **Porque um ponto e não outra coisa** (com a [UX] e a [ACESSIBILIDADE]): o jogador está a olhar para o anel enquanto aponta, por isso o sinal fica onde o olhar já está. Muda a forma, e não só a cor, e não pisca. Um anel mais grosso notava-se mal; um disco cheio parecia a marca de um pick-up, que também é um disco. Ajuda também quem joga com a carga por toques (`tap_to_charge`): sabe quando voltar a tocar.
+- **Porque claro, e não da cor do jogador:** pelo contraste, que é a razão de uma pessoa com pouca visão o ver. Contraste é a diferença de luz entre duas cores, de 1:1 (iguais) a 21:1 (preto e branco). A regra 1.4.11 das WCAG pede 3:1 para um gráfico de que o jogador precisa. Da cor do jogador, o ponto ficava em 1,6 a 2,0:1 sobre a tinta, e no fim da partida o chão está quase todo pintado. A primeira versão era assim; a revisão independente mediu-o. Claro, fica em 5,6 a 13,2:1 sobre o chão nu e as duas tintas. O anel continua a dizer de quem é o alvo.
 
 ### `_draw_blocks`: os blocos da arena
 
@@ -192,6 +204,8 @@ Medido a 2026-11-30, a meio de uma partida IA contra IA, com o chão por mudar, 
 
 Com as gotas (#25), lado a lado com a versão da #24, em três corridas alternadas: de 88–92 para 108–113 µs, 0,7% do frame. São dois círculos por gota, até 36 círculos a mais. Também com `python -m tools.measure_drops` ([`measure_drops.md`](../../../tools/measure_drops.md)).
 
+O ponto da carga cheia (#43), medido a 2026-12-02 com um script à parte, três corridas alternadas, o mais rápido de 5 × 2000 frames, com um jogador a meia carga e com a carga cheia: 42,5 a 44,8 µs sem o ponto e 43,7 a 45,1 µs com ele, dentro do ruído. É um círculo a mais, só enquanto a carga está cheia.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -203,6 +217,7 @@ Com as gotas (#25), lado a lado com a versão da #24, em três corridas alternad
 | A\*: o caminho da IA à vista | P10 p.13 | `_draw_grid`, com o `AIPaths` |
 | Prototype: o tamanho e a cor vêm do protótipo do tipo | P4 pp.15–17 | as bolas, a marca e o anel |
 | Desenhar com pygame | PyGame 101 | `fill`, `blit`, `draw.circle`, `draw.line`, `font` |
+| Representação multimédia: imagem e som do mesmo facto | ficha da UC | o ponto da carga cheia e o som `CHARGE_FULL` saem do mesmo `FULL_CHARGE` |
 
 Fora dos slides: a cache do chão e do relógio.
 
@@ -219,5 +234,6 @@ Fora dos slides: a cache do chão e do relógio.
 4. **As gotas são um ECS na simulação. E no desenho?** O desenho lê as gotas do estado, como objetos `DropState`, porque é isso que vem pela rede ao outro PC. O ECS fica na simulação, onde as gotas nascem, voam e caem.
 5. **Porque é que os salpicos não se desenham em cada casa?** Porque eram 4 círculos por casa, sempre iguais. O ladrilho faz-se uma vez por tinta e cola-se: medido, desenhar o chão inteiro passa de 5,3 ms para 2,2 ms, e os píxeis de 1875 KiB (um ladrilho por casa) para 4,7 KiB.
 6. **Como é que o desenho sabe onde estão os blocos?** O estado leva a semente. O desenho gera a arena a partir dela, como a simulação, e guarda-a até a semente mudar. O outro PC faz o mesmo, sem nunca receber os blocos.
+7. **Porque é que a carga cheia tem um ponto, se já tem um som?** Porque há quem jogue sem som, e o jogo não tem volume nem mudo. Cada som da Pinta tem um sinal que se vê: a bola, a tinta, a marca no chão, o anel do jogador. A carga cheia era o único sem sinal próprio, porque o anel só parava de andar. O ponto e o som saem do mesmo `FULL_CHARGE` (ADR 0057).
 
 Testes: [`tests/test_paint_renderer.py`](../../../tests/test_paint_renderer.md).

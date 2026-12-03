@@ -257,7 +257,13 @@ SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encodi
   "POWERUP_TAKEN": {"wave": "saw", "start_hz": 300, "end_hz": 1500, "attack": 0.002, "sustain": 0.06, "decay": 0.14, "volume": 0.55, "group": "game"},
   "PUCK_SERVED": {"wave": "sine", "start_hz": 1320, "end_hz": 1320, "attack": 0.002, "sustain": 0.04, "decay": 0.35, "volume": 0.6, "group": "game"},
   "AI_ATTACK": {"wave": "saw", "start_hz": 110, "end_hz": 220, "attack": 0.01, "sustain": 0.04, "decay": 0.06, "volume": 0.35, "group": "game"},
-  "AI_ALARM": {"wave": "saw", "start_hz": 220, "end_hz": 110, "attack": 0.01, "sustain": 0.04, "decay": 0.06, "volume": 0.35, "group": "game"}
+  "AI_ALARM": {"wave": "saw", "start_hz": 220, "end_hz": 110, "attack": 0.01, "sustain": 0.04, "decay": 0.06, "volume": 0.35, "group": "game"},
+  "PAINT_SHOT": {"wave": "square", "start_hz": 330, "end_hz": 660, "attack": 0.001, "sustain": 0.01, "decay": 0.04, "volume": 0.2, "group": "game"},
+  "PAINT_SPLAT": {"wave": "noise", "start_hz": 900, "end_hz": 250, "attack": 0.002, "sustain": 0.03, "decay": 0.12, "volume": 0.4, "group": "game"},
+  "PAINT_DRIP": {"wave": "noise", "start_hz": 3000, "end_hz": 1800, "attack": 0.001, "sustain": 0.005, "decay": 0.03, "volume": 0.2, "group": "game"},
+  "POWERUP_SHOWN": {"wave": "sine", "start_hz": 880, "end_hz": 1760, "attack": 0.005, "sustain": 0.06, "decay": 0.25, "volume": 0.5, "group": "game"},
+  "POWERUP_ENDED": {"wave": "saw", "start_hz": 1500, "end_hz": 300, "attack": 0.002, "sustain": 0.06, "decay": 0.14, "volume": 0.5, "group": "game"},
+  "CHARGE_FULL": {"wave": "sine", "start_hz": 1760, "end_hz": 1760, "attack": 0.001, "sustain": 0.01, "decay": 0.08, "volume": 0.55, "group": "game"}
 }
 ```
 
@@ -266,15 +272,17 @@ SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encodi
 - **`MENU_BACK`**: desce uma quinta (660 → 440 Hz), o «não»: o mesmo som ao contrário, para se perceber que é o par do outro.
 - **`GOAL`**: uma serra que sobe uma oitava (440 → 880 Hz) em 0,4 s, mais áspera e mais alta do que os do menu.
 - **`MATCH_OVER`**: o mais longo (0,71 s), uma oitava de dó a dó (523 → 1047 Hz).
-- **Os do hóquei (#42).** Cada um tem um timbre seu, para se distinguirem sem olhar. O toque no taco é uma quadrada curta que desce (520 → 260 Hz, 61 ms): uma pancada com tom. O toque na parede é ruído, sem tom, 46 ms: um estalo seco. Os dois tocam cerca de 30 vezes por minuto cada, por isso são curtos e baixos (0,45 e 0,4). O power-up é uma serra que sobe muito (300 → 1500 Hz), o prémio. O serviço é o único seno do jogo, um «ping» limpo a 1320 Hz que dura 0,39 s, para se ouvir por cima dos toques.
+- **Os do hóquei (#42).** Cada um tem um timbre seu, para se distinguirem sem olhar. O toque no taco é uma quadrada curta que desce (520 → 260 Hz, 61 ms): uma pancada com tom. O toque na parede é ruído, sem tom, 46 ms: um estalo seco. Os dois tocam cerca de 30 vezes por minuto cada, por isso são curtos e baixos (0,45 e 0,4). O power-up é uma serra que sobe muito (300 → 1500 Hz), o prémio. O serviço é o único seno do hóquei, um «ping» limpo a 1320 Hz que dura 0,39 s, para se ouvir por cima dos toques.
 - **Os da IA** são o mesmo som ao contrário, como o `MENU_CONFIRM` e o `MENU_BACK`: uma serra grave que sobe uma oitava (110 → 220 Hz, «vou lá») ou desce (220 → 110 Hz, «volta atrás»). Graves e baixos (0,35), para ficarem atrás dos sons das ações. São as saídas da máquina de Mealy da IA ([`ai.md`](../minigames/hockey/ai.md)).
+- **Os da Pinta (#43, ADR 0057).** A Pinta soa muito mais do que o hóquei: numa partida IA contra IA, cerca de 250 disparos, 250 manchas e 250 gotas por minuto, contra uns 60 toques no hóquei. Por isso os três frequentes são curtos e ficam abaixo dos raros. As gotas (`PAINT_DRIP`) são um «plic» de ruído agudo de 36 ms, a 0,2: chegam um terço de segundo depois de cada mancha e só dão textura. O disparo (`PAINT_SHOT`) é uma quadrada curta que sobe uma oitava (330 → 660 Hz, 51 ms), também a 0,2. A mancha (`PAINT_SPLAT`) é ruído grave que escurece (900 → 250 Hz) em 0,15 s, mais longo e mais surdo do que o estalo da parede do hóquei; pintar é pontuar, por isso é a mais alta das três frequentes, a 0,4. A carga cheia (`CHARGE_FULL`) é um «ting» de seno a 1760 Hz, 91 ms, a 0,55: diz «já não vai mais longe». O fim do tipo de tiro (`POWERUP_ENDED`) é o power-up ao contrário (1500 → 300 Hz), a 0,5, como o `MENU_BACK` é o `MENU_CONFIRM` ao contrário. O pick-up que aparece (`POWERUP_SHOWN`) é um seno que sobe uma oitava (880 → 1760 Hz, 0,32 s), a 0,5: é raro (6 por minuto) e chama o jogador. Apanhar o pick-up toca o `POWERUP_TAKEN` do hóquei: o mesmo facto tem o mesmo som nos dois minijogos.
+- **O `volume` é o pico, e não o que se ouve.** Com o mesmo pico, uma quadrada tem mais energia do que um seno ou do que o ruído, e um som curto conta menos do que um longo. Os picos da Pinta acertaram-se medindo a energia das amostras deste `synthesize`, até os três frequentes ficarem abaixo dos quatro raros. A tabela e as duas medidas estão no [`multimedia.md`](../../../multimedia.md#números). Por isso a carga cheia, curta, precisa de 0,55, e o disparo, uma quadrada, de 0,2.
 - O ruído tem `start_hz` e `end_hz`: no ruído, o «tom» é quantas vezes por segundo se tira um valor novo ao acaso (`held`, acima). De 2000 para 800, o estalo começa agudo e acaba mais surdo.
 - **Os ataques de 1 a 10 ms** tiram o estalo do início e quase não atrasam o som.
 - Os valores são de partida, para afinar a ouvido. Afinar é mudar o JSON e voltar a abrir o jogo.
 
 ## Números
 
-37 a 41 ms para fazer os 33 sons no arranque (11 sons × 3 tons, 6,85 s de som), a mais rápida de 5 repetições, e 295 KiB de amostras em mono, o dobro em estéreo; com os 5 sons da #41 eram 20 ms e 176 KiB ([`measure_sounds.md`](../../tools/measure_sounds.md)). O jogo não faz amostras depois do arranque.
+54 ms para fazer os 51 sons no arranque (17 sons × 3 tons, 9,39 s de som), a mais rápida de 5 repetições, e 404 KiB de amostras em mono, o dobro em estéreo; com os 11 sons da #42 eram 37 a 41 ms e 295 KiB, e com os 5 da #41, 20 ms e 176 KiB ([`measure_sounds.md`](../../tools/measure_sounds.md)). O jogo não faz amostras depois do arranque.
 
 ## Matéria usada
 

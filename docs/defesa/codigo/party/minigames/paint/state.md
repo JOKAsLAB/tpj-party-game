@@ -25,6 +25,8 @@ MAX_DROPS: int = 16  # drops in the air at once; with them, the kinds of shot an
 NO_PICKUP: int = 255  # the kind byte of the pick-up slot when the floor has none
 OPEN_SEED: int = 0  # the seed of the arena with no blocks: the tests' floor, and a plain one
 MAX_SEED: int = 2**32 - 1  # a seed travels in four bytes
+USUAL_SHOT: int = 0  # the kind of shot a player holds unless it took a pick-up: the first in SHOTS
+FULL_CHARGE: float = 1.0  # a charge held this far reaches the furthest; holding longer adds nothing
 
 _PLAYER: str = "4fB"  # x, y, aim, charge, kind of shot
 _BALL: str = "B3fB"  # seat, x, y, z, kind of shot
@@ -43,6 +45,7 @@ def paint_of(seat: int) -> int:
 - **As bolas no ar:** no máximo 4 por jogador. O `simulation.py` garante-o com o intervalo entre disparos, e um teste prende essa relação.
 - **As gotas no ar:** no máximo 16. É o que cabe: com 16 gotas de 6 bytes, os tipos de disparo e a marca no chão (#29), o estado fica em 1463 bytes; com a semente da arena (#30), em 1467, abaixo dos 1472 de um datagrama (bloco do `PaintState`).
 - **A semente:** `OPEN_SEED` (0) é o chão sem blocos; `MAX_SEED` é o maior número que cabe em 4 bytes (`I`, 2³²−1). Estão aqui, e não no `arena.py`, porque é este ficheiro que a leva pela rede, e o `arena.py` importa-as daqui. A simulação não faz mais do que isto ([`simulation.md`](simulation.md)).
+- **O tiro de sempre e a carga cheia** (#43): `USUAL_SHOT` (0) é o tipo de tiro de quem não apanhou nada, o primeiro do `shots.json`; `FULL_CHARGE` (1) é a carga de um segundo a segurar, o máximo, que leva a bola ao `MAX_RANGE`. Dão nome aos dois números que o campo `PlayerState` já dizia em palavras («0, o normal» e «1, a carga cheia»). Estão aqui porque quem os lê lê o estado: os sons ([`sounds.md`](sounds.md)) ouvem o fim de um tipo de tiro e a carga cheia, e o desenho põe o ponto da carga cheia ([`renderer.md`](renderer.md)).
 - `_PLAYER`, `_BALL` e `_DROP` são pedaços do formato `struct` ([bases: Bytes e struct](../../../../bases.md#bytes-e-struct)): `4f` são quatro números de vírgula de 4 bytes; `B3f` é um byte e três números; `B2HB` é um byte, dois inteiros sem sinal de 2 bytes (0 a 65 535) e outro byte.
 
 ### Os eventos e as partes do estado
@@ -64,7 +67,7 @@ class PlayerState:
     y: float
     aim: float
     charge: float
-    shot: int = 0
+    shot: int = USUAL_SHOT
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +76,7 @@ class BallState:
     x: float
     y: float
     z: float
-    kind: int = 0
+    kind: int = USUAL_SHOT
 
 
 EMPTY_BALL: BallState = BallState(0, 0.0, 0.0, 0.0)  # fills the slots of the balls that are not in the air
@@ -98,8 +101,8 @@ class PickupState:
 ```
 
 - **`PaintEvent`** são interruptores, um bit cada, como no hóquei ([bases: Enum](../../../../bases.md#enum-intenum-e-intflag)): `SHOT` quando sai uma bola, `SPLAT` quando uma cai e pinta, `DRIP` quando uma gota cai e pinta.
-- **`shot` e `kind`** (#29): o tipo de disparo do jogador e o de cada bola, o número do protótipo no `shots.json` ([`shots.md`](shots.md)). Têm 0, o de sempre, por omissão, para os estados escritos antes deles continuarem a valer.
-- **`PlayerState`:** o centro do jogador, a pontaria em radianos (0 é para a direita; cresce no sentido dos ponteiros do relógio, porque no ecrã o y cresce para baixo) e a carga, de 0 (um toque) a 1 (carga cheia).
+- **`shot` e `kind`** (#29): o tipo de disparo do jogador e o de cada bola, o número do protótipo no `shots.json` ([`shots.md`](shots.md)). Têm 0, o de sempre, por omissão, para os estados escritos antes deles continuarem a valer. No jogador e na bola, esse 0 escreve-se `USUAL_SHOT` (#43).
+- **`PlayerState`:** o centro do jogador, a pontaria em radianos (0 é para a direita; cresce no sentido dos ponteiros do relógio, porque no ecrã o y cresce para baixo) e a carga, de 0 (um toque) a `FULL_CHARGE` (1, carga cheia).
 - **`BallState`:** de quem é a bola, onde está a sombra (x, y) e a que altura voa (z). O x e o y são a sombra, como no `Body` (ADR 0036).
 - **`EMPTY_BALL`** enche os lugares das bolas que não existem, para o formato ter sempre o mesmo tamanho.
 - **`DropState`:** uma gota, como uma bola, mas em inteiros. Uma gota é um ponto no ecrã, e meio píxel não se vê. Em `float`, cada gota ocupava 13 bytes; em inteiros, 6. As 18 de `float` não cabiam no datagrama. Na simulação, as gotas são arrays ([`drops.md`](drops.md)); o estado leva-as como objetos, porque é uma fotografia imutável. **`EMPTY_DROP`** enche os lugares vazios.

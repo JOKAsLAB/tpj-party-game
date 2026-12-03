@@ -29,6 +29,7 @@ from party.minigames.paint.ai import AIPaths, PaintAI
 from party.minigames.paint.codec import PaintCodec
 from party.minigames.paint.renderer import PaintRenderer
 from party.minigames.paint.simulation import PaintSimulation
+from party.minigames.paint.sounds import PaintSounds
 from party.minigames.paint.state import PaintState
 from party.minigames.petanque.ai import PetanqueAI, ThrowPlanner
 from party.minigames.petanque.mcts import MctsPlanner
@@ -481,7 +482,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         paint = (AIOption(AGAINST_AI_LABEL, partial(paint_against_ai, paths=paths)),)  # its path in F3
         choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: paint}, NETWORKED)
-        sounds = MinigameSounds({MinigameId.HOCKEY: HockeySounds()})  # the Pinta's and the petanque's: #43, #44
+        sounds = MinigameSounds({MinigameId.HOCKEY: HockeySounds(), MinigameId.PAINT: PaintSounds()})  # the petanque's: #44
         playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, choice.against_ai, renderer, Hud(), events, sounds=sounds
         )
