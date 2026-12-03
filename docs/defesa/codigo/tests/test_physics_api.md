@@ -12,7 +12,7 @@ Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`)
 import math
 import unittest
 
-from party.physics.body import Body, Circle, Polygon
+from party.physics.body import Body, Circle, Compound, Polygon
 from party.physics.world import PhysicsWorld
 
 STEP: float = 1 / 60

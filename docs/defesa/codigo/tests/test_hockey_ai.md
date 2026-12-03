@@ -444,7 +444,7 @@ class MealyOutputTest(unittest.TestCase):
 
 ### O que a IA decide
 
-### O que a IA decide
+**Problema:** dado um estado, a IA tem de dar o stick certo: todo longe do alvo, menos perto dele, nada quando lá está, e só quando muda.
 
 ```python
     def test_far_from_the_puck_height_it_pushes_the_stick_all_the_way(self) -> None:

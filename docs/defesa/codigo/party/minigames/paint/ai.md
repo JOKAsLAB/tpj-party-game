@@ -175,7 +175,8 @@ class PaintAI:
         if self._pickup_at is None:
             return 0.0, 0.0
         dx, dy = self._pickup_at[0] - me.x, self._pickup_at[1] - me.y
-        ...
+        distance = math.hypot(dx, dy)
+        return (dx / distance, dy / distance) if distance > 0.0 else (0.0, 0.0)
 ```
 
 - **O stick aponta para o centro da casa seguinte**, com comprimento 1. As casas a menos de `ARRIVE` contam como passadas e saem da lista.

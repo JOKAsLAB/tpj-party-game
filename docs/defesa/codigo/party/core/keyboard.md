@@ -1,6 +1,8 @@
 # `party/core/keyboard.py`
 
-O controlador do jogador que está ao teclado deste PC. Transforma as teclas premidas e largadas em comandos (`Move`, `Aim`, `Charge`, `Release` e `Neutral`), os mesmos que a IA dá e que a rede vai dar. O slide da P4 começa pela versão ingénua (p.4), em que a tecla chama logo a ação. Aqui a tecla vira um pedido, e o minijogo executa-o quando chega a vez dele. Testa-se sem janela em `tests/test_keyboard.py`. A escolha entre ler eventos e ler o estado do teclado está no ADR 0010.
+**Em resumo:** este ficheiro transforma as teclas de quem joga neste PC em pedidos ao jogo, como «anda para a direita» ou «lança». São os mesmos pedidos que a IA faz e que chegam do outro PC, por isso o jogo não sabe quem está a jogar.
+
+O controlador do jogador que está ao teclado deste PC. Transforma as teclas premidas e largadas em comandos (`Move`, `Aim`, `Charge`, `Release`, `Neutral` e `Undo`), os mesmos que a IA dá e que chegam pela rede. O slide da P4 começa pela versão ingénua (p.4), em que a tecla chama logo a ação. Aqui a tecla vira um pedido, e o minijogo executa-o quando chega a vez dele. Testa-se sem janela em `tests/test_keyboard.py`. A escolha entre ler eventos e ler o estado do teclado está no ADR 0010.
 
 ## O código, bloco a bloco
 
@@ -13,7 +15,7 @@ from typing import Any
 
 import pygame
 
-from party.core.commands import Aim, Charge, Command, Move, Neutral, Release
+from party.core.commands import Aim, Charge, Command, Move, Neutral, Release, Undo
 from party.core.state import State
 ```
 
@@ -161,12 +163,15 @@ class KeyboardController:
 
 ### `let_go`: largar tudo
 
+**Problema:** quem larga uma tecla com o jogo noutra janela, ou num menu, larga-a sem o teclado saber, e o taco ficava a andar sozinho na volta.
+
 ```python
     def let_go(self) -> None:
-        """Forget every key and queue a Neutral, whenever play stops: at the pause, which a focus
-        loss also opens, and at the end of a match. The releases that happen while play is stopped
-        never reach the keyboard, whether in another window (ADR 0009) or on a menu. Whatever was
-        queued is dropped, since the Neutral would undo it in the same tick."""
+        """Forget every key and queue a Neutral, whenever the match screen is left: for the pause,
+        which a focus loss also opens, for the room's menu, at the end of a match and on the way
+        out. The releases that happen away from it never reach the keyboard, whether in another
+        window (ADR 0009) or on a menu. Whatever was queued is dropped, since the Neutral would
+        undo it in the same tick."""
         self._held.clear()
         self._queue.clear()
         self._queue.append(Neutral)
@@ -285,7 +290,7 @@ Fora dos slides: a acessibilidade de carregar com dois toques (#80) e a express�
 2. **Porque não usaram `pygame.key.get_pressed()`, que é mais simples?** Porque perde toques curtos: premir e largar o espaço entre dois ticks não aparece em nenhum `get_pressed`. Com os eventos numa fila, o toque dá um `Charge` e um `Release`, por esta ordem. E os testes passam teclas ao controlador sem imitar o estado global do pygame (ADR 0010).
 3. **Qual é a diferença para a tabela de teclas do slide (p.5)?** No slide, cada tecla tem um comando. Aqui, cada ação tem uma tecla, e os eixos saem de duas teclas ao mesmo tempo. Uma tabela tecla → comando não consegue dizer que A e D juntos dão zero.
 4. **Onde está a Event Queue?** Na `_queue`. As teclas chegam ao ritmo dos frames e os comandos aplicam-se ao ritmo dos ticks, e a fila separa os dois momentos, como na p.34.
-5. **Porque é que o `Move` só sai quando muda?** Porque a intenção guarda o último. Mandá-lo em cada tick dava o mesmo resultado, com 60 objetos por segundo e, no M2, 60 mensagens por segundo na rede.
+5. **Porque é que o `Move` só sai quando muda?** Porque a intenção guarda o último. Mandá-lo em cada tick dava o mesmo resultado, com 60 objetos por segundo. A rede não precisa dele repetido: o convidado manda um datagrama por tick com o `Move` atual, seja qual for o teclado (ADR 0026, [`remote_commands.md`](../net/remote_commands.md)).
 6. **O que acontece num alt-tab com o D premido?** A perda de foco abre a pausa, e o `exit` do jogo chama o `let_go`, que esquece as teclas e manda um `Neutral`. Se o D foi largado noutra janela, depois de «Continuar» o taco está parado no primeiro tick. Prova-o o teste `test_a_key_held_through_an_alt_tab_stops_on_the_first_tick_back`, em `tests/test_app.py`.
 7. **E se o `KEYUP` chegar depois do alt-tab?** É ignorado, porque a tecla já não está no `_held`. Um `KEYUP` sem `KEYDOWN` não lança nada.
 8. **Como se trocam as teclas?** Com outro `KeyBindings`. O menu para isso ainda não existe, mas o controlador já está pronto para ele. Num teclado AZERTY, o WASD fica espalhado, porque os códigos são o símbolo da tecla; com scancodes ficava no mesmo sítio. Fica para o remapeamento, nas Opções (ADR 0024).

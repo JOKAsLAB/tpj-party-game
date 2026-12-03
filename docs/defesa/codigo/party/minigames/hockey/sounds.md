@@ -105,7 +105,7 @@ class HockeySounds:
 - O `|=` junta as subidas de todos os estados do frame em `started`: «ou» bit a bit. Assim, um toque em qualquer tick do frame conta.
 - **O serviço** é a mesma ideia com um booleano: o disco está à espera agora (`waiting`) e não estava no estado anterior (`not last_waiting`).
 - No fim do ciclo, o último estado do frame passa a ser o «anterior» do frame seguinte.
-- **Cada som toca no máximo uma vez por frame.** O `started` é um conjunto de bits: dois toques no taco em dois ticks do mesmo frame dão um só bit ligado, e um só som. Dois sons iguais com 8 ms de distância ouviam-se como um, mais alto.
+- **Cada som toca no máximo uma vez por frame.** O `started` é um conjunto de bits: dois toques no taco em dois ticks do mesmo frame dão um só bit ligado, e um só som. Os dois ticks estão a 16,7 ms um do outro, mas os dois `play` sairiam no mesmo frame, no mesmo instante, e em dois dos três tons ([`mixer_audio.md`](../../../core/mixer_audio.md)): um choque soaria a um acorde, e não a dois toques.
 - **Dois tipos no mesmo tick tocam os dois:** um disco que bate no taco e na parede ao mesmo tempo liga os dois bits.
 - **O áudio pede-se uma vez por frame**, ao locator, e cada som pede-se com `play`, que começa o som e volta logo (`services.md`). Com o serviço nulo, não acontece nada.
 - **Porque a subida e não o bit:** um taco que leva o disco encostado liga o `PUCK_HIT_PADDLE` em todos os ticks do contacto, 60 por segundo. Tocar em cada um era um zumbido. Com a subida, soa uma vez por contacto, como um toque a sério.
@@ -143,7 +143,7 @@ Fora dos slides: a subida de um sinal (*rising edge*), as operações bit a bit 
 1. **Porque é que a simulação não toca os sons, se é ela que sabe do toque?** Porque o convidado em rede não corre a simulação: só recebe os estados. E a simulação é pura, só regras (ADR 0008): com sons lá dentro, avançar um tick passava a ter um efeito fora do estado, também nos testes.
 2. **O que é a subida de um bit?** É o momento em que passa de desligado a ligado. `state.events & ~last_events` dá os bits ligados agora e desligados antes. Os bits que continuam ligados não contam, por isso um contacto longo soa uma vez.
 3. **Porque é que lê todos os estados do frame e não só o último?** Porque num frame lento o loop corre vários ticks, e um toque pode estar só num do meio. Lendo só o último, perdia-se.
-4. **Dois toques no mesmo frame tocam duas vezes?** Não. As subidas juntam-se num conjunto de bits, e cada som toca no máximo uma vez por frame. Dois sons iguais a 8 ms um do outro ouviam-se como um.
+4. **Dois toques no mesmo frame tocam duas vezes?** Não. As subidas juntam-se num conjunto de bits, e cada som toca no máximo uma vez por frame. Dois `play` no mesmo frame começavam no mesmo instante, em dois tons, e soavam a um acorde.
 5. **Porque não tocar o serviço pelo bit `SERVE`?** Porque o bit só vem no tick do salto. O convidado recebe os estados por UDP e pode perder esse. O disco parado no ponto de serviço vê-se em toda a espera, por isso o primeiro estado que chega toca o som.
 6. **Para que serve o `start`?** Na revanche, o «anterior» guardado era o fim da partida velha. O `start` faz do primeiro estado da partida nova o anterior, para a comparação começar do zero.
 7. **Porque é que o golo não está aqui?** Já soa pelos eventos de jogo, a partir do placar (ADR 0033). Tocá-lo aqui também era ouvi-lo duas vezes.

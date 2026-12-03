@@ -26,14 +26,14 @@ START: HockeyState = HockeySimulation().initial_state()
 - Um `pygame.Rect` é um retângulo: o canto de cima à esquerda, a largura e a altura. `LEFT_TOP` e `RIGHT_TOP` são as duas metades da faixa de cima, cortadas na linha do meio.
 - `MIDDLE` é uma faixa com a largura toda, a meio da altura, onde o HUD põe o resultado.
 - `EXACT` é o limiar da máscara, explicado no bloco seguinte.
-- `START` é o estado inicial do hóquei. O HUD só lê o cabeçalho que todos os estados têm, com o marcador e o resultado (ADR 0021). Qualquer minijogo servia, e o hóquei é o único que já existe.
+- `START` é o estado inicial do hóquei. O HUD só lê o cabeçalho que todos os estados têm, com o marcador e o resultado (ADR 0021). Qualquer minijogo servia; o hóquei dá os golos, e o `SHARE_START` dos duplos dá o marcador em percentagem da Pinta ([`doubles.md`](doubles.md)). Por isso o `_frame` aceita qualquer `State`.
 
 ### Auxiliares: desenhar, recortar e contar
 
 **Problema:** desenhar só o HUD, comparar a mesma zona de duas imagens e contar os pixels do texto numa zona.
 
 ```python
-def _frame(state: HockeyState, local_seat: int | None = None) -> pygame.Surface:
+def _frame(state: State[Any], local_seat: int | None = None) -> pygame.Surface:
     surface = pygame.Surface((WIDTH, HEIGHT))  # black, so only the HUD is on it
     Hud(local_seat).draw(surface, state)
     return surface
@@ -450,6 +450,18 @@ class HudAvatarTest(unittest.TestCase):
 
 - **Sem imagens, sem avatares:** com o serviço nulo, o HUD não tem nós de avatar, e o resto funciona como antes. É o caminho de todos os outros testes deste ficheiro, que correm com o serviço nulo.
 
+## Matéria usada
+
+| Tópico | Slides | Nos testes |
+|---|---|---|
+| Scene graph | P9 p.16 | `HudPlacesTest` lê a posição no ecrã de cada nó e compara-a com contas à mão; o «TU» acompanha o número que cresce |
+| Observer e handler | P4 pp.12–14; P7 p.3 | `HudPulseTest` entrega um `GOAL_SCORED` ao handler `goal` e vê o número de quem marcou crescer |
+| Evento, comando e estado | P7 p.4 | o marcador e o resultado leem-se do estado; o golo chega como evento |
+| Service Locator | P4 pp.36–37 | `HudAvatarTest` dá ao `services` imagens de mentira, ou o serviço nulo |
+| Transparência | ficha da UC | os números e os avatares nunca têm a cor exata do texto, e a imagem do serviço fica opaca |
+
+Fora dos slides: o `unittest`, as máscaras do pygame para contar píxeis, o relógio que o teste avança à mão, a informação dada pela posição e não pela cor (acessibilidade).
+
 ## O que dizer na defesa
 
 - "O HUD testa-se desenhando numa imagem preta e comparando zonas: quando um jogador marca, só muda a metade do ecrã dele, e o resultado só aparece quando alguém ganha."
@@ -465,11 +477,11 @@ class HudAvatarTest(unittest.TestCase):
 2. **Porque é que a imagem do teste é preta?** Para só lá estar o HUD. Tudo o que não é preto foi o HUD que desenhou.
 3. **Porque não usam a cor para dizer de quem é o número?** Porque nem todos os jogadores distinguem as cores, e a posição funciona para todos. É uma regra de acessibilidade.
 4. **Porque é que um teste lê um campo privado?** Só o dos tamanhos do pulso lê o `_pulse`, porque o reaproveitamento não se vê nos píxeis. Contar as chamadas ao `font.render` com um mock prendia o teste ainda mais ao código. O teste do texto já não precisa: lê os nós pelas propriedades `numbers` e `result`, que o HUD passou a dar com a árvore.
-5. **Um HUD para os três minijogos?** Lê só o marcador e o resultado, que todos os estados têm no cabeçalho (ADR 0021), por isso o desenho serve qualquer minijogo. As frases do fim dizem os lados do hóquei; um empate, ou um minijogo sem lados, vai precisar das suas, e o teste das frases avisa. Os testes usam o estado do hóquei porque é o único minijogo que já existe.
+5. **Um HUD para os três minijogos?** Lê só o marcador e o resultado, que todos os estados têm no cabeçalho (ADR 0021), por isso o desenho serve qualquer minijogo. As frases do fim dizem os lados, e o empate tem a sua, o `DRAW_TEXT`. Os testes usam o estado do hóquei, e o `SHARE_START` para a percentagem da Pinta.
 6. **Como se testa que uma coisa é transparente?** Desenha-se sobre o preto e vê-se se o píxel mais claro fica abaixo da cor do texto. Opaco, o meio das letras teria a cor exata do texto.
 7. **Porque é que o resultado em rede diz «GANHASTE» e não «GANHA A DIREITA»?** Porque cada PC tem um só jogador, e o convidado teria de se lembrar de que joga à direita. Contra a IA, os dois estão no mesmo teclado, e aí «ganhaste» não diria a qual; por isso a frase do lado fica. O teste cobre as quatro combinações e o caso contra a IA.
 8. **Porque é que o `result_text` está fora da classe `Hud`?** Porque não precisa de nada do HUD: recebe o resultado e o lugar e devolve a frase. Fora da classe, testa-se sem pygame e sem desenhar.
-9. **E um empate em rede?** Hoje nenhum minijogo empata. Quando a Pinta trouxer o empate (ADR 0021), o `result_text` precisa de um caso para ele, porque hoje tudo o que não é a vitória deste lugar dá «PERDESTE». O teste das frases do fim avisa para o `WINNER_TEXT`, mas não para esta função, por isso o caso entra com o empate, e o teste dele também.
+9. **E um empate em rede?** A Pinta pode empatar, e o `result_text` dá o `DRAW_TEXT` nos dois PCs e contra a IA, antes de olhar para o lugar. Sem esse caso, tudo o que não fosse a vitória deste lugar dava «PERDESTE». O teste `test_a_draw_reads_the_same_on_both_pcs_and_against_the_ai` prova-o.
 10. **Como testam uma animação que dura 400 ms sem esperar?** O HUD recebe o relógio por parâmetro. O teste passa um que devolve um número que ele próprio muda, e desenha nos momentos que quer: 0, 200 e 400 ms. O teste corre em milissegundos e dá sempre o mesmo resultado, seja qual for a velocidade do PC.
 11. **Como sabem que o número cresceu, se não leem o texto?** Contam os píxeis acesos na zona do número. Um número maior acende mais. Os números são transparentes, por isso conta-se tudo o que não é preto, e não a cor do texto.
 12. **Como sabem que o número que pulsa é o certo, se não leem o texto?** Comparam picos entre si. O mesmo número de quem marcou dá o mesmo pico, seja qual for o número do outro lado; um número diferente dá outro pico. Não é preciso saber que imagem tem o «2»: basta que o pico só mude quando muda o número de quem marcou.

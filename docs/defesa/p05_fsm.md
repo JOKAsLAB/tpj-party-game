@@ -104,7 +104,7 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
         Moore output (P5 pp.14-15); the spot also depends on the snapshot, so it is a Mealy output."""
         match self._mode:
             case Mode.DEFEND:
-                return self._home[0], self._guard_y(state.puck)
+                return self._guard(state)
             case Mode.ATTACK:
                 return self._strike_point(state)
             case Mode.RECOVER:
