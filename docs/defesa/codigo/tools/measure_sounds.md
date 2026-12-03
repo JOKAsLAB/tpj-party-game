@@ -1,6 +1,6 @@
 # `tools/measure_sounds.py`
 
-**Em resumo:** um script que mede quanto tempo o jogo leva a fazer os sons quando arranca, e quanta memória eles ocupam. A linha dos sons nas Medições do README sai daqui: `python -m tools.measure_sounds`, na raiz do repositório.
+**Em resumo:** um script que mede quanto tempo o jogo leva a fazer os sons quando arranca, e quanta memória eles ocupam. As linhas dos sons nas Medições do README saem daqui: `python -m tools.measure_sounds`, na raiz do repositório.
 
 ## A ideia, sem código
 
