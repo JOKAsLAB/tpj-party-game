@@ -119,13 +119,14 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/minigames/paint/ai.py` | IA da Pinta como controlador: vai à casa por pintar mais próxima e carrega o que faz a bola lá cair | Command (P4), NPC (P10) |
 | `party/minigames/petanque/state.py` | estado da petanca: a fase da ronda, quem lança, a mira e a carga, as bolas que faltam, o bolim e as bolas em jogo, em 110 bytes fixos | máquina de estados (P5), Double Buffer (P4), MTU (P8) |
 | `party/minigames/petanque/stones.py` | as pedras do campo, polígonos convexos irregulares lidos do `stones.json`, com o erro no ficheiro apanhado ao ler | convexo (P6); dados fora do código |
-| `party/minigames/petanque/simulation.py` | regras da petanca: um lança de cada vez, a bola voa, cai com 35% da velocidade e rola com atrito, e bate nas pedras; lança quem não tem o ponto; pontos no fim da ronda; fim aos 5 (ADR 0045); recusa pedras em cima do círculo ou do bolim (ADR 0049); põe uma mesa e joga um lançamento para a procura (ADR 0050); contra a IA, desfaz o último lançamento do jogador (ADR 0053) | Subclass Sandbox, Update Method (P4); leis de Newton, GJK (P6); balística (ficha) |
+| `party/minigames/petanque/simulation.py` | regras da petanca: um lança de cada vez, a bola voa, cai com 35% da velocidade e rola com atrito, e bate nas pedras; lança quem não tem o ponto; pontos no fim da ronda; fim aos 5 (ADR 0045); recusa pedras em cima do círculo ou do bolim (ADR 0049); põe uma mesa e joga um lançamento para a procura (ADR 0050); contra a IA, desfaz o último lançamento do jogador (ADR 0053); liga os bits dos choques a partir dos contactos da física (ADR 0058) | Subclass Sandbox, Update Method (P4); leis de Newton, GJK (P6); balística (ficha) |
 | `party/minigames/petanque/ai.py` | IA da petanca como controlador: pede o lançamento a um planeador, um passo por tick, roda e carrega até à força planeada; o planeador simples aponta para antes do bolim, pela inversa da travagem, com um erro pequeno em ciclo | Command (P4), NPC (P10), leis de Newton (P6) |
 | `party/minigames/petanque/mcts.py` | o nível difícil: MCTS com as quatro fases, UCB1 e rollouts de lançamentos ao acaso perto do bolim até acabarem as bolas; os mesmos operadores e sucessor do MINIMAX (ADR 0051) | MCTS, Monte Carlo (P10) |
 | `party/minigames/petanque/net.py` | a rede neuronal da petanca, escrita à mão: 2 → 12 → 12 → 2 com tanh; a passagem para a frente, a retropropagação com SGD e os pesos no `net.json`; dá à procura a mira e a força para um ponto (ADR 0052) | redes neuronais, retropropagação (P10) |
 | `party/minigames/petanque/room.py` | a petanca em rede, no convidado: o `ThrowSender` deixa passar as teclas por UDP e manda o lançamento por TCP, com a mira e a força do ecrã, uma vez por vez (ADR 0054) | TCP e UDP (P8), Command (P4) |
 | `party/minigames/petanque/search.py` | a procura da petanca: dez lançamentos por mesa, cada um simulado com a física e as regras verdadeiras; avaliação pela última bola; MINIMAX a 1 (fácil) ou 2 (médio) lançamentos; um gerador, para o jogo não parar (ADR 0050) | agente, MINIMAX, função de avaliação (P10) |
-| `party/minigames/petanque/renderer.py` | desenho da petanca: o campo, o círculo, as pedras, o bolim, as bolas com a sombra e um ponto nas do lugar 1, a mira, o anel de onde cai, as bolas que faltam e o anel dos pontos no fim da ronda | Double Buffer (P4); balística (ficha) |
+| `party/minigames/petanque/renderer.py` | desenho da petanca: o campo, o círculo, as pedras, o bolim, as bolas com a sombra e um ponto nas do lugar 1, a mira, o anel de onde cai, com um ponto claro de aro escuro na carga cheia, as bolas que faltam e o anel dos pontos no fim da ronda, ou «SEM PONTOS» | Double Buffer (P4); balística (ficha) |
+| `party/minigames/petanque/sounds.py` | os sons da petanca, lidos dos estados de cada frame: lançar, cair, sair e desfazer em cada estado que traz o bit; os choques (bola, bolim, pedra) na subida do bit; a carga cheia, a ronda sem pontos e a ronda nova lidas da carga e da fase (ADR 0058) | Game Loop, Service Locator (P4); som (PyGame 101 p.14, ficha) |
 | `party/net/link.py` | a ligação TCP do lobby: uma thread por ligação, que mete o que chega numa fila lida uma vez por frame; o socket do anfitrião que espera pelo convidado | sockets e TCP (P8); Event Queue (P4); trabalhadores (P7) |
 | `party/net/lobby.py` | as regras do lobby, sem rede: as seis mensagens (o `Throw` da petanca incluído, e a caixa onde o anfitrião o guarda), o corte do fluxo em mensagens, o anfitrião árbitro dos dois sins e o número de cada partida | TCP, framing, validação, protocolo binário (P8) |
 | `party/net/match.py` | o número da partida, no início de cada datagrama, para um datagrama atrasado da partida anterior não entrar na nova | UDP, protocolo binário (P8) |
@@ -177,7 +178,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Component: o jogador da Pinta feito de componentes, movimento, pontaria e disparo (ADR 0021 e 0041)
 - [X] Observer: o golo e o fim da partida, com os handlers inscritos no `GameEvents`; o HUD ouve o golo e o fluxo ouve o fim
 - [X] Event Queue: a fila do teclado; a thread da ligação TCP do lobby mete as mensagens numa `SimpleQueue`, e o loop tira-as uma vez por frame; a caixa de entrada dos comandos da rede
-- [X] Service Locator: o áudio, com o `NullAudio` por defeito, nos testes e num PC sem placa, e o `MixerAudio` como provider verdadeiro; o golo, o fim, os menus, os sons do hóquei e da Pinta e a IA pedem o seu som. A rede chega pelo construtor (ADR 0028, 0034, 0055, 0056 e 0057)
+- [X] Service Locator: o áudio, com o `NullAudio` por defeito, nos testes e num PC sem placa, e o `MixerAudio` como provider verdadeiro; o golo, o fim, os menus, os sons do hóquei, da Pinta e da petanca e a IA pedem o seu som. A rede chega pelo construtor (ADR 0028, 0034, 0055, 0056 e 0057)
 - [X] Singleton: não se usa, e o ficheiro explica porquê
 - [X] Type Object: obstáculos e power-ups do hóquei em JSON; os sons, no `sounds.json` (ADR 0055)
 - [X] Bytecode: power-ups do hóquei numa VM de pilha
@@ -244,7 +245,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [ ] Sprites, imagens e transparência: texturas, fundos e avatares com `convert_alpha`
 - [ ] Animação: sprite sheets feitas por script e animadas por tempo
-- [ ] Som: um efeito por ação (em parte: o sintetizador, o mixer e os sons do menu e da interface, ADR 0055; os do hóquei, com o sinal do serviço que se vê e se ouve, ADR 0056; os da Pinta, com o ponto da carga cheia, ADR 0057; faltam os da petanca, #44)
+- [X] Som: um efeito por ação (o sintetizador, o mixer e os sons do menu e da interface, ADR 0055; os do hóquei, com o sinal do serviço que se vê e se ouve, ADR 0056; os da Pinta, com o ponto da carga cheia, ADR 0057; os da petanca, com o ponto da carga cheia e «SEM PONTOS», ADR 0058)
 
 ## Fora do projeto
 

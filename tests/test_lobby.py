@@ -45,8 +45,9 @@ EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 6, Leav
 AIM, CHARGE = -1.25, 0.5  # a throw's values that float32 keeps exact, so they come back equal
 UNKNOWN_TYPE: int = 0  # no message starts with it
 # The hockey's, the Pinta's and the petanque's states, and the version: a new format of a state or
-# of a message raises VERSION, so change them here together (4: the petanque's Throw).
-STATE_BYTES_AND_VERSION: tuple[int, int, int, int] = (51, 1467, 110, 4)
+# of a message raises VERSION, so change them here together (4: the petanque's Throw; 5: its hit
+# bits, the same bytes with new values in them).
+STATE_BYTES_AND_VERSION: tuple[int, int, int, int] = (51, 1467, 110, 5)
 
 
 class MessageTest(unittest.TestCase):

@@ -241,9 +241,18 @@ class Table:
 **Problema:** o game loop chama isto 60 vezes por segundo, com as intenções dos dois jogadores.
 
 ```python
+        remote = self._remote_throw()
         if self._phase is Phase.AIMING:
-            self._aim(intents[self._thrower], dt)
-        self._step_physics(dt)
+            undo_seat = self._undo_seat
+            if undo_seat is not None and intents[undo_seat].undo:
+                self._undo(undo_seat)
+            elif remote is not None:
+                self.start_throw(*remote)
+            else:
+                self._aim(intents[self._thrower], dt)
+        contacts = self._step_physics(dt)
+        if contacts:  # most ticks have none: a flag made and merged each tick slows the AI's search
+            self._emit(self._hits(contacts))
         for ball in self._landings():
             ball.vx *= LANDING_KEEP
             ball.vy *= LANDING_KEEP
@@ -251,8 +260,9 @@ class Table:
         self._take_out()
 ```
 
-- **Só quem lança joga**, e só na AIMING. A intenção do outro lugar não se lê.
-- **A física avança** (`_step_physics`, da base): voo, atrito, choques com impulsos (P6 p.2).
+- **Só quem lança joga**, e só na AIMING. A intenção do outro lugar não se lê. Antes de mirar, o desfazer (`_undo`) e o lançamento que chega pela rede (`_remote_throw`), explicados abaixo.
+- **A física avança** (`_step_physics`, da base): voo, atrito, choques com impulsos (P6 p.2). Devolve os contactos que resolveu neste passo ([`world.md`](../../physics/world.md)).
+- **Os choques passam a eventos** (`_hits`, abaixo), para o som (#44). Só se olha para eles quando há contactos: na maior parte dos ticks não há nenhum, e fazer e juntar um `PetanqueEvent` vazio em cada tick deixava a procura da IA 3,6% mais lenta (secção Números).
 - **Cada bola que caiu neste tick** fica com 35% da velocidade, e sai o evento LAND.
 - **O corte vem depois da física.** Uma bola que cai mesmo em cima de outra ou do bolim já bateu, no `_step_physics`, à velocidade do voo. É o tiro da petanca: com meia carga, o bolim sai a ~397 u/s e vai parar a ~266 (ADR 0045). Pô-lo antes obrigava a mudar a ordem dentro do `world.py`, que é um contrato.
 - **O que saiu do campo** sai do jogo (`_take_out`).
@@ -361,6 +371,40 @@ class ThrowSource(Protocol):
 - **Fora de vez, deita-o fora:** tirar sempre um por tick mantém a caixa vazia entre as vezes. Um lançamento atrasado não fica à espera para sair sozinho na vez seguinte.
 - **No `_aim`**, o `Release` do lugar remoto só larga a carga (`intent.released and seat != self._remote_seat`). A carga do convidado sobe na mesma, por UDP, e os dois PCs veem-na a subir.
 
+### `_hits`: o que bateu em quê
+
+**Problema:** o som precisa de saber se uma bola bateu noutra, no bolim ou numa pedra neste tick. A física só dá uma lista de pares de corpos que se tocaram, e duas bolas encostadas também se tocam, sem bater.
+
+```python
+HIT_SPEED: float = 20.0  # world units per second two bodies part at, at least, for a touch to be a hit
+```
+
+```python
+    def _hits(self, contacts: Sequence[Contact]) -> PetanqueEvent:
+        events = PetanqueEvent(0)
+        jack = self._jack
+        for contact in contacts:
+            a, b = contact.a, contact.b
+            if (b.vx - a.vx) * contact.normal_x + (b.vy - a.vy) * contact.normal_y < HIT_SPEED:
+                continue
+            if a.is_static or b.is_static:
+                events |= PetanqueEvent.STONE_HIT
+            elif a is jack or b is jack:
+                events |= PetanqueEvent.JACK_HIT
+            else:
+                events |= PetanqueEvent.BALL_HIT
+        return events
+```
+
+- É o irmão do `_puck_hits` do hóquei ([`hockey/simulation.md`](../hockey/simulation.md)): percorre os contactos do passo e liga um bit por tipo de choque.
+- **A velocidade a que se afastam.** A normal do contacto é uma seta de `a` para `b`, de comprimento 1 ([`world.md`](../../physics/world.md), `Contact`). `(b.vx - a.vx) * normal_x + (b.vy - a.vy) * normal_y` é a velocidade de `b` vista por `a`, ao longo dessa seta: o produto escalar, a mesma conta do `closing_speed` do `_resolve`. Lá, antes do impulso, é negativa quando se aproximam. Aqui, o `step` já resolveu o choque, por isso é a velocidade a que se afastam depois dele.
+- **Encostar não é bater.** Duas bolas paradas, uma contra a outra, tocam-se em cada tick, e o `_resolve` não lhes dá impulso nenhum: afastam-se a 0. Num choque, afastam-se a 60% da velocidade com que chegaram (restituição 0,6): uma bola que chega a 100 u/s afasta-se a 60. O limite, `HIT_SPEED`, fica entre os dois: 20 u/s de afastamento.
+- **O limite à chegada.** 20 u/s de afastamento são ~33 u/s à chegada a outra bola ou ao bolim (20 / 0,6). Contra uma pedra, a restituição do par é a menor das duas, 0,4, e o limite passa a 50 u/s à chegada. Para comparar: a meia carga, a bola cai a ~112 u/s. A 33 u/s, o atrito do chão (300 u/s²) para-a em 0,11 s e menos de 2 unidades, por isso só fica sem som o toque de uma bola que já estava a parar. É um valor escolhido por nós, sem medição de escuta; um teste mostra que um encontro a metade do limite não conta e um a 1,5 vezes conta.
+- **Uma bola que cai em cima de outra** também conta: a física separa-as no passo em que cai, e a de baixo sai empurrada (num teste, ~110 unidades). Ouve-se o «clac» e vê-se a bola sair; é o tiro da petanca, como no `_step_physics`, acima.
+- **Que tipo de choque.** No campo só há três tipos de corpo: as pedras, que são estáticas (`is_static`), o bolim e as bolas. Um contacto com um corpo estático é com uma pedra; senão, se um dos dois é o bolim, é um choque com o bolim; senão, são duas bolas. O bolim contra uma pedra conta como pedra: o som é o de bater em algo parado.
+- **O `a is jack or b is jack`** olha para os dois lados, embora hoje o bolim seja sempre o `a`. A grelha dá os pares pela ordem de um ciclo duplo, com o corpo que entrou primeiro no mundo como `a` (o `_find_contacts` do `world.py` documenta-o), e o bolim entra antes de qualquer bola. Mas a ordem de entrada é um pormenor de como a simulação monta a ronda, e nada obriga a mantê-la. Por isso nenhum teste obriga o `or b is jack` a existir: é defensivo.
+- Os bits juntam-se com `|=` (`PetanqueEvent` é um `IntFlag`, [`state.md`](state.md)): três bolas a bater no mesmo tick dão um bit e um som. É a saída na transição, de Mealy (P5), como no hóquei.
+
 ### `_take_out`: bolas e bolim fora
 
 **Problema:** o campo não tem paredes; o que sai fica fora.
@@ -436,9 +480,10 @@ class ThrowSource(Protocol):
 
 ## Números
 
-- 38 testes (`test_petanque_simulation.py` e `test_petanque_state.py`). Os mutantes da regra B, da bola fora e da travagem morrem (passo 2, 30 nov).
+- 46 testes (38 no `test_petanque_simulation.py` e 8 no `test_petanque_state.py`). Os mutantes da regra B, da bola fora e da travagem morrem (passo 2, 30 nov), e os do limite `HIT_SPEED` também (#44).
 - Com as pedras (#34), medido a 2026-12-01 com um script à parte, o mais rápido de 5 em três corridas: num jogo IA contra IA, o tick passou de 42–45 para 86–91 µs (0,5% do frame). A grelha da física volta a pôr as 4 pedras em cada passo, e as bolas perto delas fazem mais testes.
-- Dois jogos IA contra IA acabam aos 105 s de jogo, 5–2, sempre iguais (30 nov, `test_petanque_ai.py`).
+- Dois jogos IA contra IA acabam aos 105 s de jogo, 5–1, sempre iguais (`test_petanque_ai.py`; medido outra vez a 3 dez, igual na `main` e no ramo da #44).
+- Os choques (#44), medidos a 2026-12-03 com um script à parte, a correr à vez a `main` e o ramo: a procura da IA gasta 1719 a 1832 µs por lançamento que prevê, antes. Com o `_hits` chamado em todos os ticks, subiu 3,6% (+66 µs), porque fazia e juntava um `PetanqueEvent` vazio em cada tick. Chamado só com contactos, a diferença fica no ruído (main 1780 a 1896 µs, ramo 1767 a 1895 µs).
 
 ## Porquê assim, e o que ficou de fora
 
@@ -447,7 +492,8 @@ class ThrowSource(Protocol):
 - **Sem paredes:** uma bola que sai do campo está morta. Com paredes, a petanca seria um bilhar.
 - **35% ao cair:** com mais, a bola rolava muito e a carga deixava de decidir onde fica.
 - **As pedras fixas num JSON,** e não geradas por semente: o tópico aqui é o GJK (ADR 0049). A procura com MINIMAX (#35) simula-as, porque corre esta mesma simulação.
-- **A procura usa esta classe, e não uma cópia das regras** (ADR 0050): o `set_table` e o `roll` deixam a IA correr o `_play` verdadeiro. Uma regra que mude aqui muda também na IA.
+- **A procura usa esta classe, e não uma cópia das regras** (ADR 0050): o `set_table` e o `roll` deixam a IA correr o `_play` verdadeiro. Uma regra que mude aqui muda também na IA. O reverso: o que se junta ao `_play` também pesa na procura, e o `_hits` teve de ser medido por isso.
+- **Os choques pela velocidade a que se afastam, e não por cada contacto** (ADR 0058): com cada contacto, duas bolas encostadas ligavam o bit em todos os ticks. Ler a velocidade antes do impulso obrigava a mudar o `world.py`, que é um contrato; depois do impulso, o contacto já traz tudo.
 
 ## Matéria usada
 
@@ -460,11 +506,16 @@ class ThrowSource(Protocol):
 | Máquina de estados (DFA) | P5 p.8 | AIMING, MOVING e ROUND_OVER |
 | GJK | P6 p.16 | a folga das pedras no `_place_stones`; a bola contra as pedras, na física |
 | Agente: estado e sucessor | P10 p.9 | a `Table`; o `set_table`, o `start_throw` e o `roll` |
+| Mealy: o evento sai na transição | P5 | o `_hits` liga os bits dos choques; o `_take_out` o da bola fora |
+| Narrow phase: o contacto e a normal | P6 p.9 | o `_hits` lê a normal de cada contacto que a física devolve |
+
+Fora dos slides: a velocidade ao longo da normal como produto escalar, e o limite que separa um choque de um encosto.
 
 ## O que dizer na defesa
 
 - "A petanca é uma simulação pura: recebe intenções, avança um tick e publica um estado. Só quem tem a vez joga, e só quando tudo parou; lança quem não tem o ponto."
 - "Todos os lançamentos voam o mesmo tempo, por isso a velocidade é o alcance a dividir por esse tempo. Ao cair, a bola fica com 35% e rola v²/2f, com o atrito constante."
+- "Os choques saem dos contactos que a física já resolveu: conta como choque o que se afasta a 20 u/s ou mais, e duas bolas encostadas não contam."
 
 ## Perguntas que o docente pode fazer
 
@@ -475,5 +526,7 @@ class ThrowSource(Protocol):
 5. **O que impede uma pedra de tapar o bolim?** O `_place_stones` recusa-a ao arrancar: cada pedra fica a 48 do círculo e de cada sítio do bolim, medido com o GJK.
 6. **Como é que a IA usa as regras sem as copiar?** Tem uma `PetanqueSimulation` só sua. Põe-lhe a mesa com o `set_table`, lança com o `start_throw` e corre o `_play` verdadeiro com o `roll`, até tudo parar.
 7. **Em rede, quem lança a bola do convidado?** O anfitrião, com a mira e a força que chegam por TCP. O `Release` do convidado só larga a carga; o lançamento vem da caixa do lobby, e só na vez dele.
+8. **Como distinguem um choque de duas bolas encostadas?** Pela velocidade a que os dois corpos se afastam ao longo da normal, depois de a física resolver o contacto. Encostadas, afastam-se a 0; um choque a sério afasta-as a 60% da velocidade com que chegaram. Conta a partir de 20 u/s de afastamento, ~33 u/s à chegada. Há um teste com duas bolas encostadas e outro com uma bola que chega a outra a metade e a 1,5 vezes desse limite.
+9. **Porque é que o `_hits` não corre em todos os ticks?** Porque a IA corre este `_play` em cada tick de cada lançamento que prevê, e a maior parte desses ticks não tem contactos. Chamado sempre, deixava-a 3,6% mais lenta; medimos antes e depois, à vez com a `main`.
 
 Testes: [`tests/test_petanque_simulation.py`](../../../tests/test_petanque_simulation.md).

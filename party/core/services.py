@@ -14,9 +14,9 @@ class Sound(Enum):
     MENU_CONFIRM = auto()  # an option chosen, or a yes said
     MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
     PUCK_HIT_PADDLE = auto()  # hockey: the puck hit a paddle
-    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle
+    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle; petanque: a ball or the jack hit a stone
     POWERUP_TAKEN = auto()  # hockey: the puck took a power-up; Pinta: a player took a pick-up
-    PUCK_SERVED = auto()  # hockey: the puck waits for a serve
+    PUCK_SERVED = auto()  # hockey: the puck waits for a serve; petanque: a new round waits for its first throw
     AI_ATTACK = auto()  # hockey AI: it went for the puck (a Mealy output of its FSM, P5 pp.14-15)
     AI_ALARM = auto()  # hockey AI: a shot sent it back to defend (the same)
     PAINT_SHOT = auto()  # Pinta: a ball left a player
@@ -24,7 +24,14 @@ class Sound(Enum):
     PAINT_DRIP = auto()  # Pinta: the drops of a splash landed and painted
     POWERUP_SHOWN = auto()  # Pinta: a pick-up showed on the floor
     POWERUP_ENDED = auto()  # Pinta: a picked-up kind of shot ran out
-    CHARGE_FULL = auto()  # Pinta: a charge reached its furthest
+    CHARGE_FULL = auto()  # Pinta and petanque: a charge reached its furthest
+    BALL_THROWN = auto()  # petanque: a ball left the circle
+    BALL_LANDED = auto()  # petanque: a ball touched the ground
+    BALLS_CLACK = auto()  # petanque: two balls hit each other
+    JACK_HIT = auto()  # petanque: a ball and the jack hit each other
+    BALL_OUT = auto()  # petanque: a ball or the jack left the field
+    THROW_UNDONE = auto()  # petanque: the field went back to before a throw
+    ROUND_VOID = auto()  # petanque: a round ended with no points
 
 
 class Audio(ABC):

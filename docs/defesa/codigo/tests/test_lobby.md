@@ -24,7 +24,7 @@ EVERY_MESSAGE: tuple[Message, ...] = (
 EXPECTED_SIZES: dict[type, int] = {Join: 8, Welcome: 4, Ready: 1, Start: 6, Leave: 1, Throw: 10}
 AIM, CHARGE = -1.25, 0.5  # a throw's values that float32 keeps exact, so they come back equal
 UNKNOWN_TYPE: int = 0  # no message starts with it
-STATE_BYTES_AND_VERSION: tuple[int, int, int, int] = (51, 1467, 110, 4)
+STATE_BYTES_AND_VERSION: tuple[int, int, int, int] = (51, 1467, 110, 5)
 ```
 
 - As portas e os números são valores quaisquer, com nome. As duas portas do lobby são diferentes, para um teste ver que cada lado ficou com a porta do outro, e não com a sua.
@@ -34,7 +34,7 @@ STATE_BYTES_AND_VERSION: tuple[int, int, int, int] = (51, 1467, 110, 4)
 - `EVERY_MESSAGE` tem uma mensagem de cada tipo, para os testes que passam por todas.
 - `EXPECTED_SIZES` são os tamanhos escritos à mão, e não tirados do módulo: se o módulo tivesse um formato errado, um teste que usasse o mesmo formato concordava com ele.
 - `UNKNOWN_TYPE` é um byte que não é de nenhuma mensagem.
-- `STATE_BYTES_AND_VERSION` junta o tamanho do estado do hóquei, o da Pinta (que vai pela rede desde a #32), o da petanca (desde a #39) e a versão do protocolo que os fala. A #32 subiu a versão para 3, porque o `Start` passou a levar a semente (6 bytes em vez de 2); a #39 para 4, com a mensagem `Throw`. Estão juntos de propósito: quem mudar um tem de olhar para o outro.
+- `STATE_BYTES_AND_VERSION` junta o tamanho do estado do hóquei, o da Pinta (que vai pela rede desde a #32), o da petanca (desde a #39) e a versão do protocolo que os fala. A #32 subiu a versão para 3, porque o `Start` passou a levar a semente (6 bytes em vez de 2); a #39 para 4, com a mensagem `Throw`; a #44 para 5, com os bits de choque da petanca. Nessa, o tamanho não mudou: o byte dos eventos ganhou valores que um jogo antigo recusa. O teste não apanha uma mudança assim, por isso a versão subiu à mão, com o tuplo. Estão juntos de propósito: quem mudar um tem de olhar para o outro.
 - `AIM` e `CHARGE` são valores que um `float32` guarda exatos (−1,25 e 0,5 são somas de potências de 2), para o lançamento voltar igual depois de ir pelos bytes.
 
 ### As mensagens: `MessageTest`

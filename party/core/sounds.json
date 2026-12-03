@@ -15,5 +15,12 @@
   "PAINT_DRIP": {"wave": "noise", "start_hz": 3000, "end_hz": 1800, "attack": 0.001, "sustain": 0.005, "decay": 0.03, "volume": 0.2, "group": "game"},
   "POWERUP_SHOWN": {"wave": "sine", "start_hz": 880, "end_hz": 1760, "attack": 0.005, "sustain": 0.06, "decay": 0.25, "volume": 0.5, "group": "game"},
   "POWERUP_ENDED": {"wave": "saw", "start_hz": 1500, "end_hz": 300, "attack": 0.002, "sustain": 0.06, "decay": 0.14, "volume": 0.5, "group": "game"},
-  "CHARGE_FULL": {"wave": "sine", "start_hz": 1760, "end_hz": 1760, "attack": 0.001, "sustain": 0.01, "decay": 0.08, "volume": 0.55, "group": "game"}
+  "CHARGE_FULL": {"wave": "sine", "start_hz": 1760, "end_hz": 1760, "attack": 0.001, "sustain": 0.01, "decay": 0.08, "volume": 0.55, "group": "game"},
+  "BALL_THROWN": {"wave": "noise", "start_hz": 400, "end_hz": 1600, "attack": 0.02, "sustain": 0.03, "decay": 0.08, "volume": 0.3, "group": "game"},
+  "BALL_LANDED": {"wave": "noise", "start_hz": 500, "end_hz": 150, "attack": 0.001, "sustain": 0.01, "decay": 0.08, "volume": 0.4, "group": "game"},
+  "BALLS_CLACK": {"wave": "square", "start_hz": 1800, "end_hz": 1500, "attack": 0.001, "sustain": 0.003, "decay": 0.07, "volume": 0.5, "group": "game"},
+  "JACK_HIT": {"wave": "sine", "start_hz": 990, "end_hz": 660, "attack": 0.001, "sustain": 0.005, "decay": 0.06, "volume": 0.65, "group": "game"},
+  "BALL_OUT": {"wave": "sine", "start_hz": 660, "end_hz": 165, "attack": 0.005, "sustain": 0.08, "decay": 0.15, "volume": 0.5, "group": "game"},
+  "THROW_UNDONE": {"wave": "square", "start_hz": 990, "end_hz": 330, "attack": 0.002, "sustain": 0.02, "decay": 0.1, "volume": 0.45, "group": "game"},
+  "ROUND_VOID": {"wave": "square", "start_hz": 330, "end_hz": 165, "attack": 0.01, "sustain": 0.15, "decay": 0.2, "volume": 0.35, "group": "game"}
 }

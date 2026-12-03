@@ -11,11 +11,12 @@ from party.minigames.petanque.simulation import (
     CIRCLE_RADIUS,
     CIRCLE_X,
     CIRCLE_Y,
+    FIELD_WIDTH,
     JACK_RADIUS,
     landing_point,
     score_round,
 )
-from party.minigames.petanque.state import BallState, JackState, PetanqueState, Phase
+from party.minigames.petanque.state import CHARGE_MAX, BallState, JackState, PetanqueState, Phase
 from party.minigames.petanque.stones import STONES, Stone
 
 Colour = tuple[int, int, int]
@@ -35,6 +36,16 @@ AIM_LENGTH: float = 60.0  # pixels the aim line goes from the circle's centre
 AIM_WIDTH: int = 3
 TARGET_RADIUS: int = 12  # the ring where a charged throw would land
 TARGET_WIDTH: int = 2
+FULL_DOT_RADIUS: int = 4  # pixels: the dot in the target ring once the charge is full, as in the Pinta
+FULL_DOT_COLOUR: Colour = (245, 245, 245)  # light: 3:1 or more against the earth and the stones (WCAG)
+FULL_DOT_EDGE: int = 1  # pixels of a dark rim round it
+FULL_DOT_EDGE_COLOUR: Colour = DOT_COLOUR  # dark: 3:1 or more against the balls and the jack, where light is not
+NO_POINTS_TEXT: str = "SEM PONTOS"  # while a round with no points shows its end
+NO_POINTS_SIZE: int = 56  # pixels: the default font's height; large text needs 3:1, which the earth and stones give
+NO_POINTS_COLOUR: Colour = (245, 245, 245)  # as the HUD's text
+NO_POINTS_Y: float = 120.0  # pixels from the top to the words' middle: under the score it did not change, above every jack spot
+NO_POINTS_BACKDROP_COLOUR: Colour = (10, 12, 16)  # as the HUD's result: the words read over a ball or the jack too
+NO_POINTS_PADDING: int = 12  # pixels of backdrop round the words
 SPARE_GAP: float = 20.0  # pixels between the circle and the nearest ball still to throw
 SPARE_STEP: float = 2 * BALL_RADIUS + 6.0  # pixels between the centres of two balls still to throw
 SPARE_SIDES: tuple[int, int] = (-1, 1)  # each seat's balls still to throw: left of the circle, then right
@@ -53,20 +64,29 @@ class PetanqueRenderer:
     A ball's shadow is where it is over the ground, the ball itself higher up the screen the
     higher it flies (ADR 0036). The seats' balls differ by colour and by a dot on MARKED_SEAT's.
     While a seat aims, a line from the circle shows the aim, in its colour, and while it charges a
-    ring marks where the throw would land. The balls each seat has still to throw wait beside the
-    circle, the left seat's on the left; the thrower's next one is in its hand, in the circle, so
-    whose turn it is shows by place and by the dot, not by colour alone. When a round is over, a ring round the jack passes
-    through the best ball of the seat without the point: the balls inside it are the points.
-    The stones are drawn from the same outlines the physics tests, under everything else; they
-    never move, so they are not in the state and the renderer gets them as the simulation does."""
+    ring marks where the throw would land, with a light dot rimmed in dark in its middle once the
+    charge is full: the full charge's sound has a sign to see too, as in the Pinta. The balls each
+    seat has still to throw wait beside the circle, the left seat's on the left; the thrower's next
+    one is in its hand, in the circle, so whose turn it is shows by place and by the dot, not by
+    colour alone. When a round is over, a ring round the jack passes through the best ball of the
+    seat without the point: the balls inside it are the points. A round with no points says so in
+    words under the score instead, as its sound does. The stones are drawn from the same outlines
+    the physics tests, under everything else; they never move, so they are not in the state and the
+    renderer gets them as the simulation does."""
 
-    __slots__ = ("debug", "_stones")
+    __slots__ = ("debug", "_stones", "_no_points", "_no_points_at", "_no_points_box")
 
     def __init__(self, stones: Sequence[Stone] = STONES) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
         self._stones: tuple[tuple[tuple[float, float], ...], ...] = tuple(
             tuple((stone.x + x, stone.y + y) for x, y in stone.polygon.points) for stone in stones
         )  # each stone's corners where it lies, worked out once
+        pygame.font.init()  # safe to call again; the renderer may be made before pygame.init()
+        self._no_points: pygame.Surface = pygame.font.Font(None, NO_POINTS_SIZE).render(
+            NO_POINTS_TEXT, True, NO_POINTS_COLOUR
+        )  # drawn once, then only copied to the screen
+        self._no_points_at: pygame.Rect = self._no_points.get_rect(center=(FIELD_WIDTH / 2, NO_POINTS_Y))
+        self._no_points_box: pygame.Rect = self._no_points_at.inflate(2 * NO_POINTS_PADDING, 2 * NO_POINTS_PADDING)
 
     def draw(self, surface: pygame.Surface, previous: PetanqueState, current: PetanqueState, alpha: float) -> None:
         surface.fill(FIELD_COLOUR)
@@ -86,7 +106,7 @@ class PetanqueRenderer:
         if aiming:
             self._draw_aim(surface, current)
         elif current.phase is Phase.ROUND_OVER:
-            self._draw_point_ring(surface, jack, current.balls)
+            self._draw_round_over(surface, jack, current.balls)
 
     def _draw_spares(self, surface: pygame.Surface, balls_left: tuple[int, int], in_hand: int | None) -> None:
         """The balls each seat has still to throw, beside the circle; `in_hand`'s next one is in the circle."""
@@ -118,13 +138,21 @@ class PetanqueRenderer:
         pygame.draw.line(surface, colour, (CIRCLE_X, CIRCLE_Y), tip, AIM_WIDTH)
         self._draw_body(surface, state.thrower, CIRCLE_X, CIRCLE_Y)  # the ball in hand, the aim coming out of it
         if state.charge > 0.0 or self.debug:
-            pygame.draw.circle(surface, colour, landing_point(state.aim, state.charge), TARGET_RADIUS, TARGET_WIDTH)
+            target = landing_point(state.aim, state.charge)
+            pygame.draw.circle(surface, colour, target, TARGET_RADIUS, TARGET_WIDTH)
+            if state.charge >= CHARGE_MAX:
+                pygame.draw.circle(surface, FULL_DOT_EDGE_COLOUR, target, FULL_DOT_RADIUS + FULL_DOT_EDGE)
+                pygame.draw.circle(surface, FULL_DOT_COLOUR, target, FULL_DOT_RADIUS)
 
-    def _draw_point_ring(self, surface: pygame.Surface, jack: JackState, balls: tuple[BallState, ...]) -> None:
+    def _draw_round_over(self, surface: pygame.Surface, jack: JackState, balls: tuple[BallState, ...]) -> None:
         """The ring through the best ball of the seat without the point. With no holder (a void
-        round) or a seat with no ball in play, there is no ring: every ball of the holder counts."""
+        round, or no ball in play) the round gives nothing, and the words say so, on a dark backdrop
+        that hides whatever lies under them. With a seat with no ball in play, there is no ring:
+        every ball of the holder counts."""
         holder = score_round(jack, balls)[0]
         if holder is None:
+            surface.fill(NO_POINTS_BACKDROP_COLOUR, self._no_points_box)
+            surface.blit(self._no_points, self._no_points_at)
             return
         distances = [math.hypot(ball.x - jack.x, ball.y - jack.y) for ball in balls if ball.seat != holder]
         if distances:

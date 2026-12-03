@@ -38,6 +38,7 @@ from party.minigames.petanque.renderer import PetanqueRenderer
 from party.minigames.petanque.room import ThrowSender
 from party.minigames.petanque.search import EASY_DEPTH, MEDIUM_DEPTH, MinimaxPlanner
 from party.minigames.petanque.simulation import PetanqueSimulation
+from party.minigames.petanque.sounds import PetanqueSounds
 from party.minigames.petanque.state import PetanqueState
 from party.net.datagrams import open_port
 from party.net.link import connect, open_listener
@@ -482,7 +483,9 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         paint = (AIOption(AGAINST_AI_LABEL, partial(paint_against_ai, paths=paths)),)  # its path in F3
         choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: paint}, NETWORKED)
-        sounds = MinigameSounds({MinigameId.HOCKEY: HockeySounds(), MinigameId.PAINT: PaintSounds()})  # the petanque's: #44
+        sounds = MinigameSounds(
+            {MinigameId.HOCKEY: HockeySounds(), MinigameId.PAINT: PaintSounds(), MinigameId.PETANQUE: PetanqueSounds()}
+        )
         playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, choice.against_ai, renderer, Hud(), events, sounds=sounds
         )
