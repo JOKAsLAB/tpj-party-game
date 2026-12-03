@@ -11,18 +11,28 @@ from party.minigames.paint.renderer import (
     CLOCK_BOTTOM,
     CLOCK_SIZE,
     FLOOR_COLOUR,
+    FULL_DOT_COLOUR,
     PAINT_COLOURS,
     PLAYER_COLOURS,
     SHOT_RING_GAP,
     SHADOW_COLOUR,
     PaintRenderer,
 )
-from party.minigames.paint.simulation import ARENA_HEIGHT, ARENA_WIDTH, CELL_SIZE, PICKUP_RADIUS, START, PaintSimulation
+from party.minigames.paint.simulation import (
+    ARENA_HEIGHT,
+    ARENA_WIDTH,
+    CELL_SIZE,
+    PICKUP_RADIUS,
+    START,
+    PaintSimulation,
+    landing_point,
+)
 from party.minigames.paint.player import PLAYER_RADIUS
 from party.minigames.paint.shots import SHOTS
 from party.minigames.paint.state import (
     CELLS,
     COLUMNS,
+    FULL_CHARGE,
     NO_PAINT,
     BallState,
     DropState,
@@ -36,6 +46,22 @@ HEIGHT: int = int(ARENA_HEIGHT)
 PAINTED_CELL: int = 3 * COLUMNS + 5  # row 3, column 5: away from the players, the clock and the score
 HALFWAY: float = 0.5  # alpha: a frame drawn halfway between two ticks
 START_STATE: PaintState = PaintSimulation().initial_state()
+GRAPHICS_CONTRAST: float = 3.0  # WCAG 2.x, 1.4.11: the least contrast for a graphic the player needs
+
+
+def _linear(channel: int) -> float:
+    """An sRGB channel, 0 to 255, back to linear light (WCAG 2.x, relative luminance)."""
+    share = channel / 255
+    return share / 12.92 if share <= 0.03928 else ((share + 0.055) / 1.055) ** 2.4
+
+
+def _contrast(first: tuple[int, ...], second: tuple[int, ...]) -> float:
+    """The WCAG 2.x contrast ratio of two colours, from 1:1 to 21:1."""
+    lighter, darker = sorted(
+        (0.2126 * _linear(r) + 0.7152 * _linear(g) + 0.0722 * _linear(b) for r, g, b, *_ in (first, second)),
+        reverse=True,
+    )
+    return (lighter + 0.05) / (darker + 0.05)
 
 
 def _centre(cell: int) -> tuple[int, int]:
@@ -142,6 +168,25 @@ class PaintRendererTest(unittest.TestCase):
         holding = _frame(PaintRenderer(), replace(START_STATE, players=(replace(left, shot=wide.kind), right)))
         self.assertEqual(plain.get_at((x, y))[:3], FLOOR_COLOUR)
         self.assertEqual(holding.get_at((x, y))[:3], wide.colour)
+
+    def test_a_full_charge_fills_the_middle_of_the_target_ring(self) -> None:
+        left, right = START_STATE.players
+        for charge, middle in ((FULL_CHARGE / 2, FLOOR_COLOUR), (FULL_CHARGE, FULL_DOT_COLOUR)):
+            with self.subTest(charge=charge):
+                player = replace(left, x=100.0, y=100.0, aim=0.0, charge=charge)  # aims along a bare row
+                target_x, target_y = landing_point(player)
+                frame = _frame(PaintRenderer(), replace(START_STATE, players=(player, right)))
+                self.assertEqual(frame.get_at((round(target_x), round(target_y)))[:3], middle)
+
+    def test_the_full_charge_dot_stands_out_on_every_paint(self) -> None:
+        left, right = START_STATE.players
+        player = replace(left, x=100.0, y=100.0, aim=0.0, charge=FULL_CHARGE)
+        target_x, target_y = landing_point(player)
+        for byte, paint in enumerate(PAINT_COLOURS):
+            with self.subTest(byte=byte):
+                state = replace(START_STATE, players=(player, right), floor=bytes([byte]) * CELLS)
+                dot = _frame(PaintRenderer(), state).get_at((round(target_x), round(target_y)))
+                self.assertGreaterEqual(_contrast(tuple(dot), paint), GRAPHICS_CONTRAST)
 
     def test_the_clock_shows_at_the_bottom(self) -> None:
         frame = _frame(PaintRenderer(), START_STATE)

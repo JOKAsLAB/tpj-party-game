@@ -15,10 +15,16 @@ class Sound(Enum):
     MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
     PUCK_HIT_PADDLE = auto()  # hockey: the puck hit a paddle
     PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle
-    POWERUP_TAKEN = auto()  # hockey: the puck took a power-up
+    POWERUP_TAKEN = auto()  # hockey: the puck took a power-up; Pinta: a player took a pick-up
     PUCK_SERVED = auto()  # hockey: the puck waits for a serve
     AI_ATTACK = auto()  # hockey AI: it went for the puck (a Mealy output of its FSM, P5 pp.14-15)
     AI_ALARM = auto()  # hockey AI: a shot sent it back to defend (the same)
+    PAINT_SHOT = auto()  # Pinta: a ball left a player
+    PAINT_SPLAT = auto()  # Pinta: a ball landed and painted the floor
+    PAINT_DRIP = auto()  # Pinta: the drops of a splash landed and painted
+    POWERUP_SHOWN = auto()  # Pinta: a pick-up showed on the floor
+    POWERUP_ENDED = auto()  # Pinta: a picked-up kind of shot ran out
+    CHARGE_FULL = auto()  # Pinta: a charge reached its furthest
 
 
 class Audio(ABC):

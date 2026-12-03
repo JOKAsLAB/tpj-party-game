@@ -131,6 +131,19 @@ Com os 6 sons do hóquei (#42), no mesmo portátil, a 2026-12-02, quatro corrida
 - Os 2,77 s de som a mais custaram cerca de 17 ms em mono e 23 a 33 ms em estéreo: perto dos 5 e 7 ms por segundo de som previstos acima.
 - 37 a 63 ms são dois a quatro frames, uma vez, antes do menu. Continua a não se otimizar; se a Pinta e a petanca (#43, #44) passarem os 100 ms, a primeira coisa a ver é a cópia para estéreo.
 
+Com os 6 sons da Pinta (#43), no mesmo portátil, a 2026-12-02: uma corrida desta ferramenta e, à parte, o `MixerAudio` feito lado a lado com os 11 sons da `main` e com os 17 do ramo, no mesmo processo, a mais rápida de 5 de cada:
+
+| Medida | Mono | Estéreo |
+|---|---|---|
+| Sons feitos | 17 sons × 3 tons = 51, 9,39 s de som, a 22 050 Hz | o mesmo |
+| Só o sintetizador, a mais rápida de 5 | 53,5 ms | o mesmo (não depende da placa) |
+| `MixerAudio` inteiro, esta ferramenta | 54,1 ms | 74,9 ms |
+| `MixerAudio`, lado a lado: 11 sons → 17 | 37,8 → 53,5 ms | 52,7 → 74,0 ms |
+| Memória das amostras | 404 KiB | 809 KiB |
+
+- Os 2,54 s de som a mais custaram 16 ms em mono e 21 ms em estéreo: 6 e 8 ms por segundo de som, perto do previsto.
+- 54 a 75 ms são três a cinco frames, uma vez, antes do menu. Continua abaixo dos 100 ms: não se otimiza. A petanca (#44) mede-se outra vez aqui.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |

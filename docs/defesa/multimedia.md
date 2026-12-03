@@ -102,7 +102,7 @@ O hóquei tem seis sons novos, todos no `sounds.json`, no grupo do jogo. Cada um
 | O disco bate num taco | quadrada, 520 → 260 Hz, 61 ms, volume 0,45 | um «toc» com tom; desce, como uma pancada. Cerca de 28 por minuto: curto e baixo, para não cansar |
 | O disco bate numa parede ou num obstáculo | ruído, 46 ms, volume 0,4 | sem tom, um estalo seco: a parede não é um jogador. Cerca de 29 por minuto |
 | O disco apanha um power-up | serra, 300 → 1500 Hz, 0,2 s, volume 0,55 | sobe muito, como um prémio. Cerca de 1 por minuto |
-| O disco espera pelo serviço | seno, 1320 Hz, 0,39 s, volume 0,6 | o único som limpo do jogo, um «ping» que se ouve por cima dos toques. Cerca de 1 por minuto |
+| O disco espera pelo serviço | seno, 1320 Hz, 0,39 s, volume 0,6 | o único som limpo do hóquei, um «ping» que se ouve por cima dos toques. Cerca de 1 por minuto |
 | A IA vai buscar o disco | serra grave, 110 → 220 Hz, 0,11 s, volume 0,35 | sobe: «vou lá». Grave e baixo, para ficar atrás das ações dos jogadores |
 | Um remate manda a IA defender | serra grave, 220 → 110 Hz, 0,11 s, volume 0,35 | o mesmo ao contrário, desce: «volta atrás» |
 
@@ -144,6 +144,29 @@ As contagens por minuto são de uma partida IA contra IA, medidas (ver Números)
 
 **O som da IA, que mostra Mealy.** A IA do hóquei é uma máquina de estados (Defender, Atacar, Recuperar). Numa máquina de Mealy, a saída depende do estado e da entrada; numa de Moore, só do estado (P5 pp.14–15). O som da IA está numa tabela ao lado da das transições, indexada pelo estado de partida e pelo sinal que dispara a transição. Entrar em Defender por ter chegado a casa é silencioso; entrar em Defender porque o adversário rematou toca o alarme. O estado de chegada é o mesmo e o som é diferente, por isso o som não é de Moore. A explicação completa está em [`p05_fsm.md`](p05_fsm.md#moore-e-mealy-pp1415).
 
+### Os sons da Pinta (#43)
+
+A Pinta tem seis sons novos e usa um do hóquei. A Pinta soa muito mais do que o hóquei: numa partida IA contra IA, cerca de 12 sons por segundo, contra pouco mais de 1. Por isso os sons frequentes são curtos e baixos, e os raros, que pedem atenção, ficam por cima (o [AUDIO]). O volume do `sounds.json` é só o pico. O que se ouve mediu-se nas amostras, e a ordem vale nas duas medidas (secção Números):
+
+| Ação | Som | Porquê assim |
+|---|---|---|
+| Uma bola sai de um jogador | quadrada, 330 → 660 Hz, 51 ms, volume 0,2 | um «pop» que sobe. Cerca de 260 por minuto: dos mais curtos do jogo. A quadrada tem mais energia do que o ruído com o mesmo pico, por isso o volume é baixo, para ficar abaixo da mancha |
+| A bola cai e pinta | ruído, 900 → 250 Hz, 0,15 s, volume 0,4 | grave e surdo, mais longo do que o estalo da parede do hóquei. Pintar é pontuar, por isso é o mais alto dos frequentes. Cerca de 260 por minuto |
+| As gotas do salpico caem e pintam | ruído agudo, 36 ms, volume 0,2 | um «plic» um terço de segundo depois da mancha, só textura. O mais baixo do jogo |
+| Aparece um pick-up no chão | seno, 880 → 1760 Hz, 0,32 s, volume 0,5 | um chamamento que sobe. Raro (6 por minuto), por isso acima dos frequentes |
+| Um jogador apanha o pick-up | o `POWERUP_TAKEN` do hóquei | é o mesmo facto, ganhar um poder por algum tempo: o mesmo som nos dois minijogos |
+| O tipo de tiro apanhado acaba | serra, 1500 → 300 Hz, 0,2 s, volume 0,5 | o power-up ao contrário: desce, «perdeste-o» |
+| A carga chega ao máximo | seno, 1760 Hz, 91 ms, volume 0,55 | um «ting»: segurar mais já não leva a bola mais longe. É curto, por isso precisa de um pico mais alto para ficar acima dos frequentes |
+
+O fim da partida já soava (#41). A Pinta não tem golos: o marcador é a percentagem pintada (ADR 0037).
+
+Os sons leem os estados, como no hóquei, num objeto à parte: o `PaintSounds`, em `party/minigames/paint/sounds.py` ([explicação](codigo/party/minigames/paint/sounds.md)). Há duas diferenças, e as duas vêm do que o estado diz.
+
+- **Os bits da Pinta são factos de um tick.** No hóquei, o bit do toque fica ligado enquanto o taco empurra o disco, e por isso o som sai na subida. Na Pinta, `SHOT` só está ligado no tick em que a bola sai. Dois disparos em ticks seguidos (um de cada jogador) são dois factos, e a subida calava o segundo. Por isso conta cada estado que traz o bit, no máximo uma vez por frame: `happened |= state.events`.
+- **O pick-up, o tipo de tiro e a carga não têm bit.** Leem-se do que cada estado mostra, como o serviço do hóquei se lê do disco: o pick-up apareceu se o chão passou a ter um; foi apanhado se o chão o perdeu (um pick-up só sai do chão assim); o tipo acabou se o jogador voltou ao tiro de sempre; a carga encheu se chegou a `FULL_CHARGE`. Assim, o convidado ouve-os mesmo que perca por UDP o estado da mudança.
+
+**A carga cheia também se vê.** Os outros seis sons já tinham um par no ecrã: a bola, a tinta, as gotas, a marca no chão, o anel do jogador que a apanhou. A carga cheia não tinha: o anel do alvo só parava de andar. Agora, com a carga cheia, um ponto claro enche o meio do anel ([`renderer.py`](codigo/party/minigames/paint/renderer.md)). O som e o ponto saem do mesmo `FULL_CHARGE` do estado. O [UX] pediu o sinal no anel, onde o jogador já está a olhar enquanto aponta. O [ACESSIBILIDADE] confirmou que muda a forma, e não só a cor, e que não pisca. Um disco cheio ficou de fora porque parecia a marca de um pick-up. O ponto é claro, e não da cor do jogador, por causa do contraste. Da cor do jogador, sobre a tinta, ficava em 1,6 a 2,0:1. A regra 1.4.11 das WCAG pede 3:1 para um gráfico de que o jogador precisa, e no fim da partida o chão está quase todo pintado. Claro, fica em 5,6 a 13,2:1 sobre o chão nu e as duas tintas, e há um teste que o confere.
+
 ### Porquê assim, e o que ficou de fora
 
 - **Ficaram de fora os ficheiros `.wav`**, como no slide (ADR 0055). Feitos à mão num gerador de fora, eram binários no repositório, um ficheiro por tom, e cada mudança era refazê-los lá. Com o sintetizador, um som muda-se num número do JSON, e não há sons de terceiros nem licenças.
@@ -156,6 +179,9 @@ As contagens por minuto são de uma partida IA contra IA, medidas (ver Números)
 - **Ficou de fora ler o serviço pelo bit `SERVE`.** Era mais simples, mas o convidado perdia o som sempre que o UDP perdesse o estado desse tick. O disco parado no ponto de serviço diz o mesmo em todos os estados seguintes.
 - **Ficou de fora o volume a seguir a força do toque.** Um toque forte mais alto do que um de raspão dava mais informação, mas o contrato `play(sound)` não tem volume (ADR 0055), e mudá-lo mexia nos dois serviços e em todos os que pedem sons. Os três tons à vez já variam a repetição.
 - **O som da IA não tem um sinal no ecrã próprio.** O que ele diz, a IA a mudar de ideias, vê-se no taco, que muda de caminho. Não é informação de que o jogador precise para jogar.
+- **Na Pinta, ficou de fora um som que sobe enquanto se carrega** (ADR 0057). Era o mais expressivo, mas tinha de parar quando o jogador larga cedo e de mudar de tom: o serviço só tem `play`. Um `stop` e um tom mudavam a interface do áudio e os dois providers. O «ting» da carga cheia diz a parte que importa.
+- **Também ficaram de fora os passos e a mira**, que são contínuos e só fariam ruído, e o choque entre os dois jogadores, que o estado não diz.
+- **A Pinta não tem IA com sons.** A IA da Pinta não é uma máquina de estados: procura o caminho com A\* e escolhe um alvo de meio em meio segundo (P10). Não há transições para fazer soar.
 
 ### Números
 
@@ -172,12 +198,40 @@ Os sons do hóquei durante o jogo, medidos a 2026-12-02 com um script à parte, 
 - Ler os estados de um frame e decidir os sons (`hear`, com um estado por frame): 1,4 µs.
 - Desenhar o hóquei com o anel do serviço: 64,1 µs por frame, contra 62,0 µs sem ele, cerca de 0,01% do frame.
 
+Com os 6 sons da Pinta (#43), a 2026-12-02, no mesmo portátil:
+
+- 17 sons × 3 tons = 51 sons, 9,39 s de som ao todo.
+- O `MixerAudio` inteiro, lado a lado com os 11 sons da `main` no mesmo processo: de 37,8 para 53,5 ms numa placa mono e de 52,7 para 74,0 ms numa estéreo. Continua abaixo dos 100 ms que pediriam otimização ([`measure_sounds.md`](codigo/tools/measure_sounds.md)).
+- Memória: 404 KiB em mono, 809 KiB em estéreo.
+- Numa partida IA contra IA, sons por minuto (sementes 0 e 5): disparo 254 e 272, mancha 248 e 267, gotas 242 e 256, pick-up que aparece, apanhado e que acaba 6 cada; a carga cheia nenhum, porque a IA larga antes. Com um script à parte, que não ficou no repositório.
+- O `hear` da Pinta com um estado por frame: 1,2 µs. O ponto da carga cheia não se distingue do ruído no desenho (42,5 a 44,8 µs sem ele, 43,7 a 45,1 µs com ele).
+
+O que se ouve de cada som da Pinta, medido nas amostras do `synthesize`, com outro script à parte. São duas medidas, as duas sem ponderação de frequência:
+
+- o RMS no comprimento do próprio som, a média da energia enquanto toca;
+- a energia numa janela fixa de 400 ms, em que um som mais curto, com o mesmo pico, conta menos.
+
+O ouvido faz algo parecido com a segunda: um som de 50 ms soa mais baixo do que o mesmo som com 200 ms (fora dos slides: a integração temporal da audição). Fica a ordem que vale nas duas. A última palavra é ao ouvido.
+
+| Som | Quantos | RMS no som | Em 400 ms |
+|---|---|---|---|
+| Gotas | ~250 por minuto | −28,4 dBFS | −38,9 dBFS |
+| Disparo | ~260 por minuto | −23,3 dBFS | −32,3 dBFS |
+| Mancha | ~260 por minuto | −22,2 dBFS | −26,4 dBFS |
+| Carga cheia | ao segurar | −18,1 dBFS | −24,6 dBFS |
+| Tipo que acaba | 6 por minuto | −19,6 dBFS | −22,5 dBFS |
+| Pick-up apanhado | 6 por minuto | −18,7 dBFS | −21,7 dBFS |
+| Pick-up que aparece | 6 por minuto | −18,4 dBFS | −19,5 dBFS |
+
+Os três frequentes ficam abaixo dos quatro raros nas duas medidas. Com os volumes da primeira versão, o disparo, a quadrada, ficava acima da mancha no RMS (−19,8 contra −21,2 dBFS), e a carga cheia abaixo do disparo em 400 ms (−29,8 contra −28,8). A revisão independente apontou o primeiro; o segundo apareceu ao medir. Mudaram só os volumes: o disparo de 0,3 para 0,2, a mancha de 0,45 para 0,4, o fim do tipo de 0,35 para 0,5 e a carga cheia de 0,3 para 0,55. O número de amostras não muda, por isso os tempos e a memória de cima continuam a valer.
+
 ### O que dizer na defesa
 
 - "Um som digital é uma lista de amostras, medidas a uma taxa fixa. Os nossos são 22 050 por segundo, de 16 bits, o formato que pedimos ao mixer do pygame, o da PyGame 101 p.14."
 - "Não lemos ficheiros: um sintetizador nosso, à maneira do sfxr, faz as amostras no arranque a partir dos números do `sounds.json` (onda, tom, envelope), e o pygame toca-as com `mixer.Sound(buffer=…)`."
 - "A interface tem um canal só dela e toca mais baixo do que o jogo; cada som tem três tons, à vez, para não cansar."
 - "No hóquei, os sons leem os estados, como o desenho: cada toque soa na subida do bit, uma vez por contacto, e lemos todos os estados do frame. O serviço lê-se do disco parado no ponto de serviço, e não do bit, para o convidado o ouvir mesmo que perca esse estado por UDP; e vê-se num anel na cor de quem serve."
+- "Na Pinta, os bits são factos de um tick, por isso soam em cada estado que os traz, e não na subida. O pick-up, o tipo de tiro e a carga cheia leem-se do que o estado mostra. A carga cheia vê-se num ponto claro no meio do anel do alvo. Os frequentes soam abaixo dos raros, medidos pela energia, e não pelo volume, que é só o pico."
 
 ### Perguntas que o júri pode fazer
 
@@ -192,3 +246,8 @@ Os sons do hóquei durante o jogo, medidos a 2026-12-02 com um script à parte, 
 9. **Como é que o convidado ouve o serviço, se o UDP perde estados?** O serviço lê-se do disco: parado e no ponto de serviço de um dos lados. Só um serviço o põe lá parado, e o disco fica lá até um toque, por isso qualquer estado seguinte chega. Com o bit `SERVE`, que só vem no tick do salto, um estado perdido calava o som.
 10. **O anel não pode fazer mal a quem tem epilepsia?** É uma linha que se alarga 1,25 vezes por segundo, sem clarões, abaixo das 3 vezes por segundo da regra 2.3.1 das WCAG (fora dos slides).
 11. **Como sabe quem é daltónico de quem é o serviço?** O anel é da cor de quem serve, mas o disco espera do lado de quem serve, à frente do taco dele. A cor nunca é o único sinal.
+12. **Porque é que os sons da Pinta não usam a subida do bit, como os do hóquei?** Porque os bits dizem coisas diferentes. O bit do toque do hóquei fica ligado enquanto o contacto dura; o `SHOT` da Pinta só no tick em que a bola sai. Dois disparos em ticks seguidos são dois, e a subida calava o segundo.
+13. **A Pinta faz 12 sons por segundo. Não cansa?** Pode cansar, e por isso os três frequentes (disparo, mancha, gotas) são curtos e ficam abaixo dos raros, medido pela energia de cada um, e cada som alterna três tons. O jogo ainda não tem volume nem mudo; é dívida registada.
+14. **Porque é que apanhar o pick-up da Pinta soa como o power-up do hóquei?** Porque é o mesmo facto. Os minijogos coerentes entre si são um pilar do projeto, e o mesmo som diz o mesmo nos dois.
+15. **O disparo tem volume 0,2 e a carga cheia 0,55. Então a carga cheia soa quase três vezes mais alto?** Não. O volume é o pico da onda, e o que se ouve depende também da forma e da duração. Uma quadrada tem mais energia do que um seno com o mesmo pico, e um som curto conta menos do que um longo. Por isso medimos a energia de cada som e acertámos os picos até a ordem estar certa (secção Números).
+16. **Em rede, os dois PCs ouvem a carga cheia do outro?** Ouvem. Como no hóquei, os sons dizem o que acontece na arena, e não de quem é. Ouvir a carga do outro cheia é informação: vem aí um tiro longo. O ponto mostra de quem é, no anel da cor do jogador.
