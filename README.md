@@ -2,7 +2,7 @@
 
 Party game 2D em rede, em Python com pygame-ce, para a cadeira de Tópicos de Programação para Jogos do Mestrado em Desenvolvimento de Jogos Digitais da Universidade de Aveiro (2026/27). Tem três minijogos de arena vista de cima, hóquei no gelo, Pinta a arena e petanca, que se jogam contra outro PC na rede ou contra a IA.
 
-Estado: em acabamento (M4). Os três minijogos jogam-se contra a IA e em rede. Faltam os códigos do menu (#40), o ensaio em dois PCs (#23), a arquitetura com diagrama neste README (#45), a medição num ecrã de 60 Hz (ADR 0059) e a preparação da defesa (milestone Defesa). Os marcos estão no [docs/ROADMAP.md](docs/ROADMAP.md) e as tarefas nas issues.
+Estado: em acabamento (M4). Os três minijogos jogam-se contra a IA e em rede. Faltam os códigos do menu (#40), o ensaio em dois PCs (#23), a medição num ecrã de 60 Hz (ADR 0059) e a preparação da defesa (milestone Defesa). Os marcos estão no [docs/ROADMAP.md](docs/ROADMAP.md) e as tarefas nas issues.
 
 ## Grupo
 
@@ -106,6 +106,57 @@ Os menus, os painéis e o HUD são árvores de nós (scene graph, P9). Cada nó 
 A IA da petanca é um agente que resolve problemas (P10 p.9, [ADR 0050](docs/decisoes/adr_0050_minimax_da_petanca.md)). O **estado** é a mesa parada: o bolim, as bolas, quem lança e com que mira, as bolas que faltam e quem começou a ronda. Os **operadores** são dez lançamentos: nove para parar à volta do bolim e um tiro à bola do adversário mais perto dele. O **sucessor** é a mesa depois do lançamento, numa cópia da petanca com a física, as pedras e as regras verdadeiras. O **custo** são os lançamentos simulados: 10 por jogada no fácil, 79 em média no médio. O fácil escolhe o lançamento que deixa a melhor mesa; o médio faz MINIMAX com a resposta do adversário. Uma mesa vale o resultado da ronda se todas as bolas que faltam forem bem lançadas. O difícil faz MCTS com os mesmos operadores e o mesmo sucessor: 60 vezes por jogada, desce a árvore pelo UCB1, experimenta um lançamento novo, joga a ronda até ao fim com lançamentos ao acaso perto do bolim e soma o resultado de volta ([ADR 0051](docs/decisoes/adr_0051_mcts_da_petanca.md)). A procura é um gerador, e a IA dá-lhe um passo por tick, para o jogo não parar enquanto ela pensa. A procura escolhe onde pôr a bola, e uma rede neuronal escrita à mão (2 → 12 → 12 → 2, treinada com 3000 lançamentos simulados) diz com que mira e força ([ADR 0052](docs/decisoes/adr_0052_rede_neuronal_da_petanca.md)).
 
 O pygame só entra na janela, no input, nos eventos, no desenho e no som (`party/__main__.py`, `party/app.py`, `party/screens.py`, `party/core/keyboard.py`, `party/core/events.py`, `party/core/hud.py`, `party/core/images.py`, `party/core/mixer_audio.py`, a árvore da interface em `party/ui/`, os `renderer.py` de cada minijogo e o `debug.py` do hóquei). As regras, a física, o game loop, a tabela do fluxo e o sintetizador testam-se sem ele. A explicação de cada parte, ficheiro a ficheiro, está em [docs/defesa/](docs/defesa/README.md).
+
+### Pacotes, dependências e subsistemas
+
+Cada seta diz que um pacote importa o outro: é o diagrama de relações da P3 p.8, onde uma seta liga um módulo a outro que o pode afetar. As setas só descem, e não há ciclos (verificado a 2026-12-03, com o módulo `ast` sobre todos os `import` de `party/`).
+
+```mermaid
+flowchart TD
+    main["__main__.py: linha de comandos, smoke test"] --> app
+    main --> core
+    app["app.py: janela, montagem, ciclo"] --> screens["screens.py: um ecrã por estado do fluxo"]
+    app --> hockey["minigames/hockey"]
+    app --> paint["minigames/paint"]
+    app --> petanque["minigames/petanque"]
+    app --> net
+    app --> core
+    screens --> net
+    screens --> ui
+    screens --> core
+    hockey --> core
+    hockey --> physics
+    paint --> core
+    paint --> physics
+    paint -- "codec.py" --> net
+    petanque --> core
+    petanque --> physics
+    net["net: salas, lobby TCP, estados em UDP"] --> core
+    core["core: game loop, comandos, estado, fluxo, eventos, serviços, HUD"] -- "minigame.py" --> physics["physics: corpos, mundo, colisões"]
+    core -- "hud.py" --> ui["ui: árvore de nós"]
+```
+
+- A `physics` e a `ui` não importam nada do jogo: a física serve os três minijogos, e a árvore de nós serve os menus e o HUD. A `net` só importa o `core`, os comandos e os estados que leva.
+- Os minijogos não se importam uns aos outros. Cada um importa o `core` (a base `Minigame`, os comandos, o estado) e a física. A exceção é o `codec.py` da Pinta, que põe o estado dela no formato da rede.
+- O `core` importa a física num só ficheiro, o `minigame.py`, a base que a dá aos minijogos (Subclass Sandbox, P4 pp.28–29), e a `ui` noutro, o `hud.py`.
+- A `app.py` é a única que conhece tudo: cria os objetos e entrega-os a quem precisa (injeção de dependências). Tem coesão temporal (P3 p.7): junta o que se faz ao arrancar e ao fechar.
+- A herança (P3) está nas bases e nas interfaces: `Minigame`, `Screen`, `Audio`, `Images`. A cadeia mais funda é a dos ecrãs das salas: `Screen` → `PanelScreen` → `RoomScreen` → `HostRoomScreen`. Os controladores não herdam de nada: o `Controller` é um `Protocol`, e serve qualquer classe que tenha o método certo.
+
+Os subsistemas de uma engine (P9 pp.9–16), no nosso código, com a coesão e o acoplamento de cada um (P3 pp.7 e 9):
+
+| Subsistema (P9) | Onde está | Coesão | Acoplamento |
+|---|---|---|---|
+| Rendering (p.10) | o `renderer.py` de cada minijogo, o `hud.py`, o `core/images.py` | funcional: cada renderer desenha o estado de um minijogo e mais nada | stamp: recebe o `State` inteiro e usa uma parte. É o preço de um contrato só para o desenho, a IA, o som e a rede (ADR 0008) |
+| Física (p.11) | `party/physics/` | informacional: o `World` guarda os corpos e as operações sobre eles | data: o minijogo dá-lhe corpos e recebe contactos |
+| Som (p.12) | `core/synth.py` e `sounds.json`, `core/mixer_audio.py`, o `sounds.py` de cada minijogo | funcional: cada `sounds.py` só decide que sons um estado faz | common: o áudio pede-se ao Service Locator, um objeto global partilhado (ADR 0034) |
+| Scripting (p.13) | os power-ups do hóquei: programas em `powerups.json`, corridos pela máquina de pilha do `hockey/bytecode.py` (Bytecode, P4 p.27) | funcional: a máquina só corre instruções | data: mexe só no que o minijogo lhe passa. É uma linguagem de baixo nível, e não de alto nível como a do slide |
+| IA (p.14) | o `ai.py` de cada minijogo; na petanca, a procura, o MCTS e a rede neuronal (`search.py`, `net.py`) | funcional: cada IA escolhe os comandos de um lugar | data: lê o `State` e dá comandos, como o teclado (Command, P4 pp.3–4) |
+| Rede (p.15) | `party/net/` (multicast, TCP, UDP) e o `codec.py` da Pinta | informacional: cada módulo guarda uma ligação e o que se faz com ela | message: os dois PCs só falam por mensagens; o jogo não sabe se os comandos vêm da rede |
+| Scene graph (p.16) | `party/ui/`: os menus, os painéis e o HUD | informacional: cada nó guarda a posição e desenha-se a si e aos filhos | data: o pai só passa a posição aos filhos (ADR 0035) |
+
+As três formas de organizar uma engine da P9 (p.4) aparecem aqui misturadas, como o slide admite. Actor feito de componentes: o jogador da Pinta (ADR 0041). Singleton: nenhum; o Service Locator é o único ponto global, só para o áudio e as imagens, com o custo da P9 p.5 (uma dependência escondida, testes que o repõem). Middleware a que se subscreve (p.6): os eventos de jogo, onde o HUD, o fluxo e o som se inscrevem (ADR 0033).
+
+Os pontos fracos, que ficaram de propósito: o acoplamento common do locator, aceite para não passar o áudio e as imagens por objetos que não os usam; e o stamp dos renderers e da IA, que recebem o estado inteiro de um minijogo.
 
 ## Porquê PyGame e SDL
 

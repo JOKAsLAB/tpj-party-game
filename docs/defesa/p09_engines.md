@@ -224,8 +224,33 @@ Medido com `python -m tools.measure_drops` a 2026-11-30, no PC do António: micr
 6. **Como sabem que as três versões fazem o mesmo?** A ferramenta conta as gotas que caem e soma onde caíram, nas três. Se não forem iguais, escreve «NO» na tabela.
 7. **E se houver mais de 16 gotas?** Não cabem no estado, que tem de caber num datagrama (P8). Um salpico que não encontra lugar fica com menos gotas. Há um teste que dispara o mais depressa possível e confirma que nunca passam de 16.
 
-## Tópicos da P9 que ainda não estão no código
+## Subsistemas e dependências (pp.4–6 e 9–16; P3 pp.7–9)
 
-- **Actor feito de componentes** (p.7): o jogador da Pinta é uma entidade com componentes que têm código, a forma do padrão Component da P4 pp.32–33; está explicado em [`p04_padroes.md`](p04_padroes.md#component-pp3233) (ADR 0041).
-- **Singletons** (p.5): o projeto não os usa, por regra do `CLAUDE.md`. Os serviços (áudio, rede) chegam pelo Service Locator, que entra com a issue #16.
-- **Subsistemas** (pp.9–15): que módulo faz de rendering, física, som, IA e rede, no README.
+### O conceito
+
+Uma engine é feita de partes com uma tarefa cada, os subsistemas: o desenho (rendering, p.10), a física (p.11), o som (p.12), o scripting (p.13), a IA (p.14), a rede (p.15) e o scene graph (p.16). A P9 p.4 dá três formas de as ligar, que se podem misturar: atores com componentes, Singletons que todos leem (com o custo da p.5: as dependências ficam escondidas e os testes custam mais) e middleware a que cada parte se inscreve (p.6).
+
+Para julgar as ligações, a P3 dá duas medidas. A coesão (p.7) diz se o que está junto num módulo faz uma só coisa; o slide dá a funcional como a mais desejável e a coincidental como a menos. O acoplamento (p.9) diz como um módulo depende de outro: desde mexer nos detalhes internos dele (content) até só lhe passar dados (data) ou mensagens (message). A P3 p.8 desenha-as num diagrama de relações: caixas e setas.
+
+### Onde está no nosso código
+
+No README, secção [Pacotes, dependências e subsistemas](../../README.md#pacotes-dependências-e-subsistemas): o diagrama dos pacotes, com as setas de quem importa quem, e uma tabela com o sítio de cada subsistema, a coesão e o acoplamento.
+
+- **Actor feito de componentes** (p.7): o jogador da Pinta, explicado em [`p04_padroes.md`](p04_padroes.md#component-pp3233) (ADR 0041).
+- **Singletons** (p.5): nenhum, por regra do `CLAUDE.md`. O áudio e as imagens pedem-se ao Service Locator, o único ponto global; a sala de rede chega pelo construtor (ADR 0028 e 0034).
+- **Middleware** (p.6): os eventos de jogo, onde o HUD, o fluxo e o som se inscrevem (ADR 0033).
+
+### Porquê assim, e o que ficou de fora
+
+As setas só descem e não há ciclos: a física e a árvore de nós não sabem nada do jogo, e por isso testam-se sozinhas e servem os três minijogos. Ficaram dois pontos fracos, de propósito: o locator é acoplamento common (todos partilham um objeto), aceite para o áudio não passar por objetos que não o usam; os renderers e a IA têm acoplamento stamp (recebem o estado inteiro e usam uma parte), o preço de um só contrato, o `State`, para todos os que leem a partida.
+
+### O que dizer na defesa
+
+- "O jogo divide-se em pacotes que só dependem para baixo: a física e a interface não conhecem o jogo, a rede só conhece o núcleo, e a `app.py` monta tudo. Cada subsistema da P9 tem o seu sítio, e a tabela do README diz qual."
+- "O acoplamento mais fraco que temos é o common do Service Locator, só para o áudio e as imagens. O resto é acoplamento de dados: comandos para dentro, um estado imutável para fora."
+
+### Perguntas que o júri pode fazer
+
+1. **Que acoplamento há entre a IA e o minijogo?** De dados: a IA lê o `State` e devolve comandos, como o teclado. Na verdade é stamp, porque recebe o estado inteiro e usa uma parte. O minijogo nem sabe que é uma IA.
+2. **Onde está o scripting?** Nos power-ups do hóquei: cada um é um pequeno programa em `powerups.json`, que uma máquina de pilha corre (Bytecode, P4 p.27). É uma linguagem de baixo nível, e não de alto nível como a do slide.
+3. **Como sabem que não há ciclos de importação?** Lemos todos os `import` de `party/` com o módulo `ast` do Python e juntámo-los por pacote: as setas só descem. O Python também avisava, com um erro de importação parcial, num ciclo que se usasse ao importar.

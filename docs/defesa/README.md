@@ -168,7 +168,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P3 OOP: `p03_oop.md`
 
-- [ ] Coesão e acoplamento, com os tipos de cada: o código todo; README com diagrama
+- [ ] Coesão e acoplamento, com os tipos de cada: o código todo; o diagrama e a tabela por subsistema já estão no README (#45), falta o `p03_oop.md`
 - [ ] Encapsulamento, abstração e herança: o código todo
 
 ## P4 Padrões: `p04_padroes.md`
@@ -229,7 +229,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] ECS e data oriented design: gotas da Pinta, comparadas com sprites e com objetos (ADR 0040)
 - [ ] Singletons e alternativas: Service Locator
 - [X] Scene graph: os menus, os painéis, o fim e o HUD são árvores de nós com posições relativas ao pai (ADR 0035)
-- [ ] Subsistemas: que módulo faz de rendering, física, som, IA e rede (README)
+- [X] Subsistemas: que módulo faz de rendering, física, som, scripting, IA, rede e scene graph, com a coesão e o acoplamento de cada um (README, secção Pacotes, dependências e subsistemas; #45)
 
 ## P10 IA: `p10_ia.md`
 
