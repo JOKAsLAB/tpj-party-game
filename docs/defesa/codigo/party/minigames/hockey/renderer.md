@@ -311,7 +311,7 @@ class HockeyRenderer:
 
 - A posição do taco interpola-se como a do disco.
 - O taco é um círculo, com o raio da forma da física (`PADDLE_SHAPE.radius`): o que se vê é a hitbox.
-- Um círculo não tem cantos, por isso não há nada para rodar nem para guardar entre frames. Antes, o taco era um retângulo que rodava. O desenho interpolava o ângulo com o `lerp_angle`, rodava os 4 cantos com o `place` e guardava-os numa lista reutilizada. Isso tudo saiu.
+- Um círculo não tem cantos, por isso não há nada para rodar nem para guardar entre frames. Antes, o taco era um retângulo que rodava. O desenho interpolava o ângulo pelo caminho mais curto, rodava os 4 cantos com o `place` e guardava-os numa lista reutilizada. Isso tudo saiu.
 - Com o `debug` ligado, o desenho de debug recebe o mesmo centro, já interpolado, por isso o contorno verde coincide com o taco desenhado.
 - Os obstáculos rodados continuam a usar o `place`, com a matriz de rotação 2D (x' = x·cos − y·sin, y' = x·sin + y·cos, `outline.md`). O pygame tem o eixo y a apontar para baixo, por isso um ângulo positivo roda no sentido dos ponteiros do relógio no ecrã. Para o jogo não importa, desde que a física e o desenho usem a mesma convenção, e usam.
 
@@ -344,7 +344,7 @@ Fora dos slides: a interpolação entre ticks, a matriz de rotação 2D, o eixo 
 1. **Porque é que o desenho recebe dois estados?** Para desenhar entre eles. O desenho vai ao ritmo do ecrã (240 FPS num ecrã de 240 Hz, com vsync) e a simulação a 60; sem interpolar, o disco parava em alguns frames e saltava noutros.
 2. **O desenho pode alterar o estado?** Não: os estados são imutáveis, e o desenho só os lê. Isto deixa o mesmo desenho servir o anfitrião e o outro PC.
 3. **Como é que se desenha um obstáculo rodado?** Roda-se cada canto da forma da física com a matriz de rotação, uma vez, porque não se mexe, e desenha-se o polígono. Como a forma é a da física, o que se vê é a hitbox.
-4. **Porque é que o taco já não usa o `lerp_angle`?** Porque é redondo e não roda, e um círculo desenha-se só com o centro e o raio. Desde a #14, o estado do taco nem leva o ângulo: só o centro.
+4. **Porque é que o taco já não interpola o ângulo?** Porque é redondo e não roda, e um círculo desenha-se só com o centro e o raio. Desde a #14, o estado do taco nem leva o ângulo: só o centro.
 5. **Quanto custa desenhar um frame?** 68,9 µs medidos a 2026-11-11, fora do ecrã e sem o `flip`, com as bocas das balizas e o HUD.
 6. **Porque é que não se vê o disco dentro da baliza?** Porque a janela é a arena, e a baliza fica para lá da borda. Mostrar a rede pedia margens à volta da arena, o que mexia no desenho todo e no modo de debug. Ficou a boca pintada na borda e o «GOLO» ao centro.
 7. **Como sabe o desenho que houve golo, se o estado não tem um campo para a pausa?** Durante a pausa, o disco está parado dentro da baliza, e só lá está nessa altura. O desenho pergunta à simulação, com o `goal_holding_puck`, se o disco está numa baliza. No outro PC é igual, porque ele recebe os mesmos estados.
