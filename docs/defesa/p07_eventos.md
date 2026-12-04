@@ -28,12 +28,15 @@ A p.5 mostra a viagem de um evento: o produtor cria-o e publica-o; alguém entre
 
 Em `party/core/events.py` ([explicação](codigo/party/core/events.md)):
 
-- O **produtor** é o `MatchEvents`. Em cada frame, o ecrã da partida mostra-lhe o estado mais recente, e ele compara-o com o anterior: se o marcador de um lugar subiu, houve golo; se a partida passou de «a jogar» para «acabou», houve fim.
+- O **produtor** é o `MatchEvents`. Em cada frame, o ecrã da partida mostra-lhe o estado mais recente, e ele compara-o com o anterior: se o marcador conta pontos e o de um lugar subiu, houve golo; se a partida passou de «a jogar» para «acabou», houve fim. Na Pinta, o marcador é a percentagem da arena pintada, e não há golos.
 - Os **eventos** são `GOAL_SCORED` (lugar, marcador, tick) e `MATCH_OVER` (resultado, marcador, tick).
 - Os **handlers** são o `goal` do HUD, que faz pulsar o número ([`hud.md`](codigo/party/core/hud.md)), e o `end_match` da `build_flow`, que passa o fluxo ao ecrã de fim ([`app.md`](codigo/party/app.md)).
 
+**Problema:** os ecrãs só veem estados, e o golo e o fim são mudanças entre dois deles; o produtor compara o estado novo com o anterior e publica o que mudou.
+
 ```python
-        if state.score != last.score:  # most frames have no goal, and make nothing to find that out
+        # most frames have no goal, and make nothing to find that out
+        if state.SCORE_KIND is ScoreKind.POINTS and state.score != last.score:
             for seat, (before, after) in enumerate(zip(last.score, state.score)):
                 if after > before:
                     self._events.publish(
@@ -94,6 +97,8 @@ A p.13 dá a política: esvaziar a fila do pygame uma vez, no início do frame. 
 
 Um exemplo pequeno, fora do nosso código, com a fila real do pygame:
 
+**Problema:** um evento publicado a meio de um frame tem de chegar aos handlers num momento certo e previsível; a fila esvazia-se uma vez, no início do frame seguinte.
+
 ```python
 import os
 
@@ -123,9 +128,13 @@ Escreve `frame 0: goal published` e depois `frame 1: heard the goal, score 1`.
 
 O `publish` do `GameEvents` mete o evento na fila do pygame. O `run` da `app.py` esvazia-a no início de cada frame e passa a lista ao `deliver_events`, que dá cada evento ao `dispatch`, antes do F3 e do fluxo ([`app.md`](codigo/party/app.md)):
 
+**Problema:** os eventos têm de se tratar todos no início do frame, sem esperar por input; o `run` esvazia a fila uma vez e passa a lista.
+
 ```python
             deliver_events(pygame.event.get(), events, flow, renderer)  # never waits: the game moves without input
 ```
+
+**Problema:** cada evento tem um só destino: primeiro os handlers do jogo, depois o F3, e só o resto chega ao fluxo.
 
 ```python
     for event in pending:
@@ -160,6 +169,8 @@ A p.14 mostra o mesmo input a fazer coisas diferentes em estados diferentes: a j
 
 O fluxo do jogo é o DFA da P5 ([`p05_fsm.md`](p05_fsm.md#o-fluxo-do-jogo-um-dfa-com-objetos-de-estado-pp710-1624)). O handler do fim dispara o símbolo `MATCH_ENDED`, e a tabela diz para onde vai conforme o estado atual: de `PLAYING` ou `PAUSED` para `MATCH_OVER`, de `ROOM_MATCH` ou `ROOM_MENU` para `ROOM_MATCH_OVER`. Num estado sem esse par, o fluxo fica onde está.
 
+**Problema:** o fim da partida tem de mudar o ecrã, mas o produtor não sabe de ecrãs; o handler só dispara o símbolo `MATCH_ENDED`, e a tabela do fluxo decide para onde se vai.
+
 ```python
     def end_match(_event: pygame.event.Event) -> None:
         flow.fire(FlowEvent.MATCH_ENDED)
@@ -190,6 +201,8 @@ O SDL, a biblioteca por baixo do pygame, também mete alguns eventos na fila nou
 A p.16 diz como: reservar um tipo com `pygame.event.custom_type()` no arranque, construir um `Event` com os campos, metê-lo na fila com `post`, e comparar o `event.type` com a variável guardada. As pp.17–20 mostram o código, com `ENEMY_DESTROYED` e um `HIT` que soma pontos.
 
 ### Onde está no nosso código
+
+**Problema:** os nossos eventos não podem ter o número de um evento do pygame nem o de outro dos nossos; o pygame reserva um tipo para cada, uma vez, no arranque.
 
 ```python
 GOAL_SCORED: int = pygame.event.custom_type()  # fields: seat, score, tick
@@ -222,6 +235,8 @@ A p.21 manda registar a causa (frame, tipo, entidade, dados) e verificar a cadei
 A p.24: uma reação nova entra sem mexer em quem publica, mas a ordem e o caminho ficam menos à vista; usam-se eventos nas fronteiras que importam, e chamadas diretas nas contas locais. A p.25 descreve um bug comum: abrir um menu duas vezes inscreve a mesma função duas vezes. A regra: quem se inscreve é quem sai; inscreve-se ao ativar, sai ao desativar, e testa-se a entrada repetida. A p.26: um handler que publica logo outro evento pode ver estado a meio; primeiro fecha-se o estado, e os avisos seguintes vão em fila.
 
 Um exemplo pequeno, fora do nosso código, da vida de um listener:
+
+**Problema:** um menu que se inscreve sempre que abre, e nunca sai, ouve cada evento duas vezes na segunda visita; inscreve-se ao ativar e sai ao desativar.
 
 ```python
 from collections.abc import Callable
@@ -261,6 +276,8 @@ assert menu.heard == ["goal", "goal"]  # once per visit, never twice in one
 ### Onde está no nosso código
 
 Os ecrãs da partida, em `party/screens.py` ([explicação](codigo/party/screens.md)), inscrevem o HUD no `enter` e tiram-no no `exit`, que o fluxo chama sempre que entra ou sai de um estado (P5 p.22):
+
+**Problema:** o HUD só deve ouvir golos com a partida à vista; os ecrãs da partida inscrevem-no no `enter` e tiram-no no `exit`.
 
 ```python
     def enter(self) -> None:

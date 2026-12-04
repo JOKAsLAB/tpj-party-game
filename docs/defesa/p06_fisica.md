@@ -24,6 +24,8 @@ Num jogo, as leis aplicam-se aos bocadinhos, um passo de cada vez (1/60 s). Em c
 
 Um exemplo pequeno, numa só dimensão, fora do nosso código (testado):
 
+**Problema:** num choque, as duas velocidades de saída têm de conservar o momento linear e ressaltar conforme o material (a restituição e); o impulso, numa dimensão, dá as duas.
+
 ```python
 def hit(m1: float, v1: float, m2: float, v2: float, e: float) -> tuple[float, float]:
     closing = v2 - v1                      # negativo: estão a aproximar-se
@@ -47,6 +49,8 @@ print(hit(1, 10, 1, 0, 0.0))               # (5.0, 5.0): barro, seguem juntos
 
 O coração é o `_resolve`, que é o exemplo de cima em duas dimensões, ao longo da normal do choque:
 
+**Problema:** dois corpos que se tocam têm de ressaltar como no exemplo, mas em duas dimensões; o impulso aplica-se ao longo da normal do choque, e só se ainda se estão a aproximar.
+
 ```python
     closing_speed = (b.vx - a.vx) * normal_x + (b.vy - a.vy) * normal_y
     if closing_speed < 0.0:
@@ -64,6 +68,8 @@ O coração é o `_resolve`, que é o exemplo de cima em duas dimensões, ao lon
 
 O atrito fica no `_apply_friction`, antes de o corpo andar (Euler semi-implícito, fora dos slides):
 
+**Problema:** sem atrito, o disco deslizava para sempre; cada passo tira f × dt à velocidade, sem a deixar passar de zero, para o corpo parar em vez de andar para trás.
+
 ```python
     scale = max(speed - body.friction * dt, 0.0) / speed
     body.vx *= scale
@@ -77,6 +83,8 @@ O atrito fica no `_apply_friction`, antes de o corpo andar (Euler semi-implícit
 A petanca usa as três leis com mais cuidado do que o hóquei, porque o jogo é decidir onde as bolas param ([`simulation.md`](codigo/party/minigames/petanque/simulation.md)).
 
 **A travagem, em fórmula.** Uma travagem constante f tira f × dt à velocidade em cada passo. Quem vai a v para ao fim de v ÷ f segundos, e anda entretanto v²/2f. Vem da cinemática da aceleração constante, v² = v₀² − 2·f·d, com a velocidade final 0. A fórmula não está nos slides; é física do secundário. No código, é o `stop_distance`:
+
+**Problema:** saber onde para uma bola lançada com uma dada carga, sem a simular; o voo dá o ponto de queda, e a travagem constante soma-lhe v²/2f.
 
 ```python
     reach = throw_range(charge)
@@ -140,6 +148,8 @@ Medido com `python -m tools.measure_tick` a 2026-11-02, no mesmo PC antes e depo
 
 Um exemplo pequeno, com caixas (min x, min y, max x, max y):
 
+**Problema:** testar todos os pares cresce com o quadrado do número de peças; a grelha só junta as caixas que partilham uma célula, e tem de encontrar os mesmos pares.
+
 ```python
 import math
 
@@ -177,6 +187,8 @@ print([(i, j) for i in range(4) for j in range(i + 1, 4) if overlap(boxes[i], bo
 
 O mundo pede os pares à grelha e só esses vão à narrow phase:
 
+**Problema:** a narrow phase é cara e só deve correr para os pares que a grelha encontrou; dois corpos parados nunca se testam.
+
 ```python
         count = self._fill_grid(0.0)
         grid, grounded = self._grid, self._grounded
@@ -193,6 +205,8 @@ O mundo pede os pares à grelha e só esses vão à narrow phase:
 - O `collide` é a narrow phase, como antes.
 
 Na grelha, um par que partilha várias células conta só numa, a do canto onde as caixas começam a sobrepor-se:
+
+**Problema:** duas caixas grandes partilham várias células, e o mesmo par sairia várias vezes; conta só na célula do canto onde a sobreposição começa.
 
 ```python
                     if (math.floor(max(i_min_x, min_x[j]) / size) != column
@@ -215,7 +229,7 @@ Na grelha, um par que partilha várias células conta só numa, a do canto onde 
 
 ### Números
 
-Medido com `python -m tools.measure_broadphase` a 2026-11-30, no PC do António: bolas de raio 6 a andar dentro de uma arena de 800 × 600 com 4 paredes, o mais rápido de 5 × 60 passos. "Todos os pares" é o mundo da `main` antes da #26 (`bf8412e`).
+Medido com `python -m tools.measure_broadphase` a 2026-11-30, no PC do António: bolas de raio 6 a andar dentro de uma arena de 800 × 600 com 4 paredes, o mais rápido de 5 × 60 passos. "Todos os pares" é o `world.py` do commit `0cfeb60` (o `BEFORE_REV` da ferramenta; a medição fez-se com o `bf8412e`, que a reescrita do histórico apagou).
 
 | Bolas | Todos os pares | Com a grelha | Pares testados: todos → grelha |
 |---|---|---|---|
@@ -237,7 +251,7 @@ O tamanho da célula, com 500 bolas (só a grelha: encher e achar os pares, a me
 
 - Células pequenas põem cada caixa em muitas células (as paredes compridas, em centenas). Células grandes juntam caixas que estão longe. O mínimo está nos 64.
 
-O hóquei, com os seus 15 corpos, paga a grelha sem precisar dela. Medido com `python -m tools.measure_tick` a 2026-11-30, três corridas antes (`bf8412e`) e três depois, alternadas, no mesmo PC (mais carregado do que na medição do voo em arco, por isso todos os números são maiores):
+O hóquei, com os seus 15 corpos, paga a grelha sem precisar dela. Medido com `python -m tools.measure_tick` a 2026-11-30, três corridas antes (no `bf8412e`, a `main` antes da #26, que a reescrita do histórico apagou) e três depois, alternadas, no mesmo PC (mais carregado do que na medição do voo em arco, por isso todos os números são maiores):
 
 | Medida | Antes | Depois |
 |---|---|---|
@@ -282,6 +296,8 @@ Cada par de formas tem o seu teste:
 
 Um exemplo pequeno, fora do nosso código (testado): o ponto de um segmento mais perto de um ponto, que é o coração do teste círculo-polígono.
 
+**Problema:** para saber se um círculo toca um polígono, é preciso o ponto de cada aresta mais perto do centro, que pode ser um dos cantos.
+
 ```python
 def closest_on_segment(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> tuple[float, float]:
     ex, ey = bx - ax, by - ay
@@ -300,6 +316,8 @@ print(closest_on_segment(-3, 2, 0, 0, 4, 0))  # (0.0, 0.0): antes do início, fi
 - `party/minigames/hockey/simulation.py`: as quatro paredes são retângulos estáticos, e o hóquei lê os contactos para saber se o disco bateu num taco ou numa parede (os eventos do tick). Explicação em [`codigo/party/minigames/hockey/simulation.md`](codigo/party/minigames/hockey/simulation.md).
 
 O teste círculo-polígono pede ao GJK a distância do centro ao polígono (secção do GJK, abaixo). Com o centro já lá dentro, o GJK só diz "sobrepõem-se", e a profundidade vem do `_polygon_point`, que trabalha "do ponto de vista do polígono": roda o ponto, uma vez, em vez de rodar os cantos.
+
+**Problema:** com o centro do círculo dentro de um polígono rodado, rodar todos os cantos custava mais; roda-se o ponto, uma vez, para o referencial do polígono.
 
 ```python
     cos, sin = math.cos(body.angle), math.sin(body.angle)
@@ -351,6 +369,8 @@ Fora dos slides: quando nenhum eixo separa, o eixo com a **menor sobreposição*
 
 Um exemplo pequeno, fora do nosso código (testado): dois quadrados sem rotação, de lado 2.
 
+**Problema:** dois polígonos só se tocam se as sombras se sobrepuserem em todos os eixos; a sobreposição mais curta diz por onde os separar.
+
 ```python
 def shadow(corners: list[tuple[float, float]], ax: float, ay: float) -> tuple[float, float]:
     values = [x * ax + y * ay for x, y in corners]
@@ -368,6 +388,8 @@ for axis in ((1, 0), (0, 1)):
 ### Onde está no nosso código
 
 - `party/physics/collision.py`, no `_polygon_polygon`, com o `_least_overlap` (os eixos de um dos polígonos) e o `_project` (a sombra). Explicação linha a linha em [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md).
+
+**Problema:** basta um eixo sem sobreposição para os polígonos não se tocarem; testam-se os eixos de cada um, e o de menor sobreposição dá a normal e a profundidade.
 
 ```python
     on_a = _least_overlap(a, a_polygon, a_cos, a_sin, b, b_polygon, b_cos, b_sin)
@@ -416,6 +438,8 @@ No hóquei de hoje, o SAT já não corre durante a partida. Os tacos passaram a 
 
 Um exemplo pequeno, fora do nosso código (testado): o passo central do quickhull, o ponto mais afastado de uma reta.
 
+**Problema:** o quickhull precisa, em cada passo, do ponto mais afastado de uma reta, de um dos lados; esse ponto é um canto do hull.
+
 ```python
 def farthest_right(start: tuple[float, float], end: tuple[float, float], points: list[tuple[float, float]]) -> tuple[float, float]:
     (sx, sy), (ex, ey) = start, end
@@ -436,6 +460,8 @@ print(farthest_right((0.0, 0.0), (4.0, 0.0), points))  # (2.0, -3.0): o de baixo
 
 A decomposição corta em cada canto de dentro, pelo prolongamento da aresta que lá chega:
 
+**Problema:** a física só testa formas convexas, e o L do hóquei não é convexo; corta-se em cada canto de dentro até nenhum pedaço ter um.
+
 ```python
     while pending:
         part = pending.pop()
@@ -449,6 +475,8 @@ A decomposição corta em cada canto de dentro, pelo prolongamento da aresta que
 - Um pedaço sem canto de dentro está pronto. Um com canto de dentro corta-se, e os dois pedaços voltam para a lista. Cada corte tira um canto de dentro, por isso o L (um canto) dá dois retângulos.
 
 E a colisão usa o hull como filtro:
+
+**Problema:** testar cada parte de uma forma composta custa várias colisões; o hull diz primeiro, com um teste só, se vale a pena.
 
 ```python
     if _shapes(body, compound.hull, other, other_shape) is None:
@@ -497,6 +525,8 @@ Longe do L, que é quase sempre, o hull poupa 60%. No canto de dentro custa um t
 
 Um exemplo pequeno, fora do nosso código (testado): dois quadrados de lado 2, um 3 à direita do outro.
 
+**Problema:** o GJK nunca olha para todos os cantos das duas formas; pede só, em cada direção, o ponto mais afastado da diferença A − B.
+
 ```python
 def support(corners: list[tuple[float, float]], dx: float, dy: float) -> tuple[float, float]:
     return max(corners, key=lambda c: c[0] * dx + c[1] * dy)
@@ -515,6 +545,8 @@ for dx, dy in ((1, 0), (-1, 0)):
 
 - `party/physics/gjk.py`: a função de suporte de um polígono rodado (`polygon_support`), o passo do simplex (`_reduce`), a procura (`gjk`) e as duas perguntas da física: ponto contra polígono (`gjk_point`) e polígono contra polígono (`gjk_polygons`). Explicação linha a linha em [`codigo/party/physics/gjk.md`](codigo/party/physics/gjk.md).
 - `party/physics/collision.py`: o teste círculo contra polígono e a distância da deteção contínua passaram a usar o `gjk_point` (ADR 0049; [`codigo/party/physics/collision.md`](codigo/party/physics/collision.md)). Vale para toda a física: as pedras da petanca e as paredes e barras do hóquei.
+
+**Problema:** o círculo toca o polígono se a distância do centro ao polígono for menor do que o raio; o GJK dá essa distância e o ponto mais perto, e com o centro lá dentro a profundidade vem do `_polygon_point`.
 
 ```python
     distance, (closest_x, closest_y) = gjk_point(body, polygon, circle.x, circle.y)
@@ -574,6 +606,8 @@ Medido com `python -m tools.measure_gjk` a 2026-12-01, 20 000 pares ao calhas co
 
 Um exemplo pequeno, fora do nosso código (testado): o avanço conservador para dois círculos.
 
+**Problema:** um círculo rápido pode atravessar outro entre dois passos; é preciso o primeiro instante em que se tocam, e salta-se a distância livre até lá.
+
 ```python
 import math
 
@@ -598,6 +632,8 @@ print(time_of_impact(0, 0, 100, 0, 10, 1, 2))  # ~0.0827: de raspão, precisa de
 - `party/minigames/hockey/ai.py`: a IA usa o mesmo `time_of_impact` para outra pergunta, "se eu rematar daqui para ali, o disco bate num obstáculo logo no início?" (`LookAhead.shot_is_clear`, issue #58). Dá ao disco uma velocidade que o leva pelos primeiros 100 da linha de tiro num só passo, e um impacto nesse passo quer dizer que a linha está tapada. Explicação em [`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md).
 
 O círculo rápido anda só até ao seu time of impact:
+
+**Problema:** um corpo rápido que andasse o passo inteiro podia atravessar uma parede; cada corpo anda só até ao seu time of impact.
 
 ```python
         self._find_impacts(dt)
@@ -658,6 +694,8 @@ O círculo rápido anda só até ao seu time of impact:
 - Visto de cima, a altura não se vê. Vê-se a **sombra**, no chão, por baixo da bola, e a bola desenhada acima dela, mais alto quanto maior o z. A bola cai onde a sombra estiver quando z chega a 0.
 - Quanto tempo fica no ar? Até z(t) = 0: pela fórmula resolvente, t = (v + √(v² + 2·g·z₀)) ÷ g. Atirada do chão, 2·v ÷ g. De lado, no ar, nada a trava, por isso anda em linha reta (1.ª lei de Newton, p.2), e o ponto de queda é a posição mais a velocidade vezes esse tempo.
 
+**Problema:** saber quanto tempo uma bola atirada fica no ar, onde cai e quanto sobe, só com as fórmulas da balística, sem simular.
+
 ```python
 g = 980.0  # píxeis por segundo ao quadrado
 v, vx = 500.0, 120.0  # para cima e de lado
@@ -670,6 +708,8 @@ print(round(t, 3), round(vx * t, 1), round(v * v / (2 * g), 1))
 
 - `party/physics/body.py`: o `Body` tem a altura `z`, a velocidade vertical `vz` e o `is_airborne`. O `x` e o `y` são a sombra ([`body.md`](codigo/party/physics/body.md)).
 - `party/physics/world.py`: o `_fly` faz um passo no ar com as fórmulas exatas; o `time_to_land` dá o tempo até ao chão; o `landing` dá o ponto de queda; o `landings` diz quem aterrou no passo ([`world.md`](codigo/party/physics/world.md)).
+
+**Problema:** um passo no ar tem de dar a altura exata da fórmula, para a bola cair onde se previu; quando o chão não chega neste passo, a altura e a velocidade vertical avançam com as fórmulas exatas.
 
 ```python
         if time > dt:
