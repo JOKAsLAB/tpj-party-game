@@ -113,6 +113,11 @@ O outro lado, o hóquei, mediu-se com o [`measure_tick`](measure_tick.md): com 1
 
 Fora dos slides: correr o código de outro commit com `git show` e `exec`, o mais rápido de várias repetições, a mediana.
 
+## O que dizer na defesa
+
+- "Medimos um passo da física com 10 a 1000 bolas, com o mundo antigo, que testava todos os pares, e com a grelha uniforme, na mesma corrida e com a mesma cena. Todos os pares crescem em O(n²): com 1000 bolas, um passo levava 784 ms. Com a grelha, a broad phase (P6 pp.4–8) entrega à narrow phase 614 pares em vez de 503 506, e o passo desce para 9,1 ms."
+- "O tamanho da célula, 64, saiu da medição de 8 a 256. No hóquei, com 15 corpos, encher a grelha custa mais do que os pares que poupa: o tick passou de 1,0% para 1,6% do frame, o que não pede otimização."
+
 ## Perguntas que o docente pode fazer
 
 1. **Porque não mediram com a Pinta?** A Pinta ainda não estava na `main` quando a grelha entrou, e as gotas vão viver em arrays (#25). Bolas do tamanho de uma gota numa arena do tamanho da do jogo são o mesmo caso.

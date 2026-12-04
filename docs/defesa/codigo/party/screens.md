@@ -1598,6 +1598,13 @@ class RoomMatchOverScreen(Screen):
 
 Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, as posições relativas ao pai no painel, o painel feito uma vez (uma cache, como no HUD) e refeito só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos, o `Silent` (Null Object, do capítulo do Service Locator do livro que a P4 segue, Nystrom, *Game Programming Patterns*).
 
+## O que dizer na defesa
+
+- **State:** "Cada ecrã é um objeto com os mesmos métodos: `key_down`, `update`, `draw`, `enter` e `exit`. A janela chama-os no ecrã aberto sem perguntar qual é, e por isso o Esc recua num menu e abre a pausa no jogo: é o State da P4 pp.20–22. Os ecrãs só devolvem o que aconteceu, e a tabela do `flow.py` decide a transição, para todas as transições ficarem num sítio (P5 p.16)."
+- **Ciclo de vida:** "O `enter` e o `exit` fazem sempre o mesmo, venha-se de onde vier (P5 p.19). O jogo para o relógio no `exit` e retoma-o no `enter` sem perder a partida; os ecrãs de criar e procurar sala abrem o socket no `enter` e fecham-no no `exit`; o HUD ouve os golos só enquanto o ecrã da partida está ativo (P7 p.25)."
+- **Rede:** "A partida em rede não é uma subclasse do jogo: o `PlayingScreen` promete parar o relógio, e em rede o relógio não pode parar, por isso uma subclasse partia o princípio de substituição de Liskov. Os sete ecrãs de uma sala recebem a mesma `RoomSession` no construtor, sem Singleton (P4 pp.18–19)."
+- **Desacoplar:** "Os ecrãs pedem o som e o fundo ao Service Locator (P4 pp.36–37), sem saber quem os tem: no jogo, o mixer e as imagens carregadas; nos testes, um serviço nulo. O painel dos menus é um ramo do scene graph (P9 p.16): o marcador «>» é filho da linha escolhida, e escolher outra linha muda-o de pai."
+
 ## Perguntas que o docente pode fazer
 
 1. **Onde está o padrão State?** Cada ecrã é um objeto com os mesmos métodos. A janela chama `flow.screen.key_down(tecla)` sem saber qual é, e cada ecrã responde à sua maneira. O Esc recua num menu, abre a pausa no jogo e leva a escolha para Sair no menu principal.

@@ -186,6 +186,11 @@ Medido outra vez depois das correções do `qa`, já com a faísca do taco a 80 
 
 Fora dos slides: o orçamento de 16,6 ms por frame, o mais rápido de várias repetições, o antialiasing e a mistura de píxeis transparentes, a janela escondida.
 
+## O que dizer na defesa
+
+- "Medimos a interface sozinha, fora do ecrã, porque no `measure_tick` a arena do hóquei abafava uma diferença de poucos microssegundos no menu ou no marcador. Passar a interface para o scene graph (P9 p.16) tornou o desenho mais lento, mas o pior caso, o menu principal, ficou em 0,54% de um frame, e por isso não se otimizou."
+- "O sem e o com imagens saem da mesma corrida: troca-se o provider no Service Locator (P4 pp.36–37), e o código medido é o mesmo. Com as imagens, o pior caso continua a ser o menu principal, a 0,70% de um frame a 60 Hz."
+
 ## Perguntas que o docente pode fazer
 
 1. **Porque um script novo, se já tinham o `measure_tick`?** Porque o `measure_tick` desenha o hóquei e o HUD juntos, e a arena custa muito mais do que a interface. Uma diferença de 0,7 µs no marcador perdia-se no ruído do desenho da arena.

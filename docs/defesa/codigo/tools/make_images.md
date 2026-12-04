@@ -309,6 +309,11 @@ Os quatro PNG, a 2026-12-03: o fundo, 800×600, 34 KiB; a folha da faísca, 384�
 
 Fora dos slides: o antialiasing por supersampling, a semente fixa, as versões do `smoothscale` e a cor dos píxeis transparentes.
 
+## O que dizer na defesa
+
+- "As quatro imagens do jogo saem de um script nosso, que as desenha em surfaces do pygame e as grava em PNG: o fundo dos menus, dois avatares com alfa por píxel e uma sprite sheet com os seis frames da faísca. Assim não há arte de terceiros nem licenças, e o jogo lê-as de ficheiro e converte-as para o formato da janela, como no slide (PyGame 101 p.7)."
+- "O script dá os mesmos píxeis de cada vez: a semente é fixa e a redução não depende das instruções vetoriais do processador. Um teste desenha tudo outra vez e compara-o, píxel a píxel, com os PNG do repositório."
+
 ## Perguntas que o docente pode fazer
 
 1. **Porque desenham as imagens com um script, e não num editor de imagem?** A arte não é avaliada, e assim não há imagens de terceiros nem licenças. Mudar uma imagem é mudar um número e correr o script.
