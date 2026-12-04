@@ -53,7 +53,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 2. Este ficheiro, até ao fim: o mapa do código e as listas por aula.
 3. [`p04_padroes.md`](p04_padroes.md), Game Loop e Command: os dois padrões em que tudo assenta.
 4. Os ficheiros de código pela ordem do tick, em [`codigo/`](codigo/): `commands` → `controller` → `state` → `loop` → `minigame` → `keyboard` → `interpolation` → hóquei (`state`, `data`, `obstacles`, `bytecode`, `powerups`, `simulation`, `ai`, `renderer`, `sounds`, `debug`) → Pinta (`shots`, `state`, `arena`, `pathfinding`, `codec`, `drops`, `player`, `simulation`, `ai`, `renderer`, `sounds`) → petanca (`state`, `stones`, `simulation`, `ai`, `search`, `mcts`, `net`, `room`, `renderer`) → `flow` → `events` → a árvore da interface (`node`, `panel`) → `hud` → o som (`services`, `synth`, `mixer_audio`) → as imagens (`images`) → `screens` → `app` → `__main__`; depois a rede (`rooms`, `match`, `remote_commands`, `remote_state`, `lobby`, `link`, `session`, `datagrams`, `remote_match`); depois a física (`body`, `world`, `broadphase`, `collision`, `gjk`, `concave`, `outline`), os testes, `tools/measure_tick`, `tools/measure_draw`, `tools/measure_own_goals`, `tools/measure_drops`, `tools/measure_floor`, `tools/measure_broadphase`, `tools/measure_gjk`, `tools/measure_paint_network`, `tools/measure_petanque_ai`, `tools/measure_sounds`, `tools/measure_focus_keys`, `tools/train_petanque_net` e `tools/make_images`.
-5. [`p02_hardware.md`](p02_hardware.md), [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md), [`p11_bibliotecas.md`](p11_bibliotecas.md), [`multimedia.md`](multimedia.md) e os outros ficheiros por aula, à medida que forem existindo.
+5. [`p02_hardware.md`](p02_hardware.md), [`p03_oop.md`](p03_oop.md), [`p05_fsm.md`](p05_fsm.md), [`p06_fisica.md`](p06_fisica.md), [`p07_eventos.md`](p07_eventos.md), [`p08_rede.md`](p08_rede.md), [`p09_engines.md`](p09_engines.md), [`p10_ia.md`](p10_ia.md), [`p11_bibliotecas.md`](p11_bibliotecas.md), [`multimedia.md`](multimedia.md) e os outros ficheiros por aula, à medida que forem existindo.
 
 ## Como estudar para a defesa
 
@@ -169,8 +169,9 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 ## P3 OOP: `p03_oop.md`
 
-- [ ] Coesão e acoplamento, com os tipos de cada: o código todo; o diagrama e a tabela por subsistema já estão no README (#45), falta o `p03_oop.md`
-- [ ] Encapsulamento, abstração e herança: o código todo
+- [X] Objetos, estado e comportamento: o nó da interface ([`p03_oop.md`](p03_oop.md#objetos-estado-e-comportamento-pp24))
+- [X] Coesão e acoplamento, com os tipos de cada e um exemplo nosso: [`p03_oop.md`](p03_oop.md#coesão-pp57) e [`p03_oop.md`](p03_oop.md#acoplamento-pp89); coincidental nenhuma, content só em alguns testes. O diagrama e a tabela por subsistema estão no README (#45)
+- [X] Encapsulamento (o marcador na base, `@property`, estado imutável), abstração (o `Controller`) e herança (o `Node`, os minijogos, os ecrãs, a MRO): [`p03_oop.md`](p03_oop.md#encapsulamento-p10)
 
 ## P4 Padrões: `p04_padroes.md`
 
