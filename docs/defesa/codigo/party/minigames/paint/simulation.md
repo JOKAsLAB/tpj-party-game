@@ -80,7 +80,7 @@ def landing_point(player: PlayerState) -> tuple[float, float]:
 
 - **`cell_at`:** `//` é a divisão inteira ([bases: Variáveis e type hints](../../../../bases.md#variáveis-e-type-hints)). A linha vezes 40, mais a coluna, dá o lugar da casa na fila de 1200 bytes.
 - **`shot_range`:** uma reta entre o alcance mínimo e o máximo. Com metade da carga, 240.
-- **`landing_point`:** o alcance na direção da pontaria. O `cos` e o `sin` dão o passo em x e em y de uma direção com esse ângulo: é a mesma conta da rotação 2D do `outline.py`. O desenho marca este ponto enquanto o jogador carrega, e a IA usa-o para apontar.
+- **`landing_point`:** o alcance na direção da pontaria. O `cos` e o `sin` dão o passo em x e em y de uma direção com esse ângulo: é a mesma conta da rotação 2D do `outline.py`. O desenho marca este ponto enquanto o jogador carrega. A IA não o chama: faz a conta ao contrário, da distância ao alvo para a carga ([`ai.md`](ai.md)).
 
 ### O jogador, noutro ficheiro
 

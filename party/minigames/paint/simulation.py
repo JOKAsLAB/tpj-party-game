@@ -58,7 +58,7 @@ def shot_range(charge: float) -> float:
 
 def landing_point(player: PlayerState) -> tuple[float, float]:
     """Where a shot let go now would land: its range, along the aim. The renderer marks it while the
-    player charges, and the AI aims with it."""
+    player charges."""
     reach = shot_range(player.charge)
     return player.x + reach * math.cos(player.aim), player.y + reach * math.sin(player.aim)
 
