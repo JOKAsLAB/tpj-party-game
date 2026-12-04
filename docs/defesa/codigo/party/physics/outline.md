@@ -64,6 +64,8 @@ def edge_normals(corners: Sequence[Sequence[float]], length: float, into: Sequen
 
 - Primeiro, o sentido dos cantos, pelo sinal da área (**fórmula do atacador**: a soma dos produtos vetoriais de cada canto com o seguinte dá o dobro da área, com sinal). É a mesma conta do `concave.md`. Positiva quer dizer sentido anti-horário (com y para cima).
 
+**Problema:** sabido o sentido dos cantos, falta pôr uma seta em cada aresta, a sair do meio dela e a apontar para fora.
+
 ```python
     for i in range(count):
         (ax, ay), (bx, by) = corners[i], corners[(i + 1) % count]

@@ -90,6 +90,8 @@ class HockeyDebugView:
 - A vista tem a sua própria grelha, com o tamanho de célula do mundo. Não usa a do mundo porque o desenho só lê o `State` (ADR 0008): não tem acesso ao `PhysicsWorld`, que vive no anfitrião.
 - Os tacos não precisam de nada preparado: são círculos, e um círculo desenha-se só com o centro e o raio. Quando o taco era um retângulo, havia aqui uma lista com as setas das 4 arestas, reescrita em cada frame.
 
+**Problema:** cada peça fixa precisa dos seus cantos no mundo e das setas das suas normais, e, como a peça nunca se mexe, isso calcula-se uma só vez.
+
 ```python
     def _add_static(self, polygon: Polygon, x: float, y: float, angle: float) -> None:
         outline = _placed(polygon, x, y, angle)

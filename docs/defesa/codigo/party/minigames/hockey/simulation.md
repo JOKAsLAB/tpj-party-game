@@ -8,6 +8,8 @@ As regras do hóquei por cima da física: é o que o game loop corre em cada tic
 
 ### Importações e constantes
 
+**Problema:** as medidas, as velocidades e os tempos do jogo entram em muitas regras; com um nome cada e num só sítio, afinam-se sem andar à procura de números espalhados pelo código.
+
 ```python
 ARENA_WIDTH: float = 800.0  # world units; the left half is the first player's, the right the second's
 ARENA_HEIGHT: float = 600.0
@@ -198,6 +200,8 @@ def add_arena(add: Callable[[Body], None]) -> None:
 
 ### `Paddle`: o Update Method ao nível dos objetos
 
+**Problema:** cada taco precisa de guardar o seu corpo, os limites onde pode estar e o efeito de velocidade que o power-up lhe deu, sem a física ter de saber o que é um taco.
+
 ```python
 class Paddle:
     """Update Method (P4 pp.25-26): every tick the simulation calls `update` on each paddle, which
@@ -238,6 +242,8 @@ class Paddle:
 
 ### `update`: da intenção ao movimento
 
+**Problema:** o jogador manda uma direção com dois eixos, e isso tem de virar uma velocidade do corpo, sem o taco andar mais depressa na diagonal nem passar do limite.
+
 ```python
     def update(self, intent: PlayerIntent, dt: float) -> None:
         body = self.body
@@ -262,6 +268,8 @@ class Paddle:
 - O `body = self.body` guarda o atributo numa variável local: em Python, ler uma variável local é mais barato do que ler um atributo, e o `update` corre 120 vezes por segundo (2 tacos × 60). O ganho é pequeno, e não foi medido à parte.
 
 ### `confine`: a regra da metade
+
+**Problema:** a linha do meio não é uma parede da física, e o disco pode empurrar o taco para a metade do outro; é preciso pô-lo de volta na sua.
 
 ```python
     def confine(self) -> None:
@@ -317,6 +325,8 @@ def _stop_at_edge(velocity: float, position: float, low: float, high: float, dt:
 - Só o `_serve` o chama (abaixo). É uma regra do hóquei sobre um corpo seu, feita pela API dos corpos (ADR 0008), como o `confine`.
 
 ### `snapshot`
+
+**Problema:** o desenho e a rede não podem ler o corpo vivo do taco, que a física muda; precisam de uma fotografia que fique fixa.
 
 ```python
     def snapshot(self) -> PaddleState:
@@ -559,6 +569,8 @@ class HockeySimulation(Minigame[HockeyState, HockeyEvent]):
 - **Gelo vazio:** desconta-se o tempo. Quando chega a zero, aparece o power-up do próximo tipo no próximo sítio. O tipo no estado é o índice mais 1, porque o 0 quer dizer "nenhum".
 - Os sítios e os tipos andam em roda, pela ordem do ficheiro: o `%` (resto da divisão) volta ao primeiro depois do último. Não há acaso, por isso o jogo é igual em todas as execuções e nos testes, e o outro PC não precisa de saber de nenhum acaso do anfitrião (ADR 0018).
 
+**Problema:** falta o caso em que já há um power-up no gelo: ver se o disco o apanhou e, se sim, correr o seu efeito e recomeçar a espera.
+
 ```python
         puck, hitter = self._puck, self._hitter
         reach = PUCK_RADIUS + POWERUP_RADIUS
@@ -576,6 +588,8 @@ class HockeySimulation(Minigame[HockeyState, HockeyEvent]):
 
 
 ### `_snapshot`
+
+**Problema:** o estado de cada tick tem de ser uma fotografia fixa de tudo, para o desenho e o outro PC o lerem sem a física o mudar a meio.
 
 ```python
     def _snapshot(self, tick: int, events: HockeyEvent) -> HockeyState:

@@ -148,6 +148,8 @@ def _kind(name: str, fields: dict[str, Any]) -> ObstacleType:
 - A decomposição convexa (`concave.md`) diz se o contorno é convexo: se der uma só parte, é um `Polygon`; se der mais, é um `Compound`, com o hull e as partes. Quem escreve o ficheiro não tem de dizer qual é: o código descobre.
 - O `convex_parts` também recusa um contorno que se cruza a si próprio ou sem área.
 
+**Problema:** uma restituição ou uma cor fora dos limites no ficheiro de dados tem de dar logo, ao carregar, um erro que diga qual é o tipo errado.
+
 ```python
     restitution = float(field(fields, "restitution"))
     if not MIN_RESTITUTION <= restitution <= MAX_RESTITUTION:

@@ -243,6 +243,8 @@ class LookAhead:
 - **Porquê só os primeiros 100.** Na primeira versão, a linha contava inteira. Com o disco no canto de cima do lado esquerdo, o L fica nas linhas para os dois postes, e a IA deixava de jogar um bom pedaço da sua metade (falhou o teste antigo `test_by_a_side_wall_it_aims_round_the_side_with_room`). Um obstáculo longe não é perigoso: o disco volta de lá como um remate, e a Defesa trata dele. O perigoso é o perto, que devolve o disco quando o taco ainda está atrás dele, na linha.
 - **Limite:** se o disco já estiver encostado ao obstáculo, o `time_of_impact` não conta esse toque (é o teste discreto que o vê, P6 p.9) e a linha parece livre. Com o disco a ressaltar, é raro ficar encostado.
 
+**Problema:** para defender, a IA tem de saber a que altura o disco vai cruzar a sua linha de guarda, e isso só se descobre a fazer andar o disco, passo a passo, na mesma física da partida.
+
 ```python
     def crossing_y(self, puck: PuckState, line_x: float, toward: float) -> float | None:
         """The height at which the puck crosses x = `line_x` going the `toward` way, bounces and
@@ -279,6 +281,8 @@ class HockeyAI:
     on the mode, played through the Service Locator (P4 pp.36-37; #42, ADR 0056)."""
 ```
 
+**Problema:** o mesmo controlador tem de servir o lugar da esquerda e o da direita, e de guardar o que já calculou, para não repetir em todos os ticks as contas de um remate que não mudou.
+
 ```python
     def __init__(self, seat: int, look_ahead: LookAhead | None = None) -> None:
         if not 0 <= seat < PLAYERS:
@@ -313,6 +317,8 @@ class HockeyAI:
 - `_post_y` e `_chose_post` fazem o mesmo para o ataque: a altura escolhida para o remate em curso, e se já foi escolhida. Desde a issue #58, `None` quer dizer "nenhuma linha livre" (`_post`), por isso, como no `_looked`, é preciso um booleano à parte para dizer "já escolhi".
 - `_move_x` e `_move_y` lembram o último stick enviado, para não repetir comandos.
 - `_crossing`, `_looked`, `_post_y`, `_chose_post` e os `_move_*` são memória fora dos estados: a FSM dos slides só tem o estado atual (Q). Uma máquina com variáveis à parte já não é a FSM pura da P5 p.7; o `p05_fsm.md` explica porque não passam a estados.
+
+**Problema:** quem está de fora, como os testes e o modo de debug, precisa de ver em que modo a IA está e para onde quer o taco, sem os poder mudar.
 
 ```python
     @property

@@ -42,7 +42,14 @@ CELL_STRIDE: int = 1 << 32  # one cell row in a cell's number: rows never mix wh
 
 ```python
 class UniformGrid:
-    """Uniform grid (P6 pp.4-8). The space is cut into square cells of the same size. ..."""
+    """Uniform grid (P6 pp.4-8). The space is cut into square cells of the same size. Each box
+    (AABB, P6 pp.6-8) goes into every cell it covers, and only boxes that share a cell are tested
+    against each other. With small things spread out, that is about O(n) instead of O(n²).
+
+    It knows boxes, not bodies: the world adds its bodies' shapes with `add_shape`, and arrays of
+    drops can add plain boxes with `add`. The boxes and the cells' lists are reused from one
+    `find_pairs` to the next, so a step makes no new lists. The cells it has ever used are kept,
+    which is fine in an arena."""
 
     __slots__ = (
         "_cell_size", "_count", "_min_x", "_min_y", "_max_x", "_max_y",
@@ -88,7 +95,19 @@ class UniformGrid:
     @property
     def min_x(self) -> Sequence[float]:
         return self._min_x
-    ...
+
+    @property
+    def min_y(self) -> Sequence[float]:
+        return self._min_y
+
+    @property
+    def max_x(self) -> Sequence[float]:
+        return self._max_x
+
+    @property
+    def max_y(self) -> Sequence[float]:
+        return self._max_y
+
     @property
     def first(self) -> Sequence[int]:
         """The first box of each pair the last `find_pairs` found; `second` has the other."""
@@ -115,10 +134,14 @@ class UniformGrid:
         index = self._count
         if index == len(self._min_x):
             self._min_x.append(min_x)
-            ...
+            self._min_y.append(min_y)
+            self._max_x.append(max_x)
+            self._max_y.append(max_y)
         else:
             self._min_x[index] = min_x
-            ...
+            self._min_y[index] = min_y
+            self._max_x[index] = max_x
+            self._max_y[index] = max_y
         self._count = index + 1
         return index
 ```

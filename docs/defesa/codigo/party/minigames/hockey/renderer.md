@@ -1,10 +1,14 @@
 # `party/minigames/hockey/renderer.py`
 
+**Em resumo:** este ficheiro desenha o hóquei no ecrã: o campo, o disco, os tacos, as balizas e os obstáculos. Só lê o que a simulação lhe dá e nunca muda o jogo. Também mostra o que se ouve, com a faísca de cada toque e o anel do serviço, para o som não ser o único sinal.
+
 O desenho do hóquei em pygame. Lê os dois últimos estados do game loop e desenha entre eles, e nunca altera nenhum (regra do `CLAUDE.md`: o desenho lê o estado e não o muda). É o mesmo código com ou sem rede: no M2, o PC que não é anfitrião desenha os estados que recebe (ADR 0008). A arte não é avaliada; o que se vê são as formas da física, a cores lisas, e uma imagem só: a faísca que cada toque do disco solta, um sprite animado com seis frames (#49, ADR 0060). A janela tem o tamanho da arena, por isso um disco dentro de uma baliza fica fora do ecrã: as bocas das balizas pintam-se nas bordas, e a pausa depois de um golo diz-se com «GOLO» ao centro. Enquanto o disco espera pelo serviço, um anel na cor de quem serve sai dele e alarga-se, vez após vez: é a imagem do som do serviço (#42). O marcador e a frase do fim são do HUD, que se desenha por cima ([`hud.md`](../../core/hud.md)).
 
 ## O código, bloco a bloco
 
 ### Importações e cores
+
+**Problema:** o desenho tem de usar as mesmas medidas da arena, do disco e do taco que a simulação, e ter as cores num só sítio, para o que se vê ser o que a física faz.
 
 ```python
 import pygame
@@ -102,6 +106,8 @@ class SparkSprite(pygame.sprite.Sprite):
 
 ### `HockeyRenderer`: o que se prepara uma vez
 
+**Problema:** os obstáculos, as bocas das balizas e o texto «GOLO» nunca mudam, e refazê-los em cada frame era trabalho e objetos novos num caminho quente; preparam-se uma vez.
+
 ```python
 class HockeyRenderer:
     """Draws between the last two states (the Double Buffer of the game loop, P4 p.23): `alpha` 0
@@ -156,6 +162,8 @@ class HockeyRenderer:
 - `pygame.font.init()` liga o módulo das fontes, e pode chamar-se várias vezes. Está aqui porque os testes criam o desenho sem o `pygame.init()` (`test_hockey_debug.md`).
 
 ### `draw`: um frame
+
+**Problema:** cada frame tem de mostrar o jogo entre dois ticks, para o movimento ser suave, sem fazer deslizar o que saltou de sítio, como o disco no serviço.
 
 ```python
     def draw(
@@ -250,7 +258,7 @@ class HockeyRenderer:
 
 ### `_draw_serve_ring`: o sinal do serviço que se vê
 
-Problema: a #42 pede que o serviço se veja e se ouça, e que não dependa só do som. O som do serviço toca uma vez; o desenho tem de dizer, enquanto o disco espera, que ele está à espera e de quem é a vez.
+**Problema:** o som do serviço toca uma só vez, e quem não o ouve não fica a saber que o disco espera: tem de se ver, enquanto ele espera, que há um serviço e de quem é a vez (#42).
 
 ```python
     def _draw_serve_ring(self, surface: pygame.Surface, current: HockeyState, server: int | None) -> None:
@@ -286,6 +294,8 @@ Problema: a #42 pede que o serviço se veja e se ouça, e que não dependa só d
 - **A cor não é o único sinal.** O anel é da cor de quem serve, mas o disco espera do lado de quem serve, à frente do taco dele. Quem não distingue o vermelho do azul percebe pelo lado.
 
 ### `_draw_paddle`: pôr o taco no sítio
+
+**Problema:** o taco tem de aparecer onde a física o tem, com o movimento suave entre ticks e com o tamanho da sua forma, para o que se vê ser a hitbox.
 
 ```python
     def _draw_paddle(
