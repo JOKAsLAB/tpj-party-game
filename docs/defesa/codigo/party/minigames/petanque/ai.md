@@ -85,6 +85,8 @@ class ThrowPlanner(Protocol):
 
 ### `PointingPlanner`: o NPC simples
 
+**Problema:** o NPC simples tem de dar um plano com a mesma forma do planeador que procura, mas não precisa de pensar: escolhe o próximo erro da lista e responde logo.
+
 ```python
     def plan(self, state: PetanqueState) -> Thinking:
         mistake = MISTAKES[self._throws % len(MISTAKES)]
@@ -134,6 +136,8 @@ class ThrowPlanner(Protocol):
 - **Se a vez lhe foi tirada a meio** (o jogador desfez o seu lançamento enquanto a IA rodava ou carregava, #38), manda um `Neutral`: a intenção dela tinha a carga ou a rotação ligadas, e ficavam ligadas até à vez seguinte. Quando a vez acaba com o seu próprio lançamento, já não está a carregar nem a rodar, e não manda nada.
 - **Chegou a sua vez:** pede o plano ao planeador e marca a espera de meio segundo.
 - **Enquanto pensa:** o `_think` corre `THINK_STEPS` passos por tick. Só joga quando o plano está pronto e a espera passou. O fácil acaba antes da espera; o médio pensa 1,7 s em média.
+
+**Problema:** a procura pode precisar de muitos ticks, e o jogo não pode parar à espera; este bloco corre só alguns passos do plano por tick e devolve o plano quando ele acaba, ou nada se ainda está a pensar.
 
 ```python
     def _think(self, thinking: Thinking) -> tuple[float, float] | None:

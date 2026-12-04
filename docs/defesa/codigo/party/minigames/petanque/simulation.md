@@ -176,7 +176,7 @@ STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle
             if not all(_inside(stone.x + x, stone.y + y) for x, y in stone.polygon.points):
                 raise ValueError(f"a stone must lie on the field, got {stone}")
             if any(gjk_point(body, stone.polygon, x, y)[0] < STONE_CLEARANCE for x, y in keep_clear):
-                raise ValueError(...)
+                raise ValueError(f"a stone must keep {STONE_CLEARANCE} from the circle and the jack spots, got {stone}")
             self._add_body(body)
 ```
 
@@ -205,16 +205,29 @@ class Table:
 - **A mesa** é um momento da ronda com tudo parado: o bolim, as bolas, quem lança e com que mira, as bolas que faltam e quem começou a ronda. `thrower` a `None` quer dizer que a ronda acabou. É o «estado» do agente da P10 p.9.
 - **`starter`** importa porque, com o bolim fora, a ronda recomeça com o mesmo a começar, e isso muda quanto vale a mesa ([`search.md`](search.md)).
 
+**Problema:** a procura tem de pôr no jogo uma mesa qualquer, sem a jogar desde o início; este bloco recusa mesas impossíveis, tira o que está no campo e põe o bolim, as bolas e quem lança, como a mesa diz.
+
 ```python
     def set_table(self, table: Table) -> None:
-        ...
+        if table.thrower is None:
+            raise ValueError("the round is over: there is no throw to play from this table")
+        if not (0 <= table.thrower < PLAYERS and 0 <= table.starter < PLAYERS):
+            raise ValueError(f"seats are 0 to {PLAYERS - 1}, got {table.thrower} and {table.starter}")
+        if any(not 0 <= left <= BALLS_PER_SEAT for left in table.balls_left):
+            raise ValueError(f"each seat has 0 to {BALLS_PER_SEAT} balls left, got {table.balls_left}")
         for _, body in self._balls:
             self._remove_body(body)
         self._balls.clear()
         if self._jack_in:
             self._remove_body(self._jack)
         self._jack = self._new_jack(table.jack.x, table.jack.y)
-        ...
+        self._jack_in = table.jack.in_play
+        if self._jack_in:
+            self._add_body(self._jack)
+        for ball in table.balls:
+            body = self._new_ball(ball.x, ball.y)
+            self._balls.append((ball.seat, body))
+            self._add_body(body)
         self._thrown = [BALLS_PER_SEAT - left for left in table.balls_left]
         self._thrower = table.thrower
         self._starter = table.starter
@@ -223,6 +236,8 @@ class Table:
 - **`set_table`** tira tudo do mundo e põe a mesa: o bolim, as bolas paradas, quem lança com a sua mira, o outro a apontar em frente. O placar não se toca, porque a procura só lê mesas.
 - Recusa uma mesa com a ronda acabada, com mais bolas do que as que há, ou com um lugar que não existe.
 - **`_new_ball` e `_new_jack`** fazem os corpos. O `_throw` e o `_make_jack` usam-nos também, por isso as bolas da procura são iguais às do jogo.
+
+**Problema:** a procura tem de correr um lançamento um tick de cada vez, para poder pausar a meio; o `roll` avança um tick com as regras do jogo e diz se ainda há alguma coisa a mexer.
 
 ```python
     def roll(self) -> bool:
@@ -289,7 +304,9 @@ class Table:
         self._aims[seat] = min(max(turned, STRAIGHT - AIM_LIMIT), STRAIGHT + AIM_LIMIT)
         if intent.charging:
             self._charged = min(self._charged + dt, CHARGE_SECONDS)
-        if intent.released:
+        if intent.released and seat != self._remote_seat:  # the remote seat's throws come by TCP
+            if self._undo_seat is not None:
+                self._history.append(self.table())
             self._throw(seat, self._charged / CHARGE_SECONDS)
             self._charged = 0.0
         elif not intent.charging:
@@ -297,7 +314,7 @@ class Table:
 ```
 
 - A mira roda à velocidade do `turn` (−1 a 1) e fica entre os dois limites.
-- A carga soma o tempo premido, até 1,2 s. Ao largar, lança com a fração carregada (um toque lança com 0).
+- A carga soma o tempo premido, até 1,2 s. Ao largar, lança com a fração carregada (um toque lança com 0). Antes de lançar, se o desfazer está ligado, guarda a mesa para o `_undo`; e o `Release` do lugar remoto não lança, porque esse lançamento vem pelo TCP (`_remote_throw`). Os dois explicam-se abaixo.
 - **Um tick sem carregar nem largar perde a carga** (o `elif`). A pausa e a perda de foco mandam a intenção neutra (o `Neutral`, P4 Command): sem esta linha, a carga ficava guardada e o toque seguinte lançava com ela. Um teste reproduz o bug, e falhou antes da correção.
 
 **Problema:** pôr a bola no mundo da física com a velocidade que a faz cair à distância da carga, na direção da mira.
@@ -328,6 +345,8 @@ class Table:
 - **No `_play`:** enquanto se aponta, o `undo` do lugar que pode desfazer passa à frente de tudo. Lê-se a intenção desse lugar, seja qual for o que lança: o jogador pode desfazer enquanto a IA pensa.
 - **No `_aim`:** antes de cada lançamento, guarda-se a mesa (`self.table()`) no `_history`. Só quando há quem possa desfazer.
 
+**Problema:** o desfazer tem de voltar à mesa de antes do último lançamento do jogador, e levar com ela as respostas da IA; este bloco tira as mesas guardadas de cima até à do jogador e repõe-na.
+
 ```python
         history = self._history
         if not any(table.thrower == seat for table in history):
@@ -357,10 +376,14 @@ class ThrowSource(Protocol):
 - **`ThrowSource`** é o que a simulação precisa de saber de onde vêm os lançamentos: algo com `take`. No jogo é a `ThrowInbox` do lobby do anfitrião ([`lobby.md`](../../net/lobby.md)); a simulação não conhece a rede ([bases: Protocol](../../../../bases.md#protocol-contrato-sem-herança)).
 - **`remote_seat`** e **`throws`** vêm juntos pelo construtor; sozinhos dão `ValueError`. Contra a IA não se passam.
 
+**Problema:** o lançamento do convidado chega por TCP, e a simulação tem de o lançar no tick em que chega, e não à espera da tecla; este bloco tira o lançamento remoto no início do tick e, se for a vez do convidado, lança-o.
+
 ```python
         remote = self._remote_throw()
         if self._phase is Phase.AIMING:
-            ...
+            undo_seat = self._undo_seat
+            if undo_seat is not None and intents[undo_seat].undo:
+                self._undo(undo_seat)
             elif remote is not None:
                 self.start_throw(*remote)
             else:
@@ -378,6 +401,8 @@ class ThrowSource(Protocol):
 ```python
 HIT_SPEED: float = 20.0  # world units per second two bodies part at, at least, for a touch to be a hit
 ```
+
+**Problema:** a física só diz que pares de corpos se tocaram; este bloco escolhe os que bateram a sério (depois do choque, afastam-se depressa) e diz se foi numa pedra, no bolim ou entre bolas, para o som.
 
 ```python
     def _hits(self, contacts: Sequence[Contact]) -> PetanqueEvent:
