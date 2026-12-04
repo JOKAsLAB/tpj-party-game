@@ -42,6 +42,8 @@ Quatro palavras aparecem em todos os ficheiros. A matéria completa de cada uma 
 
 Um ficheiro `.py` é um **módulo**. Uma pasta com módulos é um **pacote**. `party/core/commands.py` é o módulo `party.core.commands`.
 
+**Problema:** usar código que está noutro ficheiro; o `import` traz o módulo inteiro, ou só um nome dele.
+
 ```python
 import math                          # traz o módulo inteiro: usa-se math.sqrt(2)
 from dataclasses import dataclass    # traz só um nome: usa-se dataclass diretamente
@@ -55,6 +57,8 @@ from dataclasses import dataclass    # traz só um nome: usa-se dataclass direta
 
 Uma variável é um nome para um valor. Um **type hint** (anotação de tipo) diz que tipo de valor se espera ali. O Python não o obriga quando o programa corre; quem o verifica é o editor (o Pyright), antes de correr, e apanha erros como somar um texto a um número.
 
+**Problema:** dizer que tipo de valor cabe em cada nome, para o editor apanhar enganos antes de correr; o type hint vem depois dos dois pontos.
+
 ```python
 lives: int = 3                 # número inteiro
 speed: float = 2.5             # número com vírgula
@@ -66,6 +70,8 @@ best: float | None = None      # um float ou nada: o | quer dizer "ou"
 
 Os tipos que juntam vários valores:
 
+**Problema:** guardar vários valores juntos, cada coleção com a forma que serve; o type hint diz também o tipo do que ela leva.
+
 ```python
 point: tuple[float, float] = (1.0, 2.0)   # tuplo: tamanho fixo, não muda
 scores: list[int] = [0, 0]                # lista: pode crescer e mudar
@@ -76,11 +82,13 @@ values: tuple[float, ...] = (1.0, 2.0, 3.0)   # tuplo de qualquer tamanho, tudo 
 
 - Um **conjunto** (`set`, ou `frozenset` se não muda) guarda cada valor uma vez, sem ordem. Juntam-se e comparam-se com operadores:
 
+**Problema:** juntar valores sem repetidos e perguntar o que dois grupos têm em comum; o conjunto faz a união, a interseção e a inclusão com um operador cada.
+
 ```python
 a, b = frozenset({1, 2}), frozenset({2, 3})
 print(a | b, a & b, {1} <= a)        # frozenset({1, 2, 3}) frozenset({2}) True
 print(frozenset().union(a, b, {9}))  # frozenset({1, 2, 3, 9}): a união de vários de uma vez
-print(frozenset().union(*[a, b]))    # o mesmo, com os conjuntos numa lista; o * espalha-a
+print(frozenset().union(*[a, b]))    # frozenset({1, 2, 3}): a | b, com os conjuntos numa lista; o * espalha-a
 ```
 
   `|` é a união (o que está num ou no outro), `&` a interseção (o que está nos dois) e `<=` pergunta se um está todo dentro do outro. Os estados ativos do NDFA dos códigos são um `frozenset` (`p05_fsm.md`).
@@ -90,6 +98,8 @@ print(frozenset().union(*[a, b]))    # o mesmo, com os conjuntos numa lista; o *
 - Uma constante escreve-se em maiúsculas (`TICK_RATE`). O Python deixa mudá-la, mas a convenção diz que não se muda. É a regra "sem números mágicos": em vez de `60` solto no código, um nome que diz o que o número é.
 
 ## Funções
+
+**Problema:** dar um nome a um bloco de código e usá-lo com valores diferentes; a função recebe argumentos, alguns com valor por omissão, e devolve um resultado.
 
 ```python
 def clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
@@ -103,6 +113,8 @@ print(clamp(-3.0, -1.0))     # -1.0
 - `def` cria a função; `-> float` diz o que ela devolve; `-> None` quer dizer que não devolve nada.
 - O texto entre `"""` logo a seguir é a **docstring**: a explicação da função, que o editor mostra. As nossas dizem que padrão da matéria implementam (ex.: `Command (P4 pp.3-7)`).
 - O `*` antes de uma lista ou tuplo **espalha-o** em argumentos separados:
+
+**Problema:** dar os valores de um tuplo a uma função que os quer separados; o `*` espalha-o em argumentos.
 
 ```python
 def area(width: float, height: float) -> float:
@@ -118,6 +130,8 @@ print(area(*size))           # o mesmo que area(3.0, 4.0): dá 12.0
 ## match: escolher pelo valor
 
 O `match` escolhe um bloco de código conforme um valor, como uma série de `if`/`elif` sobre a mesma coisa, mas mais fácil de ler quando há muitos casos.
+
+**Problema:** escolher entre muitos casos conforme um valor, sem uma escada de `if`; cada `case` compara um padrão, e o `_` apanha o resto.
 
 ```python
 def describe(op: str) -> str:
@@ -137,6 +151,8 @@ print(describe("MUL"), "|", describe("JUMP"))   # multiplica | não conheço
 - Existe desde o Python 3.10 (PEP 634).
 
 Também escolhe pela **classe** do valor, e tira-lhe os campos ao mesmo tempo:
+
+**Problema:** saber que mensagem chegou e ler-lhe os campos, de uma vez; o `case` pergunta pela classe e tira os campos.
 
 ```python
 from dataclasses import dataclass
@@ -173,6 +189,8 @@ print(describe(Ready()))       # está pronto
 
 Quando algo está errado, o código **lança um erro** com `raise`. O programa para ali, a não ser que alguém o apanhe.
 
+**Problema:** um valor errado tem de parar o programa ali, a não ser que alguém saiba tratá-lo; o `raise` lança o erro, e o `try` apanha-o.
+
 ```python
 def check_axis(value: float) -> None:
     if not -1.0 <= value <= 1.0:
@@ -193,6 +211,8 @@ except ValueError as error:
 ## Classes e objetos
 
 Uma **classe** é um molde; um **objeto** é uma coisa feita com esse molde. A classe `Paddle` descreve o que é um taco; cada taco em jogo é um objeto.
+
+**Problema:** ter vários tacos, cada um com os seus dados e todos com as mesmas ações; a classe é o molde, e cada objeto guarda os seus atributos.
 
 ```python
 class Paddle:
@@ -217,6 +237,8 @@ print(left.x, right.x)                   # 105.0 700.0: cada objeto tem os seus 
 **Herança:** uma classe nova aproveita outra e acrescenta ou muda partes. `class Move(Command)` lê-se "um `Move` é um `Command`".
 
 Uma **classe abstrata** é um molde incompleto: diz que métodos as filhas têm de ter, mas não se pode criar um objeto dela. Em Python faz-se com `ABC` e `@abstractmethod`.
+
+**Problema:** obrigar todas as formas a ter um método e partilhar o código comum; a classe abstrata marca o que falta e dá o resto às filhas.
 
 ```python
 from abc import ABC, abstractmethod
@@ -251,6 +273,8 @@ except TypeError:
 
 O `isinstance(valor, Classe)` pergunta se um valor é daquela classe, ou de uma filha dela.
 
+**Problema:** separar valores de tipos diferentes que vêm misturados; o `isinstance` pergunta pela classe, e conta a herança.
+
 ```python
 print(isinstance(3.0, float), isinstance(3, float))      # True False
 print(isinstance(True, int))                              # True: um bool também é um int
@@ -266,6 +290,8 @@ print([value for value in values if not isinstance(value, bytes)])  # [1.5, 2.0]
 ## Protocol: contrato sem herança
 
 Um `Protocol` diz "quem quiser servir aqui tem de ter estes métodos", sem obrigar a herdar de nada. É como uma tomada: qualquer aparelho com a ficha certa encaixa, seja um secador ou um carregador. Chama-se **duck typing**: "se anda como um pato e faz quack, é um pato".
+
+**Problema:** aceitar qualquer objeto que tenha os métodos certos, sem o obrigar a herdar de nada; o `Protocol` descreve a forma, e o Pyright confere-a.
 
 ```python
 from typing import Protocol
@@ -290,6 +316,8 @@ print(greet(Duck()))                      # quack: o Pyright aceita, porque Duck
 ## Dataclasses
 
 Uma **dataclass** é uma classe feita sobretudo para guardar dados. O `@dataclass` escreve sozinho o `__init__` (criar), o `__eq__` (comparar com `==`) e o `__repr__` (o texto que aparece no `print`), a partir da lista de campos.
+
+**Problema:** numa classe só de dados, o `__init__`, a comparação e o texto escrevem-se à mão, e nada impede um objeto inválido ou mudado; o `@dataclass` escreve-os, o `frozen` impede mudanças e o `__post_init__` valida.
 
 ```python
 from dataclasses import astuple, dataclass
@@ -320,6 +348,8 @@ except AttributeError:
 - `astuple(obj)` dá os valores dos campos por ordem; `replace(obj, x=5.0)` dá uma cópia com um campo trocado (o original não muda).
 - Um **`NamedTuple`** (de `typing`) é a forma mais leve do mesmo: um tuplo com nomes nos campos. É imutável, compara-se pelos valores e pode ser chave de um dicionário ou valor de um conjunto, como um tuplo.
 
+**Problema:** dar nomes aos campos de um tuplo sem perder o que o tuplo tem de bom; o `NamedTuple` lê-se pelo nome ou pela posição e compara-se pelos valores.
+
 ```python
 from typing import NamedTuple
 
@@ -336,6 +366,8 @@ print({state: "ativo"}[CodeState("coral", 2)])  # ativo: serve de chave
 ## Da classe e não do objeto: ClassVar, classmethod, property, Self
 
 Alguns dados e métodos pertencem à classe inteira, não a cada objeto.
+
+**Problema:** um dado comum a todos os objetos, uma forma de os criar além do `__init__` e um valor calculado que se lê como um campo; o `ClassVar`, o `@classmethod` e o `@property`, por esta ordem.
 
 ```python
 from dataclasses import dataclass
@@ -367,6 +399,8 @@ print(m, m.TYPE_ID, m.is_stopped)         # Move(x=0.0) 1 True
 
 Um **genérico** é uma classe com um tipo "por preencher", como uma caixa com uma etiqueta que se escreve depois. `list[int]` é uma lista com a etiqueta "int".
 
+**Problema:** uma classe que serve para vários tipos, sem o editor perder o tipo de cada uso; o `[T]` deixa o tipo por preencher.
+
 ```python
 class Box[T]:                             # T: o tipo fica por preencher
     def __init__(self, item: T) -> None:
@@ -386,6 +420,8 @@ print(numbers.get() + 1)                  # 4: e sabe que get() dá um int
 ## Geradores: yield e yield from
 
 Um **gerador** é uma função que pode parar a meio e continuar depois, do sítio onde parou. É como ler um livro com um marcador: fecha-se, e na próxima vez abre-se na mesma página. Serve para partir um trabalho longo em pedaços, e fazer um pedaço de cada vez.
+
+**Problema:** partir um trabalho longo em pedaços e fazer um de cada vez, sem perder onde se ia; o `yield` pausa a função, e o `yield from` passa para fora as pausas de outra.
 
 ```python
 from collections.abc import Generator
@@ -424,6 +460,8 @@ while True:
 
 Um **Enum** é uma lista fechada de valores com nome, em vez de números soltos.
 
+**Problema:** trocar números soltos por nomes, e juntar vários acontecimentos num só número; o `IntEnum` dá um nome a cada valor, e o `IntFlag` dá um bit a cada um.
+
 ```python
 from enum import IntEnum, IntFlag
 
@@ -448,6 +486,8 @@ print(int(happened))                      # 3
 ## Bytes e struct
 
 Pela rede só passam **bytes**. Um byte são 8 bits e guarda um número de 0 a 255. Para mandar um número maior ou com vírgula, parte-se em vários bytes num formato combinado. O módulo `struct` faz isso.
+
+**Problema:** mandar números pela rede, onde só passam bytes, num formato que os dois PCs leem igual; o `struct` parte-os em bytes e volta a juntá-los.
 
 ```python
 import struct
@@ -480,6 +520,8 @@ O texto do formato diz o que vem e por que ordem:
 - **Infinito** (`math.inf`) aparece quando um número cresce para lá do que cabe.
 - `math.isfinite(x)` diz se `x` é um número normal (nem NaN nem infinito). Os nossos estados recusam NaN e infinitos, porque um só NaN espalha-se por todas as contas da física.
 
+**Problema:** o NaN escapa às comparações, e uma validação mal escrita deixa-o passar; o exemplo mostra que forma o apanha.
+
 ```python
 import math
 
@@ -493,6 +535,8 @@ print(math.isfinite(nan), math.isfinite(math.inf), math.isfinite(2.0))  # False 
 
 - **float32:** o Python guarda os números com vírgula em 8 bytes (`float64`, cerca de 16 algarismos certos). Na rede mandamo-los em 4 bytes (`f`, cerca de 7 algarismos). Ao voltar, 0.1 já não é exatamente 0.1:
 
+**Problema:** ver quanto se perde ao mandar um número em 4 bytes; o 0.1 vai e volta pelo `struct`, e regressa com outros algarismos.
+
 ```python
 import struct
 
@@ -503,6 +547,8 @@ print(struct.unpack("!f", struct.pack("!f", 0.1))[0])   # 0.10000000149011612
 - `//` é a divisão inteira (`7 // 2` dá `3`); `%` é o resto (`7 % 2` dá `1`).
 
 ## Tempo em nanossegundos
+
+**Problema:** medir quanto tempo um bloco demora, sem erros de arredondamento nem saltos do relógio; o `perf_counter_ns` dá inteiros que só andam para a frente.
 
 ```python
 import time
@@ -520,6 +566,8 @@ print(elapsed_ns >= 0)                    # True
 ## Filas e threads: deque, SimpleQueue e Thread
 
 Uma **fila** guarda coisas pela ordem em que chegam: entra-se no fim e sai-se do princípio, como na fila do supermercado. Uma **thread** é um segundo fio de execução dentro do mesmo programa: corre ao mesmo tempo que o game loop, e pode ficar parada à espera sem o parar a ele.
+
+**Problema:** guardar só os valores mais recentes, e passar o que chega de uma thread que espera para o game loop, que nunca pode esperar; o `deque` tira do princípio, e a `SimpleQueue` passa as coisas entre as threads.
 
 ```python
 import queue
@@ -557,6 +605,8 @@ print([inbox.get_nowait() for _ in range(inbox.qsize())])   # ['ligou', 'olá', 
 ## Testes com unittest
 
 Um **teste** é código que verifica outro código: chama-o e confirma o resultado. Corre-se sempre que se muda alguma coisa, para saber logo se algo partiu.
+
+**Problema:** saber logo, depois de cada mudança, se algo partiu; cada teste chama o código e confirma o resultado.
 
 ```python
 import unittest

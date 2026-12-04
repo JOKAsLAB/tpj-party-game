@@ -2,7 +2,7 @@
 
 **Em resumo:** é quem toca os sons a sério. No arranque, pede ao sintetizador as amostras de cada som, em três tons ligeiramente diferentes, e entrega-as ao mixer do pygame. Durante o jogo, quando alguém pede um som, só o começa: as amostras já estão feitas.
 
-É o provider verdadeiro do serviço de áudio (Service Locator, P4 pp.36–37; [`services.md`](services.md)). O resto do jogo nunca importa este ficheiro: só a `app.py`, que o entrega ao locator no arranque. A decisão está no ADR 0055.
+O jogo não cria o seu áudio: pede-o a um balcão, o `services`, e toca o que de lá vier. Este padrão chama-se Service Locator (P4 pp.36–37; [`services.md`](services.md)); o balcão é o locator, e quem lá fica a responder é o provider. Este ficheiro é o provider verdadeiro, o que toca sons a sério. O resto do jogo nunca o importa: só a `app.py`, que o entrega ao locator no arranque. A decisão está no ADR 0055.
 
 ## A ideia, sem código
 
@@ -86,6 +86,8 @@ class MixerAudio(Audio):
 - O `get_init()` diz o formato que o mixer abriu, ou `None` se não abriu. Sem mixer, ou sem 16 bits, levanta `pygame.error`: o `start_audio` da `app.py` apanha-o e o jogo fica com o serviço nulo, em silêncio ([`app.md`](../app.md)).
 - Usa-se a **taxa que veio** (`rate`), não a pedida: se a placa deu 44 100, as amostras fazem-se a 44 100, e o tom sai certo.
 
+**Problema:** os sons têm de ficar todos feitos no arranque, nas três versões de tom e com o volume do seu grupo, e a interface precisa de um canal só para ela.
+
 ```python
         self._variants: dict[Sound, tuple[pygame.mixer.Sound, ...]] = {}
         self._groups: dict[Sound, Group] = {}
@@ -97,14 +99,14 @@ class MixerAudio(Audio):
             self._groups[sound] = shape.group
         self._turns: dict[Sound, int] = dict.fromkeys(shapes, 0)
         pygame.mixer.set_num_channels(CHANNELS)
-        pygame.mixer.set_reserved(UI_CHANNEL + 1)  # channel 0 only plays when asked for by number
+        pygame.mixer.set_reserved(UI_CHANNEL + 1)  # reserves channels 0 to UI_CHANNEL: they only play when asked for by number
         self._ui: pygame.mixer.Channel = pygame.mixer.Channel(UI_CHANNEL)
 ```
 
 - **`_variants`**: para cada som, um tuplo com as três versões já prontas para o mixer. Fazem-se todas aqui, uma vez.
 - **`_groups`**: o grupo de cada som, para o `play` saber se vai para o canal da interface.
 - **`_turns`**: a vez de cada som, a começar em 0. Cada som tem a sua: o clique do menu não mexe na vez do golo.
-- **`set_reserved(1)`**: o canal 0 fica guardado. Um `Sound.play()` procura um canal livre e nunca escolhe um guardado; o canal 0 só toca quando se lhe pede pelo número.
+- **`set_reserved(UI_CHANNEL + 1)`**: guarda os canais de 0 a `UI_CHANNEL`, ou seja, só o canal 0. Um `Sound.play()` procura um canal livre e nunca escolhe um guardado; o canal 0 só toca quando se lhe pede pelo número.
 - **`self._ui`**: o canal 0, guardado num atributo para não se criar um objeto `Channel` a cada clique.
 
 ### `play`: começar um som
@@ -132,7 +134,7 @@ class MixerAudio(Audio):
 **Problema:** o sintetizador faz amostras mono; a placa pode ter aberto em estéreo. E o volume do grupo tem de ficar em cada som.
 
 ```python
-def _mixer_sound(samples: array, channels: int, volume: float) -> pygame.mixer.Sound:
+def _mixer_sound(samples: array[int], channels: int, volume: float) -> pygame.mixer.Sound:
     """A pygame sound from mono samples, each one repeated on every channel the mixer has."""
     if channels > 1:
         samples = array("h", (sample for sample in samples for _ in range(channels)))
@@ -147,7 +149,7 @@ def _mixer_sound(samples: array, channels: int, volume: float) -> pygame.mixer.S
 
 ## Números
 
-Fazer o `MixerAudio` com os 11 sons de hoje (#42) leva 37 a 41 ms no arranque numa placa mono e 53 a 63 ms numa estéreo, a mais rápida de 5 repetições; com os 5 sons da #41 eram 21 e 30 ms. O sintetizador sozinho são 37 a 41 ms; em estéreo, a cópia para os dois lados pesa cerca de um terço do total. As amostras ocupam 295 KiB em mono e 590 KiB em estéreo ([`measure_sounds.md`](../../tools/measure_sounds.md)). O `play` não se mediu à parte: não faz contas, e corre só quando há uma tecla ou um golo.
+Fazer o `MixerAudio` com os 24 sons de hoje leva 74,3 ms no arranque numa placa mono e 105,3 ms numa estéreo, a mais rápida de 5 repetições; com os 5 sons da #41 eram 21 e 30 ms. O sintetizador sozinho são 71,2 ms; em estéreo, a cópia para os dois lados pesa cerca de 31 ms, quase um terço do total. As amostras ocupam 544 KiB em mono e 1087 KiB em estéreo ([`measure_sounds.md`](../../tools/measure_sounds.md)). O `play` não se mediu à parte: não faz contas, e corre só quando há uma tecla ou um golo.
 
 ## Matéria usada
 

@@ -8,6 +8,8 @@ O ramo é feito de nós de [`node.md`](node.md), o scene graph da P9 p.16 ([`p09
 
 ### Importações
 
+**Problema:** a conta da disposição trabalha com nós da árvore e com uma sequência de linhas, e tem de os ir buscar sem tocar no pygame.
+
 ```python
 from collections.abc import Sequence
 

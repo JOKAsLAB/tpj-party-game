@@ -313,7 +313,7 @@ def unpack_command(data: bytes, offset: int = 0) -> tuple[Command, int]:
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Command: o pedido feito objeto | P4 pp.3–4 | `Command`, `Move`, `Aim`, `Charge`, `Release`, `Neutral`, `Undo` |
+| Command: o pedido feito objeto | P4 pp.3–7 | `Command`, `Move`, `Aim`, `Charge`, `Release`, `Neutral`, `Undo` |
 | Comandos mapeados numa tabela | P4 p.5 | `_BY_TYPE_ID` |
 | Comandos parametrizados pelo ator | P4 p.6 | `execute(intent)`, com a intenção no lugar do ator |
 | Desfazer | P4 p.7 | o pedido: o comando `Undo` e o `undo` da intenção; o desfazer em si é da petanca (#38) |
@@ -330,7 +330,7 @@ Fora dos slides: dataclasses, `slots`, `frozen`, `ClassVar`, a ordem dos bytes (
 
 ## Perguntas que o docente pode fazer
 
-1. **Porque é que o minijogo não lê as teclas diretamente?** Porque há três fontes de comandos: o teclado, a IA e a rede. Com o Command (P4 pp.3–4), as três produzem os mesmos objetos e o minijogo trata-os da mesma maneira.
+1. **Porque é que o minijogo não lê as teclas diretamente?** Porque há três fontes de comandos: o teclado, a IA e a rede. Com o Command (P4 pp.3–7), as três produzem os mesmos objetos e o minijogo trata-os da mesma maneira.
 2. **Porque é que o comando escreve numa intenção e não mexe no taco, como no slide (p.6)?** Para o comando não saber nada de física: diz só o que o jogador quer. A velocidade, os limites e as colisões ficam no minijogo, que lê a intenção no passo fixo. O preço é partilharem a `PlayerIntent`, que é common coupling (P3 p.9); fica contido numa estrutura de seis campos.
 3. **Porque é que os comandos são imutáveis?** Porque são factos sobre o que o jogador quis num tick. Passam por uma fila, pela rede e talvez por um replay; se alguém os pudesse mudar pelo caminho, deixavam de ser fiáveis.
 4. **Como é que quem recebe os bytes sabe que comando é?** O primeiro byte é o `TYPE_ID`, e o dicionário `_BY_TYPE_ID` dá a classe. A classe dá o tamanho do resto.

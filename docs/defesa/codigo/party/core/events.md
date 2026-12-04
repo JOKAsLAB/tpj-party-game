@@ -16,7 +16,7 @@ from typing import Any
 
 import pygame
 
-from party.core.state import Outcome, State
+from party.core.state import Outcome, ScoreKind, State
 
 # Event types of our own (P7 pp.16-17), reserved once, as the module loads: pygame hands them out
 # from its user range, so they never clash with the window's events nor with each other.
@@ -124,6 +124,8 @@ class GameEvents:
 - Devolve `True`, e o `run` não passa o evento a mais ninguém.
 
 ### `_handlers_of`: a lista de um tipo, ou um erro
+
+**Problema:** o `publish`, o `subscribe` e o `unsubscribe` têm de saber se um tipo de evento é nosso, e escrever essa pergunta três vezes dava três sítios para a mudar.
 
 ```python
     def _handlers_of(self, event_type: int) -> list[Handler]:

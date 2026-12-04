@@ -850,7 +850,7 @@ Medido a 2026-11-30 com `python -m tools.measure_own_goals` (antes: `--rev c1b27
 | Projeção por produto escalar, como no SAT | P6 pp.13–15 | `_segment_distance` |
 | Choque de círculos: o empurrão vai na linha entre os centros | `p06_fisica.md` | `_strike` remata a partir do ponto de toque |
 | Deteção contínua: tempo de impacto | P6 pp.17–18 | `shot_is_clear` vê se a linha de tiro bate num obstáculo |
-| Command: a IA dá os mesmos comandos que o teclado | P4 pp.3–4 | `poll` devolve `Move` |
+| Command: a IA dá os mesmos comandos que o teclado | P4 pp.3–7 | `poll` devolve `Move` |
 
 Fora dos slides: o controlador proporcional, em linha reta; a previsão correndo a física (o `design.md` pede-a, os slides não a descrevem); a antecipação curta em linha reta; os geradores (`yield`); a volta ao disco e a verificação do espaço ao longo dela; a distância de um ponto a um segmento; e a memória fora dos estados (o poste, a previsão, o último stick), que já sai do modelo de FSM dos slides.
 

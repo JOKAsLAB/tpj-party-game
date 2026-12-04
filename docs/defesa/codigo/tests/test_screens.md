@@ -312,6 +312,8 @@ class MainMenuCodesTest(unittest.TestCase):
 - O `_keys` troca uma palavra pelas teclas do pygame: `"cor"` dá `[K_c, K_o, K_r]`. O `getattr(pygame, "K_c")` é uma função do Python que lê um atributo pelo nome escrito numa string: dá o mesmo que `pygame.K_c`, mas o nome pode ser montado na hora.
 - O menu recebe dois códigos. O que cada um faz é uma função que aponta o nome numa lista, `unlocked`: o teste vê o que se desbloqueou e por que ordem, sem montar a Pinta. Os dois começam por «co», o prefixo comum que obriga a um NDFA.
 
+**Problema:** provar, no menu, que dois códigos com o mesmo início funcionam os dois, mesmo depois de um engano; escrevem-se as teclas e vê-se o que se desbloqueou, e por que ordem.
+
 ```python
     def test_two_codes_with_a_prefix_in_common_both_work(self) -> None:
         self._type(_keys("cocoral") + _keys("cobre"))

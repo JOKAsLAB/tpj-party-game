@@ -59,7 +59,7 @@ PULSE_EASE_POWER: int = 2  # the shrink's curve: 2 slows it down as a square nea
 - Do `minigame.py` vem o `PLAYERS`, o número de lugares de uma partida (2), a constante que os minijogos já usam ([`minigame.md`](minigame.md)). O `services` é o Service Locator, de onde vêm os avatares ([`services.md`](services.md)).
 - **Desde a #17, o HUD é um ramo da árvore da interface**, o scene graph da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md), ADR 0035). Do `party/ui/` vêm os nós (`Node` agrupa, `ImageNode` mostra uma imagem, `BoxNode` pinta um fundo, [`node.md`](../ui/node.md)), o `centred`, que centra em píxeis inteiros, e a `column`, que empilha linhas num fundo, a mesma dos menus ([`panel.md`](../ui/panel.md)).
 - `SIDES` são os dois lados por ordem, para o `_show_pulse` os percorrer. `RESULT_LINE_GAP` é a folga entre as duas linhas do resultado: 0, porque a letra já traz o seu espaço, e era assim antes da árvore.
-- `Colour` é o tipo "três inteiros RGB". O hóquei tem um igual no `data.py`, mas o `core` não importa nada dos minijogos: são eles que dependem do `core`, e não o contrário.
+- `Colour` é o tipo "três inteiros RGB". O `core/data.py`, o `ui/node.py` e os desenhos da Pinta e da petanca têm um igual: cada módulo escreve o seu, em vez de o importar de outro.
 - Os tamanhos estão em píxeis, porque o HUD é do ecrã e não do mundo. `SCORE_SIZE` e `RESULT_SIZE` são a altura das letras da fonte por omissão do pygame, que vem com a biblioteca. Assim não há ficheiro de fonte para juntar ao jogo nem créditos a dar.
 - `WINNER_TEXT` dá a frase de cada fim contra a IA. Diz o lado («esquerda», «direita»), ou «EMPATE» (`DRAW_TEXT`) quando a partida acaba com o marcador igual, o que só a Pinta faz (ADR 0037). O texto está em português porque é o que os jogadores leem; o código continua em inglês.
 - **Os textos da rede (ADR 0032):** «TU» por baixo do número de quem joga neste PC, e no fim «GANHASTE» ou «PERDESTE». Em rede, «ganha a direita» obrigava o convidado a lembrar-se de que lado joga. O «TU» tem letra mais pequena (`YOU_SIZE`, 40 px) do que os números, porque é uma etiqueta e não pode competir com o marcador.
@@ -431,6 +431,8 @@ _root (0, 0)
 
 ### `_render_numbers` e `_show_result`: o texto
 
+**Problema:** o marcador e o resultado são texto, e o pygame só os desenha como imagens: alguém tem de as fazer, meio transparentes, e de pendurar o painel do fim na árvore quando alguém ganha.
+
 ```python
     def _render_numbers(self, score: tuple[int, int]) -> tuple[pygame.Surface, pygame.Surface]:
         left, right = (
@@ -467,6 +469,8 @@ _root (0, 0)
 Um frame inteiro (o desenho do hóquei com as bocas das balizas e o HUD por cima), numa superfície de 800×600 fora do ecrã e sem o `flip`, demora **68,9 µs** (média de 2000 frames, `python -m tools.measure_tick`, 2026-11-11, PC do Joaquim). Antes das balizas e do HUD eram 58,5 µs, no mesmo PC e no mesmo dia. Num frame de 16,6 ms, a 60 FPS, isto é 0,4%. Com os números transparentes, duas corridas deram 68,1 e 75,5 µs: entre corridas, o valor varia mais do que custa a transparência.
 
 O pulso (2026-11-28, PC do Joaquim, superfície de 800×600 fora do ecrã, duas corridas): o `goal` demora **40,3 a 41,7 µs**, a média de 300 golos, e corre uma vez por golo. O `draw` do HUD sozinho demora 2,1 a 2,7 µs, a média de 2000 frames, com ou sem pulso: a diferença fica dentro do que varia entre corridas. Mede-se assim, na raiz do repositório, com o `.venv` ativo (`python -` lê o código do teclado):
+
+**Problema:** medir quanto custam o `goal` e o `draw` do HUD, com e sem pulso, sem abrir uma janela.
 
 ```python
 import timeit

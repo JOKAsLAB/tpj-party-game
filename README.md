@@ -152,7 +152,7 @@ Os subsistemas de uma engine (P9 pp.9–16), no nosso código, com a coesão e o
 | Física (p.11) | `party/physics/` | informacional: o `World` guarda os corpos e as operações sobre eles | data: o minijogo dá-lhe corpos e recebe contactos |
 | Som (p.12) | `core/synth.py` e `sounds.json`, `core/mixer_audio.py`, o `sounds.py` de cada minijogo | funcional: cada `sounds.py` só decide que sons um estado faz | common: o áudio pede-se ao Service Locator, um objeto global partilhado (ADR 0034) |
 | Scripting (p.13) | os power-ups do hóquei: programas em `powerups.json`, corridos pela máquina de pilha do `hockey/bytecode.py` (Bytecode, P4 p.27) | funcional: a máquina só corre instruções | data: mexe só no que o minijogo lhe passa. É uma linguagem de baixo nível, e não de alto nível como a do slide |
-| IA (p.14) | o `ai.py` de cada minijogo; na petanca, a procura, o MCTS e a rede neuronal (`search.py`, `net.py`) | funcional: cada IA escolhe os comandos de um lugar | data: lê o `State` e dá comandos, como o teclado (Command, P4 pp.3–4) |
+| IA (p.14) | o `ai.py` de cada minijogo; na petanca, a procura, o MCTS e a rede neuronal (`search.py`, `net.py`) | funcional: cada IA escolhe os comandos de um lugar | data: lê o `State` e dá comandos, como o teclado (Command, P4 pp.3–7) |
 | Rede (p.15) | `party/net/` (multicast, TCP, UDP) e o `codec.py` da Pinta | informacional: cada módulo guarda uma ligação e o que se faz com ela | message: os dois PCs só falam por mensagens; o jogo não sabe se os comandos vêm da rede |
 | Scene graph (p.16) | `party/ui/`: os menus, os painéis e o HUD | informacional: cada nó guarda a posição e desenha-se a si e aos filhos | data: o pai só passa a posição aos filhos (ADR 0035) |
 

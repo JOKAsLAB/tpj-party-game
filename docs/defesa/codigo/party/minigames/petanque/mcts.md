@@ -164,13 +164,13 @@ DRAW: float = 0.5
 
 ## Números
 
-Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](../../../tools/measure_petanque_ai.md)):
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](../../../tools/measure_petanque_ai.md)). Com a rede neuronal, que os três níveis usam desde a #37; entre parênteses, com a fórmula, quando dá outro resultado:
 
 | Difícil contra | Resultado |
 |---|---|
 | NPC simples | 10–0 |
 | Fácil (MINIMAX, 1 lançamento) | 0–10 |
-| Médio (MINIMAX, 2 lançamentos) | 1–9 |
+| Médio (MINIMAX, 2 lançamentos) | 0–10 (1–9) |
 
 - Simula 153 lançamentos por jogada em média, 307 no máximo, e pensa 3,2 s (6,7 s no máximo). O médio simula 79 e pensa 1,7 s.
 - Nos ensaios, nenhuma afinação dos rollouts ao calhas chegou ao médio: o prémio pela fração de pontos, C = √2 e 150 iterações perderam todos.

@@ -43,6 +43,8 @@ def _brute_force(boxes: list[tuple[float, float, float, float]]) -> list[tuple[i
 
 O teste principal compara com a referência:
 
+**Problema:** a grelha tem de dar os mesmos pares que testar todos com todos, com qualquer tamanho de célula; compara-se com a força bruta em várias sementes, sempre com a mesma grelha.
+
 ```python
     def test_it_finds_the_same_pairs_as_testing_every_pair(self) -> None:
         for size in CELL_SIZES:

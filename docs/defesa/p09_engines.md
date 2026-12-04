@@ -18,6 +18,8 @@ Os slides são os da P9, «Game Engines», de Diogo Gomes (16 páginas).
 
 Um exemplo pequeno, em Python, com as posições em relação ao pai:
 
+**Problema:** mexer num grupo tem de levar tudo o que está dentro, sem mudar cada peça à mão; cada nó guarda só a posição em relação ao pai, e a do ecrã soma-se a subir até à raiz.
+
 ```python
 class Node:
     def __init__(self, x: int, y: int, parent: "Node | None" = None) -> None:
@@ -45,6 +47,8 @@ print(line.position())  # (310, 70): the line went with it
 ### Onde está no nosso código
 
 - **`party/ui/node.py`:** o `Node` guarda o deslocamento ao pai, em píxeis inteiros, os filhos pela ordem do desenho e se está visível. O `ImageNode` mostra uma imagem, como um texto já escrito, e o `BoxNode` pinta um retângulo de uma cor. Explicação em [`codigo/party/ui/node.md`](codigo/party/ui/node.md).
+
+**Problema:** desenhar a árvore toda, cada nó no sítio certo e pela ordem certa, sem nenhum guardar a posição no ecrã; o `draw` desce da raiz, soma os deslocamentos e desenha cada nó antes dos filhos.
 
 ```python
     def draw(self, surface: pygame.Surface, parent_x: int = 0, parent_y: int = 0) -> None:
@@ -130,6 +134,8 @@ raiz
 
 Um exemplo pequeno: as mesmas duas gotas como objetos e como componentes.
 
+**Problema:** mexer muitas gotas iguais de uma vez; em vez de um objeto por gota, guarda-se um array por campo, e um ciclo, o sistema, corre-os todos.
+
 ```python
 from array import array
 
@@ -159,6 +165,8 @@ print(x.itemsize, len(x.tobytes()))           # 8 16
 ### Onde está no nosso código
 
 - **`party/minigames/paint/drops.py`:** a `Drops` guarda os componentes de todas as gotas no ar: `seat`, `x`, `y`, `z`, `vx`, `vy` e `vz`, um `array` cada. Os sistemas são duas funções: `fly` (o voo em arco) e `land` (a gota que chegou ao chão pinta e sai). Explicação em [`codigo/party/minigames/paint/drops.md`](codigo/party/minigames/paint/drops.md).
+
+**Problema:** fazer voar todas as gotas em cada tick sem criar objetos; o sistema `fly` corre os índices e mexe os arrays dos componentes.
 
 ```python
 def fly(drops: Drops, gravity: float, dt: float) -> None:

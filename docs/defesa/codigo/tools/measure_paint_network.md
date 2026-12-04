@@ -8,6 +8,8 @@ Corre-se na raiz do repositório, com o `.venv` ativo: `python -m tools.measure_
 
 ### A partida
 
+**Problema:** medir os pacotes sem rede, com os estados de uma partida inteira, iguais em todas as corridas.
+
 ```python
 def _match() -> list[PaintState]:
     loop: GameLoop[PaintState] = GameLoop(PaintSimulation(SEED), (PaintAI(0), PaintAI(1)), FixedStep())

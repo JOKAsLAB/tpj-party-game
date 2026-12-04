@@ -28,6 +28,8 @@ Os termos que o resto do ficheiro usa, pela ordem em que aparecem:
 
 Um exemplo pequeno: as três contas que marcam os nossos limites.
 
+**Problema:** saber quanto tempo dá um frame a 60 e a 240 Hz, e quantos bytes cabem num datagrama UDP sem o IP o partir; são três contas.
+
 ```python
 FRAME_60_HZ_MS = 1000 / 60    # a screen showing 60 images a second leaves this much per frame
 FRAME_240_HZ_MS = 1000 / 240  # ours shows 240
@@ -71,6 +73,8 @@ As medições por tarefa, mais antigas, fizeram-se em mais de um PC, e o README 
 
 **A IA não pode gastar o frame inteiro.** A petanca simula lançamentos para escolher o melhor, e um lançamento simulado custa ~3,4 ms. O médio simula 79 por jogada: 0,27 s de seguida congelariam o jogo. Por isso a procura é um **gerador**, uma função que pode parar a meio e continuar depois ([`bases.md`](bases.md#geradores-yield-e-yield-from)). Para a cada 60 ticks da simulação ([`search.md`](codigo/party/minigames/petanque/search.md)):
 
+**Problema:** simular de seguida todos os lançamentos de uma jogada congelava o jogo; a simulação para a cada 60 ticks simulados com um `yield` e continua no frame seguinte.
+
 ```python
         while simulation.roll():
             self.ticks += 1
@@ -84,6 +88,8 @@ As medições por tarefa, mais antigas, fizeram-se em mais de um PC, e o README 
 - `return simulation.table()`: quando as bolas param, devolve a mesa final. Quem chamou com `yield from` (o MINIMAX ou o MCTS) recebe-a como resultado.
 
 Em cada tick do jogo, a IA dá-lhe um passo (`THINK_STEPS = 1`) e devolve o controlo ([`ai.md`](codigo/party/minigames/petanque/ai.md)):
+
+**Problema:** a IA tem de avançar a procura um pouco em cada tick e saber quando ela acabou; cada `next` dá um passo, e o `StopIteration` traz o plano.
 
 ```python
     def _think(self, thinking: Thinking) -> tuple[float, float] | None:
@@ -111,6 +117,8 @@ Em cada tick do jogo, a IA dá-lhe um passo (`THINK_STEPS = 1`) e devolve o cont
 - Mediram-se só os primeiros 6 s de cada partida. Em partidas inteiras, no PC do António, o tick do difícil chegou aos 6,4 ms no percentil 99: 1 tick em cada 100 da partida passa os 6,4 ms, e o frame dele perde pelo menos um refresh.
 
 **O datagrama não pode passar o MTU.** Um datagrama maior do que o MTU é partido em fragmentos pelo IP (P8 p.7). **(fora dos slides)** Do outro lado, o IP só o entrega com os fragmentos todos: se um se perder, perde-se o datagrama inteiro, e num hotspot as perdas crescem. A Pinta mede o seu antes de mandar ([`codec.md`](codigo/party/minigames/paint/codec.md)):
+
+**Problema:** um estado maior do que o MTU seria partido em fragmentos, e perder um perdia o datagrama inteiro; o limite fica numa constante, já sem o espaço do número da partida.
 
 ```python
 MAX_UDP_PAYLOAD: int = 1472  # Ethernet MTU 1500 (P8 p.7) minus the IPv4 and UDP headers

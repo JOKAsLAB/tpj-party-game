@@ -23,6 +23,8 @@ Os slides são os da P11, «Game Engines Analysed», de Diogo Gomes (14 páginas
 
 Um exemplo pequeno: que versão do SDL está por baixo do nosso pygame-ce.
 
+**Problema:** saber que versão do SDL está por baixo do pygame-ce que o jogo usa.
+
 ```python
 import pygame
 
@@ -45,6 +47,8 @@ A tabela segue os quatro tipos da p.10. O SDL faz três deles, os gráficos, o i
 
 **A janela.** O SDL abre a janela e diz se o ecrã dá vsync. O resto do jogo só recebe a superfície onde desenhar ([`app.md`](codigo/party/app.md)):
 
+**Problema:** nem todos os PCs dão vsync, e o jogo não pode deixar de abrir por isso; pede-se a janela com vsync e, se o SDL a recusar, abre-se sem ele, com um limite de frames.
+
 ```python
     try:
         with warnings.catch_warnings():
@@ -62,6 +66,8 @@ A tabela segue os quatro tipos da p.10. O SDL faz três deles, os gráficos, o i
 - Quando falha: num PC sem vsync, o SDL dá um `pygame.error`; sem placa gráfica (os testes), dá o aviso.
 
 **O ciclo do jogo.** Em cada frame, três linhas chamam o SDL diretamente, e o `draw` usa-o por dentro, para desenhar nas superfícies. O resto é nosso:
+
+**Problema:** em cada frame, o jogo tem de tratar os eventos, avançar e desenhar sem esperar por teclas; só três linhas chamam o SDL, e o resto é nosso.
 
 ```python
         while not flow.finished:
@@ -83,6 +89,8 @@ A tabela segue os quatro tipos da p.10. O SDL faz três deles, os gráficos, o i
 - O `update_screen` (o game loop em passo fixo, ADR 0009) e o `draw` (o scene graph, ADR 0035) são nossos.
 
 **O som.** O SDL_mixer abre a placa de som com o formato que o sintetizador faz ([`mixer_audio.md`](codigo/party/core/mixer_audio.md)):
+
+**Problema:** as amostras do sintetizador só tocam bem se a placa de som abrir no formato delas; pede-se esse formato antes de o `pygame.init` abrir o mixer.
 
 ```python
 def ask_for_mixer() -> None:

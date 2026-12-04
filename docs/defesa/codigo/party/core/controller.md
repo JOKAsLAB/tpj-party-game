@@ -62,7 +62,7 @@ class Controller[S: State[Any]](Protocol):
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Command: separar quem pede de quem executa | P4 pp.3–4 | `Controller.poll` devolve comandos |
+| Command: separar quem pede de quem executa | P4 pp.3–7 | `Controller.poll` devolve comandos |
 | Acoplamento por mensagens (message coupling) | P3 p.9 | o minijogo só troca comandos e estados com quem joga |
 
 Fora dos slides: `Protocol` (tipagem estrutural, PEP 544) e os genéricos (PEP 695). Os dois estão em `bases.md`.

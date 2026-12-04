@@ -1,6 +1,6 @@
 # `party/screens.py`
 
-**Em resumo:** cada ecrã do jogo (o menu, a escolha, criar e procurar sala, entrar numa sala, o lobby, o jogo, a pausa, o fim, e a partida em rede com o menu por cima e o fim dela) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é. A mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu, abre a pausa no jogo contra a IA e, em rede, abre um menu sem parar a partida. Os menus fora da partida desenham-se por cima do fundo do jogo, uma imagem que pedem ao mesmo balcão de onde vem o som.
+**Em resumo:** cada ecrã do jogo (o menu, a escolha, criar e procurar sala, entrar numa sala, o lobby, o jogo, a pausa, o fim, e a partida em rede com o menu por cima e o fim dela) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é, e por isso a mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu, abre a pausa no jogo contra a IA e, em rede, abre um menu sem parar a partida. Os menus fora da partida desenham-se por cima do fundo do jogo, uma imagem que pedem ao mesmo balcão de onde vem o som.
 
 ## A ideia, sem código
 
@@ -89,7 +89,7 @@ def interface_sound(sound: Sound) -> None:
 ```
 
 - **Service Locator (P4 pp.36–37):** o ecrã pede o áudio ao `services` e toca. No jogo, responde o `MixerAudio`; nos testes, o `NullAudio`, que não faz nada, ou o `RecordingAudio`, que anota ([`services.md`](core/services.md)). Os ecrãs não mudam entre os dois.
-- **Porque não pelo construtor:** os sons vêm de nove ecrãs. Pelo construtor, o áudio tinha de passar por todos, e pelos testes de todos, só para tocar um clique (ADR 0034).
+- **Porque não pelo construtor:** os sons vêm de todos os ecrãs, porque os menus e os painéis os herdam do `MenuScreen` e do `PanelScreen`. Pelo construtor, o áudio tinha de passar por todos, e pelos testes de todos, só para tocar um clique (ADR 0034).
 - **Três sons para a interface toda** (#41): `MENU_MOVE` quando a escolha mexe, `MENU_CONFIRM` quando se escolhe ou se diz «sim», `MENU_BACK` no Esc que volta atrás, sai de uma sala ou abre a pausa. Uma tecla que não faz nada não soa: o som diz que a tecla fez alguma coisa. Desde a #40 há um quarto, o `CODE_ACCEPTED`, quando um código entra no menu principal.
 - A função é uma linha, mas tem nome: lê-se `interface_sound(Sound.MENU_MOVE)` em vez de `services.get_audio().play(…)` em cada sítio, e a docstring diz o padrão uma vez.
 
@@ -209,7 +209,7 @@ class MenuScreen(Screen):
         self._chosen = 0
 ```
 
-- Os dois menus de escolha (minijogo e modo) são **objetos desta classe com dados diferentes**, criados na `app.py`. Só os ecrãs que se comportam de outra maneira (o menu principal, o jogo, a pausa, o fim) são subclasses. Um estado que só difere nos dados não precisa de uma classe própria.
+- O menu de escolha do minijogo é um **objeto desta classe com os seus dados**, criado na `app.py`; o dos modos é um `ChangingMenuScreen`, mais abaixo. Só os ecrãs que se comportam de outra maneira (o menu principal, o menu dos modos, o jogo, a pausa, o fim) são subclasses. Um estado que só difere nos dados não precisa de uma classe própria.
 - Um menu sem opções é recusado logo, com `ValueError`.
 - O `_chosen` é o número da opção escolhida. O `chosen` (sem `_`) devolve a opção, para os testes e para quem precisar de ler.
 - O `items` dá as opções por ordem. É um tuplo, que não se pode mudar. Um teste da `app.py` usa-o para confirmar que cada opção de cada menu tem regra na tabela.
@@ -376,7 +376,7 @@ def draw_panel(surface: pygame.Surface, panel: MenuPanel, top: int) -> None:
 
 ### O menu que muda com uma escolha anterior: `ChangingMenuScreen`
 
-**Problema:** as opções do menu dos modos dependem do minijogo escolhido no ecrã antes. O hóquei já se joga numa sala; a Pinta ainda não (#32), e uma opção «Criar sala» para ela abria um jogo que não sabe ir pela rede.
+**Problema:** as opções do menu dos modos dependem do minijogo escolhido no ecrã antes. A petanca tem três níveis contra a IA, o hóquei e a Pinta um, e só os minijogos do `NETWORKED` oferecem «Criar sala» e «Procurar sala».
 
 ```python
 class ChangingMenuScreen(MenuScreen):
@@ -403,7 +403,7 @@ class ChangingMenuScreen(MenuScreen):
 - **Recebe uma função, e não as opções:** `options` é uma função sem argumentos que devolve as opções de agora. Na `app.py` é a `modes`, que pergunta ao `MinigameChoice` se o minijogo escolhido já se joga em rede ([`app.md`](app.md)).
 - **Lê as opções em cada visita, no `enter`**, a ação de entrada da P5 p.19. Entre visitas, o menu não muda: nunca muda debaixo dos olhos do jogador.
 - **Refaz o painel só se as opções mudaram.** Pôr o `_panel` a `None` faz o `draw` seguinte fazê-lo outra vez, com as opções novas; se forem as mesmas, fica o painel que já existe e não se escreve texto novo. Dois `MenuItem` com os mesmos campos são iguais (`==`), porque são uma dataclass.
-- **O `super().enter()` vem no fim**, e põe a escolha na primeira opção. Assim, a escolha nunca aponta para uma opção que deixou de existir: vinda do hóquei com «Procurar sala» escolhida, a Pinta tem uma opção só.
+- **O `super().enter()` vem no fim**, e põe a escolha na primeira opção. Assim, a escolha nunca aponta para uma opção que deixou de existir: vinda da petanca com «Procurar sala» (a 5.ª opção) escolhida, o hóquei tem só três.
 - **É uma subclasse, e não um `MenuScreen` com mais um parâmetro**, porque se comporta de outra maneira (relê as opções), como a regra deste ficheiro diz: os menus que só mudam nos dados são objetos do `MenuScreen`; os que mudam no comportamento são subclasses.
 - **Alternativa que ficou de lado:** um estado do DFA por minijogo («modos do hóquei», «modos da Pinta»). Duplicava as regras do fluxo a cada minijogo novo, e o minijogo é uma escolha do jogador, não um estado do fluxo (P5 p.7; ADR 0024 e 0039).
 
@@ -1659,6 +1659,13 @@ class RoomMatchOverScreen(Screen):
 
 Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, as posições relativas ao pai no painel, o painel feito uma vez (uma cache, como no HUD) e refeito só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos, o `Silent` (Null Object, do capítulo do Service Locator do livro que a P4 segue, Nystrom, *Game Programming Patterns*).
 
+## O que dizer na defesa
+
+- **State:** "Cada ecrã é um objeto com os mesmos métodos: `key_down`, `update`, `draw`, `enter` e `exit`. A janela chama-os no ecrã aberto sem perguntar qual é, e por isso o Esc recua num menu e abre a pausa no jogo: é o State da P4 pp.20–22. Os ecrãs só devolvem o que aconteceu, e a tabela do `flow.py` decide a transição, para todas as transições ficarem num sítio (P5 p.16)."
+- **Ciclo de vida:** "O `enter` e o `exit` fazem sempre o mesmo, venha-se de onde vier (P5 p.19). O jogo para o relógio no `exit` e retoma-o no `enter` sem perder a partida; os ecrãs de criar e procurar sala abrem o socket no `enter` e fecham-no no `exit`; o HUD ouve os golos só enquanto o ecrã da partida está ativo (P7 p.25)."
+- **Rede:** "A partida em rede não é uma subclasse do jogo: o `PlayingScreen` promete parar o relógio, e em rede o relógio não pode parar, por isso uma subclasse partia o princípio de substituição de Liskov. Os sete ecrãs de uma sala recebem a mesma `RoomSession` no construtor, sem Singleton (P4 pp.18–19)."
+- **Desacoplar:** "Os ecrãs pedem o som e o fundo ao Service Locator (P4 pp.36–37), sem saber quem os tem: no jogo, o mixer e as imagens carregadas; nos testes, um serviço nulo. O painel dos menus é um ramo do scene graph (P9 p.16): o marcador «>» é filho da linha escolhida, e escolher outra linha muda-o de pai."
+
 ## Perguntas que o docente pode fazer
 
 1. **Onde está o padrão State?** Cada ecrã é um objeto com os mesmos métodos. A janela chama `flow.screen.key_down(tecla)` sem saber qual é, e cada ecrã responde à sua maneira. O Esc recua num menu, abre a pausa no jogo e leva a escolha para Sair no menu principal.
@@ -1674,7 +1681,7 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 11. **A lista de salas muda sozinha. Como é que a escolha não salta para outra sala?** A escolha guarda-se como o IP da sala, e não como o número da linha. Se a sala de cima fechar, as outras sobem, e a escolha continua na mesma sala. Se a sala escolhida sair da lista, a escolha passa para a primeira.
 12. **Porque é que o `RoomScreen` é abstrato e o `MenuScreen` não?** Os menus que só mudam nos dados são objetos do `MenuScreen`. Os dois ecrãs das salas mudam no código: cada um diz o que mostra (`_lines`), e o `@abstractmethod` obriga-os a isso.
 13. **Como sabe o ecrã de procura quando redesenhar?** Pela versão da lista de salas, que só sobe quando uma sala entra ou sai. Os anúncios que repetem uma sala conhecida não mudam a versão, e o painel fica.
-14. **Como é que quatro ecrãs partilham a mesma sala sem uma variável global?** A `app.py` cria uma `RoomSession` e entrega-a aos quatro no construtor. O fluxo é um DFA e só se lembra do estado (P5 p.7), por isso o que dura de um ecrã para o seguinte vive fora dele. Não é um Singleton (P4 pp.18–19): não há acesso global, e cada teste cria a sua.
+14. **Como é que sete ecrãs partilham a mesma sala sem uma variável global?** A `app.py` cria uma `RoomSession` e entrega-a aos sete no construtor. O fluxo é um DFA e só se lembra do estado (P5 p.7), por isso o que dura de um ecrã para o seguinte vive fora dele. Não é um Singleton (P4 pp.18–19): não há acesso global, e cada teste cria a sua.
 15. **O que acontece se um programa que não é o jogo ligar à sala?** O anfitrião aceita a ligação e dá-lhe 5 s para dizer quem é. Se ficar calado ou mandar outra coisa, o ecrã larga-o e volta a escutar. A sala continua anunciada, e o jogador nem dá por isso.
 16. **Porque é que o lobby do anfitrião não recebe `update` no frame em que aceita a ligação?** Porque esse frame passou quase todo antes de a ligação existir. Se contasse, o convidado perdia esse tempo do prazo sem ter culpa. O primeiro `update` é o do frame seguinte, e há um teste.
 17. **Porque é que o `LobbyScreen` sai da sala no Esc, e não no `exit`, como os outros?** Porque o fluxo sai do lobby para a partida com a sala aberta. Um `leave` no `exit` fechava-a nesse momento. O fecho da janela está coberto pelo `run` da `app.py`, que chama o `leave` à saída.
@@ -1691,7 +1698,7 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 28. **Em rede, porque inscrevem um `_goal` e não o `goal` do HUD?** Porque há dois HUD e o ecrã escolhe um quando a partida começa. O `exit` tem de tirar exatamente o que o `enter` inscreveu. O `_goal` é sempre o mesmo método do mesmo ecrã, e passa o golo ao HUD que estiver ativo.
 29. **Um golo com o menu da sala aberto não pulsa. É um bug?** É uma escolha registada no ADR 0033. Com o menu aberto, o ecrã da partida saiu (`exit`), e o HUD deixou de ouvir. O marcador muda na mesma, porque o menu chama o mesmo `update`. Pulsar por baixo de um painel opaco quase não se via.
 30. **Como é que o marcador «>» segue a escolha sem ninguém lhe calcular a posição?** É filho da linha escolhida, com um deslocamento fixo à esquerda dela (P9 p.16). Escolher outra linha muda-o de pai, e a árvore soma os deslocamentos ao desenhar. Antes da #17 havia um painel inteiro por cada linha escolhida.
-31. **Porque é que a Pinta não mostra «Criar sala»?** Porque ainda não se joga em rede (é a #32). O menu dos modos é um `ChangingMenuScreen`: em cada visita pergunta que opções há para o minijogo escolhido, e a Pinta só tem «Contra a IA». Quando a #32 entrar, basta pôr a Pinta no `NETWORKED` da `app.py`.
+31. **Porque é que o menu dos modos é um `ChangingMenuScreen`, se os três minijogos se jogam em rede?** Porque as opções mudam com o minijogo escolhido: a petanca tem três níveis contra a IA, o hóquei e a Pinta um. Em cada visita, o menu pergunta que opções há, e só mostra as salas aos minijogos do `NETWORKED` da `app.py`, que hoje são os três.
 32. **Como é que os ecrãs tocam sons sem conhecer o pygame do som?** Pelo Service Locator (P4 pp.36–37): o `interface_sound` pede o áudio ao `services` e chama `play`. No jogo responde o `MixerAudio`; nos testes, o `NullAudio` ou um que anota os sons. Os ecrãs são os mesmos nos dois casos.
 33. **Porque é que o Esc do menu principal soa a «mexer» e não a «voltar»?** Porque ali o Esc só leva a escolha para «Sair», não volta a lado nenhum. O som está no `back` de cada menu, que é quem sabe o que o Esc fez, e diz o que aconteceu.
 34. **Uma tecla que não faz nada soa?** Não. O som diz que a tecla fez alguma coisa: as setas sem salas ou com uma só, o Esc com «Sair» já escolhido, o fim antes do meio segundo, as teclas depois do «sim», o segundo «sim» no lobby e o «sim» a uma sala que já acabou ficam calados. Os testes de cada ecrã confirmam-no ([`test_screens.md`](../tests/test_screens.md)).

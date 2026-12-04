@@ -209,6 +209,8 @@ ALL_MINIGAMES: tuple[tuple[Measured, Callable[[], int]], ...] = (
 - Cada corrida abre a sua janela, porque o vsync escolhe-se quando a janela abre. O `finally` no fim do bloco fecha-a, mesmo que algo rebente.
 - `vsync=int(mode.vsync)`: o pygame quer 1 ou 0, e não `True` ou `False`.
 
+**Problema:** repetir o ciclo do jogo, frame a frame, até acabar o tempo do aquecimento e da medição.
+
 ```python
         while not ends or ends[-1] - started < total_ns:
             pygame.event.pump()  # as the loop takes the events: the window keeps answering the system
@@ -232,6 +234,8 @@ ALL_MINIGAMES: tuple[tuple[Measured, Callable[[], int]], ...] = (
 - Uma partida que acaba dá lugar a outra, para todos os frames desenharem jogo a decorrer e não um ecrã parado.
 - `pygame.display.flip()` põe o frame no ecrã. Com vsync, espera pelo fim de um refresh: é aqui que o jogo «espera pelo comboio».
 - `clock.tick(mode.cap)`: o limite do modo.
+
+**Problema:** deixar de fora o aquecimento, guardar para cada frame quando acabou e quanto tempo gastou na procura, e no fim passar isso a intervalos entre frames.
 
 ```python
             if end - started >= warmup_ns:
@@ -263,12 +267,16 @@ def _late(frames: list[float], refresh_ms: float) -> float:
 
 - `_late`: a fração dos frames mais longos do que 1,5 refreshes. Cada comparação dá `True` ou `False`, e numa soma o Python conta o `True` como 1 e o `False` como 0: o `sum` dá quantos frames passaram da marca. É uma função porque serve as duas linhas do relatório.
 
+**Problema:** calcular os percentis 1 e 99 dos frames, e avisar quando o driver recusou o vsync, para o número não enganar.
+
 ```python
     cuts = statistics.quantiles(frames, n=PERCENTILES)
     refused = ", the vsync refused" if mode.vsync and not pacing.vsync_on else ""
 ```
 
 - `statistics.quantiles(frames, n=100)` devolve os 99 pontos de corte dos percentis; o 1 está na posição 0 e o 99 na 98.
+
+**Problema:** nas corridas da IA difícil, separar os frames em que a IA pensou dos outros.
 
 ```python
     search = [ms for ms in pacing.search_ms if ms]
@@ -279,6 +287,8 @@ def _late(frames: list[float], refresh_ms: float) -> float:
 
 - `search`: o tempo de procura dos frames que correram um passo. Num `if`, o Python lê um `0.0` como falso e qualquer outro número como verdadeiro, por isso o `if ms` deixa só os frames com procura. Nos minijogos sem procura a lista fica vazia, e o relatório é a linha de sempre.
 - `thinking`: os intervalos desses mesmos frames. O `zip` anda nas duas listas a par, frame a frame.
+
+**Problema:** ver se um frame atrasado, sem passo, é do PC ou vem de o frame anterior ter corrido um passo.
 
 ```python
     # The frames that ran no step, with whether the frame before them ran one.
@@ -291,6 +301,8 @@ def _late(frames: list[float], refresh_ms: float) -> float:
 - `resting`: os frames sem passo, cada um com um sim ou não: o frame de antes correu um passo? O `zip` junta cada frame (`frames[1:]`, `search_ms[1:]`) com o tempo de procura do anterior (`search_ms`). O primeiro frame fica de fora, porque não tem anterior.
 - `after_step`: os frames sem passo que vêm logo a seguir a um com passo. Se o atraso de um frame que pensou passasse para o seguinte, estes atrasavam mais vezes do que os outros sem passo.
 - `late_ms`: a marca de 1,5 refreshes, em milissegundos (6,25 ms a 240 Hz).
+
+**Problema:** escrever as duas linhas extra do relatório: uma para os frames em que a IA pensou e outra para os que não pensaram.
 
 ```python
     return (f"{line}\n      the {len(thinking)} frames that ran a step of search: "

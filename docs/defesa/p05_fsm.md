@@ -17,6 +17,8 @@ Os slides são os da P5, "Finite State Machines", de Diogo Gomes (36 páginas).
 
 Um exemplo pequeno, fora do nosso código (testado), à maneira da P5 p.17:
 
+**Problema:** uma máquina de estados tem de dizer, para cada estado e cada evento, qual é o estado seguinte, e ficar onde está quando não há regra.
+
 ```python
 transitions = {
     ("Defend", "in reach"): "Attack",
@@ -36,6 +38,8 @@ print(state)   # Defend: Attack, Recover, Recover (sem regra), Defend
 ### Onde está no nosso código
 
 - `party/minigames/hockey/ai.py`: `Mode` (os estados), `Cue` (os eventos), `TRANSITIONS` (a tabela), `OUTPUTS` (o som de cada transição, na secção Moore e Mealy), `step` (um passo da máquina: δ e o som), `next_mode` (só δ) e `HockeyAI.poll` (um tick). Explicação linha a linha em [`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md).
+
+**Problema:** a IA do hóquei tem de mudar de modo conforme o que acontece ao disco, com todas as regras à vista num só sítio; a função de transição δ fica numa tabela.
 
 ```python
 TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a table (P5 p.17)
@@ -98,6 +102,8 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
 
 - **Moore: o comportamento de cada modo.** Só o modo decide que regra põe o taco a andar: Defender guarda a linha, Atacar remata ao poste livre, Recuperar volta ao sítio de guarda. É o `match` do `_aim` de `ai.py`, que escolhe pelo modo e por mais nada.
 
+**Problema:** cada modo tem o seu comportamento, e só o modo pode escolher qual corre; o `match` escolhe pelo modo e por mais nada.
+
 ```python
     def _aim(self, state: HockeyState) -> tuple[float, float]:
         """The spot the paddle goes to. The mode alone picks the behaviour that works it out, the
@@ -113,6 +119,8 @@ TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {  # the transition function, as a t
 
 - **Mealy: o alvo e o comando.** O ponto para onde o taco vai depende do modo e da entrada: o disco e os tacos. O `Move` que a IA manda depende do alvo e de onde o taco está agora, e só sai quando muda. São o resto do `_aim` e o `poll`, com o `_stick`.
 - **Mealy, como no exemplo dos slides: o som na transição (#42, ADR 0056).** A porta trancada da P5 p.15 toca um som quando se tenta abrir uma porta fechada: a saída sai numa transição e depende do estado e da entrada. A IA faz o mesmo. Ao lado da tabela das transições (δ) há uma segunda tabela, a das saídas (λ), com a mesma chave, (modo, evento):
+
+**Problema:** o som da IA tem de sair na mudança de modo e depender também do que a causou; a função de saída λ fica noutra tabela, com as mesmas chaves de δ.
 
 ```python
 OUTPUTS: dict[tuple[Mode, Cue], Sound] = {  # the output function λ of a Mealy machine, as a table (P5 pp.14-15)
@@ -141,6 +149,8 @@ OUTPUTS: dict[tuple[Mode, Cue], Sound] = {  # the output function λ of a Mealy 
 | Recuperar | em casa | Defender | nenhum |
 
 - Um passo da máquina dá as duas coisas de uma vez, o próximo modo e o som, com a mesma regra encontrada:
+
+**Problema:** o próximo modo e o som têm de sair da mesma regra, a primeira que serve aos acontecimentos do tick, para nunca se contradizerem e haver uma só decisão por tick.
 
 ```python
 def step(mode: Mode, cues: Iterable[Cue]) -> tuple[Mode, Sound | None]:
@@ -186,6 +196,8 @@ def step(mode: Mode, cues: Iterable[Cue]) -> tuple[Mode, Sound | None]:
 - **O ciclo de vida** (p.19): o `enter` corre uma vez ao entrar, seja qual for o caminho; o `update`, em cada tick; o `exit`, uma vez ao sair.
 
 Um exemplo pequeno, fora do nosso código (testado), à maneira das pp.22–24:
+
+**Problema:** juntar as duas formas: a tabela diz para onde se vai, e cada objeto de estado faz o seu trabalho ao entrar e ao sair, sem correr nada quando o evento não muda o estado.
 
 ```python
 class Screen:
@@ -233,6 +245,8 @@ O «foco» não tem regra na pausa: é um laço, e nada corre.
 - `party/app.py`: o `build_flow`, que dá a cada estado o seu objeto, e o ciclo que entrega as teclas e os frames ao ecrã aberto. Em [`codigo/party/app.md`](codigo/party/app.md).
 
 O único sítio que muda o estado, como o `change` da p.22:
+
+**Problema:** se vários sítios mudassem o estado, um podia esquecer o `exit` ou o `enter`; só o `_change` muda o ecrã, e um laço não corre nenhum dos dois.
 
 ```python
     def _change(self, target: ScreenId) -> None:
@@ -292,6 +306,8 @@ O único sítio que muda o estado, como o `change` da p.22:
 
 O fim de cada tick do `_play`, onde a MOVING e a ROUND_OVER mudam de estado:
 
+**Problema:** a petanca tem de passar a vez quando as bolas param e começar a ronda nova depois de uma pausa; o fim de cada tick olha para a fase e muda-a.
+
 ```python
         if self._phase is Phase.MOVING and self._at_rest():
             self._pass_turn()
@@ -344,6 +360,8 @@ O fim de cada tick do `_play`, onde a MOVING e a ROUND_OVER mudam de estado:
 
 Um exemplo pequeno, fora do nosso código (testado), com dois códigos, «ai» e «ao», que começam pela mesma letra:
 
+**Problema:** reconhecer dois códigos que começam pela mesma letra sem saber, ao ler essa letra, qual deles vem; cada célula da tabela dá um conjunto de estados, e segue-se o conjunto todo.
+
 ```python
 delta = {
     ("q0", "a"): {"q0", "ai:1", "ao:1"},   # o A pode ser o início de "ai" ou de "ao"
@@ -377,6 +395,8 @@ for symbol in "oaai":
 
 A tabela δ, com as células como conjuntos (P5 p.12):
 
+**Problema:** montar a tabela δ a partir da lista de códigos, sem a escrever à mão; q₀ ganha uma célula por símbolo, e cada letra depois da primeira dá uma regra.
+
 ```python
     table: dict[tuple[CodeState, str], frozenset[CodeState]] = {
         (START, symbol): frozenset({START} | {CodeState(code, 1) for code in words if code[0] == symbol})
@@ -388,6 +408,8 @@ A tabela δ, com as células como conjuntos (P5 p.12):
 ```
 
 Um passo da simulação, como o traço da p.13:
+
+**Problema:** dar um passo com uma tecla em todos os estados ativos de uma vez; o conjunto seguinte é a união dos próximos estados de cada um, e um código acaba quando o seu estado final lá está.
 
 ```python
         self._active = frozenset().union(*(self._table.get((state, symbol), frozenset()) for state in self._active))

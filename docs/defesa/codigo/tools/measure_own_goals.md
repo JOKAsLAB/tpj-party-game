@@ -132,6 +132,8 @@ def _sliding_behind(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
 
 Os cinco cenários seguintes entraram com a issue #58. São os casos que a revisão independente encontrou fora dos três primeiros:
 
+**Problema:** os três primeiros começos não testam o disco rápido a subir ou a descer, o disco a fugir de trás da linha de guarda ou da faixa funda, o remate que já passou o taco e o taco fora do sítio.
+
 ```python
 def _fast_up_or_down(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
     """Anywhere in the AI's half, fast along y and slow along x: the AI tells a shot only by its
@@ -354,6 +356,8 @@ def _cost_us(make_ai: MakeAI, states: list[HockeyState]) -> tuple[float, float]:
 
 ### `main`
 
+**Problema:** correr a ferramenta com a IA de agora ou com a de um commit antigo, e com as sementes à escolha, sem mudar o código.
+
 ```python
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -424,7 +428,7 @@ Medido a 2026-11-13, num portátil, uma corrida a seguir à outra, sem mais nada
 | Tópico | Slides | No código |
 |---|---|---|
 | NPC que reage ao jogador | P10 pp.4–5 | o que se mede: a IA contra um jogador |
-| Command: o jogador ao acaso dá `Move`, como o teclado | P4 pp.3–4 | `RandomPlayer`, vindo dos testes |
+| Command: o jogador ao acaso dá `Move`, como o teclado | P4 pp.3–7 | `RandomPlayer`, vindo dos testes |
 | Subclass Sandbox: o jogo com o disco posto à mão | P4 pp.28–29 | `RallySimulation`, vinda dos testes |
 | Game Loop: decidir, mexer, avançar um tick | P4 p.24 | o ciclo do `_rally` e do `_matches` |
 
