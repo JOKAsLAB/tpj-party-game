@@ -18,8 +18,10 @@ O slide da PyGame 101 (p.14) mostra só como tocar um som com o pygame. A ficha 
 **Problema:** tocar um efeito lido de um ficheiro, e calá-lo; o mixer abre-se uma vez, e cada `Sound` toca num canal seu.
 
 ```python
+import pygame
+
 pygame.mixer.init()                       # starts the sound system
-jump_sound = pygame.mixer.Sound("jump.wav")
+jump_sound = pygame.mixer.Sound("jump.wav")  # needs a jump.wav beside the script
 jump_sound.play()                         # plays the effect
 pygame.mixer.stop()                       # silences every effect
 ```
