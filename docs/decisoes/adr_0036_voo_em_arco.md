@@ -1,6 +1,7 @@
 # ADR 0036: o voo em arco no contrato da física, com a fórmula exata e sem choques no ar
 
 Data: 2026-11-30. Quem decidiu: Joaquim Martins, por confirmar pelo grupo no PR.
+Estado: em vigor, menos o `landing` do `PhysicsWorld`, que saiu na #129 (2026-12-04) porque só os testes o chamavam. A Pinta e a petanca preveem a queda antes do lançamento, com o seu `landing_point`, e o teste do voo faz a conta com o `time_to_land`.
 
 Contexto: issue #22. A Pinta e a petanca atiram bolas em arco, e a issue pede uma altura z com z'' = −g, uma sombra que mostre onde a bola vai cair e testes em que a bola cai onde a sombra dizia. O mundo move x e y com Euler semi-implícito; aplicado à altura, o Euler perde g·dt²/2 por passo, e uma bola lançada a 300 por segundo para cima e 300 de lado cai um tick antes, 5 px antes do sítio previsto (medido a 2026-11-30).
 
