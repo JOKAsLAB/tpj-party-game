@@ -6,6 +6,8 @@
 
 ### As constantes
 
+**Problema:** os testes precisam de IPs inventados e do prazo da descoberta mais lenta, e o prazo fica escrito à mão, e não tirado do módulo, para um valor errado no módulo não se confirmar a si próprio.
+
 ```python
 WIFI: str = "192.168.1.98"
 VIRTUAL: str = "172.20.0.1"  # a card of WSL or Hyper-V, where the other PC never is
@@ -21,6 +23,8 @@ HOTSPOT_GAP_NS: int = 3 * NANOSECONDS_PER_SECOND  # the slowest discovery measur
 
 ### O anúncio: `AnnouncementTest`
 
+**Problema:** o anúncio tem de caber em seis bytes e voltar igual para cada minijogo, e um datagrama que não seja um anúncio tem de ser recusado.
+
 ```python
     def test_an_announcement_says_which_minigame_in_six_bytes(self) -> None:
         for minigame in MinigameId:
@@ -33,6 +37,8 @@ HOTSPOT_GAP_NS: int = 3 * NANOSECONDS_PER_SECOND  # the slowest discovery measur
 - Os outros quatro testes passam datagramas que não são anúncios e esperam um `ValueError`: de tamanho errado (vazio, um byte a menos, um a mais), com outra marca, de outra versão e de um minijogo que não existe.
 
 ### A lista: `RoomListTest`
+
+**Problema:** uma sala que deixa de anunciar tem de sair da lista, mas só passado o prazo e nem um instante antes, senão as salas piscavam no ecrã ou ficavam lá para sempre.
 
 ```python
     def _frame(self, elapsed_ns: int) -> None:
@@ -64,6 +70,8 @@ HOTSPOT_GAP_NS: int = 3 * NANOSECONDS_PER_SECOND  # the slowest discovery measur
 
 ### O anfitrião: `RoomAnnouncerTest`
 
+**Problema:** um PC pode ter várias placas de rede, e uma desligada não pode calar o anúncio nas outras; só quando todas falham é que não há rede.
+
 ```python
     def test_a_card_that_is_down_leaves_the_others_announcing(self) -> None:
         self.sock.down.add(VIRTUAL)
@@ -81,6 +89,8 @@ HOTSPOT_GAP_NS: int = 3 * NANOSECONDS_PER_SECOND  # the slowest discovery measur
 
 ### Quem procura: `RoomFinderTest`
 
+**Problema:** quem procura salas não pode ficar preso a ler uma inundação de pacotes, e por isso lê só alguns por frame.
+
 ```python
     def test_a_frame_reads_a_bounded_number_of_datagrams(self) -> None:
         finder = self._finder()
@@ -92,6 +102,8 @@ HOTSPOT_GAP_NS: int = 3 * NANOSECONDS_PER_SECOND  # the slowest discovery measur
 ```
 
 - Uma inundação não prende o loop: um frame lê no máximo 32 datagramas, e o resto fica para o seguinte.
+
+**Problema:** se o jogo parar uns segundos, por exemplo ao arrastar a janela, as salas que continuam a anunciar não podem desaparecer da lista, e têm de ficar pela ordem em que apareceram.
 
 ```python
     def test_a_frame_as_long_as_the_timeout_keeps_the_rooms_heard_in_it_in_their_places(self) -> None:

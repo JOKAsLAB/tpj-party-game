@@ -64,7 +64,8 @@ class MessageTest(unittest.TestCase):
 
     def test_a_new_state_format_comes_with_a_new_version(self) -> None:
         """With the same version, an old game would join and drop every state of the new size."""
-        self.assertEqual((HockeyState.packed_size(), PaintState.packed_size(), VERSION), STATE_BYTES_AND_VERSION)
+        sizes = (HockeyState.packed_size(), PaintState.packed_size(), PetanqueState.packed_size())
+        self.assertEqual((*sizes, VERSION), STATE_BYTES_AND_VERSION)
 
     def test_unknown_type_is_refused(self) -> None:
         with self.assertRaises(ValueError):
@@ -85,6 +86,13 @@ class MessageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             unpack_from(JOIN.pack(MessageType.JOIN, MAGIC, VERSION, 0), 0)
 
+    def test_a_start_carries_the_seed_of_the_matchs_arena(self) -> None:
+        self.assertEqual(unpack_from(pack(Start(3, MAX_SEED)), 0), Start(3, MAX_SEED))
+        self.assertEqual(Start(3).seed, 0)  # a match that draws nothing from a seed
+        for seed in (-1, MAX_SEED + 1):
+            with self.subTest(seed=seed), self.assertRaises(ValueError):
+                Start(3, seed)
+
     def test_match_numbers_out_of_one_byte_are_refused(self) -> None:
         self.assertEqual(Start(255).match_number, 255)
         for number in (-1, 256):
@@ -94,13 +102,14 @@ class MessageTest(unittest.TestCase):
 
 - `assertRaises(ValueError)` usado com `with` exige que o bloco lá dentro dê esse erro; se não der, o teste falha. Juntar o `subTest` e o `assertRaises` no mesmo `with` faz cada caso falhar à parte, com o seu valor.
 - `test_every_message_comes_back_the_same`: cada mensagem passa a bytes e volta, igual. O `subTest` corre o mesmo teste com cada mensagem e, se falhar, diz com qual. Não vem dos slides.
-- `test_sizes`: cada mensagem tem o tamanho esperado, de 1 a 8 bytes.
+- `test_sizes`: cada mensagem tem o tamanho esperado, de 1 a 10 bytes.
 - `test_a_message_is_read_at_its_offset`: com um `Ready` e um `Start` seguidos, o `Start` lê-se a partir do byte 1. É o que o leitor do fluxo faz.
 - `test_join_of_another_program_or_version_is_refused`: um `Join` com a marca `HTTP`, como mandaria outro programa, ou com outra versão, dá erro.
-- `test_a_new_state_format_comes_with_a_new_version`: o tamanho do estado do hóquei e a versão têm de ser os dois escritos à mão. Se alguém mudar o formato do estado e não subir a `VERSION`, este teste falha e lembra-o. Sem isso, um PC com o jogo antigo entrava na sala, e o convidado deitava fora todos os estados por terem o tamanho errado, com o ecrã parado. Entrou na #14, e verificou-se que falha com a versão 1.
+- `test_a_new_state_format_comes_with_a_new_version`: os tamanhos dos estados dos três minijogos e a versão têm de estar todos escritos à mão. Se alguém mudar o formato do estado e não subir a `VERSION`, este teste falha e lembra-o. Sem isso, um PC com o jogo antigo entrava na sala, e o convidado deitava fora todos os estados por terem o tamanho errado, com o ecrã parado. Entrou na #14, e verificou-se que falha com a versão 1.
 - `test_unknown_type_is_refused` e `test_unknown_minigame_is_refused`: um tipo ou um minijogo que não existem dão erro. O `Welcome` com o minijogo 0 faz-se com o `struct` à mão, porque o jogo nunca o criaria.
 - `test_ports_out_of_range_are_refused`: as portas 0 e 65536 dão erro, no `Join` e no `Welcome`.
 - `test_port_zero_on_the_wire_is_refused`: a porta 0 também dá erro quando vem da rede, e não só quando o jogo cria a mensagem.
+- `test_a_start_carries_the_seed_of_the_matchs_arena`: o `Start` com a maior semente (`MAX_SEED`, 32 bits) passa a bytes e volta igual. Sem semente, vale 0, para os minijogos que não tiram nada dela. Uma semente negativa ou acima dos 32 bits dá erro.
 - `test_match_numbers_out_of_one_byte_are_refused`: o 255 serve; o -1 e o 256 dão erro.
 
 ### O leitor do fluxo: `MessageReaderTest`
@@ -121,7 +130,7 @@ class MessageTest(unittest.TestCase):
 
 Os outros:
 
-- `test_several_messages_in_one_recv_come_out_in_order`: as cinco mensagens num só `recv` saem as cinco, pela ordem.
+- `test_several_messages_in_one_recv_come_out_in_order`: as seis mensagens num só `recv` saem as seis, pela ordem.
 - `test_two_messages_and_a_half_then_the_rest`: um `Ready`, um `Start` e metade de um `Welcome` dão as duas primeiras; o resto do `Welcome` dá o `Welcome`.
 - `test_nothing_in_nothing_out`: zero bytes, zero mensagens.
 - `test_an_invalid_byte_between_messages_stops_the_stream`: um `Ready` seguido de um byte inválido dá erro.
@@ -425,7 +434,7 @@ class MatchNumbersTest(unittest.TestCase):
 | Tópico | Slides | No teste |
 |---|---|---|
 | TCP: fluxo de bytes pela ordem, com os limites das mensagens a cargo da aplicação | P8 Expanded p.11 | o `MessageReaderTest`; o convidado exige o `Ready` do anfitrião antes do `Start` |
-| Protocolo binário | P8 p.20 | os tamanhos escritos à mão, de 1 a 8 bytes |
+| Protocolo binário | P8 p.20 | os tamanhos escritos à mão, de 1 a 10 bytes |
 | *Framing* explícito | P8 Expanded p.25 | a mensagem byte a byte; várias num só `recv`; duas e meia |
 | Validar antes de executar; limitar o estado por ligação | P8 Expanded p.42 | as mensagens fora do sítio, o número repetido, o leitor que só guarda a mensagem por acabar |
 | Um timeout é uma decisão de política | P8 Expanded p.43 | 5 s para os dois se conhecerem, ao nanossegundo; nenhum prazo depois |

@@ -103,7 +103,12 @@ Em cada tick do jogo, a IA dá-lhe um passo (`THINK_STEPS = 1`) e devolve o cont
 - `return None`: a procura ainda não acabou, e a IA continua a pensar no tick seguinte.
 - É a mesma ideia do *racing the beam*: o trabalho divide-se em pedaços que cabem no tempo que o ecrã dá.
 
-**O que não sabemos a 240 Hz.** Um passo custa 3,5 a 7 ms (ADR 0050). Cabe nos 16,67 ms de um frame a 60 Hz, mas não nos 4,17 ms de um frame a 240 Hz. O game loop faz 60 ticks por segundo, por isso, a 240 Hz, um frame em cada quatro corre um tick. Enquanto a IA pensa, esse frame deve passar os 4,17 ms e ficar dois refreshes no ecrã. Não o medimos: o `measure_vsync` joga a petanca com dois NPC simples, que não pensam.
+**A 240 Hz, medido (#114).** Segundo o ADR 0050, um passo custava 3,5 a 7 ms: cabia nos 16,67 ms de um frame a 60 Hz, mas não nos 4,17 ms de um frame a 240 Hz. O game loop faz 60 ticks por segundo, por isso, a 240 Hz, um frame em cada quatro corre um tick, e esperava-se que esse frame ficasse dois refreshes no ecrã enquanto a IA pensa. O `measure_vsync` mediu-o com a IA difícil (MCTS), numa janela real do PC 1 ([`measure_vsync.md`](codigo/tools/measure_vsync.md#a-ia-difícil-da-petanca-a-pensar-114)), e a hipótese não se confirmou:
+
+- Um passo, cronometrado dentro do frame, levou 2,2 ms de mediana e 6 ms no máximo. Com o resto do frame, cerca de 1 ms, cabe nos 4,17 ms.
+- Com o PC sem outro trabalho, o jogo deu 240 FPS, e nenhum dos 600 frames que pensaram ficou dois refreshes no ecrã (4,16 ms de mediana).
+- Com o PC ocupado, os frames que pensam são os primeiros a atrasar, porque têm menos folga: numa ronda, 73% deles, contra 18% dos outros.
+- Mediram-se só os primeiros 6 s de cada partida. Em partidas inteiras, no PC do António, o tick do difícil chegou aos 6,4 ms no percentil 99: 1 tick em cada 100 da partida passa os 6,4 ms, e o frame dele perde pelo menos um refresh.
 
 **O datagrama não pode passar o MTU.** Um datagrama maior do que o MTU é partido em fragmentos pelo IP (P8 p.7). **(fora dos slides)** Do outro lado, o IP só o entrega com os fragmentos todos: se um se perder, perde-se o datagrama inteiro, e num hotspot as perdas crescem. A Pinta mede o seu antes de mandar ([`codec.md`](codigo/party/minigames/paint/codec.md)):
 
@@ -119,7 +124,7 @@ MAX_PAYLOAD: int = MAX_UDP_PAYLOAD - MATCH_HEADER.size  # what a state may take 
 ### Porquê assim, e o que ficou de fora
 
 - O nosso limite real é o tempo, não a memória: 64 GB chegam para tudo. Fizemos o Flyweight e o ECS por serem matéria (P4, P9) e medimos o que pouparam, mas não eram precisos neste PC.
-- Não medimos num ecrã de 60 Hz, o mais comum; essa medição está prevista antes da entrega (ADR 0059). Também não medimos a IA da petanca a pensar a 240 Hz (ver acima).
+- Não medimos num ecrã de 60 Hz, o mais comum; essa medição está prevista antes da entrega (ADR 0059). A IA da petanca a pensar a 240 Hz mediu-se só no início de cada partida (ver acima).
 - O PC mais lento em que medimos foi o dos tacos redondos, a 9 nov: um tick de 340 a 366 µs, cerca de 2% do frame a 60 Hz. As características dele não ficaram registadas, e não procurámos de propósito um PC fraco.
 - Não fazemos previsão no cliente para esconder o atraso da rede: o convidado mostra o estado do anfitrião com um pequeno atraso (ADR 0027).
 
@@ -127,6 +132,7 @@ MAX_PAYLOAD: int = MAX_UDP_PAYLOAD - MATCH_HEADER.size  # what a state may take 
 
 - Um tick, a 3 dez no PC 1: 139,6 a 143,2 µs no hóquei (0,84 a 0,86% do frame a 60 FPS), 93,1 a 96,0 µs na Pinta, 46,5 a 48,5 µs na petanca.
 - A IA da petanca a pensar: o tick fica nos 5,4 ms no percentil 99, um terço do frame a 60 Hz (ADR 0050).
+- A IA difícil a pensar, a 240 Hz com vsync, no PC 1: um passo de 2,2 ms de mediana; com o PC sem outro trabalho, 240 FPS e nenhum frame que pensou com um refresh perdido (#114).
 - Rede: datagramas da Pinta de 300 bytes em média e 1469 no máximo, abaixo dos 1472 (ADR 0048).
 - Memória: o chão da Pinta com Flyweight gasta 1,3 KiB de objetos e 4,7 KiB de píxeis, contra 314 KiB e 1875 KiB com um objeto e um ladrilho por casa (ADR 0042).
 
@@ -138,7 +144,7 @@ MAX_PAYLOAD: int = MAX_UDP_PAYLOAD - MATCH_HEADER.size  # what a state may take 
 
 ### Perguntas que o júri pode fazer
 
-1. **Que limitação do hardware mais mudou o vosso código?** O tempo de cada frame. A IA da petanca precisa de segundos para pensar; com um gerador, pensa aos bocados, um passo por tick. A 60 Hz, cada passo cabe no frame; a 240 Hz não cabe, e isso ainda não o medimos.
+1. **Que limitação do hardware mais mudou o vosso código?** O tempo de cada frame. A IA da petanca precisa de segundos para pensar; com um gerador, pensa aos bocados, um passo por tick. No PC 1, um passo leva 2,2 ms de mediana e cabe num frame mesmo a 240 Hz: com o PC sem outro trabalho, nenhum frame que pensou perdeu um refresh. Com o PC ocupado, são esses frames os primeiros a perdê-lo.
 2. **O vosso jogo tem framebuffer?** Tem dois: o SDL dá-nos o buffer de trás, onde se desenha, e o `flip` troca-o pelo da frente (Double Buffer, P4 p.23). O 2600 não tinha nenhum.
 3. **Porquê 1472 bytes?** É o maior datagrama que passa numa rede Ethernet sem ser partido: o MTU (1500) menos os cabeçalhos IPv4 (20) e UDP (8). O IP aceita mais, até 65 535 bytes, mas parte-o em fragmentos (P8 p.7). **(fora dos slides)** Se um fragmento se perder, perde-se o datagrama todo.
 4. **E num telemóvel (p.9)?** No PC 1, o tick e o desenho juntos levam até ~1,5% do frame a 60 Hz, na Pinta, a mais cara (o desenho sozinho chega a 2,4% no percentil 99). Num telemóvel, a bateria pedia o vsync, para não desenhar mais frames do que o ecrã mostra. Não o testámos.

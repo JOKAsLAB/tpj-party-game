@@ -124,6 +124,8 @@ def assemble(source: Sequence[Any]) -> tuple[float, ...]:
 - Um nome que não é instrução é recusado. O `PUSH` tem de levar exatamente um número, e as outras instruções nenhum: o `!=` entre os dois `bool` diz "uma coisa sem a outra".
 - O bytecode é um tuplo de números: as instruções e, logo a seguir a cada `PUSH`, o seu valor. Fica imutável.
 
+**Problema:** um programa que tirasse valores de uma pilha vazia só falharia a meio de um jogo, por isso conta-se a pilha, instrução a instrução, antes de correr o que quer que seja.
+
 ```python
         takes, gives = STACK_EFFECTS[op]
         if depth < takes:
@@ -154,6 +156,8 @@ def run(code: Sequence[float], target: PowerUpTarget) -> None:
 
 - A **pilha** é uma lista: `append` põe no topo, `pop` tira do topo. O último a entrar é o primeiro a sair.
 - `position` é a posição da próxima instrução (nas VMs reais chama-se program counter). Lê o número e transforma-o de volta em `Op`.
+
+**Problema:** ler o número de cada instrução não chega, porque cada uma faz uma coisa diferente: a máquina tem de escolher o que fazer à pilha ou ao jogo.
 
 ```python
         match op:

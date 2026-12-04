@@ -8,6 +8,8 @@ Testa a IA do hóquei (`party/minigames/hockey/ai.py`) de quatro maneiras. Os te
 
 ### Constantes e auxiliares
 
+**Problema:** os testes usam as medidas do jogo (a arena, os tacos, as distâncias) em muitos sítios, e números escritos à mão escondiam o porquê e deixavam os testes fora de passo com o jogo.
+
 ```python
 DT: float = 1 / TICK_RATE
 LEFT_GUARD_X: float = PADDLE_START_INSET
@@ -131,6 +133,8 @@ def _state(puck_y: float, paddle: PaddleState, seat: int = 1) -> HockeyState:
 
 ### Os auxiliares da FSM
 
+**Problema:** para provocar cada evento da FSM, os testes precisam de pôr o disco em qualquer sítio com qualquer velocidade, e de contar quantas vezes a previsão da trajetória corre.
+
 ```python
 def _moving(x: float, y: float, vx: float, vy: float, paddle: PaddleState | None = None) -> HockeyState:
     """The puck anywhere, moving; the right seat's paddle as given, or on its spot."""
@@ -154,6 +158,8 @@ class CountingLookAhead(LookAhead):
 
 - `_moving` põe o disco em qualquer sítio e com qualquer velocidade, para provocar cada evento da FSM.
 - `_facing_rival` faz o mesmo para qualquer dos lados, e põe também o taco rival a uma altura escolhida, com eventos à escolha. Serve os testes do ataque:
+
+**Problema:** a IA joga nos dois lugares, e escrever cada teste duas vezes, uma ao contrário da outra, era repetir tudo; os testes escrevem as posições para o lugar da direita e um espelho trata do da esquerda.
 
 ```python
 def _for_seat(seat: int, x: float) -> float:
@@ -180,6 +186,8 @@ def _facing_rival(
 
 Para os testes que precisam do taco da IA fora do seu sítio, há um terceiro:
 
+**Problema:** alguns testes precisam do taco da IA fora do seu sítio de guarda, com os números já escritos para o lado certo.
+
 ```python
 def _placed(seat: int, puck: PuckState, paddle: tuple[float, float]) -> HockeyState:
     """The puck as given, the AI's paddle at `paddle`, and the rival's on its spot."""
@@ -192,6 +200,8 @@ def _placed(seat: int, puck: PuckState, paddle: tuple[float, float]) -> HockeySt
 - `_placed` põe o disco e o taco da IA onde o teste quiser, sem espelho: os números já vêm escritos para o lado certo. Serve os casos encontrados nas jogadas, como o disco junto à parede do fundo ou a caminho de casa do taco.
 
 Dois auxiliares de geometria verificam o que o ataque faz, sem depender das contas da própria IA:
+
+**Problema:** o ataque da IA não pode empurrar o disco para a própria baliza, e para o verificar sem repetir as contas da IA os auxiliares dizem para onde o primeiro toque empurra o disco e quão perto passa o caminho do taco.
 
 ```python
 def _first_push(
@@ -232,6 +242,8 @@ def _closest_approach(
 - `CountingLookAhead` é a previsão verdadeira, com um contador: herda dela e conta cada chamada antes de passar à verdadeira (`super()`). A IA recebe-a no construtor, e o teste vê quantas vezes a física correu.
 
 ### A tabela de transições
+
+**Problema:** a IA muda de modo segundo uma tabela, e um engano nela, ou na prioridade entre sinais, mudava o comportamento sem ninguém dar por isso.
 
 ```python
     def test_each_rule_of_the_table(self) -> None:
@@ -334,6 +346,8 @@ class MealyOutputTest(unittest.TestCase):
 
 ### Os modos com estados do jogo
 
+**Problema:** a IA tem de esperar o disco onde ele vai cruzar a linha de guarda e não onde está agora, mesmo depois de um ressalto na parede.
+
 ```python
     def test_a_shot_is_met_where_it_will_cross_the_guard_line(self) -> None:
         ai = HockeyAI(1)
@@ -356,6 +370,8 @@ class MealyOutputTest(unittest.TestCase):
 - **Remate em linha reta:** o disco vai na direção (400, −300). O atrito só o trava, não o desvia, por isso cruza a linha de guarda (x = 700) onde a reta diz: 300 − 250 × 300/400 = 112,5. A IA espera lá, a Defender. **Estes dois testes apanharam o erro do laço**: sem ele, a IA estava a Atacar.
 - **Remate à parede:** o disco sobe, bate na parede de cima (quando o centro chega a um raio dela) e desce. No ressalto, a velocidade vertical inverte-se e perde 10% (restituição 0,9); a horizontal fica. O teste faz essas contas à mão e espera a altura depois do ressalto, perto de 233. Uma reta a partir do disco apontaria para fora da pista: é o teste que mostra que a previsão corre a física.
 
+**Problema:** a previsão da trajetória corre até 90 passos de física (1,5 s de jogo), e sem guardar o resultado repetia-se em todos os ticks do mesmo remate.
+
 ```python
     def test_it_looks_ahead_once_per_shot_even_when_the_shot_falls_short(self) -> None:
         """A puck crawling towards the goal does not reach the line within the look ahead; that answer
@@ -369,6 +385,8 @@ class MealyOutputTest(unittest.TestCase):
 ```
 
 - Um disco a arrastar-se para a baliza, a 20 por segundo, não chega à linha em 1,5 s: a previsão diz "não chega". Em três ticks seguidos, a previsão só pode correr uma vez. **Este teste falhou primeiro (3 em vez de 1)**: a versão anterior não guardava o "não chega" e repetia 90 passos de física em todos os ticks. Foi a medição que mostrou o erro, e o teste ficou para não voltar.
+
+**Problema:** no ataque, a IA tem de rematar ao poste livre sem nunca empurrar o disco para a própria baliza, e de ficar a recuperar depois de bater, sem oscilar entre modos.
 
 ```python
     def test_a_puck_drifting_in_its_half_is_shot_at_the_free_post(self) -> None:
@@ -422,6 +440,8 @@ class MealyOutputTest(unittest.TestCase):
 - **Os dois primeiros mudaram com a issue #12.** O primeiro exigia o comando `Move(1, -1.0, 0.0)`, um remate ao meio da baliza, e o segundo um alvo atrás do disco logo no primeiro tick. Os dois descreviam o comportamento antigo. Com o código antigo, as versões novas falham.
 - **Depois de um remate, sem oscilar:** logo a seguir a um remate, o disco ainda está na metade da IA, já à frente do taco e a fugir a 500. A IA passa a Recuperar e fica a Recuperar nos ticks seguintes. Com os eventos antigos, voltava a Atacar no tick 3: "disco ao alcance" valia ao mesmo tempo que "disco a ir-se" (`ai.md`, `_cues`). Este teste falhou primeiro.
 
+**Problema:** a FSM tem de fazer o percurso completo, de atacar a recuperar e a defender, e um remate contra a baliza tem de interromper um ataque.
+
 ```python
     def test_after_the_hit_it_recovers_then_defends_at_home(self) -> None:
         ai = HockeyAI(1)
@@ -444,14 +464,16 @@ class MealyOutputTest(unittest.TestCase):
 
 ### O que a IA decide
 
-### O que a IA decide
+**Problema:** dado um estado, a IA tem de dar o stick certo: todo longe do alvo, menos perto dele, nada quando lá está, e só quando muda.
 
 ```python
     def test_far_from_the_puck_height_it_pushes_the_stick_all_the_way(self) -> None:
         self.assertEqual(
             self.poll(HockeyAI(1), 1, _state(CENTRE_Y - FAR, _right_paddle())), [Move(1, 0.0, -1.0)]
         )
-        ...
+        self.assertEqual(
+            self.poll(HockeyAI(1), 1, _state(CENTRE_Y + FAR, _right_paddle())), [Move(1, 0.0, 1.0)]
+        )
 
     def test_near_its_target_it_eases_off(self) -> None:
         state = _state(CENTRE_Y + EASE_DISTANCE / 2, _right_paddle())
@@ -468,6 +490,8 @@ class MealyOutputTest(unittest.TestCase):
 - `test_a_seat_that_does_not_exist_is_refused`: os lugares -1 e 2 dão erro ao criar a IA.
 
 ### A malha fechada, com o taco verdadeiro
+
+**Problema:** um controlador que se testa só um comando de cada vez pode oscilar sem ninguém notar; com o taco verdadeiro a mexer-se vê-se se chega à altura do disco sem a passar.
 
 ```python
     def test_with_the_real_paddle_it_reaches_the_puck_height_within_a_second_without_overshooting(
@@ -503,6 +527,8 @@ class MealyOutputTest(unittest.TestCase):
 - Medido a correr, a partir de 200 unidades: o taco larga o stick no tick 46 (0,77 s), a 0,87 unidades do alvo.
 
 ### O ataque: o poste fica, o disco fundo não se toca
+
+**Problema:** a IA não pode mudar de poste a meio de um ataque sem motivo, nem tentar tocar num disco tão fundo que qualquer toque o empurra para dentro da sua baliza.
 
 ```python
 class HockeyAIAttackTest(unittest.TestCase):
@@ -540,6 +566,8 @@ class HockeyAIAttackTest(unittest.TestCase):
 
 Entre os dois está um teste da issue #58:
 
+**Problema:** depois de um serviço o rival pode estar noutro sítio, e a IA tem de escolher o poste outra vez.
+
 ```python
     def test_a_serve_chooses_the_post_again(self) -> None:
         """A serve puts the puck somewhere else in one jump, as a hit or a bounce sends it another
@@ -562,6 +590,8 @@ Entre os dois está um teste da issue #58:
 - O `assertIs(ai.mode, Mode.ATTACK)` garante que o teste prova o que diz. Se o modo mudasse, a escolha refazia-se pela mudança de modo, e o teste passava mesmo sem a correção.
 
 Os quatro seguintes nasceram de casos que a primeira versão desta issue errava:
+
+**Problema:** nos casos que a primeira versão errava, o caminho do taco passava pelo disco e empurrava-o para a própria baliza, ou a IA nem jogava um disco junto a uma parede.
 
 ```python
     def test_with_the_puck_on_its_way_home_it_waits_where_it_is(self) -> None:
@@ -606,6 +636,8 @@ class RallySimulation(HockeySimulation):
 - É o hóquei verdadeiro, com o `_play` inteiro (paredes, obstáculos, golos, power-ups), e com aberturas só para os testes. `place_puck` põe o disco onde a jogada começa, parado ou já a deslizar: recebe um `PuckState`, com posição e velocidade. `place_paddle` põe o taco de um lugar noutro sítio que não o de partida, para os casos junto às paredes. `last_hitter` diz que taco tocou no disco por último: é assim que se distingue um autogolo de um golo do adversário.
 - É uma subclasse de teste, e não uma mudança no jogo: o `HockeySimulation` continua sem maneira de pôr o disco à mão. A ferramenta `tools/measure_own_goals.py` usa esta mesma classe e o mesmo jogador ao acaso, para os números e os testes falarem da mesma coisa.
 
+**Problema:** para testar a IA em jogadas inteiras, faltam um rival que mexa ao acaso, um que fique parado, e o jogo verdadeiro com o disco e o taco postos onde o teste quiser.
+
 ```python
 type Rival = Callable[[int, PlayerIntent], None]  # moves the other stick, once a tick
 
@@ -635,6 +667,8 @@ def _stands_still(_tick: int, _intent: PlayerIntent) -> None:
 - `Rival` é o tipo de quem joga do outro lado: uma função que recebe o tick e a intenção desse lugar. A instrução `type` dá-lhe um nome (PEP 695).
 - `RandomPlayer` é um jogador ao acaso. Escolhe um stick ao acaso, mantém-no uns ticks e depois escolhe outro, sempre com `Move`, como o teclado (Command, P4 pp.3–4). O `__call__` faz com que o objeto se chame como uma função, por isso serve de `Rival`. O gerador de números ao acaso vem de fora, com semente, para as jogadas se repetirem.
 - `_stands_still` é um rival que não mexe no stick: fica no seu sítio, no meio da baliza. Os parâmetros começam por `_` porque não se usam.
+
+**Problema:** uma jogada tem de correr o jogo sem janela e dizer quem marcou e quem tocou por último, e o disco não pode nascer em cima do taco.
 
 ```python
 def _at_rest(x: float, y: float) -> PuckState:
@@ -685,6 +719,8 @@ def _spot_clear_of(
 - `_spot_clear_of` escolhe um sítio ao acaso para o disco que não fique em cima do taco. Um disco a nascer sobreposto ao taco era empurrado pela física no primeiro passo, e isso contava como um toque da IA que ela não fez.
 
 ### As jogadas: nenhum autogolo, e golos contra quem não se mexe
+
+**Problema:** um autogolo é o erro mais visível que a IA pode fazer, por isso os casos em que acontecia ficam guardados, ao lado da prova de que marca contra um rival parado.
 
 ```python
 class HockeyAIRallyTest(unittest.TestCase):
@@ -772,6 +808,8 @@ class HockeyAIRallyTest(unittest.TestCase):
 - **A deslizar** (`SLIDING_IN`): o disco a deslizar para a baliza da IA, mais devagar do que um remate. Os quatro primeiros casos davam autogolo na primeira versão desta issue. Os quatro seguintes, na primeira tentativa de acabar com a troca de modos, em que o taco ficava na linha de guarda, no caminho de um disco que fugia de trás dele (`ai.md`, `_cues`). Os dois últimos, só sem a previsão de 0,1 s (`_lead`). Agora passam todos.
 - **A sair do alcance** (`SLIDING_OUT_OF_REACH`): o disco a deslizar para a baliza segue até à faixa mais funda do que o taco alcança, ao lado do taco. Na primeira versão do `_retreat`, o taco ficava parado sempre que o caminho para casa passava perto do disco, e o disco batia-lhe e entrava: **os quatro davam autogolo**. Agora o taco só espera com o disco parado (`ai.md`, `_retreat`).
 - **Os quatro testes da issue #58**, depois de `test_it_gets_out_of_the_way_of_a_puck_sliding_out_of_its_reach`:
+
+**Problema:** a revisão da #58 encontrou mais quatro casos em que a IA falhava: o disco encostado a uma parede, o remate que já passou o taco, o remate que ainda está à frente dele e o obstáculo na linha de tiro.
 
 ```python
     def test_a_puck_against_a_side_wall_is_played_along_it(self) -> None:

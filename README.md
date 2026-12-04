@@ -170,7 +170,7 @@ O pygame-ce e o pygame têm a mesma origem e a mesma API, e o código importa os
 
 O jogo foi feito e medido em mais de um PC. O das medições de hoje, o PC 1, é um portátil com Windows 11, um Intel Core Ultra 9 285H, 64 GB e um ecrã de 240 Hz. Os limites que pesaram no desenho (P2 pp.5–9) são o tempo e a rede, não a memória:
 
-- **O tempo de um frame:** 16,67 ms a 60 Hz e 4,17 ms a 240 Hz. O game loop corre em passo fixo, separado do desenho (ADR 0009). A IA da petanca, que precisa de segundos, pensa aos bocados, um passo por tick (ADR 0050). Cada passo custa 3,5 a 7 ms: cabe num frame a 60 Hz, mas não a 240 Hz, e isso ainda não se mediu.
+- **O tempo de um frame:** 16,67 ms a 60 Hz e 4,17 ms a 240 Hz. O game loop corre em passo fixo, separado do desenho (ADR 0009). A IA da petanca, que precisa de segundos, pensa aos bocados, um passo por tick (ADR 0050). A 240 Hz com vsync, um passo do difícil leva 2,2 ms de mediana e cabe num frame: com o PC sem outro trabalho, nenhum frame que pensou perdeu um refresh (#114).
 - **O tamanho de um datagrama:** numa rede Ethernet, um datagrama UDP passa sem ser partido com até 1472 bytes de dados, o MTU menos os cabeçalhos IPv4 e UDP. O IP aceita datagramas maiores, até 65 535 bytes, mas parte-os em fragmentos (P8 p.7). A Pinta manda só as casas do chão que mudaram (ADR 0048).
 - **A placa de som:** pode ser mono, estéreo ou não existir. Sem ela, o jogo corre mudo (ADR 0055).
 - **A memória** não aperta, com 64 GB. O Flyweight e o ECS entram por serem matéria, e as medições abaixo mostram o que poupam.
@@ -279,6 +279,7 @@ Uma linha por tarefa que mediu alguma coisa, agrupadas por tema; dentro de cada 
 | Tarefa | O que se mediu | Antes → depois, ou resultado | Data |
 |---|---|---|---|
 | [Vsync](docs/defesa/codigo/tools/measure_vsync.md) (#47, ADR 0059) | Ritmo dos frames numa janela real, ecrã de 240 Hz, três minijogos IA contra IA, 9 corridas por modo (`measure_vsync`) | Sem vsync e com o limite de 120: 118 a 119 FPS, 7,4 a 9,9 ms entre frames (percentis 1 a 99), 4 a 9% de um núcleo. Com vsync: 240 FPS, 2,6 a 5,4 ms, no máximo 0,6% dos frames com um refresh perdido, 22 a 27% | 2026-12-03 |
+| [IA da petanca a 240 Hz](docs/defesa/codigo/tools/measure_vsync.md#a-ia-difícil-da-petanca-a-pensar-114) (#114) | A petanca com o difícil (MCTS) contra o NPC simples, os primeiros 6 s de cada partida, vsync, ecrã de 240 Hz, 3 corridas por modo (`measure_vsync`) | Um passo da procura: 2,17 a 2,29 ms de mediana, 6,0 ms no máximo. Na ronda com o PC sem outro trabalho: 240 FPS, 3,48 a 4,88 ms entre frames (percentis 1 a 99), os frames que pensaram com 4,16 ms de mediana e nenhum com um refresh perdido. Com o PC ocupado, até 73% dos frames que pensaram perderam um, contra 18% dos outros | 2026-12-03 |
 | [Teclas premidas num alt-tab](docs/defesa/codigo/tools/measure_focus_keys.md) (#48, ADR 0010) | O que o SDL manda ao perder o foco, com teclas simuladas, no Windows 11 com o SDL 2.32 (`measure_focus_keys`) | Em 6 de 6 perdas de foco, o `KEYUP` de cada tecla premida chega no frame da perda, antes dela | 2026-12-03 |
 
 ## Créditos

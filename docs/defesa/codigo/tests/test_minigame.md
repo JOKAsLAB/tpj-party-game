@@ -31,13 +31,13 @@ class TallyState(State[TallyEvent]):
     EVENT_BITS = TallyEvent.POINT
     BODY = struct.Struct("!If")
 
-    def _body_values(self) -> tuple[float | int, ...]:
+    def _body_values(self) -> tuple[BodyValue, ...]:
         return self.plays, self.ball_x
 
     @classmethod
-    def _from_body(cls, header: Header, values: tuple[float | int, ...]) -> Self:
+    def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
         plays, ball_x = values
-        return cls(header.tick, TallyEvent(header.events), header.score, header.outcome, int(plays), ball_x)
+        return cls(header.tick, TallyEvent(header.events), header.score, header.outcome, int(plays), float(ball_x))
 
 
 class Tally(Minigame[TallyState, TallyEvent]):
@@ -47,7 +47,7 @@ class Tally(Minigame[TallyState, TallyEvent]):
 
     __slots__ = ("_ball", "_plays", "_order")
 
-    def __init__(self, points_to_win: int = POINTS_TO_WIN, order: tuple[int, ...] = SEATS) -> None:
+    def __init__(self, points_to_win: int | None = POINTS_TO_WIN, order: tuple[int, ...] = SEATS) -> None:
         super().__init__(TallyEvent(0), points_to_win)
         self._ball: Body = Body(Circle(BALL_RADIUS), 0.0, 0.0, vx=BALL_SPEED)
         self._plays: int = 0
@@ -261,17 +261,17 @@ def _intents(*releasing: int) -> tuple[PlayerIntent, ...]:
             with self.subTest(points=points), self.assertRaises(ValueError):
                 Tally(points_to_win=points)
 
-    def test_a_set_score_must_fit_in_the_score(self) -> None:
-        tally = Tally(points_to_win=None)
-        for score in ((-1, 0), (0, SCORE_MAX + 1)):
-            with self.subTest(score=score), self.assertRaises(ValueError):
-                tally._set_score(*score)
-
     def test_a_point_needs_a_real_seat(self) -> None:
         tally = Tally()
         for seat in (-1, PLAYERS):
             with self.subTest(seat=seat), self.assertRaises(ValueError):
                 tally._award_point(seat)
+
+    def test_a_set_score_must_fit_in_the_score(self) -> None:
+        tally = Tally(points_to_win=None)
+        for score in ((-1, 0), (0, SCORE_MAX + 1)):
+            with self.subTest(score=score), self.assertRaises(ValueError):
+                tally._set_score(*score)
 
     def test_one_intent_per_seat(self) -> None:
         tally = Tally()
@@ -281,8 +281,8 @@ def _intents(*releasing: int) -> tuple[PlayerIntent, ...]:
 ```
 
 - **Pontos para ganhar:** 0 não faz sentido (a partida acabava antes de começar), e 256 não cabe no byte do marcador. Os dois dão erro ao criar o minijogo.
-- **Um marcador que não cabe no byte:** −1 e 256 dão erro logo no `_set_score`, e não mais tarde, ao fazer o estado.
 - **Lugar que não existe:** −1 e 2. Este teste chama a operação protegida diretamente, de fora, porque nenhuma regra do `Tally` a chamaria com um lugar errado. Em Python pode fazer-se; o `_` é só um aviso.
+- **Um marcador que não cabe no byte:** −1 e 256 dão erro logo no `_set_score`, e não mais tarde, ao fazer o estado.
 - **Intenções a mais ou a menos:** um minijogo de dois recebe sempre duas. Com uma ou três, `ValueError`, em vez de um jogador ficar sem comandos sem ninguém dar por isso.
 - O `subTest` corre cada valor como um caso à parte: se um falhar, os outros continuam e o relatório diz qual foi ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
 

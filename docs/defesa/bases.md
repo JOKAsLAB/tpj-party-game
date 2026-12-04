@@ -10,22 +10,24 @@ Não é matéria dos slides: é a língua em que a matéria está escrita. Na de
 2. [Módulos e imports](#módulos-e-imports)
 3. [Variáveis e type hints](#variáveis-e-type-hints)
 4. [Funções](#funções)
-5. [match: escolher pelo valor](#match-escolher-pelo-valor)
+5. [match: escolher pelo valor](#match-escolher-pelo-valor), e pela classe
 6. [Erros: raise, try e with](#erros-raise-try-e-with)
 7. [Classes e objetos](#classes-e-objetos)
 8. [Herança e classes abstratas](#herança-e-classes-abstratas)
-9. [Protocol: contrato sem herança](#protocol-contrato-sem-herança)
-10. [Dataclasses](#dataclasses)
-11. [Da classe e não do objeto: ClassVar, classmethod, property, Self](#da-classe-e-não-do-objeto-classvar-classmethod-property-self)
-12. [Genéricos](#genéricos)
-13. [Geradores: yield e yield from](#geradores-yield-e-yield-from)
-14. [Enum, IntEnum e IntFlag](#enum-intenum-e-intflag)
-15. [Bytes e struct](#bytes-e-struct)
-16. [Números especiais: NaN, infinito e float32](#números-especiais-nan-infinito-e-float32)
-17. [Tempo em nanossegundos](#tempo-em-nanossegundos)
-18. [Testes com unittest](#testes-com-unittest)
-19. [Medir: tracemalloc e cProfile](#medir-tracemalloc-e-cprofile)
-20. [Linha de comandos e variáveis de ambiente](#linha-de-comandos-e-variáveis-de-ambiente)
+9. [isinstance: de que tipo é um valor](#isinstance-de-que-tipo-é-um-valor)
+10. [Protocol: contrato sem herança](#protocol-contrato-sem-herança)
+11. [Dataclasses](#dataclasses)
+12. [Da classe e não do objeto: ClassVar, classmethod, property, Self](#da-classe-e-não-do-objeto-classvar-classmethod-property-self)
+13. [Genéricos](#genéricos)
+14. [Geradores: yield e yield from](#geradores-yield-e-yield-from)
+15. [Enum, IntEnum e IntFlag](#enum-intenum-e-intflag)
+16. [Bytes e struct](#bytes-e-struct)
+17. [Números especiais: NaN, infinito e float32](#números-especiais-nan-infinito-e-float32)
+18. [Tempo em nanossegundos](#tempo-em-nanossegundos)
+19. [Filas e threads: deque, SimpleQueue e Thread](#filas-e-threads-deque-simplequeue-e-thread)
+20. [Testes com unittest](#testes-com-unittest)
+21. [Medir: tracemalloc e cProfile](#medir-tracemalloc-e-cprofile)
+22. [Linha de comandos e variáveis de ambiente](#linha-de-comandos-e-variáveis-de-ambiente)
 
 ## Palavras do jogo
 
@@ -132,7 +134,40 @@ print(describe("MUL"), "|", describe("JUMP"))   # multiplica | não conheço
 
 - Cada `case` compara o valor com um padrão; corre o primeiro que bate certo. O `_` bate com tudo: é o "senão".
 - Funciona com números, textos e enums (`case Op.PUSH:`). A VM dos power-ups usa-o para escolher o que faz cada instrução (`codigo/party/minigames/hockey/bytecode.md`).
-- Existe desde o Python 3.10 (PEP 634). Também sabe desmontar estruturas (`case [nome, valor]:`), mas o nosso código só o usa para escolher pelo valor.
+- Existe desde o Python 3.10 (PEP 634).
+
+Também escolhe pela **classe** do valor, e tira-lhe os campos ao mesmo tempo:
+
+```python
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Join:
+    udp_port: int
+
+
+@dataclass(frozen=True)
+class Ready:
+    pass
+
+
+def describe(message: Join | Ready) -> str:
+    match message:
+        case Join(port):
+            return f"quer entrar, UDP na porta {port}"
+        case Ready():
+            return "está pronto"
+
+
+print(describe(Join(50001)))   # quer entrar, UDP na porta 50001
+print(describe(Ready()))       # está pronto
+```
+
+- `case Join(port):` bate se a mensagem for um `Join`, e põe o primeiro campo dele em `port`. É um `isinstance` e uma leitura dos campos numa só linha.
+- A ordem dos campos vem do `__match_args__`, que a `@dataclass` escreve sozinha pela ordem em que os campos estão declarados ([Dataclasses](#dataclasses)).
+- `case Ready():`, com os parênteses vazios, só pergunta pela classe. Sem eles, `case Ready:` seria um nome novo, que bate com tudo e guarda lá a mensagem; com outro `case` a seguir, o Python nem aceita o código (`SyntaxError`).
+- O lobby usa-o para pôr cada mensagem em bytes: um `case` por tipo de mensagem, com os campos que cada uma leva ([`lobby.md`](codigo/party/net/lobby.md)).
 
 ## Erros: raise, try e with
 
@@ -210,7 +245,23 @@ except TypeError:
 
 - `@` antes de uma linha é um **decorador**: muda a função ou a classe logo abaixo. `@abstractmethod` marca o método como obrigatório nas filhas.
 - `super()` chama o método da classe mãe. O código do jogo usa-o num só sítio (os testes também o usam): o `__init__` de cada minijogo começa por `super().__init__(...)`, para a base preparar a física e o marcador ([`minigame.md`](codigo/party/core/minigame.md)). No resto, a mãe chama um método "gancho" (`_validate`) que as filhas substituem, e assim ninguém se esquece de chamar a mãe.
-- A regra do projeto é composição em vez de herança: herança só de um nível, para dar a mesma interface e o mesmo código a várias classes (`Command` → `Move`; `State` → `HockeyState`; `Minigame` → `HockeySimulation`), nunca árvores fundas.
+- A regra do projeto é composição em vez de herança: herança curta, para dar a mesma interface e o mesmo código a várias classes (`Command` → `Move`; `State` → `HockeyState`; `Minigame` → `HockeySimulation`). A cadeia mais funda é a dos ecrãs das salas, com três níveis: `Screen` → `PanelScreen` → `RoomScreen` → `HostRoomScreen` (README, Arquitetura).
+
+## isinstance: de que tipo é um valor
+
+O `isinstance(valor, Classe)` pergunta se um valor é daquela classe, ou de uma filha dela.
+
+```python
+print(isinstance(3.0, float), isinstance(3, float))      # True False
+print(isinstance(True, int))                              # True: um bool também é um int
+values = [1.5, b"\x00\x01", 2.0]
+print([value for value in values if not isinstance(value, bytes)])  # [1.5, 2.0]
+```
+
+- Conta a herança: um `bool` é filho de `int`, por isso também é um `int`. O mesmo vale para as nossas classes: um `HostLobby` é um `Lobby`.
+- Serve para separar valores de tipos diferentes que vêm misturados. A base `State`, ao nascer, confere que nenhum número do corpo é NaN ou infinito, e só olha para os `float`, porque só eles o podem ser ([`state.md`](codigo/party/core/state.md)); o estado da Pinta separa o chão, em bytes, dos números.
+- E para saber de que lado da sala se está: a partida da petanca em rede pergunta se o lobby é o do anfitrião (`HostLobby`) ou o do convidado (`GuestLobby`), porque cada lado monta a partida à sua maneira ([`app.md`](codigo/party/app.md)).
+- Em vez de perguntar pelo tipo, o mais comum é deixar cada classe responder ao mesmo método (polimorfismo). O `isinstance` fica para dados que vêm de fora ou misturados, e para estes poucos casos.
 
 ## Protocol: contrato sem herança
 
@@ -465,6 +516,43 @@ print(elapsed_ns >= 0)                    # True
 - Um nanossegundo é um milésimo de milionésimo de segundo (1 s = 1 000 000 000 ns).
 - `perf_counter_ns` nunca anda para trás (ao contrário da hora do relógio, que muda no acerto da hora) e dá um inteiro. Com inteiros, somar tempo a cada frame não acumula erros de arredondamento, o que interessa ao acumulador do game loop (`loop.md`).
 - O valor sozinho não quer dizer nada; só a diferença entre duas leituras é útil.
+
+## Filas e threads: deque, SimpleQueue e Thread
+
+Uma **fila** guarda coisas pela ordem em que chegam: entra-se no fim e sai-se do princípio, como na fila do supermercado. Uma **thread** é um segundo fio de execução dentro do mesmo programa: corre ao mesmo tempo que o game loop, e pode ficar parada à espera sem o parar a ele.
+
+```python
+import queue
+import threading
+from collections import deque
+
+recent: deque[int] = deque()
+for tick in range(6):
+    recent.append(tick)                   # entra no fim
+    while recent[0] <= tick - 3:          # sai do princípio o que tem mais de 3 ticks
+        recent.popleft()
+print(list(recent))   # [3, 4, 5]
+
+inbox: queue.SimpleQueue[str] = queue.SimpleQueue()
+
+
+def listen() -> None:
+    for word in ("ligou", "olá", "fechou"):
+        inbox.put(word)
+
+
+thread = threading.Thread(target=listen, daemon=True)
+thread.start()
+thread.join()   # só neste exemplo: o jogo nunca espera pela thread
+print([inbox.get_nowait() for _ in range(inbox.qsize())])   # ['ligou', 'olá', 'fechou']
+```
+
+- **`deque`** (de *double-ended queue*, fila com duas pontas) junta no fim e tira do princípio sem mexer no resto. Numa `list`, o `pop(0)` empurra todos os outros elementos uma casa. O `CommandSender` guarda assim os comandos do último segundo, e o `RemoteStates` os estados que chegaram, por ordem de tick, à volta do momento que se desenha ([`remote_commands.md`](codigo/party/net/remote_commands.md), [`remote_state.md`](codigo/party/net/remote_state.md)).
+- **`threading.Thread(target=...)`** prepara a thread; o `start()` põe-na a correr a função. A ligação TCP do lobby tem uma: o `connect` e cada `recv` ficam parados à espera do outro PC, e assim é a thread que espera, não o jogo ([`link.md`](codigo/party/net/link.md)).
+- **`daemon=True`**: uma thread daemon não impede o programa de fechar. Se ainda estiver à espera de bytes quando a janela fecha, o Python não fica à espera dela.
+- **`queue.SimpleQueue`** é uma fila feita para passar coisas entre threads sem as estragar: a thread da ligação faz `put` do que chega, e o game loop, uma vez por frame, tira tudo com `get_nowait`, que nunca espera. É o único sítio que as duas threads partilham, além do socket, por isso não é preciso um cadeado (*lock*).
+- O `join()` espera que a thread acabe. Está no exemplo para o resultado sair sempre igual; o jogo nunca o chama no loop, porque parava à espera.
+- A ideia vem da P7 Expanded p.27: uma tarefa de fundo (*worker*) devolve um resultado, e o loop aplica-o numa fase definida do frame. A thread e a fila são a maneira de o fazer em Python, e não estão nos slides.
 
 ## Testes com unittest
 

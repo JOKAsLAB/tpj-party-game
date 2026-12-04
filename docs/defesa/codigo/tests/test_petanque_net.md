@@ -8,6 +8,8 @@ Os testes do `party/minigames/petanque/net.py` ([explicação](../party/minigame
 
 ### `ForwardTest`: a passagem para a frente, à mão
 
+**Problema:** uma passagem para a frente errada faz a rede decidir mal sem nenhum erro à vista, e por isso confere-se com uma rede pequena cujas contas se fazem à mão.
+
 ```python
         first = math.tanh(0.5 * x - 1.0 * y + 0.1)
         second = math.tanh(2.0 * x - 0.2)
@@ -18,6 +20,8 @@ Os testes do `party/minigames/petanque/net.py` ([explicação](../party/minigame
 - Camadas que não encaixam são recusadas: nenhuma camada, três entradas, um neurónio sem viés, uma saída só.
 
 ### `LearnTest`: a retropropagação contra as diferenças finitas
+
+**Problema:** a retropropagação é onde mais facilmente há um sinal ou uma conta errados e a rede ainda assim parece aprender, por isso compara-se o passo de cada peso com a inclinação medida ao empurrá-lo.
 
 ```python
                 slope = (self._nudged(net, layer, neuron, weight, STEP, inputs, targets)

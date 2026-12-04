@@ -12,11 +12,13 @@ Aqui a rede aprende o caminho inverso do lançamento. A simulação sabe ir de �
 
 ### Constantes
 
+**Problema:** a rede precisa de saber onde está o ficheiro dos pesos, o alcance máximo (para pôr as entradas à escala) e quantos números entram e saem; este bloco dá-lhes nome.
+
 ```python
 NET_FILE: Path = Path(__file__).with_name("net.json")
-REACH: float = stop_distance(1.0)
-INPUTS: int = 2
-OUTPUTS: int = 2
+REACH: float = stop_distance(1.0)  # world units: the farthest a throw stops, which scales the inputs to [-1, 1]
+INPUTS: int = 2  # where the ball should stop, from the circle: x and y over REACH
+OUTPUTS: int = 2  # the aim, off STRAIGHT over AIM_LIMIT, and the charge, from 0..1 to -1..1
 ```
 
 - **`net.json`** guarda os pesos treinados. O jogo só os lê; quem os escreve é a ferramenta de treino ([`train_petanque_net.md`](../../../tools/train_petanque_net.md)).
@@ -24,6 +26,8 @@ OUTPUTS: int = 2
 - **Duas entradas e duas saídas:** o ponto (x e y, a partir do círculo) e o lançamento (a mira e a força).
 
 ### `Layer`: uma camada
+
+**Problema:** uma camada da rede são uma tabela de pesos e uma lista de vieses; este tipo guarda as duas coisas juntas e não se pode alterar depois de criado.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -35,6 +39,8 @@ class Layer:
 - **Uma camada** é uma lista de neurónios, cada um ligado a todos os valores da camada de antes (P10 p.14). O neurónio *i* tem uma linha de pesos, um por entrada, e um **viés** (`bias`), um número que se soma sempre.
 
 ### `NeuralNet`: a rede
+
+**Problema:** um ficheiro de pesos com a forma errada só daria erro a meio de uma partida; o construtor confere as formas logo ao criar a rede.
 
 ```python
         width = INPUTS
@@ -49,15 +55,19 @@ class Layer:
 - **O construtor confere as formas:** cada camada recebe tantos valores quantos neurónios tem a de antes, a primeira recebe 2 e a última dá 2. Uma rede mal formada é recusada logo, e não dá números estranhos a meio de uma partida.
 - A rede do jogo tem duas camadas escondidas de 12 neurónios: 2 → 12 → 12 → 2, com 218 pesos e vieses.
 
+**Problema:** para treinar, a rede tem de começar com pesos, e se forem grandes o treino não avança; este método cria pesos pequenos ao acaso.
+
 ```python
     @classmethod
     def at_random(cls, hidden: Sequence[int], chance: random.Random) -> NeuralNet:
-        ...
+        sizes = [INPUTS, *hidden, OUTPUTS]
+        layers = []
+        for inputs, neurons in zip(sizes, sizes[1:]):
             bound = 1.0 / math.sqrt(inputs)
             weights = tuple(tuple(chance.uniform(-bound, bound) for _ in range(inputs)) for _ in range(neurons))
 ```
 
-- **O ponto de partida do treino:** pesos pequenos ao calhas, entre ±1/√(entradas), e vieses a 0. Com pesos grandes, o `tanh` ficava logo no seu limite (±1), onde quase não muda e o treino não avança. Esta regra não está nos slides.
+- **O ponto de partida do treino:** pesos pequenos ao calhas, entre ±1/√(entradas), e vieses a 0. O `sizes` junta as entradas, as camadas escondidas e as saídas, e o ciclo faz uma camada por cada par de tamanhos vizinhos; `inputs` é o tamanho da camada de antes. Com pesos grandes, o `tanh` ficava logo no seu limite (±1), onde quase não muda e o treino não avança. Esta regra não está nos slides.
 
 ### `forward`: a passagem para a frente
 
@@ -85,7 +95,7 @@ class Layer:
         loss = 0.5 * sum(error * error for error in errors)
         for index in range(len(self._weights) - 1, -1, -1):
             weights, biases, before = self._weights[index], self._biases[index], values[index]
-            if index > 0:
+            if index > 0:  # the errors of the layer before, worked out before these weights move
                 back = [
                     sum(errors[n] * weights[n][i] for n in range(len(weights))) * (1.0 - before[i] * before[i])
                     for i in range(len(before))

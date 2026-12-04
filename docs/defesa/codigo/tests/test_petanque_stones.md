@@ -44,6 +44,8 @@ STONE_NEAR_EDGE: float = STONE_AHEAD.y + 10.0  # the edge of STONE_AHEAD that fa
 
 - Uma pedra em cima do círculo, outra em cima de um sítio do bolim e outra fora do campo: as três dão `ValueError`.
 
+**Problema:** uma pedra posta no campo tem de parar a bola que rola, e o teste tem de provar que foi a pedra a pará-la, e não o atrito ou o fim do lançamento.
+
 ```python
         free = _throw_straight(())
         (ball,) = free.balls

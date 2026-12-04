@@ -1,10 +1,14 @@
 # `tests/test_commands.py`
 
+**Em resumo:** estes testes verificam os comandos do jogo, as mensagens curtas que dizem «anda», «carrega» ou «lança». Cada comando tem de chegar igual depois de passar a bytes e voltar, os dados estragados têm de ser recusados, e cada comando só pode mudar o que lhe toca na intenção do jogador.
+
 Os testes dos comandos (`party/core/commands.py`). Correm com `unittest`, sem pygame: na raiz do repositório, com o `.venv` ativo, `python -m unittest tests.test_commands`. São 12 testes, em duas classes: `PackTest` (os bytes) e `ExecuteTest` (o que os comandos fazem à intenção).
 
 ## O código, bloco a bloco
 
 ### Importações
+
+**Problema:** os testes precisam de ir buscar os comandos, a intenção e o maior tick, e só podem usar o que o módulo mostra a quem está de fora.
 
 ```python
 import math
@@ -31,6 +35,8 @@ from party.core.state import MAX_TICK
 
 ### Ida e volta de cada comando
 
+**Problema:** os comandos viajam em bytes pela rede, e se algum mudasse ao ser empacotado e desempacotado, o outro PC jogava outra coisa.
+
 ```python
     def test_every_command_survives_pack_and_unpack(self) -> None:
         commands: list[Command] = [
@@ -50,6 +56,8 @@ from party.core.state import MAX_TICK
 
 ### Valores que o `float32` não guarda exatos
 
+**Problema:** os eixos viajam como `float32`, que não guarda todos os números exatos, e o comando que chega fica um pouco diferente do que partiu; o teste mede essa diferença em vez de a esconder.
+
 ```python
     def test_axes_cross_the_network_as_float32(self) -> None:
         decoded, _ = unpack_command(Move(5, 0.1, -0.3).pack())
@@ -63,6 +71,8 @@ from party.core.state import MAX_TICK
 - O `assert isinstance` diz ao verificador de tipos que o comando lido é um `Move`, para o `decoded.x` ser válido.
 
 ### Vários comandos seguidos
+
+**Problema:** vários comandos chegam colados num só datagrama, e o leitor tem de saber onde acaba um e começa o seguinte.
 
 ```python
     def test_commands_read_back_to_back(self) -> None:
@@ -79,6 +89,8 @@ from party.core.state import MAX_TICK
 - É o caso do M2: vários comandos num só datagrama, colados uns aos outros. O ciclo lê um de cada vez, e o `offset` devolvido diz onde começa o seguinte. Mistura tamanhos diferentes (13, 5 e 9 bytes) para provar que o tipo chega para saber o tamanho.
 
 ### Os erros
+
+**Problema:** dados estragados vindos da rede, como um tipo desconhecido, bytes cortados ou um eixo fora do intervalo, não podem passar sem aviso para o jogo.
 
 ```python
     def test_type_ids_are_unique(self) -> None:
@@ -126,6 +138,8 @@ from party.core.state import MAX_TICK
 - `assertRaises` como `with` passa se o bloco lançar aquela exceção e falha se não lançar nenhuma.
 
 ### O que os comandos fazem
+
+**Problema:** cada comando tem de mudar só os campos da intenção que lhe dizem respeito, e o `Neutral` tem de a deixar vazia.
 
 ```python
     def test_move_and_aim_write_only_their_fields(self) -> None:

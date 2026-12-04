@@ -1,10 +1,14 @@
 # `tests/test_keyboard.py`
 
+**Em resumo:** estes testes usam o teclado do jogo sem ninguém carregar em teclas: fingem premir e largar teclas e verificam que saem os comandos certos. Cobrem andar, carregar e lançar, o que acontece quando se sai da janela e se volta, e a troca de teclas.
+
 Testa o controlador de teclado (`party/core/keyboard.py`) sem janela: dá-lhe teclas com `press` e `release`, chama o `poll` e compara os comandos que saem. São 24 testes: os eixos, o carregar, os casos estranhos das teclas, o alt-tab, as teclas já premidas ao voltar ao jogo e o mapa de teclas.
 
 ## O código, bloco a bloco
 
 ### Os auxiliares
+
+**Problema:** o teclado pede um estado que não lê, e cada teste ia repetir a criação do teclado e a cópia da lista que ele reutiliza.
 
 ```python
 STATE: HockeyState = HockeySimulation().initial_state()  # the keyboard never reads it; any will do
@@ -32,6 +36,8 @@ class KeyboardControllerTest(unittest.TestCase):
 
 ### Os eixos
 
+**Problema:** o taco tem de andar enquanto a tecla está premida e parar quando ela sobe, e duas teclas opostas têm de se anular.
+
 ```python
     def test_holding_a_key_moves_once_and_letting_go_stops(self) -> None:
         self.keyboard.press(pygame.K_w)
@@ -40,7 +46,21 @@ class KeyboardControllerTest(unittest.TestCase):
         self.keyboard.release(pygame.K_w)
         self.assertEqual(self.poll(3), [Move(3, 0.0, 0.0)])
 
-    ...
+    def test_wasd_gives_each_direction_and_the_diagonals(self) -> None:
+        cases: dict[tuple[int, ...], tuple[float, float]] = {
+            (pygame.K_w,): (0.0, -1.0),
+            (pygame.K_s,): (0.0, 1.0),
+            (pygame.K_a,): (-1.0, 0.0),
+            (pygame.K_d,): (1.0, 0.0),
+            (pygame.K_w, pygame.K_d): (1.0, -1.0),
+            (pygame.K_s, pygame.K_a): (-1.0, 1.0),
+        }
+        for keys, (x, y) in cases.items():
+            with self.subTest(keys=keys):
+                keyboard = KeyboardController()
+                for key in keys:
+                    keyboard.press(key)
+                self.assertEqual(keyboard.poll(1, STATE), [Move(1, x, y)])
 
     def test_opposite_keys_cancel_out(self) -> None:
         self.keyboard.press(pygame.K_a)
@@ -58,6 +78,8 @@ class KeyboardControllerTest(unittest.TestCase):
 - `test_q_and_e_turn_the_aim` faz o mesmo para o `Aim`: Q dá -1, E dá 1.
 
 ### Carregar e lançar
+
+**Problema:** um toque no espaço mais curto do que um frame não se pode perder, ou o disparo nunca acontecia.
 
 ```python
     def test_a_tap_shorter_than_a_frame_still_shoots(self) -> None:
@@ -79,6 +101,8 @@ class KeyboardControllerTest(unittest.TestCase):
 
 ### Os casos estranhos das teclas
 
+**Problema:** o teclado recebe eventos que não fazem sentido, como a repetição de uma tecla já premida ou o largar de uma que foi premida noutra janela, e nenhum deles pode carregar ou lançar.
+
 ```python
     def test_a_repeated_press_of_a_held_key_changes_nothing(self) -> None:
         self.keyboard.press(pygame.K_SPACE)
@@ -98,6 +122,8 @@ class KeyboardControllerTest(unittest.TestCase):
 
 ### O alt-tab
 
+**Problema:** ao voltar de um alt-tab, o jogo não sabe que teclas se largaram entretanto, e o taco não pode continuar a andar nem lançar sozinho.
+
 ```python
     def test_letting_go_sends_neutral_and_forgets_the_held_keys(self) -> None:
         self.keyboard.press(pygame.K_w)
@@ -113,7 +139,13 @@ class KeyboardControllerTest(unittest.TestCase):
 
     def test_a_release_just_before_letting_go_does_not_shoot(self) -> None:
         """In case the system sends the releases before the focus loss, in the same frame."""
-        ...
+        self.keyboard.press(pygame.K_SPACE)
+        self.poll(1)
+        self.keyboard.release(pygame.K_SPACE)
+        self.keyboard.let_go()
+        commands = self.poll(2)
+        self.assertEqual(commands, [Neutral(2)])
+        self.assertFalse(_intent_after(commands).released)
 
     def test_keys_pressed_after_letting_go_count_after_the_neutral(self) -> None:
         self.keyboard.let_go()
@@ -165,6 +197,8 @@ class KeyboardControllerTest(unittest.TestCase):
 
 Os testes do modo acessível (#80): um toque no Espaço começa a carregar e o seguinte lança, sem segurar a tecla. Cada teste cria um teclado com `tap_to_charge=True`, e o auxiliar `tap` prime e larga o Espaço.
 
+**Problema:** quem não consegue manter o espaço premido tem de carregar e lançar com dois toques, e uma pausa a meio da carga não pode fazer o toque seguinte lançar.
+
 ```python
     def test_the_first_tap_charges_and_the_second_shoots(self) -> None:
         self.tap()
@@ -192,6 +226,8 @@ Os testes do modo acessível (#80): um toque no Espaço começa a carregar e o s
 - `test_the_other_keys_work_as_before`: o modo só muda o Espaço; o D e o E dão o `Move` e o `Aim` de sempre.
 
 ### O mapa de teclas
+
+**Problema:** o jogador pode trocar as teclas, e o mapa novo tem de dar os mesmos comandos, sem duas ações na mesma tecla nem teclas que o jogo guarda para si.
 
 ```python
 class KeyBindingsTest(unittest.TestCase):

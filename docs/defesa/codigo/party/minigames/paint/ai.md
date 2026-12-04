@@ -103,14 +103,32 @@ class PaintAI:
                 move = (0.0, 0.0)
                 self._path.clear()
             error = math.remainder(math.atan2(dy, dx) - me.aim, math.tau)
-            ...
+            aimed = abs(error) <= AIM_TOLERANCE
+            turn = 0.0 if aimed else math.copysign(1.0, error)
+            ready = aimed and MIN_RANGE <= distance <= MAX_RANGE
+            needed = (distance - MIN_RANGE) / (MAX_RANGE - MIN_RANGE)
+
+        if self._charging and (me.charge >= needed or not ready):
+            commands.append(Release(tick))
+            self._charging = False
+            self._next_charge = tick + WAIT_TICKS
+        elif not self._charging and ready and tick >= self._next_charge:
+            commands.append(Charge(tick))
+            self._charging = True
+        if move != self._move:
+            self._move = move
+            commands.append(Move(tick, *move))
+        if turn != self._turn:
+            self._turn = turn
+            commands.append(Aim(tick, turn))
+        return commands
 ```
 
 - **Escolher outra vez** quando o objetivo acabou (`_goal_gone`, a seguir).
 - **Andar** pelo caminho (`_follow`).
 - **A casa a pintar já ao alcance:** para de andar e larga o resto do caminho. Daí em diante é como antes: roda até apontar (`atan2` dá o ângulo; `remainder` põe a diferença entre −π e π, para rodar pelo lado mais curto) e carrega até o estado mostrar a carga que lá chega: carga = (distância − 80) ÷ 320, o `shot_range` ao contrário.
 - **A caminho de uma marca:** não aponta nem carrega; só anda.
-- No fim, o `Release`, o `Charge`, o `Move` e o `Aim` saem só quando mudam, como no teclado.
+- **Os comandos:** o `Release` sai quando a carga já chega ao `needed` ou o alvo deixou de estar apontado e ao alcance; o `Charge`, quando está apontada, ao alcance e o intervalo acabou; o `Move` e o `Aim`, só quando o valor muda, como no teclado.
 
 ### `_goal_gone` e `_choose`: quando e o quê
 
@@ -126,7 +144,11 @@ class PaintAI:
         return target is None or state.floor[cell_at(*target)] == self._own
 
     def _choose(self, tick: int, state: PaintState, me: PlayerState) -> None:
-        ...
+        if state.seed != self._arena.seed:
+            self._arena = generate_arena(state.seed)
+        blocked = self._arena.blocked
+        here = cell_at(me.x, me.y)
+        self._next_look = tick + RETARGET_TICKS
         pickup = state.pickup
         path = self._pickup_path(pickup, state.players[1 - self._seat], here)
         self._pickup_at = None if path is None or pickup is None else (pickup.x, pickup.y)
@@ -138,12 +160,14 @@ class PaintAI:
         self._paths.cells[self._seat] = self._path
 ```
 
-- **Volta a escolher** de meio em meio segundo, quando a marca para onde ia desaparece (alguém a apanhou) ou quando a casa a pintar já é da sua cor.
-- **Primeiro a marca:** se há uma e a IA lá chega primeiro (`_pickup_path`, a seguir), vai buscá-la.
+- **Volta a escolher** de meio em meio segundo (cada escolha marca no `_next_look` o tick da seguinte, `RETARGET_TICKS` à frente), quando a marca para onde ia desaparece (alguém a apanhou) ou quando a casa a pintar já é da sua cor.
+- **Primeiro a arena:** se a semente do estado mudou, gera-a outra vez, para saber onde estão os blocos. **Depois a marca:** se há uma e a IA lá chega primeiro (`_pickup_path`, a seguir), vai buscá-la.
 - **Senão, a casa a pintar:** a mais próxima. Só calcula um caminho se ela estiver para lá do alcance; ao alcance, dispara de onde está.
 - **`self._path[:] = ...`** troca o conteúdo da lista sem fazer outra, por isso o `AIPaths` aponta sempre para a mesma lista, e o desenho vê o caminho que vai encurtando.
 
 ### `_pickup_path`: vale a pena ir à marca?
+
+**Problema:** a IA só deve ir buscar a marca se lá chegar antes do outro jogador, senão gasta a caminhada à toa; por isso compara o caminho dela com o do outro jogador.
 
 ```python
         goal = cell_at(pickup.x, pickup.y)
@@ -175,7 +199,8 @@ class PaintAI:
         if self._pickup_at is None:
             return 0.0, 0.0
         dx, dy = self._pickup_at[0] - me.x, self._pickup_at[1] - me.y
-        ...
+        distance = math.hypot(dx, dy)
+        return (dx / distance, dy / distance) if distance > 0.0 else (0.0, 0.0)
 ```
 
 - **O stick aponta para o centro da casa seguinte**, com comprimento 1. As casas a menos de `ARRIVE` contam como passadas e saem da lista.

@@ -1,10 +1,14 @@
 # `tests/test_remote_commands.py`
 
+**Em resumo:** estes testes verificam como o convidado manda os seus comandos ao anfitrião, sem rede nenhuma. Provam que um comando perdido, repetido ou chegado fora de ordem não estraga o jogo, e que o jogador remoto joga pelas mesmas regras que o teclado.
+
 Testa os dois lados dos comandos em rede (`party/net/remote_commands.py`) sem rede nenhuma. O `CommandSender` monta os datagramas, e o teste entrega-os à mão ao `NetworkController`: perdidos, repetidos ou trocados de propósito. São 25 testes: 10 do lado do convidado, 13 do lado do anfitrião, um canal com perdas ao acaso e um com o game loop e o hóquei verdadeiros.
 
 ## O código, bloco a bloco
 
 ### Os auxiliares e as constantes
+
+**Problema:** os testes precisam de um estado, de um número de partida e de uma percentagem de perdas escolhidos uma vez, e com semente fixa, para o canal com perdas dar sempre o mesmo resultado.
 
 ```python
 STATE: HockeyState = HockeySimulation().initial_state()  # the controller never reads it; any will do
@@ -26,6 +30,8 @@ VERY_LATE: float = 0.05  # a twentieth of the copies arrive after their whole wi
 - `ONE_BYTE_ENDS` e `JUST_OUTSIDE` são os números das pontas de um byte e os que ficam logo de fora. Estão escritos à mão, e não tirados do módulo: se o módulo tivesse a constante errada, um teste que a usasse concordava com ela.
 - Nas perdas, o canal é pior do que o hotspot: no M0 perderam-se 2 pacotes em 600 (ADR 0007), e aqui perde-se um em cada cinco. Nos atrasos não é: a maior parte das cópias chega até 100 ms tarde, e no hotspot o p95 do RTT chegou aos 400 ms. Para cobrir também os atrasos longos, uma cópia em cada vinte chega depois da janela inteira de um segundo.
 - A **semente** (`SEED`) fixa a sequência de números ao acaso. Cada corrida vê as mesmas perdas, por isso o teste dá sempre o mesmo resultado, e uma falha repete-se para se poder estudar.
+
+**Problema:** os testes do convidado querem comparar listas de comandos e não bytes, e por isso precisam de ler um datagrama de volta.
 
 ```python
 def _unpack_all(datagram: bytes) -> list[Command]:
@@ -58,6 +64,8 @@ Cada teste monta datagramas com um `CommandSender` novo e lê o que eles levam.
 
 ### O lado do anfitrião: `NetworkControllerTest`
 
+**Problema:** o anfitrião recebe datagramas pela rede, e os testes precisam de os fazer, entregar à mão e ler os comandos que saem, sem rede nenhuma.
+
 ```python
     def datagram(self, tick: int, *commands: Command) -> bytes:
         return self.sender.datagram(tick, commands)
@@ -72,6 +80,8 @@ Cada teste monta datagramas com um `CommandSender` novo e lê o que eles levam.
 - `poll` entrega datagramas ao anfitrião, pela ordem dada, e copia a lista que ele devolve, porque o controlador reutiliza a sua.
 
 A issue #21 tinha duas notas: "um `Release` perdido ou duplicado pode deixar uma tecla presa". Cada uma tem o seu teste:
+
+**Problema:** um `Release` perdido deixava uma tecla presa e um repetido disparava duas vezes, e as duas notas da issue #21 pedem um teste cada.
 
 ```python
     def test_a_lost_release_arrives_with_the_next_datagram(self) -> None:
@@ -155,6 +165,8 @@ class _RecordingHockey:
         self.first_seat_moves.append((intents[0].move_x, intents[0].move_y))
         return self._hockey.update(tick, intents, dt)
 ```
+
+**Problema:** o jogador remoto tem de jogar pelo mesmo contrato do teclado, e vê-se isso quando o hóquei verdadeiro recebe um `Move` que chegou num datagrama.
 
 ```python
     def test_the_remote_player_plays_through_the_same_contract_as_the_keyboard(self) -> None:

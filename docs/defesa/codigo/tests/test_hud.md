@@ -26,14 +26,14 @@ START: HockeyState = HockeySimulation().initial_state()
 - Um `pygame.Rect` é um retângulo: o canto de cima à esquerda, a largura e a altura. `LEFT_TOP` e `RIGHT_TOP` são as duas metades da faixa de cima, cortadas na linha do meio.
 - `MIDDLE` é uma faixa com a largura toda, a meio da altura, onde o HUD põe o resultado.
 - `EXACT` é o limiar da máscara, explicado no bloco seguinte.
-- `START` é o estado inicial do hóquei. O HUD só lê o cabeçalho que todos os estados têm, com o marcador e o resultado (ADR 0021). Qualquer minijogo servia, e o hóquei é o único que já existe.
+- `START` é o estado inicial do hóquei. O HUD só lê o cabeçalho que todos os estados têm, com o marcador e o resultado (ADR 0021). Qualquer minijogo servia; o hóquei dá os golos, e o `SHARE_START` dos duplos dá o marcador em percentagem da Pinta ([`doubles.md`](doubles.md)). Por isso o `_frame` aceita qualquer `State`.
 
 ### Auxiliares: desenhar, recortar e contar
 
 **Problema:** desenhar só o HUD, comparar a mesma zona de duas imagens e contar os pixels do texto numa zona.
 
 ```python
-def _frame(state: HockeyState, local_seat: int | None = None) -> pygame.Surface:
+def _frame(state: State[Any], local_seat: int | None = None) -> pygame.Surface:
     surface = pygame.Surface((WIDTH, HEIGHT))  # black, so only the HUD is on it
     Hud(local_seat).draw(surface, state)
     return surface
@@ -230,6 +230,8 @@ class HudTest(unittest.TestCase):
 - **Um número mais largo leva o «TU» com ele.** De 0 para 10, o número da esquerda cresce para a esquerda, porque acaba sempre a uma folga do meio. O «TU» é filho do lado, que o HUD volta a pôr no sítio quando o número muda de largura, e por isso vai junto e fica centrado. É a vantagem da árvore: mexe-se no pai, e os filhos seguem.
 - Os outros dois testes: o resultado fica centrado no ecrã; e, com a partida a decorrer e contra a IA, não há resultado nem «TU» (as duas propriedades dão `None`).
 
+**Problema:** a revanche usa o mesmo HUD, e o painel da partida anterior tem de sair, senão aparecia na partida nova.
+
 ```python
     def test_a_rematch_takes_the_result_of_the_match_before_away(self) -> None:
         """The same HUD lives on into the rematch, so the result must leave its tree."""
@@ -275,6 +277,8 @@ class HudPulseTest(unittest.TestCase):
 - **`_lit` mede o tamanho do número** contando os píxeis que não são pretos numa zona. Os números são transparentes, por isso nenhum píxel tem a cor exata do texto; contar os que não são pretos é a forma de saber quanto espaço o número ocupa. Um número maior acende mais píxeis.
 - **O relógio é do teste.** O HUD recebe `now=lambda: self.clock_ns`: uma função que devolve o valor de `self.clock_ns` no momento em que é chamada. O teste muda esse valor à mão e vê o pulso no momento exato que quer, sem esperar. Uma `lambda` é uma função sem nome, escrita numa linha ([bases: Funções](../../bases.md#funções)).
 - `still` é o frame com o golo no marcador mas sem pulso: a referência para comparar. `_goal` entrega ao HUD o evento do golo de um lugar, por defeito o 0, como faria o `dispatch` ([`screens.md`](../party/screens.md)).
+
+**Problema:** ao marcar um golo, só o número de quem marcou dá um pulso, que mostra o número novo e acaba sem deixar rasto.
 
 ```python
     def test_at_the_goal_the_scorers_number_is_bigger_and_the_other_one_is_not(self) -> None:
@@ -331,6 +335,8 @@ class HudPulseTest(unittest.TestCase):
 - **A meio do pulso** (200 ms), o número já é menor do que no pico e ainda maior do que o normal: está a voltar.
 - **No fim** (400 ms), a zona é igual, píxel a píxel, à do frame sem pulso. Não fica nenhum resto do pulso no ecrã.
 
+**Problema:** o pulso tem de ocupar o lugar do número, que fica escondido, centrado nele, e o «TU» tem de ficar por cima do pulso.
+
 ```python
     def test_mid_pulse_the_pulse_is_centred_on_the_hidden_number_and_tu_stays_on_top(self) -> None:
         self.hud = Hud(local_seat=0, now=lambda: self.clock_ns)
@@ -355,6 +361,8 @@ class HudPulseTest(unittest.TestCase):
 - **Em vez do número, e não por cima dele:** o número da esquerda está escondido e o pulso dele visível; o pulso da direita continua escondido. Se o número ficasse visível, as letras pequenas viam-se através das grandes, porque as duas são transparentes.
 - **Centrado no número:** o pulso começa onde começa o número, menos metade do que tem a mais, em cada eixo. A conta está escrita no teste.
 - **O «TU» por cima do pulso:** o «TU» é filho do mesmo lado e o último filho, por isso desenha-se depois do pulso e fica por cima dele (o algoritmo do pintor, [`node.md`](../party/ui/node.md)).
+
+**Problema:** fazer os tamanhos do pulso em cada frame custava tempo sem necessidade, e o pulso tem de começar no pico e descer depressa no início e devagar no fim.
 
 ```python
     def test_the_sizes_are_rendered_at_the_goal_and_not_on_each_frame(self) -> None:
@@ -396,6 +404,8 @@ class HudAvatarTest(unittest.TestCase):
 - **As imagens de mentira** ([`doubles.md`](doubles.md#as-imagens-de-mentira-stubimages)): quadrados de 48 px, verde no lugar 0 e azul no lugar 1. O teste dá-as ao locator antes de criar o HUD, porque o HUD pede os avatares ao ser criado.
 - **O `addCleanup` devolve o serviço nulo** no fim de cada teste, passe ou falhe. Sem isso, os testes seguintes, deste ficheiro ou de outro, desenhavam com as imagens de mentira (Service Locator, P4 p.36; [`services.md`](../party/core/services.md)).
 
+**Problema:** cada avatar tem de ficar ao lado do seu número, do lado e à altura certos, e ser o do seu jogador.
+
 ```python
     def test_each_seats_avatar_sits_a_gap_outside_its_number_centred_on_its_height(self) -> None:
         hud = Hud()
@@ -417,6 +427,8 @@ class HudAvatarTest(unittest.TestCase):
 - **O placar 10–3** dá números de larguras diferentes, para a conta não acertar por acaso com dois números iguais.
 - **A cor, no ecrã:** o píxel do meio de cada avatar tem verde à esquerda (canal 1) e azul à direita (canal 2). O sítio sozinho não chegava: um HUD que trocasse os avatares de lado passava a conta. Com a cor, o teste vê que cada imagem é a do seu jogador.
 
+**Problema:** o número da direita alarga para fora, e o avatar, que está para lá dele, tem de o acompanhar.
+
 ```python
     def test_a_wider_number_on_the_right_takes_its_avatar_along(self) -> None:
         hud = Hud()
@@ -430,6 +442,8 @@ class HudAvatarTest(unittest.TestCase):
 - **À direita, o número cresce para fora:** de 0 para 10, o número da direita alarga, e o avatar, que está para lá dele, tem de se afastar exatamente o que o número alargou.
 - **Porque só a direita:** do lado esquerdo, o avatar é filho do lado, e o lado inteiro já recua quando o número alarga (a linha do `_sides[LEFT_SIDE]` no `_place`). O avatar vai com ele sem conta própria, como num scene graph (P9 p.16). À direita, o lado fica no sítio, e é a conta do avatar que tem de usar a largura nova. O teste cobre o lado onde o erro podia estar: quando o texto muda, o HUD esquece o `_placed_for` e volta a correr o `_place` ([`hud.md`](../party/core/hud.md)).
 
+**Problema:** os avatares não podem tapar o jogo, e torná-los transparentes não pode mudar a imagem que o serviço partilha com os outros.
+
 ```python
     def test_the_avatars_are_see_through_as_the_numbers_and_the_services_pictures_stay_as_they_were(self) -> None:
         hud = Hud()
@@ -442,6 +456,8 @@ class HudAvatarTest(unittest.TestCase):
 - **Tão transparente como os números:** o alfa da superfície de cada avatar é o `SCORE_ALPHA`, o mesmo dos números, para o HUD não tapar o jogo (transparência, ficha da UC).
 - **A imagem do serviço não muda:** o HUD faz uma cópia antes de lhe mudar o alfa. Sem a cópia, mudava a imagem partilhada, e o próximo a pedi-la ao serviço recebia-a já meio transparente. O `get_alpha` de uma superfície a que nunca se deu alfa devolve `None` ou 255, conforme o formato, e o teste aceita os dois.
 
+**Problema:** sem imagens carregadas, o HUD tem de funcionar sem avatares, como antes.
+
 ```python
     def test_with_no_pictures_the_hud_has_no_avatars(self) -> None:
         services.provide_images(None)
@@ -449,6 +465,18 @@ class HudAvatarTest(unittest.TestCase):
 ```
 
 - **Sem imagens, sem avatares:** com o serviço nulo, o HUD não tem nós de avatar, e o resto funciona como antes. É o caminho de todos os outros testes deste ficheiro, que correm com o serviço nulo.
+
+## Matéria usada
+
+| Tópico | Slides | Nos testes |
+|---|---|---|
+| Scene graph | P9 p.16 | `HudPlacesTest` lê a posição no ecrã de cada nó e compara-a com contas à mão; o «TU» acompanha o número que cresce |
+| Observer e handler | P4 pp.12–14; P7 p.3 | `HudPulseTest` entrega um `GOAL_SCORED` ao handler `goal` e vê o número de quem marcou crescer |
+| Evento, comando e estado | P7 p.4 | o marcador e o resultado leem-se do estado; o golo chega como evento |
+| Service Locator | P4 pp.36–37 | `HudAvatarTest` dá ao `services` imagens de mentira, ou o serviço nulo |
+| Transparência | ficha da UC | os números e os avatares nunca têm a cor exata do texto, e a imagem do serviço fica opaca |
+
+Fora dos slides: o `unittest`, as máscaras do pygame para contar píxeis, o relógio que o teste avança à mão, a informação dada pela posição e não pela cor (acessibilidade).
 
 ## O que dizer na defesa
 
@@ -465,11 +493,11 @@ class HudAvatarTest(unittest.TestCase):
 2. **Porque é que a imagem do teste é preta?** Para só lá estar o HUD. Tudo o que não é preto foi o HUD que desenhou.
 3. **Porque não usam a cor para dizer de quem é o número?** Porque nem todos os jogadores distinguem as cores, e a posição funciona para todos. É uma regra de acessibilidade.
 4. **Porque é que um teste lê um campo privado?** Só o dos tamanhos do pulso lê o `_pulse`, porque o reaproveitamento não se vê nos píxeis. Contar as chamadas ao `font.render` com um mock prendia o teste ainda mais ao código. O teste do texto já não precisa: lê os nós pelas propriedades `numbers` e `result`, que o HUD passou a dar com a árvore.
-5. **Um HUD para os três minijogos?** Lê só o marcador e o resultado, que todos os estados têm no cabeçalho (ADR 0021), por isso o desenho serve qualquer minijogo. As frases do fim dizem os lados do hóquei; um empate, ou um minijogo sem lados, vai precisar das suas, e o teste das frases avisa. Os testes usam o estado do hóquei porque é o único minijogo que já existe.
+5. **Um HUD para os três minijogos?** Lê só o marcador e o resultado, que todos os estados têm no cabeçalho (ADR 0021), por isso o desenho serve qualquer minijogo. As frases do fim dizem os lados, e o empate tem a sua, o `DRAW_TEXT`. Os testes usam o estado do hóquei, e o `SHARE_START` para a percentagem da Pinta.
 6. **Como se testa que uma coisa é transparente?** Desenha-se sobre o preto e vê-se se o píxel mais claro fica abaixo da cor do texto. Opaco, o meio das letras teria a cor exata do texto.
 7. **Porque é que o resultado em rede diz «GANHASTE» e não «GANHA A DIREITA»?** Porque cada PC tem um só jogador, e o convidado teria de se lembrar de que joga à direita. Contra a IA, os dois estão no mesmo teclado, e aí «ganhaste» não diria a qual; por isso a frase do lado fica. O teste cobre as quatro combinações e o caso contra a IA.
 8. **Porque é que o `result_text` está fora da classe `Hud`?** Porque não precisa de nada do HUD: recebe o resultado e o lugar e devolve a frase. Fora da classe, testa-se sem pygame e sem desenhar.
-9. **E um empate em rede?** Hoje nenhum minijogo empata. Quando a Pinta trouxer o empate (ADR 0021), o `result_text` precisa de um caso para ele, porque hoje tudo o que não é a vitória deste lugar dá «PERDESTE». O teste das frases do fim avisa para o `WINNER_TEXT`, mas não para esta função, por isso o caso entra com o empate, e o teste dele também.
+9. **E um empate em rede?** A Pinta pode empatar, e o `result_text` dá o `DRAW_TEXT` nos dois PCs e contra a IA, antes de olhar para o lugar. Sem esse caso, tudo o que não fosse a vitória deste lugar dava «PERDESTE». O teste `test_a_draw_reads_the_same_on_both_pcs_and_against_the_ai` prova-o.
 10. **Como testam uma animação que dura 400 ms sem esperar?** O HUD recebe o relógio por parâmetro. O teste passa um que devolve um número que ele próprio muda, e desenha nos momentos que quer: 0, 200 e 400 ms. O teste corre em milissegundos e dá sempre o mesmo resultado, seja qual for a velocidade do PC.
 11. **Como sabem que o número cresceu, se não leem o texto?** Contam os píxeis acesos na zona do número. Um número maior acende mais. Os números são transparentes, por isso conta-se tudo o que não é preto, e não a cor do texto.
 12. **Como sabem que o número que pulsa é o certo, se não leem o texto?** Comparam picos entre si. O mesmo número de quem marcou dá o mesmo pico, seja qual for o número do outro lado; um número diferente dá outro pico. Não é preciso saber que imagem tem o «2»: basta que o pico só mude quando muda o número de quem marcou.

@@ -8,6 +8,8 @@ Testa os dois lados do estado em rede (`party/net/remote_state.py`) sem rede nen
 
 ### As constantes
 
+**Problema:** uma rede má tem de perder, repetir e atrasar pacotes sempre da mesma maneira em cada corrida, e por isso os números do azar ficam escritos uma vez, com uma semente fixa.
+
 ```python
 MATCH: int = 7
 
@@ -34,6 +36,8 @@ DRIFT_EVERY: int = 1000  # this PC's clock gains or loses a tick every 1000 tick
 
 ### Os auxiliares
 
+**Problema:** construir um estado do hóquei à mão em cada teste obrigava a mudar todos os testes sempre que o estado ganhasse um campo, e por isso só há um sítio que o faz.
+
 ```python
 def _state(tick: int, events: HockeyEvent = HockeyEvent(0)) -> HockeyState:
     """The only place that builds a state, so a change to HockeyState's fields (#14) is made once.
@@ -48,6 +52,8 @@ def _state(tick: int, events: HockeyEvent = HockeyEvent(0)) -> HockeyState:
 - Os quatro primeiros campos são o cabeçalho de qualquer estado: o tick, os eventos, o marcador e o resultado ([ADR 0021](../../../decisoes/adr_0021_base_dos_minijogos.md)). Aqui o marcador fica a 0–0 e a partida a decorrer (`Outcome.PLAYING`). O power-up fica com o valor por defeito, sem power-up no gelo.
 - O truque está no `x` do disco: é o próprio tick. No tick 20, o disco está em x = 20. Assim, o `x` que o convidado desenha diz que momento do jogo está no ecrã: 17,5 quer dizer "a meio caminho entre o tick 17 e o 18".
 - Com o disco a andar sempre ao mesmo ritmo, a interpolação por cima de um buraco dá o mesmo `x` que daria sem buraco. Os testes podem por isso exigir o valor exato, também quando se perdem estados.
+
+**Problema:** os testes precisam de simular o anfitrião e o convidado tick a tick, sem rede, com alguns estados perdidos de propósito.
 
 ```python
 def _run(guest: RemoteStates[HockeyState], ticks: range, lost: Iterable[int] = ()) -> list[int]:
@@ -116,6 +122,8 @@ def _run(guest: RemoteStates[HockeyState], ticks: range, lost: Iterable[int] = (
 
 O primeiro é a rede má. Começa com o primeiro estado a tempo, e cada tick é um frame, com o `begin_frame` antes do `advance`:
 
+**Problema:** uma rede má de cinco minutos precisa de perder, repetir e atrasar pacotes ao acaso, mas sempre os mesmos, para uma falha se poder repetir.
+
 ```python
         for tick in range(NETWORK_TICKS):
             if tick < FIRST_ON_TIME:  # so the delay starts at exactly 3 ticks, which the count at the end takes
@@ -125,6 +133,8 @@ O primeiro é a rede má. Começa com o primeiro estado a tempo, e cada tick é 
 ```
 
 Depois verifica, tick a tick e no fim:
+
+**Problema:** com tanto acaso não há um resultado fixo à espera, por isso o teste verifica o que tem de ser verdade em todos os ticks: o desenho nunca anda para trás, nunca extrapola e só mostra os estados que chegaram a tempo.
 
 ```python
             for alpha in (0.0, 0.5):
@@ -153,6 +163,8 @@ Depois verifica, tick a tick e no fim:
 - Além da semente fixa, os dois testes longos correram fora do repositório com as sementes 0 a 119, e passam em todas. Com o buffer antigo, que esperava por um estado mais novo depois do recomeço, e só o primeiro estado a tempo, este teste passava em 67: nas outras 53, o segundo atrasou-se, e a reserva ficou acima dos 3 ticks até ao fim (31 corridas com 4, 19 com 5 e 3 com 6). Era por isso que o teste começava com os dois primeiros a tempo.
 
 O segundo é o próprio PC com problemas, numa rede perfeita:
+
+**Problema:** mesmo com a rede perfeita, este PC pode ter frames lentos e um relógio que ganha ou perde um tick, e o desenho não pode perder o ritmo por isso.
 
 ```python
                 for tick in range(NETWORK_TICKS):

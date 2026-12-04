@@ -8,11 +8,13 @@ Os testes da API da física (`party/physics/body.py` e `party/physics/world.py`)
 
 ### Importações e constantes
 
+**Problema:** os testes de física precisam todos do mesmo passo do jogo, de uma forma simples, de duas bolas que se tocam e de uma parede fina, e escolhê-los uma vez evita que cada teste invente os seus números.
+
 ```python
 import math
 import unittest
 
-from party.physics.body import Body, Circle, Polygon
+from party.physics.body import Body, Circle, Compound, Polygon
 from party.physics.world import PhysicsWorld
 
 STEP: float = 1 / 60
@@ -64,6 +66,8 @@ def _kinetic_energy(*bodies: Body) -> float:
 - `_kinetic_energy` é a **energia cinética**, ½ × massa × rapidez². Num choque perfeitamente elástico (restituição 1) também não muda; com restituição menor, perde-se.
 
 ### Formas
+
+**Problema:** um polígono mal feito (com poucos pontos, côncavo, em linha, com um ponto quase repetido ou em estrela), um raio a zero ou uma massa a zero fariam os choques darem resultados errados sem avisar, e por isso têm de ser recusados logo à entrada.
 
 ```python
     def test_convex_polygons_are_accepted_either_way_round(self) -> None:
@@ -151,6 +155,8 @@ class BodyTest(unittest.TestCase):
 
 ### O mundo
 
+**Problema:** o mundo tem de mover cada corpo pela velocidade vezes o tempo do passo, e 60 passos, um segundo, dão números redondos que se conferem de cabeça.
+
 ```python
     def test_body_moves_by_velocity_times_dt(self) -> None:
         world = PhysicsWorld()
@@ -164,6 +170,8 @@ class BodyTest(unittest.TestCase):
 
 - 60 passos de 1/60 s são um segundo. A 120 por segundo em x e -60 em y, o corpo vai de (10, 20) a (130, -40).
 - `assertAlmostEqual` aceita diferenças até à 7.ª casa decimal: 1/60 não é exato em binário, e somar 60 vezes deixa um erro minúsculo.
+
+**Problema:** uma parede estática tem de ficar parada mesmo com velocidade, e tirar um corpo do mundo tem de tirar esse e não outro com os mesmos valores.
 
 ```python
     def test_static_body_stays(self) -> None:
@@ -254,6 +262,8 @@ class FrictionTest(unittest.TestCase):
 - **Momento linear**: uma bola leve bate de lado (a outra está mais acima, em y = 1) numa três vezes mais pesada. A normal fica na diagonal, e verifica-se x e y. Repete-se para três restituições, porque o momento conserva-se sempre, mesmo quando se perde energia. O `assertEqual(len(contacts), 1)` garante que houve mesmo choque: sem ele, o teste passava com a física desligada.
 - **Energia**: com restituição 1, a energia cinética antes e depois é a mesma.
 
+**Problema:** num choque entre corpos diferentes a menor restituição manda, um corpo estático fica onde está, dois corpos sobrepostos separam-se com o mais pesado a mexer-se menos, e dois que já se afastam não levam impulso.
+
 ```python
     def test_a_hit_is_as_bouncy_as_the_less_bouncy_body(self) -> None:
         rubber, clay = _ball(0.0, vx=10.0, restitution=1.0), _ball(1.9, restitution=0.0)
@@ -284,6 +294,8 @@ class FrictionTest(unittest.TestCase):
 - **Poste estático**: a bola ressalta com a mesma rapidez (restituição 1), e o poste não muda de sítio nem de velocidade. É a massa inversa 0 a funcionar.
 - **Separação**: duas bolas paradas, sobrepostas 1. A soma das massas inversas é 1 + 1/3 = 4/3; a leve anda 1 ÷ (4/3) = 0,75, a pesada 0,25. Ficam só encostadas, à distância `TOUCHING`.
 - **Já a afastar-se**: sobrepostas mas a afastar-se, não levam impulso. As velocidades ficam exatamente iguais, só as posições se separam.
+
+**Problema:** o mundo tem de devolver o contacto de cada passo e aguentar os casos difíceis: dois centros no mesmo sítio, bolas só encostadas, paredes de polígono e uma bola tão rápida que atravessava uma parede fina num passo.
 
 ```python
     def test_step_returns_the_pair_with_the_normal_from_a_to_b_and_the_depth(self) -> None:

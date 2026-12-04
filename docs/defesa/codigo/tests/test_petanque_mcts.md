@@ -8,6 +8,8 @@ Os testes do `party/minigames/petanque/mcts.py` ([explicação](../party/minigam
 
 ### As mesas
 
+**Problema:** para saber se o MCTS acerta, os testes precisam de duas mesas onde a resposta se sabe de antemão: o início de uma ronda e uma ronda a acabar.
+
 ```python
 START: Table = Table(JACK, (), 0, STRAIGHT, (BALLS_PER_SEAT, BALLS_PER_SEAT), 0)
 LAST_BALL: Table = Table(JACK, (FAR_MINE, NEAR_THEIRS), 0, STRAIGHT, (1, 0), 1)
@@ -22,6 +24,8 @@ LAST_BALL: Table = Table(JACK, (FAR_MINE, NEAR_THEIRS), 0, STRAIGHT, (1, 0), 1)
 - **O lançamento ao calhas** fica dentro do que as teclas dão, e aponta para menos de 60 unidades do bolim (o ângulo que esse disco ocupa, visto do círculo). A mesma semente dá os mesmos lançamentos, e sorteios seguidos dão lançamentos diferentes.
 
 ### `NodeTest`: o nó e o UCB1
+
+**Problema:** o UCB1 escolhe qual lançamento experimentar a seguir, e uma conta errada deixava a procura agarrada a um só ou sem nunca explorar os outros.
 
 ```python
         node.visits, node.total = 4, 3.0

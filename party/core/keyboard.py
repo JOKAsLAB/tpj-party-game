@@ -93,10 +93,11 @@ class KeyboardController:
             self._queue.append(Release)
 
     def let_go(self) -> None:
-        """Forget every key and queue a Neutral, whenever play stops: at the pause, which a focus
-        loss also opens, and at the end of a match. The releases that happen while play is stopped
-        never reach the keyboard, whether in another window (ADR 0009) or on a menu. Whatever was
-        queued is dropped, since the Neutral would undo it in the same tick."""
+        """Forget every key and queue a Neutral, whenever the match screen is left: for the pause,
+        which a focus loss also opens, for the room's menu, at the end of a match and on the way
+        out. The releases that happen away from it never reach the keyboard, whether in another
+        window (ADR 0009) or on a menu. Whatever was queued is dropped, since the Neutral would
+        undo it in the same tick."""
         self._held.clear()
         self._queue.clear()
         self._queue.append(Neutral)

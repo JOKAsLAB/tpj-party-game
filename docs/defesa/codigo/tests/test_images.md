@@ -8,6 +8,8 @@ Os testes de `party/core/images.py` ([explicação](../party/core/images.md)). C
 
 ### Importações
 
+**Problema:** os testes precisam das constantes e das funções do jogo, e usá-las em vez de números escritos à mão faz os testes acompanhar o jogo.
+
 ```python
 from party.app import WINDOW_SIZE
 from party.core.images import (
@@ -77,6 +79,8 @@ class FrameAtTest(unittest.TestCase):
 - No instante 0, o primeiro frame. A meio do tempo de cada frame (`index + 0.5`), esse frame. Mede-se a meio, e não na fronteira, para o teste não depender de como um número decimal arredonda.
 - Meio frame depois do último, e meio frame antes do início, não há frame: `None`.
 
+**Problema:** a faísca tem de durar o mesmo tempo num ecrã de 60 Hz e num de 240 Hz; se a animação contasse desenhos em vez de tempo, acabava depressa de mais no ecrã rápido.
+
 ```python
     def test_lasts_the_same_on_any_screen(self) -> None:
         for hertz in (60, 240):
@@ -120,6 +124,8 @@ class LoadImagesTest(unittest.TestCase):
 - **Sem janela, erro:** o vídeo está ligado, mas ninguém chamou o `set_mode`. O `convert` não tem formato para onde converter, e o pygame dá `pygame.error`. É o teste que diz porque é que o `run` carrega as imagens depois de abrir a janela.
 - **O fundo:** tem o tamanho da janela e não tem alfa por píxel (a flag `SRCALPHA` está desligada). É o que o `convert` dá.
 - O `assert background is not None` diz ao verificador de tipos que daqui para baixo o fundo existe: o método promete `Surface | None`.
+
+**Problema:** as imagens carregadas têm de ter o tamanho certo e guardar a transparência, ou o jogo desenhava quadrados opacos à volta dos avatares e das faíscas.
 
 ```python
     def test_the_avatars_keep_their_alpha(self) -> None:

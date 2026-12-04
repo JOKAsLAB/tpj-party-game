@@ -8,7 +8,7 @@ Pensa em duas pessoas a combinar um jogo por telefone. Quem liga diz «sou eu, e
 
 O telefone é o TCP (P8 Expanded p.11: um fluxo de bytes pela ordem, que reenvia o que se perde). Os números de telefone das jogadas são as portas UDP, por onde vão os comandos e o estado durante a partida (ADR 0026). A decisão está no ADR 0029.
 
-A conversa toda, com o nome de cada mensagem:
+**Problema:** quem lê pela primeira vez tem de ver a conversa toda de uma vez: quem manda cada mensagem e por que ordem, antes, durante e depois da partida.
 
 ```text
  convidado                                   anfitrião
@@ -17,24 +17,28 @@ A conversa toda, com o nome de cada mensagem:
      │  ◄──────────── Welcome (minijogo, porta UDP do anfitrião)
      │  Ready ───────────────────────────────►  o convidado disse sim
      │  ◄──────────────────────────── Ready     o anfitrião disse sim
-     │  ◄──────────────────────────── Start(42) os dois disseram: começa
+     │  ◄─────────────────── Start(42, semente) os dois disseram: começa
      │        ... a partida, por UDP ...
+     │  Throw (mira, carga) ─────────────────►  na petanca, por cada lançamento
      │  Ready, Ready, Start(43)                 a revanche
      │  Leave ───────────────────────────────►  saiu da sala
 ```
 
-Os dois `Ready` podem vir por qualquer ordem. O `Start` vem sempre do anfitrião. O `Leave` só se manda depois de os dois se conhecerem; antes disso, quem sai só fecha a ligação.
+Os dois `Ready` podem vir por qualquer ordem. O `Start` vem sempre do anfitrião. O `Leave` só se manda depois de os dois se conhecerem; antes disso, quem sai só fecha a ligação. Na petanca em rede, depois de a partida começar, o convidado manda ainda um `Throw` por cada lançamento, também pelo TCP (#39).
 
 ## O código, bloco a bloco
 
 ### Importações
 
-**Problema:** o lobby precisa de passar mensagens para bytes, de duas classes-base, da unidade de tempo do jogo e do número de partidas que cabe num byte.
+**Problema:** o lobby precisa de passar mensagens para bytes, de duas classes-base, de sortear sementes, de uma fila, da unidade de tempo do jogo e do número de partidas que cabe num byte.
 
 ```python
+import math
+import random
 import struct
+from collections import deque
 from abc import ABC, abstractmethod
-from collections.abc import Buffer, Sequence
+from collections.abc import Buffer, Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum, IntEnum, auto
 from typing import Protocol
@@ -44,9 +48,12 @@ from party.core.state import MinigameId
 from party.net.match import MATCH_NUMBERS
 ```
 
+- `math` dá o `isfinite`, com que o `Throw` recusa uma mira que não é um número.
+- `random` sorteia a **semente** de cada partida, no `HostLobby`. A semente é o número de onde parte um sorteio: com a mesma semente saem sempre os mesmos números, e por isso a Pinta faz sempre a mesma arena ([explicação](../minigames/paint/arena.md)).
 - `struct` passa números para bytes com um formato fixo ([bases: Bytes e struct](../../../bases.md#bytes-e-struct)).
+- `deque` é a fila do `ThrowInbox`, explicada no bloco do `Throw`.
 - `ABC` e `abstractmethod` fazem uma classe-base que não se usa sozinha ([bases: Herança e classes abstratas](../../../bases.md#herança-e-classes-abstratas)). É o caso do `Lobby`, que só existe como anfitrião ou como convidado.
-- `Buffer` quer dizer «qualquer coisa que guarde bytes»: `bytes`, `bytearray` ou uma `memoryview`. Existe desde o Python 3.12 (PEP 688). `Sequence` quer dizer «uma lista ou parecida».
+- `Buffer` quer dizer «qualquer coisa que guarde bytes»: `bytes`, `bytearray` ou uma `memoryview`. Existe desde o Python 3.12 (PEP 688). `Sequence` quer dizer «uma lista ou parecida». `Callable` quer dizer «uma função»: o `HostLobby` recebe assim a função que sorteia a semente.
 - `Protocol` é um contrato sem herança ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)), como o `Controller` ([explicação](../core/controller.md)).
 - `NANOSECONDS_PER_SECOND` vem do loop ([explicação](../core/loop.md)): o jogo conta o tempo em nanossegundos inteiros, e o prazo do lobby também.
 - `MinigameId` diz que minijogo a sala joga ([explicação](../core/state.md)). `MATCH_NUMBERS` são os 256 números de partida que cabem no cabeçalho dos datagramas ([explicação](match.md)). Vem de lá para o «um byte» estar escrito num sítio só.
@@ -72,6 +79,7 @@ JOIN_TIMEOUT_NS: int = 5 * NANOSECONDS_PER_SECOND
 - `MAGIC` é a **marca**: quatro letras que vão à frente da primeira mensagem do convidado. Um browser ou outro programa que se ligue à porta não as manda, e a ligação fecha. O `b` antes das aspas faz bytes, e não texto. As salas usam outra marca, `TPJR` (ADR 0028), para um anúncio nunca se confundir com uma mensagem do lobby.
 - `VERSION` é a versão do protocolo. Duas versões do jogo podiam ter mensagens diferentes, e não jogavam juntas; assim, a diferença vê-se logo na entrada. Passou de 1 para 2 na #14, quando o estado do hóquei perdeu o ângulo dos tacos e ficou com 51 bytes em vez de 59; para 3 com a semente no `Start` (#32); para 4 com o `Throw` da petanca (#39); e para 5 com os bits de choque da petanca (#44). Nesta última o estado não mudou de tamanho: o byte dos eventos ganhou valores novos, e um jogo antigo recusava cada estado com um choque. Sem isso, um PC com o jogo antigo entrava na sala, e cada estado com o tamanho errado era deitado fora no outro PC: o ecrã do convidado ficava parado, sem aviso. As salas usam esta mesma constante ([`rooms.md`](rooms.md)), e um teste prende o tamanho do estado à versão ([`test_lobby.md`](../../tests/test_lobby.md)).
 - `MIN_PORT` e `MAX_PORT` são os limites de uma porta UDP. Uma porta tem 16 bits, por isso vai até 65535. A porta 0 não serve: para o sistema quer dizer «escolhe tu uma», e nunca é uma porta para onde o outro PC possa mandar.
+- `NO_SEED` e `MAX_SEED` são os limites da semente (#32). A semente tem 32 bits, por isso vai de 0 a 2³²−1. A 0 é a de uma partida que não sorteia nada; uma semente sorteada nunca é a 0.
 - `JOIN_TIMEOUT_NS` é o **prazo** para os dois se conhecerem: a partir da ligação, o outro lado tem 5 s para dizer quem é. Um programa que se liga e não diz nada prendia a sala para sempre, porque o anfitrião deixa de escutar depois da primeira ligação ([`link.md`](link.md)). O número vem de uma medição: no hotspot, abrir a ligação e trocar uma mensagem levou 60 a 277 ms (ADR 0007). 5 s ficam muito acima disso, dão tempo ao TCP para reenviar um segmento perdido, e são o mesmo prazo do `connect` do convidado.
 
 ### `MessageType`: o primeiro byte
@@ -85,11 +93,13 @@ class MessageType(IntEnum):
     JOIN = 1  # guest to host: who is connecting, and where it takes the host's datagrams
     WELCOME = 2  # host to guest: the guest is in; what the room plays, and where to send datagrams
     READY = 3  # both ways: this player said yes ("Começar", or "Revanche")
-    START = 4  # host to guest: both said yes; the number of the match that begins
+    START = 4  # host to guest: both said yes; the number and the seed of the match that begins
     LEAVE = 5  # both ways: this player left the room
+    THROW = 6  # guest to host: the petanque's guest let go of a throw, with the aim and charge it saw
 ```
 
-- São as cinco mensagens do lobby. O comentário de cada uma diz quem a manda e o que leva.
+- São as seis mensagens do lobby. O comentário de cada uma diz quem a manda e o que leva.
+- O `THROW` é o lançamento da petanca: só o convidado o manda, e só depois de uma partida começar (#39).
 - `IntEnum` é uma lista de nomes com um número cada, que se comportam como inteiros ([bases: Enum, IntEnum e IntFlag](../../../bases.md#enum-intenum-e-intflag)). Vai para a rede como um byte e compara-se com o byte que chega, sem conversões.
 - Não há tipo 0: um byte a zero é sempre inválido, e os testes usam-no como lixo.
 - O mesmo `READY` serve para «Começar», antes da primeira partida, e para «Revanche», no fim de cada uma. Não há forma de retirar o sim: quem se arrepende sai da sala (ADR 0029).
@@ -116,7 +126,7 @@ SIZES: dict[int, int] = {
 ```
 
 - É o protocolo binário da P8 p.20, como nos comandos e no estado ([`p08_rede.md`](../../../p08_rede.md)). Cada `struct.Struct` é um formato preparado uma vez e usado muitas.
-- `!` é a ordem de bytes da rede. `B` é um inteiro de 1 byte (0 a 255), `H` um de 2 bytes (0 a 65535, a porta) e `4s` são 4 bytes seguidos (a marca).
+- `!` é a ordem de bytes da rede. `B` é um inteiro de 1 byte (0 a 255), `H` um de 2 bytes (0 a 65535, a porta), `I` um de 4 bytes (0 a 2³²−1, a semente) e `4s` são 4 bytes seguidos (a marca).
 - O `Join` tem 8 bytes, o `Welcome` 4, o `Start` 6, o `Throw` 10 (`f` é um `float32`, de 4 bytes), e o `Ready` e o `Leave` 1: o tipo diz tudo.
 - `SIZES` liga cada tipo ao seu tamanho. Os tamanhos saem dos formatos (`.size`), para nunca se escreverem à mão.
 - Porque é que um dicionário com chaves `MessageType` aceita um `int` que chega da rede? Porque um `IntEnum` é um inteiro: `MessageType.JOIN == 1`, e os dois dão a mesma chave.
@@ -140,7 +150,7 @@ def _check_match_number(number: int) -> None:
 - Dão `ValueError`, como o resto do projeto para valores inválidos ([bases: Erros](../../../bases.md#erros-raise-try-e-with)). Sem elas, o `struct` dava outro erro, o `struct.error`, só na hora de mandar.
 - O `_` no início do nome diz que são só deste ficheiro.
 
-### As cinco mensagens
+### As seis mensagens
 
 **Problema:** dentro do jogo, uma mensagem deve ser um objeto com nome e campos, e não uns bytes soltos.
 
@@ -183,6 +193,8 @@ class Start:
 
     def __post_init__(self) -> None:
         _check_match_number(self.match_number)
+        if not NO_SEED <= self.seed <= MAX_SEED:
+            raise ValueError(f"a seed must be in [{NO_SEED}, {MAX_SEED}], got {self.seed}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,15 +202,16 @@ class Leave:
     """This player left the room."""
 
 
-type Message = Join | Welcome | Ready | Start | Leave
+type Message = Join | Welcome | Ready | Start | Leave | Throw
 ```
 
 - Cada mensagem é uma dataclass imutável (`frozen=True`), como os comandos ([bases: Dataclasses](../../../bases.md#dataclasses)). Duas mensagens com os mesmos campos são iguais, e é isso que os testes comparam.
-- O `__post_init__` corre logo depois de o objeto nascer. Aqui verifica a porta ou o número, por isso uma mensagem inválida nunca chega a existir. Vale para as que o jogo cria e para as que chegam da rede.
+- O `__post_init__` corre logo depois de o objeto nascer. Aqui verifica a porta, o número ou a semente, por isso uma mensagem inválida nunca chega a existir. Vale para as que o jogo cria e para as que chegam da rede.
 - O `Join` leva a porta UDP do convidado, onde ele recebe o estado. O `Welcome` leva o minijogo da sala e a porta UDP do anfitrião, onde ele recebe os comandos. Assim, cada PC pode usar a porta que o sistema lhe der, e nenhuma porta UDP fica fixa (ADR 0029).
-- O `Start` leva o número da partida, que vai à frente de cada datagrama dessa partida (ADR 0026; [explicação](match.md)).
+- O `Start` leva o número da partida, que vai à frente de cada datagrama dessa partida (ADR 0026; [explicação](match.md)), e a semente. A semente é a mesma nos dois PCs: a Pinta faz a arena a partir dela, por isso viaja só a semente, uma vez, e nunca a arena (ADR 0046 e 0048). Um `Start` criado sem semente fica com a `NO_SEED` (o `= NO_SEED` do campo).
 - O `Ready` e o `Leave` não têm campos: o tipo diz tudo.
-- `type Message = ...` dá um nome à união das cinco: «uma mensagem é um `Join`, ou um `Welcome`, ou…». A barra `|` quer dizer «ou». A palavra `type` para isto existe desde o Python 3.12 (PEP 695). Não vem dos slides.
+- `type Message = ...` dá um nome à união das seis: «uma mensagem é um `Join`, ou um `Welcome`, ou…». A barra `|` quer dizer «ou». A palavra `type` para isto existe desde o Python 3.12 (PEP 695). Não vem dos slides.
+- A sexta, o `Throw`, fica de fora deste excerto: tem o seu bloco, mais abaixo, ao lado da caixa onde o anfitrião o guarda.
 
 ### `pack`: a mensagem em bytes
 
@@ -217,7 +230,9 @@ def pack(message: Message) -> bytes:
         case Welcome(minigame, udp_port):
             return WELCOME.pack(MessageType.WELCOME, minigame, udp_port)
         case Start(match_number, seed):
-            return START.pack(MessageType.START, match_number)
+            return START.pack(MessageType.START, match_number, seed)
+        case Throw(match_number, aim, charge):
+            return THROW.pack(MessageType.THROW, match_number, aim, charge)
         case Ready():
             return READY_BYTES
         case Leave():
@@ -227,6 +242,7 @@ def pack(message: Message) -> bytes:
 - O `Ready` e o `Leave` são sempre os mesmos bytes, por isso fazem-se uma vez, ao carregar o ficheiro.
 - O `match` escolhe pelo tipo da mensagem ([bases: match](../../../bases.md#match-escolher-pelo-valor)). Aqui faz mais do que escolher pelo valor: `case Join(udp_port)` quer dizer «se for um `Join`, chama `udp_port` ao seu campo». As dataclasses dizem ao `match` a ordem dos campos, por isso isto funciona sem mais código. É a parte do `match` que desmonta estruturas (PEP 634); não vem dos slides.
 - A marca e a versão só vão no `Join`, a primeira mensagem. Depois dela, o anfitrião já sabe com quem fala.
+- O `Start` vai com o número e a semente, e o `Throw` com o número, a mira e a carga, pela ordem do seu formato.
 
 ### `message_size` e `unpack_from`: dos bytes à mensagem
 
@@ -260,6 +276,9 @@ def unpack_from(data: Buffer, offset: int) -> Message:
     if kind == MessageType.START:
         _, match_number, seed = START.unpack_from(data, offset)
         return Start(match_number, seed)
+    if kind == MessageType.THROW:
+        _, match_number, aim, charge = THROW.unpack_from(data, offset)
+        return Throw(match_number, aim, charge)
     return Ready() if kind == MessageType.READY else Leave()
 ```
 
@@ -269,7 +288,8 @@ def unpack_from(data: Buffer, offset: int) -> Message:
 - No `Join`, confere a marca e a versão. O `_` guarda o tipo, que já se leu e não faz falta.
 - No `Welcome`, `MinigameId(minigame)` transforma o byte num minijogo. Um byte que não é de nenhum minijogo dá `ValueError`, porque é isso que um `Enum` faz com um valor que não tem.
 - As portas e o número passam pelas verificações do `__post_init__` ao criar a mensagem. Uma porta 0 vinda da rede dá erro como uma porta 0 escrita no código.
-- No `Start`, o número vem de um byte e cabe sempre. A verificação fica na mesma, porque o `Start` também se cria no jogo.
+- No `Start`, o número vem de um byte e a semente de quatro, e os dois cabem sempre. A verificação fica na mesma, porque o `Start` também se cria no jogo.
+- No `Throw`, a mira e a carga chegam como `float32`, que pode trazer um NaN («não é um número»), um infinito ou uma carga fora de 0..1. O `__post_init__` recusa-os com `ValueError`, como uma porta 0.
 - No fim só sobram o `Ready` e o `Leave`.
 - É a validação da P8 Expanded p.42: conferir comprimentos e tipos antes de executar uma mensagem. A outra parte dessa validação, se a mensagem faz sentido naquele momento, está no `Lobby`.
 
@@ -520,6 +540,8 @@ class Lobby(ABC):
 - O prazo vive no lobby, e não na thread, por duas razões. O lobby é Python puro, e o teste avança o tempo à mão, sem esperar 5 s. E a thread não precisa de saber em que fase está a conversa: só lê bytes, e as regras ficam todas no lobby (ver [`link.md`](link.md)).
 - Um lobby fechado devolve a lista vazia e não pede nada à ligação.
 
+**Problema:** o jogador carrega em «Começar» ou «Revanche»: o lobby tem de registar o sim e avisar o outro PC, sem deixar o sim contar duas vezes nem antes de os dois se conhecerem.
+
 ```python
     def ready(self) -> list[LobbyEvent]:
         """The local player said yes. Before the lobby opens, after it ends, or a second time, it
@@ -540,6 +562,8 @@ class Lobby(ABC):
 - Manda o `Ready`, para o outro ecrã mostrar que este jogador está pronto. Se o envio passou, chama o `_after_ready`: no anfitrião, é aí que a partida pode começar.
 - Devolve o que aconteceu, numa lista nova: no anfitrião, pode ser o `STARTED`; se o envio falhar, o `CONNECTION_LOST`. A lista do `update` desse frame e a de um sim anterior ficam como estavam. Antes da correção, o `ready` reutilizava uma lista sua, e um segundo sim no mesmo frame esvaziava o `[STARTED]` do primeiro; o teste `test_a_second_yes_keeps_the_events_of_the_first` prova a correção.
 - Esse segundo sim não é repetido: a partida que começou pôs os dois sins a falso, por isso já é o sim à revanche, e o outro ecrã mostra-o. O lobby não tem como distinguir uma tecla a mais de um sim a sério. Quem o evita é o ecrã do lobby, que deixa de ler as teclas do lobby assim que a partida começa ([`screens.md`](../screens.md); ver os limites).
+
+**Problema:** quem sai tem de avisar o outro lado, se já se conhecem, e fechar a ligação, sem esperar por uma ligação ainda a meio e sem falhar se a rede já caiu.
 
 ```python
     def leave(self) -> None:
@@ -668,6 +692,8 @@ class Throw:
 - **A mensagem** leva o número da partida, para um lançamento atrasado de uma partida anterior não entrar nesta, e a mira e a carga.
 - **Recusa valores impossíveis** antes de tocarem na simulação: uma mira que não é um número (NaN, infinito) e uma carga fora de 0..1. É a regra da P8 Expanded p.42: validar antes de executar. A comparação `0.0 <= x <= 1.0` é falsa para NaN, por isso apanha-o também.
 
+**Problema:** o lobby recebe os lançamentos do convidado uma vez por frame, mas a petanca tira-os um por tick; precisam de um sítio onde esperam, pela ordem em que chegaram.
+
 ```python
 class ThrowInbox:
     def put(self, aim: float, charge: float) -> None:
@@ -690,21 +716,27 @@ class HostLobby(Lobby):
     guest in, and starts each match, with a new number, once it has both yeses. Neither side
     decides alone, and the two never disagree on the number."""
 
-    __slots__ = ("_room", "_draw_seed")
+    __slots__ = ("_room", "_draw_seed", "throws")
 
     def __init__(
         self, link: Link, udp_port: int, minigame: MinigameId, numbers: MatchNumbers,
         draw_seed: Callable[[], int] = lambda: random.randint(NO_SEED + 1, MAX_SEED),
     ) -> None:
+        """Made once the guest's connection is accepted, so the clock of the join starts now.
+        `draw_seed` gives each match its seed, at random unless a test says otherwise."""
         super().__init__(link, udp_port, minigame, numbers)
         self._room: MinigameId = minigame
         self._draw_seed: Callable[[], int] = draw_seed
+        self.throws: ThrowInbox = ThrowInbox()  # the petanque's guest's throws, for the simulation
 ```
 
 - O anfitrião é quem corre a simulação (ADR 0026), por isso também é o árbitro do lobby. Nenhum lado começa sozinho, e os dois nunca discordam do número, porque só um o escolhe.
 - O lobby do anfitrião nasce com a ligação já feita, logo a seguir ao `accept`. Por isso o relógio do prazo começa aqui, a zero, como a base o deixa.
 - **`_draw_seed`** sorteia a semente de cada partida (#32): de 1 a 2³²−1, nunca a 0 (a arena sem blocos). Um teste pode dar a sua função, para saber a semente.
 - `_room` é o minijogo da sala, que vai no `Welcome`. Fica guardado à parte com o tipo `MinigameId`, sem o `None` do atributo da base.
+- **`throws`** é a caixa dos lançamentos do convidado (#39), um `ThrowInbox` que a petanca do anfitrião lê ([`app.md`](../app.md)). Não tem o `_` à frente porque quem a lê é a petanca, de fora do lobby.
+
+**Problema:** o anfitrião tem de reagir a cada mensagem do convidado conforme a fase em que está, e acabar a sala se vier uma que não faz sentido naquele momento.
 
 ```python
     def _on_message(self, message: Message) -> None:
@@ -731,6 +763,8 @@ class HostLobby(Lobby):
 - Um `Leave` com os dois juntos: o convidado saiu, e o ecrã recebe `OTHER_LEFT`.
 - Um `Throw` depois de uma partida começar (#39): se for desta partida, vai para a caixa `throws`, que a petanca do anfitrião lê. Um de uma partida anterior chegou tarde e não faz mal: ignora-se, sem acabar o lobby. Antes de qualquer partida, é uma mensagem fora do sítio.
 - Tudo o resto vai para o `case _` e acaba o lobby com `_fall`. São as mensagens fora do sítio: um segundo `Join`, um `Ready` ou um `Leave` antes do `Join`, um segundo `Ready`, ou um `Welcome` ou um `Start`, que o convidado nunca manda.
+
+**Problema:** a partida só pode começar quando os dois disseram sim, seja qual for o primeiro a dizê-lo, e os dois PCs têm de receber o mesmo número e a mesma semente.
 
 ```python
     def _after_ready(self) -> None:
@@ -778,6 +812,8 @@ class GuestLobby(Lobby):
 - O lobby do convidado nasce antes de a ligação existir, ao mesmo tempo que o `connect` arranca. Por isso o relógio começa parado (`None`): enquanto liga, quem tem prazo é o `connect`, na thread ([`link.md`](link.md)).
 - Quando a ligação se faz (`CONNECTED`), o relógio vai a zero e o convidado manda o `Join` com a sua porta UDP. O frame em que isto acontece não conta (ver o `update`): a partir do seguinte, o anfitrião tem 5 s para responder com o `Welcome`.
 - Um `REFUSED` ou um `CLOSED` acabam o lobby, e como ainda não se juntou, o ecrã recebe `FAILED`.
+
+**Problema:** o convidado tem de aceitar cada mensagem do anfitrião só na fase certa, começar a partida só com um `Start` que chega depois dos dois sins, e poder mandar ao anfitrião o lançamento da petanca.
 
 ```python
     def _on_message(self, message: Message) -> None:
@@ -847,7 +883,7 @@ Fora dos slides: o `match` com padrões de classe e guardas (PEP 634), o `type` 
 1. **Porque é que o lobby vai por TCP e a partida por UDP?** No lobby, cada mensagem tem de chegar, e pela ordem: um `Ready` perdido deixava os dois à espera para sempre. E não há pressa de frescura, que é o caso em que a P8 Expanded p.15 aceita o fluxo fiável. Na partida é ao contrário: um comando atrasado já não serve (ADR 0026).
 2. **Como é que quem recebe sabe onde acaba cada mensagem?** Pelo primeiro byte, que é o tipo, e o tipo dá o tamanho: 8 bytes o `Join`, 4 o `Welcome`, 6 o `Start`, 10 o `Throw`, 1 o `Ready` e o `Leave`. O `MessageReader` guarda o que sobra até a mensagem chegar inteira.
 3. **E se chegar um byte que não é de nenhuma mensagem?** O `MessageReader` dá `ValueError`, e a ligação fecha. Num fluxo, depois de um byte errado já não se sabe onde começa a mensagem seguinte.
-4. **Um programa qualquer pode ligar-se à porta do anfitrião?** Pode ligar-se, mas a primeira mensagem tem de ser um `Join` com a marca `TPJL` e a versão do protocolo (`VERSION`, hoje 4). Se não for, a ligação fecha, e o ecrã do anfitrião recebe `FAILED`. Um programa que se ligue e fique calado também: ao fim de 5 s, o prazo acaba com a sala. Como o anfitrião deixa de escutar depois da primeira ligação, essa sala acaba ali, e quem quiser jogar cria outra ([`link.md`](link.md)).
+4. **Um programa qualquer pode ligar-se à porta do anfitrião?** Pode ligar-se, mas a primeira mensagem tem de ser um `Join` com a marca `TPJL` e a versão do protocolo (`VERSION`, hoje 5). Se não for, a ligação fecha, e o ecrã do anfitrião recebe `FAILED`. Um programa que se ligue e fique calado também: ao fim de 5 s, o prazo acaba com a sala. Como o anfitrião deixa de escutar depois da primeira ligação, essa sala acaba ali, e quem quiser jogar cria outra ([`link.md`](link.md)).
 5. **Porque é que o convidado não pode começar a partida quando tem os dois sins?** Porque os dois sins podem cruzar-se na rede, e cada lado teria de chegar sozinho ao mesmo número. Com um só árbitro, há um só número.
 6. **Como sabem que o `Ready` do anfitrião chega antes do `Start`?** O anfitrião manda-os por essa ordem na mesma ligação TCP, e o TCP entrega pela ordem (P8 Expanded p.11). Por isso o convidado pode exigir os dois sins antes de aceitar o `Start`, e recusar um `Start` sem eles.
 7. **Porque é que o número da partida não pode repetir-se?** Porque cada datagrama da partida começa por ele, e o anfitrião deita fora os de outra partida. Um número repetido deixava entrar datagramas atrasados da partida anterior (ADR 0026; [`remote_commands.md`](remote_commands.md)).

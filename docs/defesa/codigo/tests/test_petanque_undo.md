@@ -12,31 +12,41 @@ Os testes do desfazer de `party/minigames/petanque/simulation.py` ([explicação
 
 ```python
     def throw(self, charge_ticks: int = CHARGE_TICKS) -> PetanqueState:
+        """The thrower charges `charge_ticks` and lets go; then the ticks run until it is someone's
+        turn again, or the round is over."""
         seat = self.state.thrower
         for _ in range(charge_ticks):
             self.step(self._for(seat, PlayerIntent(charging=True)))
         self.step(self._for(seat, PlayerIntent(released=True)))
-        ...
+        for _ in range(ROUND_TICKS):
+            if self.state.phase is not Phase.MOVING:
+                return self.state
+            self.step((PlayerIntent(), PlayerIntent()))
+        raise AssertionError("the throw never came to rest")
+
     def undo(self, seat: int) -> PetanqueState:
         return self.step(self._for(seat, PlayerIntent(undo=True)))
 ```
 
-- **`throw`** carrega 30 ticks pelo lugar que lança, larga, e corre os ticks até tudo parar.
+- **`throw`** carrega 30 ticks pelo lugar que lança, larga, e corre os ticks até tudo parar. Se nada parar em `ROUND_TICKS` (um minuto de jogo, muito mais do que qualquer lançamento), o teste falha com um erro, em vez de ficar preso.
 - **`undo`** dá um tick com a intenção `undo` do lugar pedido, como o comando `Undo` a deixa.
 - O bolim fica num sítio sem pedras perto.
 
 ### `UndoTest`: o campo volta atrás
 
+**Problema:** desfazer só presta se a mesa voltar exatamente a como estava antes do lançamento, e comparar só a posição das bolas deixava escapar a vez, a mira e as bolas que faltam.
+
 ```python
         before: Table = match.simulation.table()
         match.throw()
-        self.assertEqual(match.state.thrower, 1)
+        self.assertEqual(match.state.thrower, 1)  # the point is seat 0's: the other seat throws
         state = match.undo(0)
         self.assertEqual(match.simulation.table(), before)
         self.assertIn(PetanqueEvent.UNDO, state.events)
+        self.assertEqual((state.balls, state.balls_left, state.thrower), ((), (BALLS_PER_SEAT, BALLS_PER_SEAT), 0))
 ```
 
-- **Exatamente como antes:** a mesa inteira (bolim, bolas, quem lança, a mira, as bolas que faltam, quem começou) é igual à de antes do lançamento, e o estado leva o evento `UNDO`.
+- **Exatamente como antes:** a mesa inteira (bolim, bolas, quem lança, a mira, as bolas que faltam, quem começou) é igual à de antes do lançamento, e o estado leva o evento `UNDO`, sem bolas no campo, com todas as bolas por lançar e a vez outra vez no lugar 0.
 - **A resposta da IA vai também:** depois do lançamento do lugar 0 e da resposta do lugar 1, desfazer volta a antes do lançamento do lugar 0.
 - **Só o último:** com dois lançamentos seguidos do lugar 0 na ronda (o lugar 1 falhou e acabou as bolas), desfazer volta só ao segundo.
 - **Quando não faz nada:**

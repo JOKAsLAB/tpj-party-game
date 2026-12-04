@@ -25,6 +25,8 @@ BEHIND: Table = Table(JACK, (FAR_MINE, NEAR_THEIRS), 0, STRAIGHT, (2, 2), 1)
 
 ### `ThrowTowardTest` e `ThrowsTest`: os operadores
 
+**Problema:** o lançamento que a procura experimenta tem de ser um que as teclas conseguem dar, ou seja, um número inteiro de ticks a rodar e a carregar, senão a IA planeava jogadas impossíveis.
+
 ```python
         aim, _ = throw_toward(aim_now, JACK.x, JACK.y)
         turns = (aim - aim_now) / AIM_STEP
@@ -57,13 +59,19 @@ BEHIND: Table = Table(JACK, (FAR_MINE, NEAR_THEIRS), 0, STRAIGHT, (2, 2), 1)
 **Problema:** a procura só presta se a cópia do jogo der o mesmo que o jogo.
 
 ```python
+        turns, ticks = 3, 30
         after = _after(LookAhead(), START, (STRAIGHT + turns * AIM_STEP, ticks))
         simulation = PetanqueSimulation(jack_spots=((JACK.x, JACK.y),))
-        ...
+        idle = PlayerIntent()
+        tick = 0
         for intent in [PlayerIntent(turn=1.0)] * turns + [PlayerIntent(charging=True)] * ticks:
             tick += 1
             simulation.update(tick, (intent, idle), TICK_SECONDS)
-        ...
+        tick += 1
+        state = simulation.update(tick, (PlayerIntent(released=True), idle), TICK_SECONDS)
+        while state.phase is Phase.MOVING:
+            tick += 1
+            state = simulation.update(tick, (idle, idle), TICK_SECONDS)
         self.assertEqual((state.jack, state.balls, state.thrower), (after.jack, after.balls, after.thrower))
 ```
 
@@ -79,21 +87,30 @@ BEHIND: Table = Table(JACK, (FAR_MINE, NEAR_THEIRS), 0, STRAIGHT, (2, 2), 1)
 ```python
         for throw in throws(BEHIND):
             after = _after(look, BEHIND, throw)
-            ...
+            if voids(after):
+                continue
+            if after.thrower is None:
+                values.append(evaluate(after, 0))
+                continue
             answers = [_after(look, after, answer) for answer in throws(after)]
             kept = [evaluate(answer, 0) for answer in answers if not voids(answer)]
-            ...
+            if not kept:
+                values.append(evaluate(answers[-1], 0))
+            else:
                 values.append(max(kept) if after.thrower == 0 else min(kept))
         value, _ = _finish(minimax(LookAhead(), BEHIND, 0, MEDIUM_DEPTH))
         self.assertEqual(value, max(values))
 ```
 
 - **As contas à mão:** para cada lançamento, as respostas; o mínimo se responde o adversário, o máximo se as regras dão outra vez a vez à IA. A procura tem de dar exatamente o mesmo número.
+- **Os casos à parte, como no `minimax`:** um lançamento que tira o bolim do campo (`voids`) não conta; um que acaba a ronda vale logo a avaliação, sem respostas; e se todas as respostas anulassem a ronda, valia a última.
 - **A profundidade 1** simula cada lançamento uma vez e retoma o ponto ao adversário. **Uma folha** vale a avaliação, sem simular nada.
 - **O bolim fora não se escolhe:** no `EDGE_TABLE`, para o lugar 1, anular valia mais do que qualquer outro lançamento. O teste confirma isso primeiro, e depois que a procura escolhe outro.
 - **A mesma mesa dá o mesmo lançamento**, e uma mesa com a ronda acabada é recusada.
 
 ### `MinimaxPlannerTest`: a procura dentro da IA
+
+**Problema:** a IA tem de lançar mesmo o que a procura simulou, e se a bola parasse noutro sítio, a procura tinha sido feita sobre uma jogada que não acontece.
 
 ```python
         (ball,) = loop.current.balls

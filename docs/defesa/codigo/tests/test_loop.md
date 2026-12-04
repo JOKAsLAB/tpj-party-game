@@ -1,10 +1,14 @@
 # `tests/test_loop.py`
 
+**Em resumo:** estes testes verificam o ciclo do jogo, a parte que decide quantos passos de simulação correm em cada imagem desenhada. O tempo é dado à mão, sem relógio, e a simulação e os controladores são falsos, por isso cada teste dá sempre o mesmo resultado.
+
 Os testes de `party/core/loop.py`: 8 do `FixedStep` (o acumulador) e 8 do `GameLoop`. Correm sem pygame e sem relógio real. O tempo é dado à mão, em nanossegundos, por isso cada teste dá sempre o mesmo resultado.
 
 ## O código, bloco a bloco
 
 ### Os auxiliares
+
+**Problema:** o loop depende de uma simulação e de um controlador, e testá-lo com o hóquei a sério misturava os erros de uns com os do outro; faltam peças falsas que registem o que o loop lhes fez.
 
 ```python
 GOAL_TICK: int = 2
@@ -54,6 +58,8 @@ class ScriptedController:
 
 ### O acumulador
 
+**Problema:** o jogo corre em ecrãs de ritmos diferentes, e em todos o número de ticks por frame tem de somar o tempo certo, sem perder nem inventar tempo.
+
 ```python
     def test_one_tick_per_frame_at_the_tick_rate(self) -> None:
         step = FixedStep()
@@ -86,6 +92,8 @@ class ScriptedController:
 - **O máximo real:** se já havia quase um tick no acumulador, o mesmo frame de 5 s dá 16 ticks, e não 15. O limite corta o frame, não o acumulador, por isso o máximo por frame é 15 ou 16.
 
 ### `alpha`, pausa e `dt`
+
+**Problema:** quem desenha precisa de saber quanto falta para o tick seguinte, e uma pausa não pode deixar acumular tempo que depois corria de uma vez.
 
 ```python
     def test_alpha_is_the_fraction_of_a_tick_left(self) -> None:
@@ -121,6 +129,8 @@ class ScriptedController:
 
 ### Valores errados
 
+**Problema:** um frame negativo ou um tick de zero não fazem sentido, e têm de falhar logo em vez de estragar o ritmo do jogo.
+
 ```python
     def test_bad_values_are_rejected(self) -> None:
         with self.assertRaises(ValueError):
@@ -134,6 +144,8 @@ class ScriptedController:
 - Um frame negativo, um tick de 0 ns e um limite menor do que um tick dão `ValueError`.
 
 ### O loop: input, update e intenções
+
+**Problema:** o controlador tem de ver o último estado acabado, os comandos têm de chegar à simulação no tick certo, e um evento de um tick não pode repetir-se nos ticks seguintes.
 
 ```python
     def test_controller_is_asked_with_the_last_state(self) -> None:
@@ -159,6 +171,8 @@ class ScriptedController:
 
 ### Double Buffer e eventos
 
+**Problema:** o desenho precisa dos dois últimos ticks para suavizar o movimento, e um golo a meio de um frame com vários ticks não pode perder-se.
+
 ```python
     def test_previous_and_current_are_the_last_two_ticks(self) -> None:
         loop = _loop(FakeSimulation())
@@ -181,6 +195,8 @@ class ScriptedController:
 - O golo do tick 2 está nos `frame_states` de um frame que correu 3 ticks, mas não no `current` (tick 3). É o caso que justifica os `frame_states`: só com o `current`, o som perdia o golo. Um frame sem ticks deixa a lista vazia, e o mesmo golo não se ouve duas vezes.
 
 ### Pausa, jogadores e tick errado
+
+**Problema:** voltar de uma pausa não pode desenhar um salto para trás, em pausa não pode haver estados novos, cada jogador tem de ter a sua intenção, e uma simulação que se engana no tick tem de ser apanhada logo.
 
 ```python
     def test_resume_draws_from_the_current_state(self) -> None:

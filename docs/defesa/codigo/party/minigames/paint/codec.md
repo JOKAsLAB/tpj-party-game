@@ -43,6 +43,8 @@ TOP_PAINT: int = paint_of(PLAYERS - 1)  # no cell holds a higher byte
 
 ### `PaintCodec`: a classe
 
+**Problema:** o anfitrião tem de saber o que já mandou e o convidado o que já recebeu, porque cada pacote só traz as casas que mudaram; a classe guarda essa memória, e cada lado usa a sua.
+
 ```python
 class PaintCodec:
     __slots__ = ("_sent_floor", "_recent", "_last_keyframe", "_floor", "_cell_ticks")
@@ -93,7 +95,7 @@ class PaintCodec:
 
 ```python
         if len(payload) < _KIND.size + HEAD_SIZE:
-            raise ValueError(...)
+            raise ValueError(f"a Pinta payload takes {_KIND.size + HEAD_SIZE} bytes at least, got {len(payload)}")
         kind = payload[0]
         head = payload[_KIND.size:_KIND.size + HEAD_SIZE]
         rest = payload[_KIND.size + HEAD_SIZE:]
@@ -110,9 +112,15 @@ class PaintCodec:
 - Lê o tipo, o estado sem o chão e o tick. Aplica o chão inteiro ou as casas, e devolve o estado com o chão que sabe agora, pelo mesmo `unpack` de sempre, que confere tudo.
 - **Um datagrama que não é um** dá `ValueError`, e o `RemoteStates` deita-o fora ([`remote_state.md`](../../net/remote_state.md)).
 
+**Problema:** um pacote com as casas que mudaram pode vir estragado ou atrasado; antes de mudar o chão confere-se tudo, e cada casa só aceita um valor mais novo do que o que já tem.
+
 ```python
     def _apply_changes(self, tick: int, rest: bytes) -> None:
-        ...
+        if len(rest) < _COUNT.size:
+            raise ValueError("the changed cells need their count")
+        (count,) = _COUNT.unpack_from(rest)
+        if len(rest) != _COUNT.size + count * _CHANGE.size:
+            raise ValueError(f"{count} changed cells take {count * _CHANGE.size} bytes, got {len(rest) - _COUNT.size}")
         changes = [_CHANGE.unpack_from(rest, _COUNT.size + i * _CHANGE.size) for i in range(count)]
         if any(cell >= CELLS or paint > TOP_PAINT for cell, paint in changes):
             raise ValueError("a changed cell off the floor, or of unknown paint")
@@ -123,7 +131,7 @@ class PaintCodec:
                 ticks[cell] = tick
 ```
 
-- **Confere antes de mudar:** uma casa fora do chão ou uma tinta que não existe recusam o datagrama todo, antes de mexer no chão. Se conferisse a meio, um datagrama estragado deixava o chão meio mudado.
+- **Confere antes de mudar:** um datagrama sem a contagem, com um tamanho que não bate com ela, com uma casa fora do chão ou com uma tinta que não existe recusa-se todo, antes de mexer no chão. Se conferisse a meio, um datagrama estragado deixava o chão meio mudado.
 - **Só escreve se o valor for mais novo:** cada casa guarda o tick do valor que tem. Um datagrama atrasado (o UDP troca a ordem, P8 p.11) traz valores de um tick mais velho e não muda as casas que já têm um mais novo.
 - O `_apply_floor` faz o mesmo com as 1200 casas de um keyframe.
 

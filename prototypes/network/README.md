@@ -1,5 +1,7 @@
 # Protótipo de rede (M0)
 
+**Em resumo:** este protótipo é um programa pequeno que testou, antes de o jogo existir, se dois PCs na mesma rede se encontram e falam bem. Um PC faz de anfitrião e o outro de convidado (o «join», no código). O convidado procura o anfitrião, diz-lhe olá por um canal que garante a entrega e mede quanto tempo demora a ida e volta por um canal rápido, que pode perder mensagens. Este ficheiro diz como correr o teste, explica o código passo a passo e junta as perguntas que o docente pode fazer.
+
 Descartável. Responde a uma pergunta: nesta rede, os dois PCs encontram-se por multicast e falam TCP e UDP, e com que latência? Fica em `prototypes/`, à parte do jogo, que nunca o importa: serve para repetir as medições do ADR 0007 e para testar uma rede antes de se jogar nela. A rede do jogo escreve-se de raiz no M2.
 
 Este ficheiro diz como correr o protótipo, explica o código quase linha a linha, liga-o à matéria da P8 e junta as perguntas que o docente pode fazer.
@@ -39,6 +41,8 @@ O `net_probe.py` tem duas metades: o anfitrião (`run_host` e as funções que e
 
 ### Importações
 
+**Problema:** o protótipo tem de falar com a rede, ler a linha de comandos e medir tempos sem instalar nada; tudo isso já vem com o Python.
+
 ```python
 import argparse
 import select
@@ -59,6 +63,8 @@ Tudo isto vem com o Python, por isso o protótipo corre em qualquer PC sem insta
 
 ### Constantes
 
+**Problema:** os dois PCs têm de usar os mesmos endereços, portas e formato de mensagem sem os combinarem na hora, por isso ficam fixos num sítio, com nome.
+
 ```python
 MCAST_GROUP = "239.255.42.99"  # IPv4 local scope (RFC 2365)
 MCAST_PORT = 50000
@@ -76,6 +82,8 @@ PING = struct.Struct("!I")  # sequence number, network byte order
 - `ANY_INTERFACE`: "0.0.0.0" quer dizer "qualquer placa de rede", e o sistema escolhe.
 - `MAGIC` são 4 bytes que identificam as nossas mensagens. Se outro programa mandar alguma coisa para a mesma porta, não se confunde com um anúncio nosso. O `0` é a versão do formato.
 - `PING` é o formato de um ping. O `!` é a ordem de bytes da rede (big-endian) e o `I` um inteiro sem sinal de 4 bytes. Assim o número ocupa sempre 4 bytes e os dois PCs leem-no da mesma maneira, seja qual for o processador. A ordem dos bytes não vem nos slides.
+
+**Problema:** as esperas, o número de pings e a cadência do teste têm de se poder mudar num só sítio, sem números soltos pelo código.
 
 ```python
 BUFFER_SIZE = 1024
@@ -99,6 +107,8 @@ MS_PER_S = 1000.0
 
 ### `run_host`: o anfitrião
 
+**Problema:** o anfitrião tem de estar pronto para três coisas ao mesmo tempo: aceitar ligações TCP, responder a pings UDP e anunciar-se por multicast; abre um socket para cada.
+
 ```python
 with (
     socket.create_server(("", TCP_PORT)) as listener,
@@ -119,6 +129,8 @@ with (
 - O `with` fecha os três sockets à saída, mesmo com Ctrl+C ou com um erro.
 - `IP_MULTICAST_TTL` põe o TTL dos anúncios, como no emissor dos slides (p.19).
 - `IP_MULTICAST_IF` escolhe a placa por onde sai o multicast. Sem o `--iface` escolhe o sistema, e com placas virtuais (WSL, Hyper-V, VPN) pode escolher mal. O `inet_aton` converte um IP escrito, como "192.168.1.162", nos 4 bytes do endereço.
+
+**Problema:** o anfitrião faz três trabalhos num só fio de execução e não pode ficar parado num deles enquanto os outros esperam; o `select` espera pelo primeiro que tiver trabalho, e no máximo até ao anúncio seguinte.
 
 ```python
 next_announce = time.perf_counter()
@@ -142,6 +154,8 @@ while True:
 - Ficou de lado um thread por trabalho: três threads a partilhar o programa, com cuidados de sincronização, sem ganho num teste destes.
 
 ### `_answer_hello`: responder ao TCP
+
+**Problema:** quando um join liga por TCP, o anfitrião tem de confirmar que é o nosso programa e responder, sem ficar preso se o outro deixar de falar.
 
 ```python
 conn, (ip, _) = listener.accept()
@@ -167,6 +181,8 @@ with conn:
 
 ### `_recv_exact`: ler uma mensagem TCP inteira
 
+**Problema:** o TCP entrega bytes e não mensagens, e os 4 bytes do olá podem chegar em bocados; este ciclo lê até ter a mensagem inteira, ou até o outro lado fechar.
+
 ```python
 data = b""
 while len(data) < size:
@@ -182,6 +198,8 @@ return data
 - O servidor dos slides (p.16) faz um só `recv(1024)` e assume que é a mensagem inteira. Com mensagens curtas costuma dar, mas nada o garante. No jogo, cada mensagem TCP vai ter de dizer onde acaba, por exemplo com o tamanho à frente.
 
 ### `_echo_ping`: devolver os pings
+
+**Problema:** o anfitrião tem de devolver cada ping a quem o mandou, para o join medir a ida e volta, e um erro do Windows não o pode deitar abaixo.
 
 ```python
 try:
@@ -201,12 +219,17 @@ if data == PING.pack(0):
 
 ### `run_join`: o join
 
+**Problema:** o join corre os três testes pela ordem (multicast, TCP, UDP). Sem anfitrião não há o que testar, e para; mas um TCP falhado não impede o UDP, porque uma rede pode bloquear um e deixar passar o outro.
+
 ```python
 if host_ip is None:
     start = time.perf_counter()
     host_ip = _discover(iface)
     if host_ip is None:
-        print(...)
+        print(
+            f"multicast: FAIL, no announcement in {DISCOVERY_TIMEOUT_S:.0f} s"
+            " (try --iface, or --host-ip to test TCP and UDP)"
+        )
         return
     print(f"multicast: OK, host at {host_ip} after {_ms_since(start):.0f} ms")
 try:
@@ -232,6 +255,8 @@ _report(rtts_ms)
 
 ### `_discover`: encontrar o anfitrião por multicast
 
+**Problema:** o join não sabe o IP do anfitrião, e escrevê-lo à mão é lento e dá erros; escuta os anúncios do grupo multicast, e para isso tem de entrar nele.
+
 ```python
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -245,6 +270,8 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
 - O `bind` é a `("", MCAST_PORT)`. O recetor dos slides faz `bind` ao endereço do grupo, e no Windows isso dá `WinError 10049` (testado a 28 set). Com `""` recebe-se a porta em todas as placas, e é a adesão ao grupo que decide que datagramas chegam.
 - `IP_ADD_MEMBERSHIP` é entrar no grupo, a gestão por grupos do multicast (P8 p.13). O sistema passa a entregar a este socket o que for enviado para o grupo e avisa a rede de que este PC o quer receber, com o protocolo IGMP (fora dos slides).
 - O pedido de adesão tem 8 bytes: o endereço do grupo e o da placa, 4 bytes cada. O recetor dos slides monta-o com `struct.pack("4sl", …)`, mas o tamanho do `l` depende do sistema (4 bytes no Windows, 8 num Linux de 64 bits). Dois `inet_aton` dão os mesmos 8 bytes em todo o lado.
+
+**Problema:** o join não pode esperar para sempre por um anúncio, nem tomar um datagrama de outro programa por um dos nossos; espera até um prazo total e só aceita a marca do protótipo.
 
 ```python
 deadline = time.perf_counter() + DISCOVERY_TIMEOUT_S
@@ -266,6 +293,8 @@ while (remaining_s := deadline - time.perf_counter()) > 0:
 
 ### `_say_hello`: o olá por TCP
 
+**Problema:** o join tem de provar que uma ligação TCP abre e que a resposta é a esperada, e medir quanto custa abri-la.
+
 ```python
 with socket.create_connection((host_ip, TCP_PORT), timeout=TCP_TIMEOUT_S) as conn:
     conn.sendall(MAGIC)
@@ -280,6 +309,8 @@ if reply != MAGIC:
 
 ### `_ping` e `_await_echo`: medir o UDP
 
+**Problema:** para medir a ida e volta no UDP, o join manda pings numerados, até 30 por segundo, e anota o tempo de cada eco.
+
 ```python
 for seq in range(PING_COUNT):
     ping = PING.pack(seq)
@@ -293,6 +324,8 @@ for seq in range(PING_COUNT):
 - Para cada número de 0 a 99: põe-no em 4 bytes, anota a hora, envia e espera pelo eco. Se o eco vier, guarda o tempo de ida e volta (RTT, round-trip time). Metade do RTT aproxima a latência num sentido (fora dos slides).
 - O `sleep` do fim mantém os 30 pings por segundo, demore o eco o que demorar.
 - Vai um ping de cada vez: o seguinte só parte depois do eco ou do tempo esgotado. É mais simples de medir. No pior caso, com tudo perdido, são 100 × 0,5 s = 50 s.
+
+**Problema:** o UDP não garante ordem nem entrega, e o eco atrasado de um ping antigo contava como resposta do ping atual; só se aceita o eco com o mesmo número, dentro de um prazo.
 
 ```python
 deadline = time.perf_counter() + PING_TIMEOUT_S
@@ -311,6 +344,8 @@ return False
 - Só aceita o eco deste ping. O UDP não garante ordem nem entrega (P8 p.11). Se o eco do ping 7 chegar atrasado, depois de se ter desistido dele e enviado o 8, sem número contava como eco do 8 e o tempo ficava errado. É por isso que cada ping leva o número de sequência.
 
 ### `_report`: os números
+
+**Problema:** uma média esconderia os maus momentos, que no jogo se sentem como soluços; calcula-se a mediana (o tempo normal) e o p95 (o limite abaixo do qual ficam 95% dos tempos).
 
 ```python
 lost = PING_COUNT - len(rtts_ms)

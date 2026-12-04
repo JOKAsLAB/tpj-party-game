@@ -10,6 +10,8 @@ Numa partida de ténis por carta, ninguém manda «estou a levantar a raquete» 
 
 ### `ThrowSender`
 
+**Problema:** o PC do convidado tem de guardar o teclado, a função que manda o lançamento e o lugar do convidado, e saber se já mandou o lançamento desta vez; este construtor guarda isso.
+
 ```python
     def __init__(
         self, keyboard: Controller[PetanqueState], send: Callable[[float, float], None], seat: int
@@ -23,6 +25,8 @@ Numa partida de ténis por carta, ninguém manda «estou a levantar a raquete» 
 - **Embrulha o teclado** do convidado: é um controlador (Command, P4 pp.3–7) que contém outro, e o `GuestMatch` não dá pela diferença. É composição: o teclado não muda.
 - **`send`** é o `GuestLobby.throw` ([`lobby.md`](../../net/lobby.md)), que manda a mensagem `Throw` por TCP. Vem pelo construtor, por isso os testes dão uma função que só anota.
 - **`seat`** é o lugar do convidado (`GUEST_SEAT`, 1).
+
+**Problema:** o lançamento tem de seguir pelo TCP uma só vez e com a mira e a carga que o jogador viu; este bloco deixa passar os comandos do teclado e, no primeiro `Release` da vez do convidado, manda o lançamento.
 
 ```python
         commands = self._keyboard.poll(tick, state)

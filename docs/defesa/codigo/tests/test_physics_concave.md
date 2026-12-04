@@ -104,6 +104,8 @@ class ConvexPartsTest(unittest.TestCase):
 
 - Três verificações para cada contorno: o número de pedaços, que cada pedaço é aceite pelo `Polygon` (convexo, sem pontos repetidos nem em linha), e que as áreas somam a área da peça. Se os pedaços se sobrepusessem ou deixassem buracos, a soma não batia certo.
 
+**Problema:** o corte de uma peça côncava tem de dar o número certo de pedaços, com o contorno nos dois sentidos, e recusar um contorno cujas arestas se cruzam.
+
 ```python
     def test_the_l_splits_into_two_rectangles(self) -> None:
         self.assertSplits(L_OUTLINE, 2)
