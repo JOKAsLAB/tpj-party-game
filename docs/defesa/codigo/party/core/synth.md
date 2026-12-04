@@ -250,6 +250,7 @@ SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encodi
   "MENU_MOVE": {"wave": "square", "start_hz": 880, "end_hz": 880, "attack": 0.002, "sustain": 0.015, "decay": 0.025, "volume": 0.35, "group": "ui"},
   "MENU_CONFIRM": {"wave": "square", "start_hz": 660, "end_hz": 990, "attack": 0.002, "sustain": 0.04, "decay": 0.06, "volume": 0.5, "group": "ui"},
   "MENU_BACK": {"wave": "square", "start_hz": 660, "end_hz": 440, "attack": 0.002, "sustain": 0.04, "decay": 0.06, "volume": 0.45, "group": "ui"},
+  "CODE_ACCEPTED": {"wave": "sine", "start_hz": 660, "end_hz": 1760, "attack": 0.005, "sustain": 0.1, "decay": 0.25, "volume": 0.55, "group": "ui"},
   "GOAL": {"wave": "saw", "start_hz": 440, "end_hz": 880, "attack": 0.005, "sustain": 0.15, "decay": 0.25, "volume": 0.8, "group": "game"},
   "MATCH_OVER": {"wave": "square", "start_hz": 523, "end_hz": 1047, "attack": 0.01, "sustain": 0.3, "decay": 0.4, "volume": 0.7, "group": "game"},
   "PUCK_HIT_PADDLE": {"wave": "square", "start_hz": 520, "end_hz": 260, "attack": 0.001, "sustain": 0.01, "decay": 0.05, "volume": 0.45, "group": "game"},
@@ -270,6 +271,7 @@ SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encodi
 - **`MENU_MOVE`**: um clique curto (42 ms) e baixo, sem deslize. Toca a cada seta, por isso é o mais curto e o mais baixo.
 - **`MENU_CONFIRM`**: sobe uma quinta (660 → 990 Hz), o «sim».
 - **`MENU_BACK`**: desce uma quinta (660 → 440 Hz), o «não»: o mesmo som ao contrário, para se perceber que é o par do outro.
+- **`CODE_ACCEPTED`** (#40): um seno que sobe de 660 para 1760 Hz em 0,36 s, a 0,55. Começa onde o `MENU_CONFIRM` começa e sobe muito mais, e o seno soa mais limpo do que a quadrada dos menus: é um «sim» especial, e não se confunde com o Enter. Está no grupo da interface, porque é o menu que responde.
 - **`GOAL`**: uma serra que sobe uma oitava (440 → 880 Hz) em 0,4 s, mais áspera e mais alta do que os do menu.
 - **`MATCH_OVER`**: o mais longo (0,71 s), uma oitava de dó a dó (523 → 1047 Hz).
 - **Os do hóquei (#42).** Cada um tem um timbre seu, para se distinguirem sem olhar. O toque no taco é uma quadrada curta que desce (520 → 260 Hz, 61 ms): uma pancada com tom. O toque na parede é ruído, sem tom, 46 ms: um estalo seco. Os dois tocam cerca de 30 vezes por minuto cada, por isso são curtos e baixos (0,45 e 0,4). O power-up é uma serra que sobe muito (300 → 1500 Hz), o prémio. O serviço é o único seno do hóquei, um «ping» limpo a 1320 Hz que dura 0,39 s, para se ouvir por cima dos toques.
@@ -283,7 +285,7 @@ SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encodi
 
 ## Números
 
-71 ms para fazer os 72 sons no arranque (24 sons × 3 tons, 12,62 s de som), a mais rápida de 5 repetições, e 544 KiB de amostras em mono, o dobro em estéreo; com os 17 sons da #43 eram 54 ms e 404 KiB, com os 11 da #42, 37 a 41 ms e 295 KiB, e com os 5 da #41, 20 ms e 176 KiB ([`measure_sounds.md`](../../tools/measure_sounds.md)). O jogo não faz amostras depois do arranque.
+71 ms para fazer os 72 sons no arranque (24 sons × 3 tons, 12,62 s de som), a mais rápida de 5 repetições, e 544 KiB de amostras em mono, o dobro em estéreo. O 25.º, o do código do menu (#40), junta 1,07 s de som e 45 KiB em mono, medidos noutro PC, antes e depois. Com os 17 sons da #43 eram 54 ms e 404 KiB, com os 11 da #42, 37 a 41 ms e 295 KiB, e com os 5 da #41, 20 ms e 176 KiB ([`measure_sounds.md`](../../tools/measure_sounds.md)). O jogo não faz amostras depois do arranque.
 
 ## Matéria usada
 

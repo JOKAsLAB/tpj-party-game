@@ -3,12 +3,13 @@ P4 pp.20-22; P5 pp.19-24). The window loop hands the screen that is on each key,
 the drawing, and the same key does something different on each screen."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 import pygame
 
+from party.core.codes import ALPHABET, OTHER_KEY, CodeRecogniser
 from party.core.events import GOAL_SCORED, GameEvents, MatchEvents
 from party.core.flow import FlowEvent
 from party.core.hud import BACKDROP_COLOUR, TEXT_COLOUR, Colour, Hud
@@ -38,6 +39,7 @@ DIM_ALPHA: int = 150  # of 255: how much the pause darkens the stopped match und
 END_MENU_OFFSET: int = 110  # pixels below the centre: the end's options go under the HUD's result
 END_INPUT_DELAY_NS: int = NANOSECONDS_PER_SECOND // 2  # how long the end of a match ignores keys
 GAME_TITLE: str = "PARTY GAME"
+CODE_NOTICE: str = "Tinta {} desbloqueada"  # under the main menu, with the code that was typed
 MINIGAME_NAMES: dict[MinigameId, str] = {
     MinigameId.HOCKEY: "Hóquei", MinigameId.PAINT: "Pinta a arena", MinigameId.PETANQUE: "Petanca",
 }
@@ -287,14 +289,51 @@ class ChangingMenuScreen(MenuScreen):
         super().enter()
 
 
+def key_symbol(key: int) -> str:
+    """The symbol of the codes' alphabet a key stands for: its letter, or one symbol for any other
+    key. pygame names a letter key by the letter the keyboard's layout puts on it."""
+    name = pygame.key.name(key)
+    return name if len(name) == 1 and name in ALPHABET else OTHER_KEY
+
+
 class MainMenuScreen(MenuScreen):
     """The first screen, q0. Esc does not close the game from here: it moves the choice to "Sair",
-    which Enter then confirms, so two quick presses of Esc never close the game by mistake."""
+    which Enter then confirms, so two quick presses of Esc never close the game by mistake.
+    Every key also goes to the NDFA of the codes (P5 pp.11-13; #40), and the menu still does what
+    the key does: no code has W or S, the letters that move the choice. A code recognised does what
+    `codes` says for it, sounds, and a line under the menu says which one it was, until the menu is
+    left. Each visit starts with no code typed (P5 p.19)."""
 
-    __slots__ = ()
+    __slots__ = ("_codes", "_unlock", "_notice")
 
-    def __init__(self) -> None:
+    def __init__(self, codes: Mapping[str, Callable[[], None]] | None = None) -> None:
         super().__init__(GAME_TITLE, (MenuItem("Jogar", FlowEvent.PLAY), MenuItem("Sair", FlowEvent.QUIT)))
+        self._unlock: dict[str, Callable[[], None]] = dict(codes or {})
+        self._codes: CodeRecogniser = CodeRecogniser(self._unlock)
+        self._notice: MenuPanel | None = None  # the line of the last code recognised on this visit
+
+    @property
+    def notice(self) -> MenuPanel | None:
+        """The line under the menu that says the last code recognised on this visit, if any."""
+        return self._notice
+
+    def enter(self) -> None:
+        super().enter()
+        self._codes.reset()
+        self._notice = None
+
+    def key_down(self, key: int) -> FlowEvent | None:
+        for code in self._codes.read(key_symbol(key)):
+            self._unlock[code]()
+            interface_sound(Sound.CODE_ACCEPTED)
+            self._notice = MenuPanel(None, (CODE_NOTICE.format(code.upper()),), choices=0)
+        return super().key_down(key)
+
+    def draw(self, surface: pygame.Surface) -> None:
+        super().draw(surface)
+        if self._notice is not None and self._panel is not None:
+            menu = self._panel.node
+            draw_panel(surface, self._notice, menu.offset[1] + menu.size[1] + LINE_GAP)
 
     def back(self) -> FlowEvent | None:
         quit_line = len(self._items) - 1  # "Sair", the last option

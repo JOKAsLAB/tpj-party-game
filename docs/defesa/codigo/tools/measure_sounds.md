@@ -156,6 +156,19 @@ Com os 7 sons da petanca (#44), no mesmo portátil, a 2026-12-03, uma corrida de
 - Os 3,23 s de som a mais custaram 20 ms em mono e 30 ms em estéreo: 6 e 9 ms por segundo de som, perto do previsto.
 - **Em estéreo, passou os 100 ms.** São seis frames, uma vez, antes do menu, e ninguém os vê: a janela ainda não mostrou nada. Por isso não se otimizou nesta issue. Se for preciso, a cópia para estéreo é o sítio: são ~31 ms dos 105 (105,3 − 74,3), feitos em Python amostra a amostra. Fica na dívida da #44.
 
+Com o som do código aceite (#40), 25 sons, a 2026-12-03, noutro PC, mais lento: a `main` antes (24 sons) e o ramo depois, cada um numa corrida desta ferramenta, no mesmo PC. Os tempos deste PC não se comparam com os de cima; a memória e o som, sim, porque não dependem do PC.
+
+| Medida | 24 sons | 25 sons |
+|---|---|---|
+| Sons feitos | 72, 12,62 s de som | 75, 13,69 s de som |
+| Só o sintetizador, a mais rápida de 5 | 155,2 ms | 171,1 ms |
+| `MixerAudio` inteiro, mono (mediana) | 164,6 ms (185,3) | 171,9 ms (182,3) |
+| `MixerAudio` inteiro, estéreo (mediana) | 221,8 ms (259,0) | 256,0 ms (281,5) |
+| Memória das amostras, mono e estéreo | 544 e 1087 KiB | 589 e 1179 KiB |
+
+- O som novo tem 1,07 s nos três tons e 45 KiB em mono. No portátil de cima, a 6 a 9 ms por segundo de som, seriam uns 7 ms em mono e 10 ms em estéreo a mais: cerca de 81 e 115 ms.
+- Neste PC, as corridas variam mais do que o som novo custa (as medianas em mono até descem). Continua a ser uma vez, antes do menu.
+
 ## Matéria usada
 
 | Tópico | Slides | No código |
@@ -167,7 +180,7 @@ Fora dos slides: o driver `dummy` do SDL, `time.perf_counter_ns`, a mediana.
 
 ## O que dizer na defesa
 
-Fazer os sons no arranque custa 74 ms numa placa mono e 105 ms numa estéreo, com os 24 sons de hoje, medidos com a mais rápida de cinco repetições (com os 5 sons da #41, eram 21 e 30 ms). Quase tudo é o sintetizador em Python; o resto é a cópia para os dois lados, ~31 ms em estéreo. É uma vez, antes de a janela mostrar alguma coisa, por isso não se otimizou. As amostras ocupam 544 KiB em mono e o dobro em estéreo.
+Fazer os sons no arranque custa 74 ms numa placa mono e 105 ms numa estéreo, com os 24 sons da petanca, medidos com a mais rápida de cinco repetições (com os 5 sons da #41, eram 21 e 30 ms). O 25.º, o do código do menu (#40), junta 1,07 s de som e 45 KiB, uns 7 a 10 ms nesse portátil. Quase tudo é o sintetizador em Python; o resto é a cópia para os dois lados, ~31 ms em estéreo. É uma vez, antes de a janela mostrar alguma coisa, por isso não se otimizou. As amostras ocupam 544 KiB em mono e o dobro em estéreo.
 
 ## Perguntas que o docente pode fazer
 

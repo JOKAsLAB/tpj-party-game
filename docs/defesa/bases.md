@@ -74,6 +74,16 @@ keys: frozenset[int] = frozenset({119, 115})  # conjunto que não muda; "x in ke
 values: tuple[float, ...] = (1.0, 2.0, 3.0)   # tuplo de qualquer tamanho, tudo float
 ```
 
+- Um **conjunto** (`set`, ou `frozenset` se não muda) guarda cada valor uma vez, sem ordem. Juntam-se e comparam-se com operadores:
+
+```python
+a, b = frozenset({1, 2}), frozenset({2, 3})
+print(a | b, a & b, {1} <= a)        # frozenset({1, 2, 3}) frozenset({2}) True
+print(frozenset().union(a, b, {9}))  # frozenset({1, 2, 3, 9}): a união de vários de uma vez
+print(frozenset().union(*[a, b]))    # o mesmo, com os conjuntos numa lista; o * espalha-a
+```
+
+  `|` é a união (o que está num ou no outro), `&` a interseção (o que está nos dois) e `<=` pergunta se um está todo dentro do outro. Os estados ativos do NDFA dos códigos são um `frozenset` (`p05_fsm.md`).
 - `Sequence[X]` (de `collections.abc`) quer dizer "qualquer coisa que se percorre por ordem e se lê por índice": uma lista ou um tuplo. Usa-se quando uma função só precisa de ler, para aceitar os dois.
 - `Callable[[int], Command]` quer dizer "uma função que recebe um `int` e devolve um `Command`".
 - `Any` quer dizer "qualquer tipo"; usa-se quando o tipo exato não interessa.
@@ -308,6 +318,20 @@ except AttributeError:
 - `__post_init__`: onde se valida. Um objeto inválido nem chega a existir.
 - `eq=False` (no `Body` da física) desliga a comparação por campos: dois corpos com os mesmos valores continuam a ser dois corpos diferentes.
 - `astuple(obj)` dá os valores dos campos por ordem; `replace(obj, x=5.0)` dá uma cópia com um campo trocado (o original não muda).
+- Um **`NamedTuple`** (de `typing`) é a forma mais leve do mesmo: um tuplo com nomes nos campos. É imutável, compara-se pelos valores e pode ser chave de um dicionário ou valor de um conjunto, como um tuplo.
+
+```python
+from typing import NamedTuple
+
+class CodeState(NamedTuple):
+    code: str
+    matched: int
+
+state = CodeState("coral", 2)
+print(state.code, state[1])                  # coral 2: pelo nome ou pela posição
+print(state == CodeState("coral", 2))        # True
+print({state: "ativo"}[CodeState("coral", 2)])  # ativo: serve de chave
+```
 
 ## Da classe e não do objeto: ClassVar, classmethod, property, Self
 

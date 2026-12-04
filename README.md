@@ -2,7 +2,7 @@
 
 Party game 2D em rede, em Python com pygame-ce, para a cadeira de Tópicos de Programação para Jogos do Mestrado em Desenvolvimento de Jogos Digitais da Universidade de Aveiro (2026/27). Tem três minijogos de arena vista de cima, hóquei no gelo, Pinta a arena e petanca, que se jogam contra outro PC na rede ou contra a IA.
 
-Estado: em acabamento (M4). Os três minijogos jogam-se contra a IA e em rede. Faltam os códigos do menu (#40), o ensaio em dois PCs (#23), a medição num ecrã de 60 Hz (ADR 0059) e a preparação da defesa (milestone Defesa). Os marcos estão no [docs/ROADMAP.md](docs/ROADMAP.md) e as tarefas nas issues.
+Estado: em acabamento (M4). Os três minijogos jogam-se contra a IA e em rede. Faltam o ensaio em dois PCs (#23), a medição num ecrã de 60 Hz (ADR 0059) e a preparação da defesa (milestone Defesa). Os marcos estão no [docs/ROADMAP.md](docs/ROADMAP.md) e as tarefas nas issues.
 
 ## Grupo
 
@@ -77,6 +77,8 @@ Nos menus:
 | ↑, ↓ ou W, S | escolher a opção; em «Procurar sala», escolher a sala |
 | Enter ou Espaço | confirmar; em «Procurar sala», entrar na sala escolhida; no lobby, dizer que sim |
 | Esc | voltar ao ecrã anterior; na pausa, continuar a partida; no menu principal, escolher Sair; em «A entrar», desistir e voltar à lista; no lobby e no fim em rede, sair da sala e voltar ao modo, e o outro PC vê que saiu; no menu por cima da partida em rede, voltar a ela |
+
+No menu principal há três códigos secretos, `coral`, `cobre` e `ciano`, que se escrevem letra a letra. Cada um troca as cores dos jogadores e da tinta da Pinta, só neste PC e até se fechar o jogo, e o menu diz qual entrou. Um NDFA reconhece-os enquanto se escrevem ([ADR 0061](docs/decisoes/adr_0061_codigos_do_menu.md); [P5, NDFA](docs/defesa/p05_fsm.md#os-códigos-do-menu-um-ndfa-simulado-com-um-conjunto-de-estados-pp1113)).
 
 As teclas do jogo estão num mapa (`KeyBindings`, em `party/core/keyboard.py`) e trocam-se sem mexer no resto do código. Ao perder o foco da janela, o jogo abre a pausa e larga todas as teclas, e a partida só continua quando o jogador o escolher. Em rede, perder o foco abre o menu por cima e larga as teclas na mesma, mas a partida não para, porque o relógio do outro PC também não para (ADR 0032).
 
@@ -270,6 +272,7 @@ Uma linha por tarefa que mediu alguma coisa, agrupadas por tema; dentro de cada 
 | [Sons do hóquei](docs/defesa/codigo/tools/measure_sounds.md) (#42, ADR 0056) | Arranque com 11 sons; ler os estados; o anel do serviço | 37 a 41 ms e 295 KiB em mono, 53 a 63 ms e 590 KiB em estéreo; 1,4 µs por frame; o frame do hóquei 62,0 → 64,1 µs com o anel | 2026-12-02 |
 | [Sons da Pinta](docs/defesa/codigo/tools/measure_sounds.md) (#43, ADR 0057) | Arranque de 11 para 17 sons, lado a lado no mesmo processo; ler os estados; o ponto da carga cheia | 37,8 → 53,5 ms em mono, 52,7 → 74,0 ms em estéreo, ainda abaixo dos 100 ms a partir dos quais se otimizava; 1,2 µs por frame; o ponto dentro do ruído (42,5 a 44,8 → 43,7 a 45,1 µs) | 2026-12-02 |
 | [Sons da petanca](docs/defesa/codigo/tools/measure_sounds.md) (#44, ADR 0058) | Arranque com 24 sons em 3 tons | 74,3 ms e 544 KiB em mono, 105,3 ms e 1087 KiB em estéreo, que passa os 100 ms; ~31 ms desses 105 são a cópia para estéreo, em Python. São seis frames, uma vez, antes de a janela abrir, e não se otimizou | 2026-12-03 |
+| [Som do código do menu](docs/defesa/codigo/tools/measure_sounds.md) (#40, ADR 0061) | Arranque de 24 para 25 sons, a `main` e o ramo no mesmo PC, mais lento do que o de cima | 12,62 → 13,69 s de som; 544 → 589 KiB em mono, 1087 → 1179 KiB em estéreo; o tempo variou mais entre corridas do que o som custa (`MixerAudio` em mono 164,6 → 171,9 ms) | 2026-12-03 |
 
 #### A janela e o teclado
 
