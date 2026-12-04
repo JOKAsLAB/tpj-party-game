@@ -102,7 +102,7 @@ class MessageTest(unittest.TestCase):
 
 - `assertRaises(ValueError)` usado com `with` exige que o bloco lá dentro dê esse erro; se não der, o teste falha. Juntar o `subTest` e o `assertRaises` no mesmo `with` faz cada caso falhar à parte, com o seu valor.
 - `test_every_message_comes_back_the_same`: cada mensagem passa a bytes e volta, igual. O `subTest` corre o mesmo teste com cada mensagem e, se falhar, diz com qual. Não vem dos slides.
-- `test_sizes`: cada mensagem tem o tamanho esperado, de 1 a 8 bytes.
+- `test_sizes`: cada mensagem tem o tamanho esperado, de 1 a 10 bytes.
 - `test_a_message_is_read_at_its_offset`: com um `Ready` e um `Start` seguidos, o `Start` lê-se a partir do byte 1. É o que o leitor do fluxo faz.
 - `test_join_of_another_program_or_version_is_refused`: um `Join` com a marca `HTTP`, como mandaria outro programa, ou com outra versão, dá erro.
 - `test_a_new_state_format_comes_with_a_new_version`: os tamanhos dos estados dos três minijogos e a versão têm de estar todos escritos à mão. Se alguém mudar o formato do estado e não subir a `VERSION`, este teste falha e lembra-o. Sem isso, um PC com o jogo antigo entrava na sala, e o convidado deitava fora todos os estados por terem o tamanho errado, com o ecrã parado. Entrou na #14, e verificou-se que falha com a versão 1.
@@ -434,7 +434,7 @@ class MatchNumbersTest(unittest.TestCase):
 | Tópico | Slides | No teste |
 |---|---|---|
 | TCP: fluxo de bytes pela ordem, com os limites das mensagens a cargo da aplicação | P8 Expanded p.11 | o `MessageReaderTest`; o convidado exige o `Ready` do anfitrião antes do `Start` |
-| Protocolo binário | P8 p.20 | os tamanhos escritos à mão, de 1 a 8 bytes |
+| Protocolo binário | P8 p.20 | os tamanhos escritos à mão, de 1 a 10 bytes |
 | *Framing* explícito | P8 Expanded p.25 | a mensagem byte a byte; várias num só `recv`; duas e meia |
 | Validar antes de executar; limitar o estado por ligação | P8 Expanded p.42 | as mensagens fora do sítio, o número repetido, o leitor que só guarda a mensagem por acabar |
 | Um timeout é uma decisão de política | P8 Expanded p.43 | 5 s para os dois se conhecerem, ao nanossegundo; nenhum prazo depois |
