@@ -255,7 +255,7 @@ As setas só descem e não há ciclos: a física e a árvore de nós não sabem 
 ### O que dizer na defesa
 
 - "O jogo divide-se em pacotes que só dependem para baixo: a física e a interface não conhecem o jogo, a rede só conhece o núcleo, e a `app.py` monta tudo. Cada subsistema da P9 tem o seu sítio, e a tabela do README diz qual."
-- "O acoplamento mais fraco que temos é o common do Service Locator, só para o áudio e as imagens. O resto é acoplamento de dados: comandos para dentro, um estado imutável para fora."
+- "O acoplamento mais apertado no jogo é o common do Service Locator, só para o áudio e as imagens. O resto é sobretudo acoplamento de dados: comandos para dentro, um estado imutável para fora."
 
 ### Perguntas que o júri pode fazer
 
