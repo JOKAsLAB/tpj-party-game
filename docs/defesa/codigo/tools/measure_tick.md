@@ -168,6 +168,11 @@ Decisão: continua sem otimização. 0,66% do frame não pede nada; a broad phas
 
 Fora dos slides: o orçamento de 16,6 ms por frame, `tracemalloc`, `cProfile`, `pstats`, `array`, a cache de inteiros pequenos do Python.
 
+## O que dizer na defesa
+
+- "Antes de mexer no desempenho, medimos. O `measure_tick` dá o tempo de um tick do hóquei e a memória que cada tick cria e deixa, e o `cProfile` diz onde se gasta. É a regra do projeto: otimizar só com uma medição antes e outra depois."
+- "A 11 nov, com a física completa, a IA e as balizas, um tick demorava 110 µs: 0,66% dos 16,6 ms de um frame a 60 FPS, o ciclo do Game Loop da P4 p.24. Cada tick criava 680 bytes temporários, sem fuga. Por isso não otimizámos; se fosse preciso, começávamos pela validação do `State`, a maior fatia no profiler do M1."
+
 ## Perguntas que o docente pode fazer
 
 1. **Criar um `State` novo a cada tick não é caro?** Medido: o tick inteiro, já com o teclado e a IA, demora 4,4 µs e usa 648 bytes temporários, que o Python liberta logo. É 0,03% de um frame.
