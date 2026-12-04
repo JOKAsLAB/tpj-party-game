@@ -18,6 +18,7 @@ from party.minigames.paint.state import (
     MAX_DROPS,
     OPEN_SEED,
     ROWS,
+    USUAL_SHOT,
     BallState,
     DropState,
     PaintEvent,
@@ -101,8 +102,8 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         super().__init__(PaintEvent(0))
         self._arena: Arena = generate_arena(seed)
         self._painters: tuple[Painter, Painter] = (
-            Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
-            Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
+            Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[USUAL_SHOT]),
+            Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[USUAL_SHOT]),
         )
         self._flying: dict[Body, Shot] = {}  # each ball in the air and its shot, a clone, oldest first
         self._drops: Drops = Drops(MAX_DROPS)  # the state has a slot for each
