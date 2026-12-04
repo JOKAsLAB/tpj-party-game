@@ -14,6 +14,8 @@ Os slides são os da P10, "Artificial Intelligence in Games", de Diogo Gomes (15
 
 Um exemplo pequeno, fora do nosso código (testado): prever onde uma bola cruza uma linha, avançando o tempo aos passos.
 
+**Problema:** saber onde uma bola vai cruzar uma linha, mesmo com um ressalto pelo caminho; avança-se a bola aos passos pequenos até ela lá chegar.
+
 ```python
 def crossing(x: float, y: float, vx: float, vy: float, line_x: float, step: float) -> float:
     while x < line_x:
@@ -28,6 +30,8 @@ print(round(crossing(0, 10, 10, -10, 30, 0.1), 1))   # 20.0: desce 10, ressalta 
 ### Onde está no nosso código
 
 - `party/minigames/hockey/ai.py`: a `HockeyAI` decide com uma FSM (`p05_fsm.md`) e defende onde o disco vai passar, o que o `LookAhead` calcula correndo a física do jogo, com a mesma pista, o mesmo disco e o mesmo passo. Explicação linha a linha em [`codigo/party/minigames/hockey/ai.md`](codigo/party/minigames/hockey/ai.md).
+
+**Problema:** a IA tem de defender onde o disco vai passar, com todos os ressaltos da pista; corre a física do jogo num mundo à parte, passo a passo, até o disco cruzar a linha de guarda.
 
 ```python
     def crossing_y(self, puck: PuckState, line_x: float, toward: float) -> float | None:
@@ -85,6 +89,8 @@ print(round(crossing(0, 10, 10, -10, 30, 0.1), 1))   # 20.0: desce 10, ressalta 
 
 `party/minigames/petanque/ai.py`, explicado em [`codigo/party/minigames/petanque/ai.md`](codigo/party/minigames/petanque/ai.md).
 
+**Problema:** a IA tem de saber com que carga lançar para a bola parar a uma distância dada; resolve a equação da travagem em ordem ao alcance e passa o alcance a carga.
+
 ```python
     reach = (math.sqrt(1.0 + 4.0 * a * max(distance, 0.0)) - 1.0) / (2.0 * a)
     charge = (reach - MIN_RANGE) / (MAX_RANGE - MIN_RANGE)
@@ -123,6 +129,8 @@ Medido a 30 nov (`tests/test_petanque_ai.py`). A 1.ª bola para a 27,5 do bolim,
 
 Um exemplo pequeno (testado):
 
+**Problema:** gerar um mapa ao calhas que saia igual sempre que se queira; um gerador começado pela semente dá sempre os mesmos números.
+
 ```python
 import random
 
@@ -142,6 +150,8 @@ print(trees(42) == trees(43))   # False: another seed, another map
 ### Onde está no nosso código
 
 - **`party/minigames/paint/arena.py`:** o `generate_arena(seed)` põe três blocos retangulares na metade esquerda da arena, cada um com o seu espelho na direita, com regras: 2 casas de folga entre blocos e às bordas, e longe das partidas e das marcas. Explicação em [`codigo/party/minigames/paint/arena.md`](codigo/party/minigames/paint/arena.md).
+
+**Problema:** os dois PCs têm de ter a mesma arena sem a mandar pela rede, e ela tem de ser jogável; da semente saem os blocos, só ficam os que cumprem as regras, e cada um ganha um espelho.
 
 ```python
         chance = random.Random(seed)
@@ -197,6 +207,8 @@ print(trees(42) == trees(43))   # False: another seed, another map
 
 Um exemplo pequeno (testado), numa grelha de 3 × 8 com uma parede (`#`), a andar só de lado:
 
+**Problema:** encontrar o caminho mais curto à volta de uma parede sem experimentar todos; o A\* tira sempre da fronteira a casa com o menor f = g + h.
+
 ```python
 import heapq
 
@@ -231,6 +243,8 @@ print(a_star((0, 0), (0, 7)))  # 11: down round the wall, not the 7 of a straigh
 ### Onde está no nosso código
 
 - **`party/minigames/paint/pathfinding.py`:** o `find_path(blocked, start, goal)` faz o A\* na grelha de 40 × 30 casas da Pinta. Usa 8 vizinhas (a diagonal custa √2), a distância octil como heurística (o custo sem blocos, com diagonais) e não corta cantos de blocos. Explicação em [`codigo/party/minigames/paint/pathfinding.md`](codigo/party/minigames/paint/pathfinding.md).
+
+**Problema:** a IA da Pinta tem de chegar a uma casa sem atravessar os blocos, pelo caminho mais curto e depressa; o A\* corre na grelha de casas, com diagonais e a distância octil.
 
 ```python
     while frontier:
@@ -287,6 +301,8 @@ Medido a 2026-12-01:
 
 Um exemplo pequeno, fora do nosso código (testado): duas jogadas para nós (MAX), e para cada uma duas respostas do adversário (MIN).
 
+**Problema:** escolher uma jogada sabendo que o adversário responde com a pior para nós; o MINIMAX sobe a árvore com o máximo nos nós nossos e o mínimo nos dele.
+
 ```python
 def minimax(node, maximising: bool) -> int:
     if isinstance(node, int):              # uma folha: já tem valor
@@ -311,12 +327,14 @@ print(minimax(tree, True))                 # 3: em A ele responde 3, em B respon
 | Sucessor | `LookAhead.throw`: o lançamento numa `PetanqueSimulation` só da IA, com a física, as pedras e as regras verdadeiras |
 | Custo | os lançamentos simulados: 10 por jogada no fácil, 79 em média no médio |
 
+**Problema:** a IA da petanca tem de escolher o lançamento a contar com a resposta do adversário; o MINIMAX experimenta cada lançamento numa cópia do jogo e sobe os valores, o máximo na vez dela e o mínimo na do adversário.
+
 ```python
     if depth == 0 or table.thrower is None:
         return evaluate(table, seat)
     values: list[float] = []
     after = table
-    for throw in throws(table):
+    for throw in throws(table, look.inverse):
         after = yield from look.throw(table, throw)
         if not voids(after):
             values.append((yield from minimax(look, after, seat, depth - 1)))
@@ -326,6 +344,7 @@ print(minimax(tree, True))                 # 3: em A ele responde 3, em B respon
 ```
 
 - É o exemplo de cima, com lançamentos no lugar dos números. O fácil olha 1 lançamento à frente; o médio 2, com a resposta do adversário.
+- **O `look.inverse`** diz com que mira e força se chega a cada ponto. Nos níveis do menu é a rede neuronal ([Redes neuronais](#redes-neuronais-a-mira-e-a-força-da-petanca-p14)); sem ela, a fórmula do NPC simples.
 - **A vez vem das regras:** na petanca lança quem não tem o ponto (ADR 0045). O nó é MAX ou MIN conforme quem lança nessa mesa, e pode haver dois MAX seguidos.
 - **A avaliação é a «última palavra»** (`last_word`): o resultado da ronda se todas as bolas que faltam forem bem lançadas. O ponto troca de lado a cada bola, e fica com quem tem a última. Desempata pela bola mais perto do bolim.
 - **A procura é um gerador** ([bases: Geradores](bases.md#geradores-yield-e-yield-from)): pausa a cada 60 ticks simulados, e a IA dá-lhe um passo por tick do jogo. O jogo não para enquanto ela pensa.
@@ -342,7 +361,7 @@ print(minimax(tree, True))                 # 3: em A ele responde 3, em B respon
 
 Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](codigo/tools/measure_petanque_ai.md)):
 
-- O fácil ganha 10–0 ao NPC simples, o médio 10–0 ao NPC simples, e o médio 10–0 ao fácil.
+- O fácil ganha 10–0 ao NPC simples, o médio 10–0 ao NPC simples, e o médio 10–0 ao fácil. Com a rede neuronal, que os níveis usam desde a #37, o médio ganha 8–2 ao fácil ([Redes neuronais](#redes-neuronais-a-mira-e-a-força-da-petanca-p14)).
 - O fácil simula 10 lançamentos por jogada e pensa 0,21 s. O médio simula 79 em média (110 no máximo) e pensa 1,73 s (2,57 s no máximo).
 - Um lançamento simulado custa 3,4 ms. O tick do jogo, com a IA a pensar, fica nos 5,4 ms no percentil 99.
 
@@ -375,6 +394,8 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por c
 
 Um exemplo pequeno, fora do nosso código (testado): estimar a probabilidade de tirar mais de 4 num dado, por Monte Carlo.
 
+**Problema:** saber uma probabilidade sem fazer a conta; tenta-se muitas vezes ao acaso e conta-se a fração que dá certo.
+
 ```python
 import random
 
@@ -387,17 +408,19 @@ print(wins / 10_000)                       # 0.3342: perto de 2/6 = 0.333, sem f
 
 `party/minigames/petanque/mcts.py`, explicado em [`codigo/party/minigames/petanque/mcts.md`](codigo/party/minigames/petanque/mcts.md).
 
+**Problema:** dar um valor a um nó sem função de avaliação; joga-se a ronda até ao fim, com lançamentos ao acaso, e o resultado soma-se a cada nó do caminho.
+
 ```python
-        end = node.table
+        end = leaf.table
         while end.thrower is not None:
-            end = yield from look.throw(end, random_throw(end, chance))
+            end = yield from look.throw(end, random_throw(end, chance, look.inverse))
         value = reward(end, seat)
         for visited in path:
             visited.visits += 1
             visited.total += value
 ```
 
-- **O rollout** joga a ronda até acabarem as bolas, com lançamentos a pontos ao acaso perto do bolim, cada um pela física verdadeira. **A retropropagação** soma 1, 0 ou 0,5 (ronda ganha, perdida ou sem pontos) a cada nó do caminho.
+- **O rollout** parte da folha (`leaf`), o nó a que a seleção e a expansão chegaram, e joga a ronda até acabarem as bolas, com lançamentos a pontos ao acaso perto do bolim, cada um pela física verdadeira. **A retropropagação** soma 1, 0 ou 0,5 (ronda ganha, perdida ou sem pontos) a cada nó do caminho.
 - **Os mesmos operadores, o mesmo sucessor e a mesma mesa do MINIMAX** (secção anterior): a comparação mede o método, e não a lista de lançamentos.
 - 60 iterações por jogada, com semente fixa; escolhe o lançamento da raiz mais experimentado.
 
@@ -411,10 +434,12 @@ print(wins / 10_000)                       # 0.3342: perto de 2/6 = 0.333, sem f
 
 Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](codigo/tools/measure_petanque_ai.md)):
 
+Com a rede neuronal, que os três níveis usam desde a #37; entre parênteses, com a fórmula, quando dá outro resultado:
+
 | | NPC simples | Fácil (MINIMAX 1) | Médio (MINIMAX 2) |
 |---|---|---|---|
-| Difícil (MCTS) | 10–0 | 0–10 | 1–9 |
-| Médio (MINIMAX 2) | 10–0 | 10–0 | |
+| Difícil (MCTS) | 10–0 | 0–10 | 0–10 (1–9) |
+| Médio (MINIMAX 2) | 10–0 | 8–2 (10–0) | |
 
 - O difícil simula 153 lançamentos por jogada (até 307) e pensa 3,2 s (até 6,7 s); o médio, 79 e 1,7 s.
 - **Porque perde:** os rollouts ao calhas estimam cada mesa para jogadores que falham muito. As IAs quase não falham, e o MINIMAX avalia como se ninguém falhasse (a última palavra). Entre jogadores assim, ganha quem tem a última bola, e o MCTS não o vê.
@@ -422,7 +447,7 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por c
 ### O que dizer na defesa
 
 - "O difícil é MCTS: 60 iterações das quatro fases da P10 p.12, com rollouts de Monte Carlo até acabarem as bolas. Usa os mesmos operadores e a mesma física do MINIMAX, por isso comparamos só o método."
-- "Medimos: ganha 10–0 ao NPC simples, mas perde 1–9 ao médio. Os rollouts ao calhas simulam jogadores que falham; o MINIMAX, com uma avaliação feita para o nosso jogo, sabe que ganha quem tem a última bola."
+- "Medimos: ganha 10–0 ao NPC simples, mas perde 0–10 ao fácil e ao médio. Os rollouts ao calhas simulam jogadores que falham; o MINIMAX, com uma avaliação feita para o nosso jogo, sabe que ganha quem tem a última bola."
 
 ### Perguntas que o júri pode fazer
 
@@ -442,6 +467,8 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por c
 
 Um exemplo pequeno, fora do nosso código (testado): um neurónio só, sem ativação, aprende y = 2x + 1 pela descida do gradiente.
 
+**Problema:** achar os pesos que fazem a saída bater com os exemplos; cada passo mexe os pesos um pouco no sentido que baixa o erro.
+
 ```python
 weight, bias, rate = 0.0, 0.0, 0.1
 for _ in range(200):
@@ -455,6 +482,8 @@ print(round(weight, 3), round(bias, 3))             # 2.0 1.0
 ### Onde está no nosso código
 
 `party/minigames/petanque/net.py`, explicado em [`codigo/party/minigames/petanque/net.md`](codigo/party/minigames/petanque/net.md); o treino em `tools/train_petanque_net.py` ([`train_petanque_net.md`](codigo/tools/train_petanque_net.md)).
+
+**Problema:** passar o ponto onde se quer a bola a uma mira e uma força; cada camada soma as entradas, cada uma vezes o seu peso, mais o viés, e todas menos a última passam a soma pelo tanh.
 
 ```python
             sums = [sum(w * x for w, x in zip(row, before)) + bias for row, bias in zip(weights, biases)]

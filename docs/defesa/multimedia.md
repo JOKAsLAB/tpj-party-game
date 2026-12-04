@@ -15,6 +15,8 @@ O slide da PyGame 101 (p.14) mostra só como tocar um som com o pygame. A ficha 
 - **O tom** é quantas vezes por segundo a onda se repete, em hertz (Hz). 440 Hz é o lá do diapasão. Uma onda que se repete mais depressa soa mais aguda.
 - **O pygame toca sons com o mixer** (PyGame 101 p.14). O mixer mistura vários sons ao mesmo tempo, cada um num canal seu. O slide abre o mixer com `mixer.init()`, toca um som lido de um ficheiro com `Sound("filename").play()` e cala tudo com `mixer.stop()`. O mesmo, escrito por extenso:
 
+**Problema:** tocar um efeito lido de um ficheiro, e calá-lo; o mixer abre-se uma vez, e cada `Sound` toca num canal seu.
+
 ```python
 pygame.mixer.init()                       # starts the sound system
 jump_sound = pygame.mixer.Sound("jump.wav")
@@ -25,6 +27,8 @@ pygame.mixer.stop()                       # silences every effect
 - O slide não pede formato nenhum ao `mixer.init()`; o pygame escolhe. Nós pedimos um (a taxa, os 16 bits, mono), porque as nossas amostras têm de bater com ele.
 
 - O mesmo `Sound` também se cria a partir das amostras, em vez de um ficheiro: `pygame.mixer.Sound(buffer=amostras)`. É o que o nosso jogo faz. Um exemplo pequeno, fora do nosso código, com um bip de 440 Hz numa onda quadrada (testado):
+
+**Problema:** fazer um som sem ficheiro nenhum; calculam-se as amostras de uma onda quadrada e dão-se ao `Sound`.
 
 ```python
 from array import array
@@ -48,6 +52,8 @@ O caminho de um som, do ficheiro de dados até à placa:
 
 1. **`party/core/sounds.json`**: os números de cada som. Explicação em [`codigo/party/core/synth.md`](codigo/party/core/synth.md).
 
+**Problema:** afinar um som sem mexer no código; os números de cada som vivem num ficheiro de dados.
+
 ```json
 "MENU_CONFIRM": {"wave": "square", "start_hz": 660, "end_hz": 990, "attack": 0.002, "sustain": 0.04, "decay": 0.06, "volume": 0.5, "group": "ui"},
 ```
@@ -57,6 +63,8 @@ O caminho de um som, do ficheiro de dados até à placa:
 - Cada som é um tipo lido de dados, o Type Object da P4 pp.30–31 ([`p04_padroes.md`](p04_padroes.md#type-object-pp3031)).
 
 2. **`party/core/synth.py`**: o sintetizador, que faz as amostras a partir desses números. É a ideia do sfxr, um gerador de efeitos que as issues do M4 citam: uma onda, um envelope e um tom que desliza.
+
+**Problema:** passar os números de um som a amostras, com o tom a deslizar sem estalos; a fase soma-se amostra a amostra, e cada amostra é a onda vezes o envelope e o volume.
 
 ```python
     for i in range(count):
@@ -73,6 +81,8 @@ O caminho de um som, do ficheiro de dados até à placa:
 - O valor da onda nessa fase, vezes o envelope e o volume, é a amostra. O pico de cada som fica a metade da escala (−6 dBFS), para dois sons juntos não passarem do máximo.
 
 3. **`party/core/mixer_audio.py`**: o `MixerAudio`, que dá as amostras ao mixer e toca. Explicação em [`codigo/party/core/mixer_audio.md`](codigo/party/core/mixer_audio.md).
+
+**Problema:** as amostras têm de bater com o formato que o mixer abre, e o som de uma tecla tem de sair depressa; o formato, o buffer, os tons e os canais ficam em constantes com nome.
 
 ```python
 MIXER_RATE: int = 22_050  # samples per second: plenty for short beeps, and quick to make
@@ -113,6 +123,8 @@ As contagens por minuto são de uma partida IA contra IA, medidas (ver Números)
 - Cada estado traz uns bits a dizer o que aconteceu nesse tick (`events`): o disco bateu num taco, numa parede, apanhou um power-up (os eventos do hóquei, [`p05_fsm.md`](p05_fsm.md)).
 - **Um som por toque, e não por tick.** Um taco que empurra o disco toca-lhe em vários ticks seguidos, e o bit fica ligado esses ticks todos. Tocar em cada um era um zumbido de até 60 sons por segundo. Por isso o som sai só no primeiro tick do contacto: quando o bit estava desligado no estado anterior e está ligado neste. Chama-se a isto a **subida** (*rising edge*): `started |= state.events & ~last_events`, os bits ligados agora (`state.events`) e desligados antes (`~last_events`, o «não» de cada bit).
 - **Todos os estados do frame.** Num frame lento, o game loop corre dois ou três ticks antes de desenhar (Game Loop, P4 p.24), e um toque pode estar só no do meio. O loop guarda todos os estados desse frame (`frame_states`), e o `hear` lê-os pela ordem. Cada som toca no máximo uma vez por frame.
+
+**Problema:** cada toque tem de soar uma vez, mesmo que dure vários ticks ou caia a meio de um frame lento; o `hear` lê todos os estados do frame e toca só os bits que acabaram de ligar.
 
 ```python
     def hear(self, states: Sequence[HockeyState]) -> None:
@@ -343,6 +355,8 @@ O caminho de uma imagem, do script até ao ecrã:
    - O que é ao calhas (onde ficam os anéis do fundo, a direção dos riscos da faísca) sai de uma semente fixa, a 49. E o `smoothscale` corre na versão em C simples do pygame, e não na que usa as instruções vetoriais do processador, que noutro processador podia arredondar de outra forma. No PC 1, as duas versões deram os mesmos bytes: é uma precaução, verificada só nesse PC. Assim, o script dá os mesmos píxeis em qualquer corrida, e um teste confirma que os PNG guardados são o que ele desenha.
 2. **`party/core/services.py`** ganha o serviço das imagens, ao lado do áudio ([`codigo/party/core/services.md`](codigo/party/core/services.md)): a interface `Images`, o serviço nulo `NullImages`, que não tem imagens, e o `provide_images` e o `get_images` do locator (Service Locator, P4 pp.36–37; [`p04_padroes.md`](p04_padroes.md#service-locator-pp3637)).
 
+**Problema:** o desenho tem de pedir imagens sem saber de onde vêm, e o jogo tem de correr sem elas; a interface diz o que um serviço de imagens dá, e cada serviço dá-o à sua maneira.
+
 ```python
 class Images(ABC):
     @abstractmethod
@@ -362,6 +376,8 @@ Excerto sem a docstring da classe nem o `__slots__`. O corpo de cada método é 
 
 3. **`party/core/images.py`** lê os PNG, uma vez ([`codigo/party/core/images.md`](codigo/party/core/images.md)):
 
+**Problema:** ler os PNG uma só vez, já no formato da janela, para colar depressa em cada frame; o `convert` e o `convert_alpha` convertem-nos ao carregar, e a folha da faísca corta-se em frames.
+
 ```python
     menu_background = pygame.image.load(directory / MENU_BACKGROUND_FILE).convert()
     first, second = (pygame.image.load(directory / name).convert_alpha() for name in AVATAR_FILES)
@@ -377,6 +393,8 @@ Excerto sem a docstring da classe nem o `__slots__`. O corpo de cada método é 
 5. **O fundo dos menus**, no `draw_menu_background` de `party/screens.py`: os menus fora da partida colam o fundo no canto da janela, sem escalar, porque já tem o tamanho dela. Com o serviço nulo, pintam a cor lisa de antes ([`codigo/party/screens.md`](codigo/party/screens.md)).
 6. **Os avatares**, no `Hud` ([`codigo/party/core/hud.md`](codigo/party/core/hud.md)). Cada lugar tem uma forma sua, o círculo e o losango, na cor do jogador. Ficam por fora do número de cada um, a 16 px, nos três minijogos e nos dois modos. O HUD pede-os uma vez, quando nasce, e guarda uma cópia de cada com o alfa da surface inteira a 160, como os números: o disco vê-se por baixo. A cópia deixa a imagem do serviço como estava.
 7. **A faísca**, no renderer do hóquei ([`codigo/party/minigames/hockey/renderer.md`](codigo/party/minigames/hockey/renderer.md)):
+
+**Problema:** a faísca tem de passar os seus frames ao ritmo do jogo, a qualquer taxa do ecrã, e desaparecer no fim; o `update` escolhe o frame pelo tempo desde o toque, e o `kill` tira-a do grupo.
 
 ```python
 class SparkSprite(pygame.sprite.Sprite):
