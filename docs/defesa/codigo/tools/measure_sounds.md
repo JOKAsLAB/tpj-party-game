@@ -62,6 +62,8 @@ def _build_ms() -> list[float]:
 - O `_synth_ms` repete o ciclo do `MixerAudio.__init__` sem o pygame: todos os sons, nos três tons.
 - O `_build_ms` faz o `MixerAudio` inteiro, como o `start_audio` da `app.py` o faz.
 
+**Problema:** dizer quanta memória os sons ocupam, contando as amostras que o sintetizador faz.
+
 ```python
 def _held_bytes(rate: int, channels: int) -> int:
     """Bytes of samples the sounds hold: as many as synthesize makes, once per channel of the card."""

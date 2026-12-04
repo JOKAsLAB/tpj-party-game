@@ -132,6 +132,8 @@ def _sliding_behind(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
 
 Os cinco cenários seguintes entraram com a issue #58. São os casos que a revisão independente encontrou fora dos três primeiros:
 
+**Problema:** os três primeiros começos não testam o disco rápido a subir ou a descer, o disco a fugir de trás da linha de guarda ou da faixa funda, o remate que já passou o taco e o taco fora do sítio.
+
 ```python
 def _fast_up_or_down(seat: int, rng: random.Random) -> tuple[PuckState, Paddle]:
     """Anywhere in the AI's half, fast along y and slow along x: the AI tells a shot only by its
@@ -353,6 +355,8 @@ def _cost_us(make_ai: MakeAI, states: list[HockeyState]) -> tuple[float, float]:
 - O próprio relógio custa uma fração de microssegundo e fica incluído. Os números servem para comparar as duas versões, medidas da mesma maneira.
 
 ### `main`
+
+**Problema:** correr a ferramenta com a IA de agora ou com a de um commit antigo, e com as sementes à escolha, sem mudar o código.
 
 ```python
 def main() -> None:

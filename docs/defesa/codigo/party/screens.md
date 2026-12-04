@@ -1,6 +1,6 @@
 # `party/screens.py`
 
-**Em resumo:** cada ecrã do jogo (o menu, a escolha, criar e procurar sala, entrar numa sala, o lobby, o jogo, a pausa, o fim, e a partida em rede com o menu por cima e o fim dela) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é. A mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu, abre a pausa no jogo contra a IA e, em rede, abre um menu sem parar a partida. Os menus fora da partida desenham-se por cima do fundo do jogo, uma imagem que pedem ao mesmo balcão de onde vem o som.
+**Em resumo:** cada ecrã do jogo (o menu, a escolha, criar e procurar sala, entrar numa sala, o lobby, o jogo, a pausa, o fim, e a partida em rede com o menu por cima e o fim dela) é um objeto. A janela passa as teclas, o tempo e o desenho ao ecrã que está aberto, sem perguntar qual é, e por isso a mesma tecla faz coisas diferentes em cada ecrã: o Esc recua num menu, abre a pausa no jogo contra a IA e, em rede, abre um menu sem parar a partida. Os menus fora da partida desenham-se por cima do fundo do jogo, uma imagem que pedem ao mesmo balcão de onde vem o som.
 
 ## A ideia, sem código
 
@@ -87,7 +87,7 @@ def interface_sound(sound: Sound) -> None:
 ```
 
 - **Service Locator (P4 pp.36–37):** o ecrã pede o áudio ao `services` e toca. No jogo, responde o `MixerAudio`; nos testes, o `NullAudio`, que não faz nada, ou o `RecordingAudio`, que anota ([`services.md`](core/services.md)). Os ecrãs não mudam entre os dois.
-- **Porque não pelo construtor:** os sons vêm de nove ecrãs. Pelo construtor, o áudio tinha de passar por todos, e pelos testes de todos, só para tocar um clique (ADR 0034).
+- **Porque não pelo construtor:** os sons vêm de todos os ecrãs, porque os menus e os painéis os herdam do `MenuScreen` e do `PanelScreen`. Pelo construtor, o áudio tinha de passar por todos, e pelos testes de todos, só para tocar um clique (ADR 0034).
 - **Três sons para a interface toda** (#41): `MENU_MOVE` quando a escolha mexe, `MENU_CONFIRM` quando se escolhe ou se diz «sim», `MENU_BACK` no Esc que volta atrás, sai de uma sala ou abre a pausa. Uma tecla que não faz nada não soa: o som diz que a tecla fez alguma coisa.
 - A função é uma linha, mas tem nome: lê-se `interface_sound(Sound.MENU_MOVE)` em vez de `services.get_audio().play(…)` em cada sítio, e a docstring diz o padrão uma vez.
 

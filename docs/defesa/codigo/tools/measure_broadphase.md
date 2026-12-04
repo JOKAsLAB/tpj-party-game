@@ -79,7 +79,7 @@ def _world_class(rev: str) -> type:
 
 ## Números
 
-Medido a 2026-11-30, no PC do António, com Python 3.14.7. «Todos os pares» é o mundo de `bf8412e`; «com a grelha», o da #26, com células de 64.
+Medido a 2026-11-30, no PC do António, com Python 3.14.7. «Todos os pares» é o `world.py` do commit `0cfeb60` (o `BEFORE_REV` da ferramenta; a medição fez-se com o `bf8412e`, que a reescrita do histórico apagou); «com a grelha», o da #26, com células de 64.
 
 | Bolas | Todos os pares | Com a grelha | Pares testados: todos → grelha |
 |---|---|---|---|

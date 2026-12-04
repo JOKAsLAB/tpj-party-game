@@ -1,6 +1,6 @@
 # `tools/measure_draw.py`
 
-**Em resumo:** este script mede quanto tempo leva a desenhar a interface sozinha (um menu, as opções do fim da partida e o marcador nas suas três formas) e a arena do hóquei logo a seguir a um toque. Serviu duas vezes. Na #17, para saber quanto custou passar a interface para a árvore: ficou mais lento, mas o pior caso gasta 0,5% de um frame. Na #49, para saber quanto custam as imagens: mede cada parte sem e com elas, na mesma corrida, e o pior caso, o menu principal com o fundo, gasta 0,62% de um frame. Nas duas vezes não se otimizou.
+**Em resumo:** este script mede quanto tempo leva a desenhar a interface sozinha (um menu, as opções do fim da partida e o marcador nas suas três formas) e a arena do hóquei logo a seguir a um toque. Serviu duas vezes. Na #17, para saber quanto custou passar a interface para a árvore: ficou mais lento, mas o pior caso gasta 0,5% de um frame. Na #49, para saber quanto custam as imagens: mede cada parte sem e com elas, na mesma corrida, e o pior caso, o menu principal com o fundo, gasta 0,70% de um frame a 60 Hz. Nas duas vezes não se otimizou.
 
 A regra do `CLAUDE.md` é otimizar só com medição antes e depois. O [`measure_tick.md`](measure_tick.md) mede o hóquei e o HUD juntos, e aí uma mudança de poucos microssegundos na interface perde-se no custo da arena. Este mede cada parte da interface à parte. Corre-se na raiz do repositório, com o `.venv` ativo: `python -m tools.measure_draw`.
 
@@ -114,6 +114,8 @@ def _parts() -> dict[str, Draw]:
 
 ### `main`: sem imagens e com imagens
 
+**Problema:** medir cada parte duas vezes na mesma corrida, sem imagens e com elas, e deixar o serviço de imagens vazio no fim, mesmo que a medição falhe.
+
 ```python
 def main() -> None:
     pygame.init()
@@ -191,5 +193,5 @@ Fora dos slides: o orçamento de 16,6 ms por frame, o mais rápido de várias re
 3. **Porque é que o resultado do HUD subiu tanto, de 25 para 86 µs?** Porque antes era uma imagem opaca, colada de uma vez, e agora são o fundo e duas linhas de letra grande, com bordas suaves que se misturam com o fundo em cada frame. Só aparece no fim da partida, com o mundo parado.
 4. **Porque medem fora do ecrã?** Para medir só o desenho. O `flip` depende do monitor e da sincronização vertical, que não mudaram com a árvore.
 5. **Porque é que a primeira chamada fica fora do relógio?** Porque monta o painel e escreve o texto, o que acontece uma vez por menu. Os frames que se repetem são os seguintes.
-6. **Quanto custaram as imagens?** No pior caso, o menu principal, ~9 µs, e fica a 0,62% de um frame. O HUD sobe ~2,5 µs e o hóquei ~6 µs. Mediu-se sem e com imagens na mesma corrida, trocando o provider no locator.
+6. **Quanto custaram as imagens?** No pior caso, o menu principal, sobem 16 a 23 µs, e fica a 0,70% de um frame a 60 Hz. O HUD sobe ~2,5 µs e o hóquei 6 a 10 µs. Mediu-se sem e com imagens na mesma corrida, trocando o provider no locator.
 7. **Porque abre uma janela, se mede fora do ecrã?** Porque o `load_images` converte as imagens para o formato da janela, e sem janela dá erro. A janela fica escondida, e o desenho continua a fazer-se numa superfície fora do ecrã.

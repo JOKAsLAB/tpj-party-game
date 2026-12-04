@@ -2,7 +2,7 @@
 ahead and thinks, how long a tick takes while it thinks, and how often each level wins: MINIMAX
 (easy and medium) and MCTS (hard), against each other and against the simple NPC.
 
-Run from the repository root: python -m tools.measure_petanque_ai (about 20 minutes)
+Run from the repository root: python -m tools.measure_petanque_ai (5 to 10 minutes, depending on the PC)
 """
 
 import math

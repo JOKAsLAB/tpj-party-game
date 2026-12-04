@@ -11,7 +11,7 @@ A decisão está no ADR 0055. Quem toca os sons é o [`mixer_audio.py`](mixer_au
 - **A onda é a forma de cada vaivém.** A **quadrada** salta entre cima e baixo e soa a consola de 8 bits. A **serra** sobe devagar e cai de repente, e soa mais áspera. O **seno** é a forma suave, como um assobio. O **ruído** são valores ao calhas, e soa a chiado (uma explosão, um tiro).
 - **O envelope é o volume ao longo do som**: sobe do silêncio (**ataque**), fica no máximo (**sustentação**) e volta ao silêncio (**decaimento**). Um som que começasse logo no máximo dava um estalo.
 - **O deslize** é o tom a mudar do princípio ao fim. A subir soa a «sim»; a descer, a «não».
-- É o que fazia o **sfxr**, um gerador de efeitos dos anos 2000 que as issues do M4 citam: uma onda, um envelope e um deslize. Aqui é a mesma ideia, nossa, em 130 linhas.
+- É o que fazia o **sfxr**, um gerador de efeitos dos anos 2000 que as issues do M4 citam: uma onda, um envelope e um deslize. Aqui é a mesma ideia, nossa, em menos de 150 linhas.
 
 ## O código, bloco a bloco
 

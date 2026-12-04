@@ -34,6 +34,8 @@ AGREE_PLACES: float = 1e-6  # world units: two distances closer than this agree
 
 ### `_fastest_us`: o tempo
 
+**Problema:** medir o tempo de cada teste sem o sorteio dos casos entrar na conta, e sem um momento lento do PC estragar o número.
+
 ```python
     for _ in range(REPEATS):
         started = time.perf_counter_ns()
@@ -44,6 +46,8 @@ AGREE_PLACES: float = 1e-6  # world units: two distances closer than this agree
 - Corre a lista inteira de casos, mede em nanossegundos ([`bases.md`](../../bases.md#tempo-em-nanossegundos)) e divide pelo número de casos: microssegundos por teste.
 
 ### `main`: concordância e tempos
+
+**Problema:** saber se o GJK e os testes antigos dão a mesma resposta nos mesmos casos, antes de comparar os tempos.
 
 ```python
     agree_point = sum(
@@ -71,6 +75,15 @@ polygon to polygon: SAT 4.55 us, GJK 9.46 us; agree 20000/20000
 - O GJK é mais lento: 1,3 vezes no ponto contra polígono, 2,1 vezes nos pares de polígonos. Em Python, cada pedido à função de suporte é uma chamada de função, e com 3 a 7 cantos percorrer as arestas sai mais barato.
 - O SAT faz mais trabalho do que o GJK nesta medição (calcula a normal e a profundidade) e mesmo assim é mais rápido.
 - O tick do hóquei, com o `measure_tick` lado a lado: 274,6 µs antes (commit 8e1aa31), 271,4 µs depois. A troca não se nota no jogo.
+
+## Matéria usada
+
+| Tópico | Slides | No código |
+|---|---|---|
+| GJK: a distância entre dois convexos | P6 p.16 | `gjk_point` e `gjk_polygons`, os dois lados medidos |
+| SAT: o teorema do eixo separador | P6 pp.13–15 | `collide`, o teste antigo dos pares de polígonos |
+
+Fora dos slides: o EPA (que daria ao GJK a normal e a profundidade), o mais rápido de várias repetições, a semente fixa.
 
 ## O que dizer na defesa
 

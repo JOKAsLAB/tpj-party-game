@@ -8,6 +8,8 @@ Corre-se na raiz do repositório, com o `.venv` ativo: `python -m tools.measure_
 
 ### Constantes e o chão de teste
 
+**Problema:** medir as três maneiras de guardar a tinta num chão que use as três tintas, e repetir a medição para o ruído do PC não decidir o resultado.
+
 ```python
 REPEATS: int = 5  # the fastest repeat is the one least disturbed by the rest of the PC
 FLOORS: int = 200  # whole floors drawn in each repeat

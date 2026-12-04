@@ -2,7 +2,7 @@
 
 **Em resumo:** é quem toca os sons a sério. No arranque, pede ao sintetizador as amostras de cada som, em três tons ligeiramente diferentes, e entrega-as ao mixer do pygame. Durante o jogo, quando alguém pede um som, só o começa: as amostras já estão feitas.
 
-É o provider verdadeiro do serviço de áudio (Service Locator, P4 pp.36–37; [`services.md`](services.md)). O resto do jogo nunca importa este ficheiro: só a `app.py`, que o entrega ao locator no arranque. A decisão está no ADR 0055.
+O jogo não cria o seu áudio: pede-o a um balcão, o `services`, e toca o que de lá vier. Este padrão chama-se Service Locator (P4 pp.36–37; [`services.md`](services.md)); o balcão é o locator, e quem lá fica a responder é o provider. Este ficheiro é o provider verdadeiro, o que toca sons a sério. O resto do jogo nunca o importa: só a `app.py`, que o entrega ao locator no arranque. A decisão está no ADR 0055.
 
 ## A ideia, sem código
 
