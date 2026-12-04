@@ -229,16 +229,18 @@ _root (0, 0)
 
 ### `goal`: ouvir o golo
 
-**Problema:** quando alguém marca, o número dele tem de pulsar, e as imagens desse pulso não se podem criar em cada frame.
+**Problema:** quando alguém marca, o número dele tem de pulsar, escrito como o número parado, e as imagens desse pulso não se podem criar em cada frame.
 
 ```python
     def goal(self, event: pygame.event.Event) -> None:
         """Handler of GOAL_SCORED (Observer, P4 p.14): the scorer's number grows and shrinks back,
         so the eye goes to the side that scored, by place and size, with no flash and no colour.
+        It reads as the plain number does (`score_text`), with the kind the last `draw` read from
+        the state: the goal's own frame is drawn before its event comes, on the next frame.
         The sizes are rendered here, once per goal, shrunk from text rendered at the peak so they
         stay sharp, and each frame only picks one: no surface is made per frame."""
         seat: int = event.seat
-        peak = self._pulse_font.render(str(event.score[seat]), True, TEXT_COLOUR)
+        peak = self._pulse_font.render(score_text(event.score[seat], self._score_kind), True, TEXT_COLOUR)
         width, height = peak.get_size()
         frames: list[pygame.Surface] = []
         for step in range(PULSE_STEPS):
@@ -252,6 +254,8 @@ _root (0, 0)
 - **Um handler** é o código que reage quando um evento lhe chega (P7 p.3). Este reage ao `GOAL_SCORED`, o evento do golo, que traz o lugar de quem marcou (`seat`), o marcador novo (`score`) e o tick ([`events.md`](events.md)).
 - **Observer (P4 pp.12–14), na forma funcional da p.14:** o HUD não pergunta a ninguém se houve golo. O ecrã da partida inscreve este método na lista de quem ouve o golo quando o jogador entra na partida, e tira-o quando sai ([`screens.md`](../screens.md)). Quem publica o golo não sabe que o HUD existe.
 - `peak` é o número de quem marcou, desenhado no tamanho máximo. `event.score[seat]` é o golo já contado: o 3 do 3-2, por exemplo.
+- **O pulso escreve o número como o marcador o escreve:** passa pelo `score_text`, com o tipo de marcador (`_score_kind`) que o `draw` leu do estado. Num marcador em percentagem, pulsa «37%» e não «37». Até à #109 escrevia `str(...)`, sem o «%»: no golo, o «%» desaparecia durante os 400 ms, e o «37» do pico, com os algarismos 1,5 vezes maiores, ficava mais alto e mais estreito do que o «37%» parado (82 px contra 98 px de largura). Não se via, porque o `MatchEvents` só publica golos quando o marcador é de pontos ([`events.md`](events.md)), mas ficava errado no dia em que um minijogo de percentagem os publicasse.
+- **O tipo já é conhecido quando o golo chega.** O `publish` põe o golo na fila, e o loop só a esvazia no início do frame seguinte (P7 p.13, [`p07_eventos.md`](../../../p07_eventos.md#entrega-em-fila-e-em-que-frame-pp67-1213)). Por isso, o `draw` do frame em que o marcador mudou corre antes do `goal`, e o tipo vem desse `draw`. É acoplamento temporal: o `goal` conta com um `draw` antes dele, e quem o garante é a ordem do loop (eventos, `update`, `draw`). As alternativas estão na pergunta 23.
 - **O ciclo prepara os 12 tamanhos de uma vez.** No passo `step`, o momento do pulso é `step / 12` (0, 1/12, 2/12…), e o tamanho é o do `pulse_scale` nesse momento. Como a imagem já está no tamanho máximo, divide-se por `PULSE_PEAK` para saber quanto encolher: no passo 0 fica igual (1,5 / 1,5 = 1), no fim fica a dois terços.
 - `pygame.transform.smoothscale` muda o tamanho de uma imagem e suaviza os píxeis, sem o efeito de escada do `scale` simples. Cada tamanho leva a mesma transparência dos números (`SCORE_ALPHA`).
 - A última linha guarda tudo de uma vez: as imagens, num tuplo (uma lista que não muda), o lugar e a hora do golo, lida do relógio.
@@ -547,3 +551,5 @@ Fora dos slides: desenhar o texto e calcular as posições só quando o que eles
 19. **Para que servem os avatares, se a posição já diz de quem é cada número?** Ligam o número ao jogador: o avatar tem a cor do jogador, a mesma nos três minijogos (`PLAYER_COLOURS`: vermelho à esquerda, azul à direita), a do taco, da personagem da Pinta e das bolas da petanca. A tinta da Pinta é essa cor mais escura. E têm formas diferentes, círculo e losango, por isso nem eles dependem só da cor (ADR 0060).
 20. **Porque é que o HUD faz uma cópia do avatar?** Para lhe dar o alfa de 160 sem mexer na imagem do serviço, que é a mesma para todos os HUD. Um teste confirma que a do serviço fica opaca.
 21. **E nos testes, sem imagens?** O serviço nulo não tem avatares, e o HUD fica como antes da #49. Os testes dos avatares dão ao locator um serviço com quadrados de cores conhecidas, e põem o nulo de volta no fim.
+22. **O pulso e o número parado podiam escrever coisas diferentes?** Podiam, e escreviam: o número parado passava pelo `score_text` e o pulso não, por isso a Pinta pulsaria «37» em vez de «37%». Não se via, porque a Pinta não publica golos. A revisão independente da #49 deu por isso, e a correção seguiu a regra dos bugs: primeiro um teste que falhava (os dois pulsos com 82 px), depois a linha que o corrige. Agora as duas imagens saem da mesma função.
+23. **Porque é que o tipo do marcador não vem no evento do golo?** Porque não é um facto do golo: é uma constante da classe do estado (`SCORE_KIND`), igual durante a partida toda, e o `draw` já a lê em cada frame. E hoje só há golos em marcadores de pontos, por isso esse campo valeria sempre `POINTS`. O preço é acoplamento temporal: o `goal` conta com um `draw` antes dele, garantido pela ordem do loop (P7 p.13). A outra alternativa era o `goal` guardar só o lugar e o `draw` seguinte, que recebe o estado, preparar os tamanhos. Não dependia da ordem, mas partia o trabalho do golo em dois sítios e pedia mais um campo para o golo pendente.
