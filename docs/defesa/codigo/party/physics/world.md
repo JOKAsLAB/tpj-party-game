@@ -42,7 +42,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from party.physics.body import Body, Circle, Point
+from party.physics.body import Body, Circle
 from party.physics.broadphase import UniformGrid
 from party.physics.collision import collide, time_of_impact
 
@@ -57,7 +57,6 @@ CELL_SIZE: float = 64.0  # world units: a little over a paddle across; measured 
 - `collide` é a narrow phase (`collision.md`): recebe dois corpos e diz se se tocam, com a normal e a profundidade.
 - `time_of_impact` é a deteção contínua (`collision.md`): diz em que instante do passo um círculo rápido vai tocar noutro corpo. `Circle` entra porque só os círculos a usam.
 - `CONTINUOUS_TRAVEL`: um círculo que, em relação a outro corpo, anda mais de meio raio num passo é procurado com a deteção contínua. Abaixo disso, a fase discreta chega: o círculo entra pouco no outro corpo e sai pelo lado certo.
-- `Point` é um par (x, y), o tipo do ponto onde uma bola vai cair (`landing`, abaixo).
 - `GRAVITY` é a **gravidade**, a aceleração que puxa para o chão tudo o que está no ar. Na Terra, *g* é 9,8 m/s², ou 980 cm/s². No jogo, uma unidade do mundo é um píxel; com 980, um píxel porta-se como um centímetro. Uma bola atirada a 45° a 626 por segundo cai a 400 píxeis, meia arena, depois de 0,9 s no ar. É um valor de partida: a Pinta e a petanca afinam-no ao jogar (o mundo recebe-o no construtor, abaixo).
 - `CELL_SIZE` é o lado de cada célula da grelha, em unidades do mundo. 64 é pouco mais do que um taco (60 de diâmetro) e cerca de cinco gotas. Escolheu-se medindo vários tamanhos (`measure_broadphase.md`).
 
@@ -116,9 +115,9 @@ class PhysicsWorld:
 - `_contacts` é criada uma vez e reutilizada em todos os passos, para não fazer uma lista nova a cada passo. O `_travel` e o `_landings`, também: um guarda quanto tempo cada corpo anda no passo, o outro os corpos que aterraram (abaixo).
 - `_grid` é a grelha da broad phase, criada uma vez. `_grounded` diz, para cada caixa da grelha, que corpo é: a caixa 3 é o corpo `_bodies[_grounded[3]]`. Os corpos no ar não entram na grelha, por isso os números não coincidem.
 
-### `landings` e `landing`: quem aterrou, e onde vai cair
+### `landings`: quem aterrou
 
-**Problema:** o minijogo tem de saber que bolas chegaram ao chão neste passo, e onde uma bola no ar vai cair, para a IA apontar e o desenho o mostrar.
+**Problema:** o minijogo tem de saber que bolas chegaram ao chão neste passo.
 
 ```python
     @property
@@ -127,22 +126,12 @@ class PhysicsWorld:
         next step. The minigame decides what a landing does: the Pinta splashes, the petanca
         rolls (ADR 0036)."""
         return self._landings
-
-    def landing(self, body: Body) -> Point:
-        """Where `body` will touch the ground if nothing changes its course: where its shadow
-        will be when it lands (ballistics, ficha). In the air nothing slows it down sideways, so
-        it is the position plus the velocity times the time to land. A body on the ground is
-        already there."""
-        time = time_to_land(body.z, body.vz, self._gravity)
-        return body.x + body.vx * time, body.y + body.vy * time
 ```
 
 - `landings` é como a lista de contactos: a mesma lista em todos os passos, esvaziada no início de cada um. Lê-se depois do `step`.
 - A física só diz "aterrou". O que isso faz é regra do minijogo: na Pinta, a bola rebenta e pinta o chão; na petanca, continua a rolar com o atrito. Assim o mundo serve os dois sem saber de nenhum (ADR 0036).
-- `landing` é a **previsão**. No ar não há atrito, por isso, de lado, a bola anda em linha reta, a velocidade constante (1.ª lei de Newton, P6 p.2). Basta saber quanto tempo vai estar no ar (`time_to_land`, abaixo) e andar esse tempo à velocidade dela.
-- Num jogo visto de cima, o `x` e o `y` do corpo são a sombra no chão. O ponto que o `landing` devolve é onde a sombra vai estar quando a bola lhe chegar. É o que a issue pedia: a bola cai onde a sombra dizia.
-- Para um corpo no chão, o tempo no ar é 0 e o ponto é onde ele já está.
-- A previsão só vale se nada mudar o voo. Como no ar nada toca na bola, só o código do minijogo a pode mudar (um power-up que a desvie, por exemplo).
+- Onde a bola vai cair, o mundo não diz. A Pinta e a petanca precisam de o saber antes do lançamento, para desenhar o anel do alvo, quando a bola ainda não está no mundo. Por isso, cada uma faz a conta a partir da mira e da carga, com o seu `landing_point` ([Pinta](../minigames/paint/simulation.md), [petanca](../minigames/petanque/simulation.md)).
+- Havia aqui um `landing(body)`, que previa a queda de um corpo já no ar. Só os testes o chamavam, e saiu na #129, porque o `CLAUDE.md` do projeto não deixa código morto. O teste do voo faz a mesma conta sozinho ([`test_physics_flight.md`](../../tests/test_physics_flight.md)).
 
 ### `add` e `remove`
 
@@ -210,13 +199,13 @@ class PhysicsWorld:
 
 ### `_fly`: um passo no ar
 
-**Problema:** fazer subir e descer uma bola com a gravidade, de modo que caia exatamente onde o `landing` disse, e pará-la quando chega ao chão.
+**Problema:** fazer subir e descer uma bola com a gravidade, de modo que caia exatamente no instante que o `time_to_land` diz, e pará-la quando chega ao chão.
 
 ```python
     def _fly(self, body: Body, dt: float) -> float:
         """Ballistics (ficha): z'' = -g. The formulas for a constant acceleration, z + vz·t - g·t²/2
         and vz - g·t, are exact, so after any number of steps the height is the parabola's,
-        whatever dt is, and the body lands where `landing` said (ADR 0036). A body that reaches the
+        whatever dt is, and the body lands when `time_to_land` said (ADR 0036). A body that reaches the
         ground in this step lands at that moment, with no vertical speed, joins `landings` and
         stops for the rest of the step, like a fast circle at its time of impact (P6 pp.17-18).
         Returns how long it moved."""
@@ -238,7 +227,7 @@ class PhysicsWorld:
 - **z'' = −g** quer dizer "a velocidade vertical desce *g* por segundo". É a gravidade da ficha: quem está no ar acelera para baixo, sempre ao mesmo ritmo, seja qual for a altura ou a velocidade.
 - Com uma aceleração constante, a física do secundário dá a altura em qualquer instante: z(t) = z₀ + v·t − g·t²/2, e a velocidade: v(t) = v − g·t. O gráfico da altura é uma **parábola**: é o arco.
 - O `_fly` aplica estas duas fórmulas a um passo, com t = dt. O `(body.vz - gravity * dt / 2) * dt` é o v·dt − g·dt²/2, escrito com uma multiplicação a menos.
-- Porque não o Euler semi-implícito do resto do mundo? Porque o Euler só acerta na parábola quando dt tende para 0. Com o Euler, a altura perde g·dt²/2 em cada passo, e a bola chega ao chão um tick inteiro antes do tempo: lançada a 300 por segundo para cima e 300 de lado, cai 5 píxeis antes do sítio que a fórmula prevê (medido a 2026-11-30). A fórmula exata, aplicada passo a passo, dá a parábola certa em cada tick, com qualquer dt (o teste `test_the_height_follows_the_parabola_at_every_step` compara com 9 casas decimais). Assim, a previsão do `landing` e o voo de verdade batem certo.
+- Porque não o Euler semi-implícito do resto do mundo? Porque o Euler só acerta na parábola quando dt tende para 0. Com o Euler, a altura perde g·dt²/2 em cada passo, e a bola chega ao chão um tick inteiro antes do tempo: lançada a 300 por segundo para cima e 300 de lado, cai 5 píxeis antes do sítio que a fórmula prevê (medido a 2026-11-30). A fórmula exata, aplicada passo a passo, dá a parábola certa em cada tick, com qualquer dt (o teste `test_the_height_follows_the_parabola_at_every_step` compara com 9 casas decimais). Assim, o voo de verdade cai onde a fórmula diz.
 - Antes de andar, pergunta-se quanto falta para chegar ao chão (`time_to_land`). Se for mais do que o passo, a bola continua no ar: muda a altura e a velocidade e anda o passo todo.
 - Se for no máximo o passo, a bola **aterra** nesse instante: altura 0, velocidade vertical 0, entra em `landings`, e anda de lado só até lá (o `step` usa o tempo que o `_fly` devolve). É a mesma ideia do time of impact da deteção contínua (P6 pp.17–18): parar no instante do toque, aqui com o chão. O resto do passo perde-se, como no círculo rápido (no máximo 1/60 s), e a bola cai no ponto exato.
 - O caso do `z > 0.0`: com números reais, se o tempo até ao chão é maior do que o passo, a altura no fim do passo é positiva. Com números do computador, que arredondam, pode dar um zero ou um negativo minúsculo quando as duas coisas quase coincidem. Aí, a bola aterra no fim do passo. Sem isto, ficava com altura 0 e velocidade para baixo: deixava de contar como no ar, sem nunca ter aterrado.
@@ -470,7 +459,7 @@ Com o voo em arco (ADR 0036), medido a 2026-11-30 num PC diferente do da tabela,
 | Broad phase com AABB e grelha uniforme (a grelha está em `broadphase.md`) | P6 pp.4–8 | `_fill_grid`, `_find_contacts`, `_find_impacts` |
 | Narrow phase (o teste está em `collision.md`) | P6 p.9 | `collide` em `_find_contacts`, `Contact` |
 | Deteção contínua e time of impact | P6 pp.17–18 | `_find_impacts` e `_impact`, que param o círculo rápido no time of impact; o `_fly` para a bola no instante em que toca no chão |
-| Balística e gravidade | ficha | `GRAVITY`, `_fly` (z'' = −g, fórmula exata), `time_to_land`, `landing`, `landings` |
+| Balística e gravidade | ficha | `GRAVITY`, `_fly` (z'' = −g, fórmula exata), `time_to_land`, `landings` |
 
 Fora dos slides: alargar a caixa pelo caminho do passo para a deteção contínua, os pares pela ordem do ciclo duplo, o limiar de meio raio para a deteção contínua, perder o resto do passo depois do choque, o Euler semi-implícito, o atrito de Coulomb, a fórmula do impulso com restituição, a separação pela profundidade, `Sequence`, `__slots__`, a fórmula exata para a aceleração constante em vez do Euler, passar por cima de tudo no ar e a física só dizer que aterrou (ADR 0036).
 
@@ -480,7 +469,7 @@ Fora dos slides: alargar a caixa pelo caminho do passo para a deteção contínu
 - "O impulso aplica a 2.ª e a 3.ª leis de Newton: os dois corpos levam o mesmo impulso em sentidos opostos, por isso o momento linear conserva-se, e cada um muda de velocidade na proporção de 1 ÷ massa. As paredes têm massa inversa 0."
 - "Antes da narrow phase há uma broad phase: uma grelha uniforme com a AABB de cada corpo, e só os pares que partilham uma célula são testados. Os pares saem pela ordem do ciclo duplo, por isso os resultados são iguais aos de testar todos os pares, que era O(n²)."
 - "Um círculo rápido anda só até ao seu time of impact, para não atravessar paredes finas: é a deteção contínua da P6. Os mais lentos ficam com a fase discreta."
-- "No ar, a altura segue z'' = −g com a fórmula exata da aceleração constante, e não com Euler; por isso a bola cai exatamente onde o `landing` previu, e os testes comparam com 9 casas decimais. No ar não há atrito nem choques, e ao tocar no chão a bola para nesse instante, como no time of impact."
+- "No ar, a altura segue z'' = −g com a fórmula exata da aceleração constante, e não com Euler; por isso a bola cai exatamente onde a balística prevê, e os testes comparam com 9 casas decimais. No ar não há atrito nem choques, e ao tocar no chão a bola para nesse instante, como no time of impact."
 
 ## Perguntas que o docente pode fazer
 
@@ -495,7 +484,7 @@ Fora dos slides: alargar a caixa pelo caminho do passo para a deteção contínu
 9. **Como evitam que o disco atravesse uma parede fina?** Com deteção contínua: um círculo que anda mais de meio raio num passo, em relação a outro corpo, só anda até ao time of impact. Há um teste com uma bola a 100 por passo contra uma parede de 0,5: sem isto atravessava, com isto ressalta.
 10. **O que acontece ao resto do passo, depois do choque?** Perde-se para esse círculo, que fica encostado até ao passo seguinte. No máximo é 1/60 s e não se nota; os motores grandes dividem o passo em pedaços para o aproveitar.
 11. **Porque não usam o Euler semi-implícito também na altura?** Porque o Euler perde g·dt²/2 de altura em cada passo, e a bola chegava ao chão um tick antes do previsto (5 píxeis ao lado, a 300 por segundo). Com a gravidade constante, a fórmula z + v·t − g·t²/2 é exata, e aplicada passo a passo dá a parábola certa em cada tick.
-12. **Como sabem onde a bola vai cair?** Pelo tempo no ar, a raiz positiva de z + v·t − g·t²/2 = 0, vezes a velocidade de lado, que no ar não muda. Há um teste com cinco lançamentos (para cima, a cair, para baixo, com passos maiores, a aterrar no primeiro passo) que compara a previsão com o sítio onde a bola aterra.
+12. **Como sabem onde a bola vai cair?** Pelo tempo no ar, a raiz positiva de z + v·t − g·t²/2 = 0, vezes a velocidade de lado, que no ar não muda. Há um teste com cinco lançamentos (para cima, a cair, para baixo, com passos maiores, a aterrar no primeiro passo) que faz esta conta e a compara com o sítio onde a bola aterra. No jogo, a Pinta e a petanca fazem-na antes do lançamento, a partir da mira e da carga (`landing_point`), porque a bola ainda não está no mundo.
 13. **Uma bola no ar choca com o quê?** Com nada: passa por cima das outras bolas e das paredes. Choca ao aterrar, se cair em cima de outra. Obstáculos com altura ficaram para a Pinta, se ela precisar (ADR 0036).
 14. **Porque é que a física não faz a bola rebentar ou rolar ao aterrar?** Porque isso é regra do minijogo. A física põe-na em `landings`; a Pinta rebenta-a, a petanca deixa-a rolar. O mesmo mundo serve os dois.
 15. **Como sabem que a grelha não perde choques?** Os testes comparam, em 20 cenas ao acaso, os contactos do mundo com os de um ciclo duplo, um a um e pela mesma ordem. E 10 partidas de hóquei com os tacos ao acaso deram os mesmos estados, tick a tick, antes e depois.

@@ -1,6 +1,6 @@
 # `tests/test_physics_flight.py`
 
-**Em resumo:** estes testes confirmam, sozinhos, que uma bola atirada ao ar sobe e desce como na física do secundário, que cai exatamente onde o jogo disse que ia cair, e que, enquanto voa, não trava nem choca com nada. Se alguém mudar a física e estragar o voo, um destes testes falha.
+**Em resumo:** estes testes confirmam, sozinhos, que uma bola atirada ao ar sobe e desce como na física do secundário, que cai exatamente onde a fórmula diz que vai cair, e que, enquanto voa, não trava nem choca com nada. Se alguém mudar a física e estragar o voo, um destes testes falha.
 
 Os testes do voo em arco (`party/physics/body.py` e `party/physics/world.py`, ADR 0036). Comando: `python -m unittest tests.test_physics_flight`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)).
 
@@ -73,18 +73,19 @@ def _fly(world: PhysicsWorld, body: Body, dt: float = STEP) -> int:
         for name, (z, vz, vx, vy, dt) in launches.items():
             with self.subTest(name):
                 ball = _ball(3.0, 4.0, vx, vy, z=z, vz=vz)
-                world = _world(ball)
-                x, y = world.landing(ball)
-                _fly(world, ball, dt)
-                self.assertAlmostEqual(ball.x, x, places=PLACES)
-                self.assertAlmostEqual(ball.y, y, places=PLACES)
+                time = time_to_land(z, vz, GRAVITY)  # in the air the shadow moves in a straight line
+                _fly(_world(ball), ball, dt)
+                self.assertAlmostEqual(ball.x, 3.0 + vx * time, places=PLACES)
+                self.assertAlmostEqual(ball.y, 4.0 + vy * time, places=PLACES)
                 self.assertEqual((ball.z, ball.vz), (0.0, 0.0))
 ```
 
-- Cinco lançamentos: atirada para cima e de lado, largada de 40 a andar, atirada para baixo, com passos de 1/30 s e a aterrar logo no primeiro passo (de 0,5 s). Em todos, pede-se a previsão antes, voa-se até aterrar e compara-se.
+- Cinco lançamentos: atirada para cima e de lado, largada de 40 a andar, atirada para baixo, com passos de 1/30 s e a aterrar logo no primeiro passo (de 0,5 s).
+- Num jogo visto de cima, o `x` e o `y` da bola são a sombra no chão. No ar não há atrito, por isso a sombra anda em linha reta, a velocidade constante (1.ª lei de Newton, P6 p.2). O ponto de queda é a posição de partida mais a velocidade vezes o tempo no ar (`time_to_land`).
+- O teste faz essa conta antes de voar, voa até aterrar e compara, com 9 casas decimais. A conta está no teste, e não no mundo. Usa o `time_to_land`, que o `_fly` também usa; por isso, o `time_to_land` tem um teste só dele, que o compara com a fórmula da parábola (`test_time_to_land_is_the_root_of_the_parabola`, abaixo).
 - `test_a_ball_that_lands_mid_step_stops_there_for_the_rest_of_the_step`: a 100 de lado, aterra aos 0,2 s de um passo de 0,5 s; tem de ficar em x = 20, não em 50.
 - `test_a_landing_is_reported_once_in_its_step`: no passo da aterragem, `landings` tem a bola; no seguinte, está vazia.
-- `test_a_body_on_the_ground_lands_where_it_is` e `test_time_to_land_is_the_root_of_the_parabola`: a previsão de um corpo no chão é a posição dele, e o tempo do `time_to_land` dá mesmo altura 0 na fórmula, nunca negativo, e 2·v ÷ g a partir do chão.
+- `test_time_to_land_is_the_root_of_the_parabola`: o tempo do `time_to_land` dá mesmo altura 0 na fórmula, nunca negativo, 2·v ÷ g a partir do chão, e exatamente 0 para um corpo parado no chão.
 
 ### `AirTest`: no ar, nada lhe toca
 
@@ -109,6 +110,6 @@ Fora dos slides: `subTest`, comparar com casas decimais, a fórmula exata em vez
 
 ## Perguntas que o docente pode fazer
 
-1. **Como provam que a bola cai onde a sombra dizia?** Pedimos a previsão (`landing`) antes de lançar, voamos até aterrar e comparamos, com 9 casas decimais, em cinco lançamentos diferentes.
+1. **Como provam que a bola cai onde a sombra dizia?** Antes de lançar, o teste calcula o ponto de queda: a posição mais a velocidade de lado vezes o tempo no ar (`time_to_land`). Voamos até aterrar e comparamos, com 9 casas decimais, em cinco lançamentos diferentes. O `time_to_land` que entra na conta tem um teste próprio, que o compara com a fórmula da parábola.
 2. **Porque é que os testes comparam com 9 casas e não com igualdade?** Porque os números do computador arredondam; a previsão e o voo fazem as mesmas contas por caminhos diferentes. 9 casas é muito abaixo de um píxel; com o Euler, a diferença seria de 5 píxeis.
 3. **Como sabem que o hóquei não mudou?** Os corpos começam no chão, com `z` e `vz` a 0 (há um teste para isso e outro de 120 passos a deslizar), e os mais de 700 testes do hóquei passam sem mudanças.

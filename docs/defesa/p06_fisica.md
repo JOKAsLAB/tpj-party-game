@@ -707,7 +707,7 @@ print(round(t, 3), round(vx * t, 1), round(v * v / (2 * g), 1))
 ### Onde está no nosso código
 
 - `party/physics/body.py`: o `Body` tem a altura `z`, a velocidade vertical `vz` e o `is_airborne`. O `x` e o `y` são a sombra ([`body.md`](codigo/party/physics/body.md)).
-- `party/physics/world.py`: o `_fly` faz um passo no ar com as fórmulas exatas; o `time_to_land` dá o tempo até ao chão; o `landing` dá o ponto de queda; o `landings` diz quem aterrou no passo ([`world.md`](codigo/party/physics/world.md)).
+- `party/physics/world.py`: o `_fly` faz um passo no ar com as fórmulas exatas; o `time_to_land` dá o tempo até ao chão; o `landings` diz quem aterrou no passo ([`world.md`](codigo/party/physics/world.md)).
 
 **Problema:** um passo no ar tem de dar a altura exata da fórmula, para a bola cair onde se previu; quando o chão não chega neste passo, a altura e a velocidade vertical avançam com as fórmulas exatas.
 
