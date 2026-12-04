@@ -130,7 +130,7 @@ class MessageTest(unittest.TestCase):
 
 Os outros:
 
-- `test_several_messages_in_one_recv_come_out_in_order`: as cinco mensagens num só `recv` saem as cinco, pela ordem.
+- `test_several_messages_in_one_recv_come_out_in_order`: as seis mensagens num só `recv` saem as seis, pela ordem.
 - `test_two_messages_and_a_half_then_the_rest`: um `Ready`, um `Start` e metade de um `Welcome` dão as duas primeiras; o resto do `Welcome` dá o `Welcome`.
 - `test_nothing_in_nothing_out`: zero bytes, zero mensagens.
 - `test_an_invalid_byte_between_messages_stops_the_stream`: um `Ready` seguido de um byte inválido dá erro.
