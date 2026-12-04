@@ -1,5 +1,7 @@
 """Draws the hockey states with pygame. It reads states and never changes them."""
 
+import math
+
 import pygame
 
 from party.core.images import SPARK_FRAME_SECONDS, frame_at
@@ -39,6 +41,24 @@ SERVE_RING_GAP: float = 4.0  # pixels between the puck's edge and the ring as it
 SERVE_RING_REACH: float = 3 * PUCK_RADIUS  # pixels from the puck's centre where the ring ends, before the paddle
 SERVE_RING_SECONDS: float = 0.8  # from the puck to the reach: 1.25 rings a second, far under 3 flashes (WCAG 2.3.1)
 SERVE_RING_WIDTHS: tuple[int, int] = (4, 1)  # pixels of line as it starts and as it ends: it thins as it spreads
+GOAL_SHAKE_PIXELS: float = 6.0  # how far a goal pushes the arena, sideways, towards the goal it went in
+GOAL_SHAKE_SECONDS: float = 0.3  # how long the arena takes to stand still again
+GOAL_SHAKE_TICKS: int = round(GOAL_SHAKE_SECONDS * TICK_RATE)  # 18
+GOAL_SHAKE_HZ: float = 7.5  # swings there and back a second
+GOAL_SHAKE_PERIOD: float = TICK_RATE / GOAL_SHAKE_HZ  # 8 ticks a swing
+GOAL_SIDES: tuple[int, int] = (1, -1)  # the way each seat's goal pushes the arena: seat 0 scores in the right goal
+
+
+def goal_shake(age: float) -> float:
+    """How many pixels the arena is pushed towards the goal `age` ticks after it: all of
+    GOAL_SHAKE_PIXELS as it goes in, then back and forth, a swing every GOAL_SHAKE_PERIOD ticks,
+    less and less, fast at first and slower near the end (an ease-out, the square of the time
+    left), and still from GOAL_SHAKE_TICKS on. Below zero, it swings away from the goal. Before a
+    goal, not at all."""
+    if not 0.0 <= age < GOAL_SHAKE_TICKS:
+        return 0.0
+    left = 1.0 - age / GOAL_SHAKE_TICKS
+    return GOAL_SHAKE_PIXELS * left * left * math.cos(math.tau * age / GOAL_SHAKE_PERIOD)
 
 
 class SparkSprite(pygame.sprite.Sprite):
@@ -78,12 +98,17 @@ class HockeyRenderer:
     may lose that tick's state by UDP, so a puck that waits for a serve now and did not before is
     a jump too. While the puck waits for a serve (`waiting_server`), a ring in the server's colour
     spreads from it, again and again: the picture of the serve's sound (#42, ADR 0056). Each hit
-    of the puck starts a spark under it, the picture of the hit's sound (ADR 0060). With `debug`
-    on, the debug view draws the physics on top."""
+    of the puck starts a spark under it, the picture of the hit's sound (ADR 0060). A goal shakes
+    the arena sideways towards the goal it went in, less and less until it stands still
+    (`goal_shake`): a translation only, with no turn and no flash, and GOAL_TEXT and the HUD, drawn
+    after it, stay still to be read. It shakes only while the match goes on, as GOAL_TEXT shows:
+    the end screen against the AI draws the winning goal's frame again and again, with time
+    standing still, and a shake there would never end. With `debug` on, the debug view draws the
+    physics on top."""
 
     __slots__ = (
         "debug", "_obstacles", "_debug_view", "_goal_marks", "_goal_text", "_goal_text_at", "_waiting_since",
-        "_sparks", "_last_seen",
+        "_sparks", "_last_seen", "_goal_tick", "_goal_side", "_strip",
     )
 
     def __init__(self) -> None:
@@ -107,11 +132,14 @@ class HockeyRenderer:
         self._waiting_since: int | None = None  # the tick of the first state drawn in this wait for a serve
         self._sparks: pygame.sprite.Group[SparkSprite] = pygame.sprite.Group()
         self._last_seen: HockeyState | None = None  # the newest state drawn, to tell which ones are new
+        self._goal_tick: float = -math.inf  # the tick of the last goal seen; -inf: none to shake for
+        self._goal_side: int = 0  # its entry in GOAL_SIDES
+        self._strip: pygame.Rect = pygame.Rect(0, 0, 0, 0)  # the edge a shake leaves bare, reused: none made per frame
 
     def draw(
         self, surface: pygame.Surface, previous: HockeyState, current: HockeyState, alpha: float
     ) -> None:
-        self._start_sparks(previous, current)
+        self._watch_new_states(previous, current)
         server = waiting_server(current.puck)
         if HockeyEvent.SERVE in current.events or (server is not None and waiting_server(previous.puck) is None):
             previous = current  # a jump, not a motion: nothing to draw between the two
@@ -132,7 +160,8 @@ class HockeyRenderer:
             if self.debug:
                 self._debug_view.draw_powerup(surface, centre)
         self._draw_serve_ring(surface, current, server)
-        self._sparks.update(lerp(previous.tick, current.tick, alpha))
+        shown = lerp(previous.tick, current.tick, alpha)  # the moment this frame shows, in ticks
+        self._sparks.update(shown)
         self._sparks.draw(surface)
         puck_x = lerp(previous.puck.x, current.puck.x, alpha)
         puck_y = lerp(previous.puck.y, current.puck.y, alpha)
@@ -141,19 +170,25 @@ class HockeyRenderer:
             self._debug_view.draw_puck(surface, puck_x, puck_y, current.puck.vx, current.puck.vy)
         for before, after, colour in zip(previous.paddles, current.paddles, PLAYER_COLOURS):
             self._draw_paddle(surface, before, after, alpha, colour)
-        if current.outcome is Outcome.PLAYING and goal_holding_puck(current.puck.x) is not None:
-            surface.blit(self._goal_text, self._goal_text_at)
+        if current.outcome is Outcome.PLAYING:
+            self._shake(surface, shown)
+            if goal_holding_puck(current.puck.x) is not None:
+                surface.blit(self._goal_text, self._goal_text_at)
 
-    def _start_sparks(self, previous: HockeyState, current: HockeyState) -> None:
-        """A spark for each hit that starts in a state not drawn before, as the hit's sound: on the
-        first tick of a contact, so a paddle pushing the puck along makes one. A frame that ran two
-        ticks hands both states, and neither hit is lost; with three or more, the middle ones are.
-        A tick older than the last one seen is a new match, whose first state says nothing new and
-        which takes no spark of the old one with it. A hit on a paddle and on a wall in one tick
-        shows the paddle's spark, the bigger one: it is the player's hit."""
+    def _watch_new_states(self, previous: HockeyState, current: HockeyState) -> None:
+        """Start what the states not drawn before bring. A spark for each hit that starts in one, as
+        the hit's sound: on the first tick of a contact, so a paddle pushing the puck along makes
+        one. A frame that ran two ticks hands both states, and neither hit is lost; with three or
+        more, the middle ones are. A hit on a paddle and on a wall in one tick shows the paddle's
+        spark, the bigger one: it is the player's hit. And a goal's shake, when a seat's score in a
+        new state is higher than in the last one seen: the score is in every state, so no goal is
+        lost, not in the middle ticks of a frame nor in a state the guest lost by UDP; it shakes from
+        the first state that shows it. A tick older than the last one seen is a new match, whose
+        first state says nothing new and which takes no spark nor shake of the old one with it."""
         last = self._last_seen
         if last is None or current.tick < last.tick:
             self._sparks.empty()
+            self._goal_tick = -math.inf
             last = previous
         for state in (previous, current):
             if state.tick <= last.tick:
@@ -163,8 +198,26 @@ class HockeyRenderer:
                 self._start_spark(Spark.PADDLE, state)
             elif started & HockeyEvent.PUCK_HIT_WALL:
                 self._start_spark(Spark.WALL, state)
+            for seat, side in enumerate(GOAL_SIDES):
+                if state.score[seat] > last.score[seat]:
+                    self._goal_tick = state.tick
+                    self._goal_side = side
             last = state
         self._last_seen = last
+
+    def _shake(self, surface: pygame.Surface, shown_tick: float) -> None:
+        """Move all drawn so far sideways by the last goal's shake at `shown_tick`. The goal's state
+        arrives a tick before it is drawn, as its sound plays: the shake starts with the sound, so
+        its time counts from 0 until then, as a spark's. `scroll` keeps the pixels of the edge it
+        uncovers, so that strip gets the ice's colour."""
+        dx = round(self._goal_side * goal_shake(max(shown_tick - self._goal_tick, 0.0)))
+        if dx == 0:
+            return
+        surface.scroll(dx, 0)
+        strip = self._strip
+        strip.size = (abs(dx), surface.get_height())
+        strip.left = 0 if dx > 0 else surface.get_width() + dx
+        surface.fill(BACKGROUND, strip)
 
     def _start_spark(self, spark: Spark, state: HockeyState) -> None:
         """A spark on the puck of `state`, the tick of the hit, if the images service has its
