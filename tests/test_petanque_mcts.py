@@ -11,16 +11,26 @@ from party.minigames.petanque.mcts import (
     DRAW,
     EXPLORATION,
     LOSS,
+    NO_CHOICE,
     ROLLOUT_SPREAD,
     WIN,
     MctsPlanner,
+    MctsTargets,
     Node,
     grow,
     mcts,
     random_throw,
     reward,
 )
-from party.minigames.petanque.search import CHARGE_TICKS, LookAhead, release_plan, throws, voids
+from party.minigames.petanque.search import (
+    CHARGE_TICKS,
+    LookAhead,
+    formula_inverse,
+    release_plan,
+    target_points,
+    throws,
+    voids,
+)
 from party.minigames.petanque.simulation import (
     AIM_LIMIT,
     CIRCLE_X,
@@ -137,6 +147,46 @@ class MctsTest(unittest.TestCase):
         first = _finish(mcts(LookAhead(), START, 20, random.Random(SEED)))
         second = _finish(mcts(LookAhead(), START, 20, random.Random(SEED)))
         self.assertEqual(first, second)
+
+
+class MctsTargetsTest(unittest.TestCase):
+    def test_a_search_shows_where_each_root_throw_aims_its_visits_and_the_one_it_played(self) -> None:
+        shown = MctsTargets()
+        throw = _finish(mcts(LookAhead(), START, 20, random.Random(SEED), shown))
+        root = _finish(grow(LookAhead(), START, 20, random.Random(SEED)))  # the same search, with the same seed
+        aimed = dict(zip(throws(START), target_points(START)))
+        self.assertEqual(shown.points, [aimed[tried] for tried, _ in root.children])
+        self.assertEqual(shown.visits, [child.visits for _, child in root.children])
+        self.assertEqual(root.children[shown.chosen][0], throw)
+        self.assertEqual(shown.visits[shown.chosen], max(shown.visits))
+
+    def test_it_is_empty_while_the_search_thinks(self) -> None:
+        shown = MctsTargets()
+        _finish(mcts(LookAhead(), START, 5, random.Random(SEED), shown))
+        thinking = mcts(LookAhead(), START, 5, random.Random(SEED), shown)
+        next(thinking)  # the first step of the next search
+        self.assertEqual((shown.points, shown.visits, shown.chosen), ([], [], NO_CHOICE))
+
+    def test_of_two_children_with_the_same_throw_the_one_played_is_the_node_picked(self) -> None:
+        throw = throws(START)[0]
+        first, second = Node(START, ()), Node(START, ())
+        first.visits, second.visits = 5, 3
+        root = Node(START, ())
+        root.children = [(throw, first), (throw, second)]
+        shown = MctsTargets()
+        shown.show(root, first, formula_inverse)  # matching by throw would mark the second too, the last to match
+        self.assertEqual(shown.chosen, 0)
+        self.assertEqual(shown.visits, [5, 3])
+        self.assertEqual(shown.points, [target_points(START)[0]] * 2)
+
+    def test_the_planner_writes_its_search_into_the_targets_it_is_given(self) -> None:
+        state = PetanqueSimulation(jack_spots=((JACK.x, JACK.y),)).initial_state()
+        shown = MctsTargets()
+        _finish(MctsPlanner(12, seed=SEED, targets=shown).plan(state))
+        expected = MctsTargets()
+        _finish(mcts(LookAhead(), START, 12, random.Random(SEED), expected))
+        self.assertEqual((shown.points, shown.visits, shown.chosen), (expected.points, expected.visits, expected.chosen))
+        self.assertNotEqual(shown.chosen, NO_CHOICE)
 
 
 class MctsPlannerTest(unittest.TestCase):

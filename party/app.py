@@ -36,7 +36,7 @@ from party.minigames.paint.simulation import PaintSimulation
 from party.minigames.paint.sounds import PaintSounds
 from party.minigames.paint.state import PaintState
 from party.minigames.petanque.ai import PetanqueAI, ThrowPlanner
-from party.minigames.petanque.mcts import MctsPlanner
+from party.minigames.petanque.mcts import MctsPlanner, MctsTargets
 from party.minigames.petanque.net import NET_INVERSE
 from party.minigames.petanque.renderer import PetanqueRenderer
 from party.minigames.petanque.room import ThrowSender
@@ -135,18 +135,36 @@ class AIOption:
 AGAINST_AI_LABEL: str = "Contra a IA"
 EASY_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, EASY_DEPTH, inverse=NET_INVERSE)
 MEDIUM_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, MEDIUM_DEPTH, inverse=NET_INVERSE)
-HARD_PLANNER: Callable[[], ThrowPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)
+HARD_PLANNER: partial[MctsPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)  # a partial: the debug view adds its targets
+
+
+def petanque_levels(targets: MctsTargets | None = None) -> tuple[AIOption, ...]:
+    """The petanque's levels in the mode menu, the easiest first. The hard AI writes its last search
+    into `targets`, for the debug view."""
+    hard: Callable[[], ThrowPlanner] = partial(HARD_PLANNER, targets=targets)
+    return (
+        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=EASY_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=MEDIUM_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=hard)),
+    )
+
+
 # In the menu's order. Each minigame's first option is the one the smoke test plays (SMOKE_RUNS).
 AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
     MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
     MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
-    MinigameId.PETANQUE: (
-        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=EASY_PLANNER)),
-        AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=MEDIUM_PLANNER)),
-        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=HARD_PLANNER)),
-    ),
+    MinigameId.PETANQUE: petanque_levels(),
 }
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT, MinigameId.PETANQUE})
+
+
+def clearing_targets[**P, M](targets: MctsTargets, make: Callable[P, M]) -> Callable[P, M]:
+    """`make`, which first empties `targets`: every match starts with no search in the debug view,
+    whatever its level or room, and a rematch shows none before the hard AI's first search."""
+    def make_clear(*args: P.args, **kwargs: P.kwargs) -> M:
+        targets.clear()
+        return make(*args, **kwargs)
+    return make_clear
 
 
 class MinigameChoice:
@@ -522,21 +540,26 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         # F3 switches their debug drawing, whatever screen is on
         paths = AIPaths()  # the Pinta AI's plan, which its renderer draws in debug
         paint_renderer = PaintRenderer(paths)
+        targets = MctsTargets()  # the petanque's hard AI's last search, which its renderer draws in debug
         renderer = MinigameRenderers({
             MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: paint_renderer,
-            MinigameId.PETANQUE: PetanqueRenderer(),
+            MinigameId.PETANQUE: PetanqueRenderer(targets=targets),
         })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         paint = (AIOption(AGAINST_AI_LABEL, partial(paint_against_ai, paths=paths)),)  # its path in F3
-        choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: paint}, NETWORKED)
+        choice = MinigameChoice(
+            AGAINST_AI | {MinigameId.PAINT: paint, MinigameId.PETANQUE: petanque_levels(targets)}, NETWORKED
+        )
         sounds = MinigameSounds(
             {MinigameId.HOCKEY: HockeySounds(), MinigameId.PAINT: PaintSounds(), MinigameId.PETANQUE: PetanqueSounds()}
         )
         playing: PlayingScreen[Any] = PlayingScreen(
-            keyboard, choice.against_ai, renderer, Hud(), events, sounds=sounds
+            keyboard, clearing_targets(targets, choice.against_ai), renderer, Hud(), events, sounds=sounds
         )
-        room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events, sounds=sounds)
+        room: RoomMatchScreen[Any] = RoomMatchScreen(
+            session, keyboard, clearing_targets(targets, room_match), renderer, events, sounds=sounds
+        )
         flow = build_flow(
             playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,
             choice, paint_codes(paint_renderer),

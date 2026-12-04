@@ -23,6 +23,7 @@ from party.minigames.petanque.search import (
     evaluate,
     last_word,
     minimax,
+    target_points,
     throw_toward,
     throws,
     voids,
@@ -112,6 +113,12 @@ class ThrowsTest(unittest.TestCase):
         aim, _ = options[-1]
         toward = math.atan2(NEAR_THEIRS.y - CIRCLE_Y, NEAR_THEIRS.x - CIRCLE_X)
         self.assertLessEqual(abs(aim - toward), AIM_STEP)
+
+    def test_each_throw_stops_at_its_target_point(self) -> None:
+        for table in (START, BEHIND):
+            with self.subTest(balls=len(table.balls)):
+                aimed = tuple(throw_toward(table.aim, x, y) for x, y in target_points(table))
+                self.assertEqual(throws(table), aimed)
 
     def test_every_throw_is_one_the_controls_can_give(self) -> None:
         for aim, ticks in throws(BEHIND):

@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pygame
 
+from party.minigames.petanque.mcts import MctsTargets
 from party.minigames.petanque.renderer import (
     AIM_LENGTH,
     BALL_LIFT,
@@ -22,6 +23,13 @@ from party.minigames.petanque.renderer import (
     NO_POINTS_Y,
     PLAYER_COLOURS,
     POINT_RING_COLOUR,
+    SEARCH_CHOSEN_RADIUS,
+    SEARCH_CHOSEN_WIDTH,
+    SEARCH_COLOUR,
+    SEARCH_EDGE,
+    SEARCH_EDGE_COLOUR,
+    SEARCH_MAX_RADIUS,
+    SEARCH_MIN_RADIUS,
     SHADOW_COLOUR,
     SPARE_GAP,
     SPARE_STEP,
@@ -263,6 +271,73 @@ class PetanqueRendererTest(unittest.TestCase):
         plain = pygame.image.tobytes(_frame(renderer, START_STATE), "RGB")
         renderer.debug = True
         self.assertNotEqual(pygame.image.tobytes(_frame(renderer, START_STATE), "RGB"), plain)
+
+    def test_in_debug_the_last_search_shows_its_points_larger_the_more_tried_and_a_ring_round_the_one_played(self) -> None:
+        search = MctsTargets()
+        search.points.extend([(300.0, 200.0), (500.0, 200.0)])
+        search.visits.extend([1, 8])
+        search.chosen = 1
+        renderer = PetanqueRenderer(targets=search)
+        plain = _frame(renderer, START_STATE)
+        renderer.debug = True
+        frame = _frame(renderer, START_STATE)
+        self.assertNotEqual(_colour(plain, 300, 200), SEARCH_COLOUR)
+        self.assertEqual(_colour(frame, 300, 200), SEARCH_COLOUR)
+        self.assertEqual(_colour(frame, 500 + SEARCH_MAX_RADIUS - 1, 200), SEARCH_COLOUR)  # the most tried: the largest
+        self.assertNotEqual(_colour(frame, 300 + SEARCH_MIN_RADIUS + 2, 200), SEARCH_COLOUR)  # tried once: near the smallest
+        self.assertEqual(_colour(frame, 500 + SEARCH_CHOSEN_RADIUS - 1, 200), SEARCH_COLOUR)  # the ring
+        self.assertNotEqual(_colour(frame, 300 + SEARCH_CHOSEN_RADIUS - 1, 200), SEARCH_COLOUR)
+
+    def test_each_dot_grows_from_the_smallest_by_its_share_of_the_most_visits(self) -> None:
+        search = MctsTargets()
+        search.points.extend([(300.0, 200.0), (450.0, 200.0), (600.0, 200.0)])
+        search.visits.extend([4, 8, 8])
+        renderer = PetanqueRenderer(targets=search)
+        renderer.debug = True
+        frame = _frame(renderer, START_STATE)
+        half = int(SEARCH_MIN_RADIUS + (SEARCH_MAX_RADIUS - SEARCH_MIN_RADIUS) * 4 / 8)  # pygame drops the fraction
+        self.assertEqual(_colour(frame, 300 + half - 1, 200), SEARCH_COLOUR)
+        self.assertEqual(_colour(frame, 300 + half, 200), SEARCH_EDGE_COLOUR)
+        self.assertNotIn(_colour(frame, 300 + half + SEARCH_EDGE, 200), (SEARCH_COLOUR, SEARCH_EDGE_COLOUR))
+        for x in (450, 600):  # the two most tried, the same size
+            with self.subTest(x=x):
+                self.assertEqual(_colour(frame, x + SEARCH_MAX_RADIUS - 1, 200), SEARCH_COLOUR)
+                self.assertEqual(_colour(frame, x + SEARCH_MAX_RADIUS, 200), SEARCH_EDGE_COLOUR)
+
+    def test_the_search_points_and_ring_stand_out_on_whatever_they_lie_on(self) -> None:
+        search = MctsTargets()
+        search.points.append((300.0, 200.0))
+        search.visits.append(1)
+        search.chosen = 0
+        renderer = PetanqueRenderer(targets=search)
+        renderer.debug = True
+        frame = _frame(renderer, START_STATE)
+        dot = (_colour(frame, 300, 200), _colour(frame, 300 + int(SEARCH_MAX_RADIUS), 200))
+        ring = (
+            _colour(frame, 300 + SEARCH_CHOSEN_RADIUS - 1, 200),
+            _colour(frame, 300 + SEARCH_CHOSEN_RADIUS, 200),  # its rim outside
+            _colour(frame, 300 + SEARCH_CHOSEN_RADIUS - SEARCH_CHOSEN_WIDTH - SEARCH_EDGE, 200),  # and inside
+        )
+        self.assertEqual(dot, (SEARCH_COLOUR, SEARCH_EDGE_COLOUR))
+        self.assertEqual(ring, (SEARCH_COLOUR, SEARCH_EDGE_COLOUR, SEARCH_EDGE_COLOUR))
+        grounds = {
+            "earth": FIELD_COLOUR, "stone": STONE_COLOUR, "left ball": PLAYER_COLOURS[0],
+            "right ball": PLAYER_COLOURS[1], "jack": JACK_COLOUR,
+        }
+        for name, ground in grounds.items():
+            with self.subTest(name):  # one of the two tones, at least, stands out
+                self.assertGreaterEqual(
+                    max(contrast(SEARCH_COLOUR, ground), contrast(SEARCH_EDGE_COLOUR, ground)), GRAPHICS_CONTRAST
+                )
+
+    def test_with_no_search_yet_the_debug_view_draws_no_point(self) -> None:
+        renderer = PetanqueRenderer(targets=MctsTargets())
+        renderer.debug = True
+        plain = PetanqueRenderer()
+        plain.debug = True
+        self.assertEqual(
+            pygame.image.tobytes(_frame(renderer, START_STATE), "RGB"), pygame.image.tobytes(_frame(plain, START_STATE), "RGB")
+        )
 
 
 if __name__ == "__main__":
