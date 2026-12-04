@@ -4,7 +4,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from party.physics.body import Body, Circle, Point
+from party.physics.body import Body, Circle
 from party.physics.broadphase import UniformGrid
 from party.physics.collision import collide, time_of_impact
 
@@ -52,14 +52,6 @@ class PhysicsWorld:
         rolls (ADR 0036)."""
         return self._landings
 
-    def landing(self, body: Body) -> Point:
-        """Where `body` will touch the ground if nothing changes its course: where its shadow
-        will be when it lands (ballistics, ficha). In the air nothing slows it down sideways, so
-        it is the position plus the velocity times the time to land. A body on the ground is
-        already there."""
-        time = time_to_land(body.z, body.vz, self._gravity)
-        return body.x + body.vx * time, body.y + body.vy * time
-
     def add(self, body: Body) -> None:
         if body in self._bodies:
             raise ValueError("body is already in the world")
@@ -99,7 +91,7 @@ class PhysicsWorld:
     def _fly(self, body: Body, dt: float) -> float:
         """Ballistics (ficha): z'' = -g. The formulas for a constant acceleration, z + vz·t - g·t²/2
         and vz - g·t, are exact, so after any number of steps the height is the parabola's,
-        whatever dt is, and the body lands where `landing` said (ADR 0036). A body that reaches the
+        whatever dt is, and the body lands when `time_to_land` said (ADR 0036). A body that reaches the
         ground in this step lands at that moment, with no vertical speed, joins `landings` and
         stops for the rest of the step, like a fast circle at its time of impact (P6 pp.17-18).
         Returns how long it moved."""

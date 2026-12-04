@@ -79,7 +79,6 @@ class GravityTest(unittest.TestCase):
         ball = _ball(vx=1.0, vz=1.0)  # with g = 2, one second in the air: it lands as the 2nd step ends
         world = PhysicsWorld(2.0)
         world.add(ball)
-        self.assertEqual(world.landing(ball), (1.0, 0.0))
         self.assertEqual(_fly(world, ball, 0.5), 2)
         self.assertAlmostEqual(ball.x, 1.0, places=PLACES)
 
@@ -122,11 +121,10 @@ class LandingTest(unittest.TestCase):
         for name, (z, vz, vx, vy, dt) in launches.items():
             with self.subTest(name):
                 ball = _ball(3.0, 4.0, vx, vy, z=z, vz=vz)
-                world = _world(ball)
-                x, y = world.landing(ball)
-                _fly(world, ball, dt)
-                self.assertAlmostEqual(ball.x, x, places=PLACES)
-                self.assertAlmostEqual(ball.y, y, places=PLACES)
+                time = time_to_land(z, vz, GRAVITY)  # in the air the shadow moves in a straight line
+                _fly(_world(ball), ball, dt)
+                self.assertAlmostEqual(ball.x, 3.0 + vx * time, places=PLACES)
+                self.assertAlmostEqual(ball.y, 4.0 + vy * time, places=PLACES)
                 self.assertEqual((ball.z, ball.vz), (0.0, 0.0))
 
     def test_a_ball_that_lands_mid_step_stops_there_for_the_rest_of_the_step(self) -> None:
@@ -142,10 +140,6 @@ class LandingTest(unittest.TestCase):
         world.step(STEP)
         self.assertEqual(list(world.landings), [])
 
-    def test_a_body_on_the_ground_lands_where_it_is(self) -> None:
-        ball = _ball(3.0, 4.0, vx=100.0)
-        self.assertEqual(_world(ball).landing(ball), (3.0, 4.0))
-
     def test_time_to_land_is_the_root_of_the_parabola(self) -> None:
         for z, vz in ((0.0, LAUNCH_SPEED), (40.0, 0.0), (10.0, -50.0), (0.0, 0.0)):
             with self.subTest(z=z, vz=vz):
@@ -153,6 +147,7 @@ class LandingTest(unittest.TestCase):
                 self.assertGreaterEqual(t, 0.0)
                 self.assertAlmostEqual(z + vz * t - GRAVITY * t * t / 2, 0.0, places=PLACES)
         self.assertAlmostEqual(time_to_land(0.0, LAUNCH_SPEED, GRAVITY), 2 * LAUNCH_SPEED / GRAVITY)
+        self.assertEqual(time_to_land(0.0, 0.0, GRAVITY), 0.0)  # a body at rest on the ground is already there
 
 
 class AirTest(unittest.TestCase):
