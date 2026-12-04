@@ -85,6 +85,8 @@ def main() -> int:
 
 ### Arranque
 
+**Problema:** o jogo só deve arrancar quando o ficheiro corre como programa (`python -m party`), e quem o chamou, um script por exemplo, tem de receber o código de saída.
+
 ```python
 if __name__ == "__main__":
     sys.exit(main())
