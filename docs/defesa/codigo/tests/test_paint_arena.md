@@ -8,6 +8,8 @@ Os testes do gerador da arena (`party/minigames/paint/arena.py`, [explicação](
 
 ### Auxiliares
 
+**Problema:** os testes de uma arena gerada por semente só apanham os casos raros se correrem muitas sementes, e têm de ser sempre as mesmas para o resultado não mudar de uma corrida para a outra.
+
 ```python
 SEEDS: range = range(1, 201)  # enough arenas to meet the rare cases, the same every run
 ```

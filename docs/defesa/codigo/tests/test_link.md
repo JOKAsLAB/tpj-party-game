@@ -443,6 +443,8 @@ class LobbiesOverTcpTest(unittest.TestCase):
 - Se a condição não se cumprir a tempo, a mensagem diz o que cada lado viu.
 - `_both_saw` pergunta se os dois lados já receberam um evento.
 
+**Problema:** uma sala entre dois PCs só se vê a funcionar com ligações a sério: os dois têm de se conhecer, dizer sim e começar a mesma partida, e a saída do convidado tem de chegar ao anfitrião.
+
 ```python
     def test_join_both_yeses_start_and_leave(self) -> None:
         self._frames_until(lambda: self._both_saw(LobbyEvent.JOINED))

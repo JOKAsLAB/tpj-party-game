@@ -169,6 +169,8 @@ STUB_SPARK_SIZES: dict[Spark, int] = {spark: round(SPARK_FRAME_SIZE * scale) for
 - **Os tamanhos são os do jogo, calculados das constantes do jogo.** Os avatares têm 48 px, como os PNG ([`make_images.md`](../tools/make_images.md)). A faísca tem tantos frames como o `SPARK_FRAME_COUNT`, e cada uma o tamanho que o `load_images` lhe dá: o `SPARK_FRAME_SIZE` vezes a escala do `SPARK_SCALES` ([`images.md`](../party/core/images.md)), 80 px no taco e 64 px na parede. Com os números copiados, mudar uma escala no jogo deixava o duplo com o tamanho velho, e os testes de posição passavam a conferir contas que o jogo já não faz.
 - São constantes do módulo para o teste as importar e comparar com o que leu, em vez de repetir números.
 
+**Problema:** cada imagem de mentira é um quadrado de uma só cor, e sem esta função as três linhas que o fazem repetiam-se em cada imagem.
+
 ```python
 def _square(size: int, colour: tuple[int, int, int]) -> pygame.Surface:
     square = pygame.Surface((size, size), pygame.SRCALPHA)
@@ -177,6 +179,8 @@ def _square(size: int, colour: tuple[int, int, int]) -> pygame.Surface:
 ```
 
 - Uma superfície quadrada, pintada de uma cor. O `SRCALPHA` dá-lhe transparência por píxel, como as imagens verdadeiras dos avatares e da faísca, que são `convert_alpha` ([multimedia: Imagens, transparência e animação](../../multimedia.md#imagens-transparência-e-animação-pygame-101-pp59-ficha)). Assim, o teste desenha o mesmo tipo de superfície que o jogo, com a mesma mistura de alfa quando o HUD a torna meio transparente.
+
+**Problema:** os testes que desenham precisam de imagens, mas carregar os PNG a sério exige uma janela aberta; faltava um fornecedor que as fizesse em memória, cada uma com a sua cor, para o teste saber qual foi desenhada.
 
 ```python
 class StubImages(Images):
@@ -219,6 +223,8 @@ class StubImages(Images):
 ANY_CARD: str = "0.0.0.0"  # what a socket sends through before it is told a card
 ```
 
+**Problema:** o anúncio e a procura das salas falam por um socket UDP, e um socket a sério precisava de rede e de placas ligadas; faltava um que guarde o que lhe pedem, entregue o que o teste lhe puser e falhe como uma placa desligada.
+
 ```python
 class FakeSocket:
     """A UDP socket that never touches the network. It writes down what it is asked, hands out the
@@ -241,6 +247,8 @@ class FakeSocket:
 - Cada atributo guarda uma coisa que o teste quer ver ou mudar: as opções que o código pôs (`options`, pela camada e pela opção), as placas que entraram no grupo (`joined`), os datagramas que saíram e por que placa (`sent`), o que está à espera de ser lido (`inbox`), onde se fez o `bind`, se bloqueia e se está fechado.
 - `down` são as placas desligadas, e `error` é o erro de uma rede que caiu: enquanto estiver posto, cada leitura dá-o.
 
+**Problema:** o código escolhe a placa de saída e entra no grupo das salas através de opções do socket, e o teste tem de saber que opções foram postas e de ver falhar uma placa desligada.
+
 ```python
     def setsockopt(self, level: int, option: int, value: int | bytes, /) -> None:
         if (level, option) == (socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP) and isinstance(value, bytes):
@@ -252,6 +260,8 @@ class FakeSocket:
 ```
 
 - Guarda cada opção. A entrada no grupo tem 8 bytes: o grupo e a placa. Os últimos 4 voltam a IP escrito (`inet_ntoa`, o contrário do `inet_aton`), e uma placa desligada dá `OSError`, como daria a verdadeira.
+
+**Problema:** o teste tem de saber por que placa saiu cada datagrama e de pôr datagramas à espera para o código ler, e uma leitura sem nada tem de dar o erro de um socket que não bloqueia.
 
 ```python
     def sendto(self, data: bytes, address: tuple[str, int], /) -> int:
@@ -326,12 +336,14 @@ class FakeLink:
 
 ### Quem espera pelo convidado e a porta UDP: `FakeListener` e `FakePort`
 
-**Problema:** o ecrã de criar sala espera por uma ligação, e a sala abre uma porta UDP. Os testes têm de fazer chegar um convidado quando querem, de ver para onde a porta foi apontada e o que mandou, de lhe pôr datagramas para ler e de ver se fechou.
+**Problema:** os testes da rede precisam de um IP e de portas de mentira, sempre os mesmos, para conferirem para onde cada porta foi apontada sem dependerem da rede do PC.
 
 ```python
-SOME_PC_IP: str = "192.168.1.77"  # a fake PC's IP, where a test does not say another
 FIRST_UDP_PORT: int = 50200  # the first port a fake network gives; each one after is one more
+SOME_PC_IP: str = "192.168.1.77"  # a fake PC's IP, where a test does not say another
 ```
+
+**Problema:** o ecrã de criar sala espera por uma ligação, e a sala abre uma porta UDP. Os testes têm de fazer chegar um convidado quando querem, de ver para onde a porta foi apontada e o que mandou, de lhe pôr datagramas para ler e de ver se fechou.
 
 ```python
 class FakeListener:

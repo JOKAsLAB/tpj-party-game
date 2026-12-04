@@ -48,7 +48,7 @@ EVENT_DELAY_FRAMES: int = 1
 # first state until its drawn moment gets there, and publishes the end, which its flow hears next.
 END_TO_GUEST_FRAMES: int = 2 + EVENT_DELAY_FRAMES
 
-RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[HockeyState]]
+RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[Any]]
 
 
 def won_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[HockeyState]:
@@ -99,9 +99,11 @@ class AppTest(unittest.TestCase):
         self.renderer: MinigameRenderers = _renderers()
         self.queue: EventQueue = EventQueue()
         self.events: GameEvents = self.queue.events if events is None else events
-        self.choice: MinigameChoice = MinigameChoice(
-            {MinigameId.HOCKEY: make_match, MinigameId.PAINT: paint_against_ai}, NETWORKED
-        )
+        self.choice: MinigameChoice = MinigameChoice({
+            MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, make_match),),
+            MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
+            MinigameId.PETANQUE: AGAINST_AI[MinigameId.PETANQUE],
+        }, NETWORKED)
         self.playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, self.choice.against_ai, self.renderer, Hud(), self.events, self.down.__contains__
         )
@@ -119,7 +121,7 @@ class AppTest(unittest.TestCase):
     def _announcer(self) -> RoomAnnouncer:
         """The host's network, on a socket that never touches the real one."""
         self.sockets.append(FakeSocket())
-        return RoomAnnouncer(self.choice.chosen, self.sockets[-1], (LOCAL_IP,))
+        return RoomAnnouncer(MinigameId.HOCKEY, self.sockets[-1], (LOCAL_IP,))
 
     def _finder(self) -> RoomFinder:
         self.sockets.append(FakeSocket())
@@ -157,7 +159,7 @@ class AppTest(unittest.TestCase):
 - **A sala:** o `RoomSession` é o mesmo do jogo, montado como no `run`, mas sobre um `FakeRoomNetwork` ([`doubles.md`](doubles.md)): as portas UDP, as esperas pelo convidado e as ligações são de mentira, e o duplo guarda cada uma, para o teste ver se fechou.
 - O `_choose_mode` leva do menu principal ao modo e escolhe a opção que está tantas linhas abaixo: 1 é «Criar sala», 2 é «Procurar sala».
 - O `setUp` monta-o com a partida a sério, o hóquei contra a IA (`hockey_against_ai`). O teste do fim monta-o outra vez com uma partida que acaba logo (bloco da revanche).
-- **O minijogo escolhido:** como no `run`, o ecrã do jogo recebe o `choice.against_ai`, que monta a partida do minijogo escolhido no menu. O `make_match` do teste fica no lugar do hóquei; a Pinta é a verdadeira (`paint_against_ai`). O `NETWORKED` é o do jogo: só o hóquei tem salas. A partida pode ser de qualquer minijogo, por isso o tipo é `GameLoop[Any]` (`Any` aceita qualquer tipo).
+- **O minijogo escolhido:** como no `run`, o ecrã do jogo recebe o `choice.against_ai`, que monta a partida do minijogo escolhido no menu. O `make_match` do teste fica no lugar do hóquei, que tem uma só opção, a «Contra a IA»; a Pinta é a verdadeira (`paint_against_ai`), também com uma só opção, e a petanca é a do jogo (`AGAINST_AI[MinigameId.PETANQUE]`), com os seus três níveis. O `NETWORKED` é o do jogo: só o hóquei tem salas. A partida pode ser de qualquer minijogo, por isso o tipo é `GameLoop[Any]` (`Any` aceita qualquer tipo).
 - O `_start_match` faz o que o jogador faz: três Enter, Jogar, Hóquei e Contra a IA. Devolve a partida criada.
 - O `_tick` corre frames de um tick pelo `_frame`, igual ao frame do `run` ([`app.md`](../party/app.md)). Assim, a partida só anda se o jogo estiver mesmo no ecrã do jogo, e o fim da partida chega ao fluxo como no jogo: publicado num frame, ouvido no início do seguinte.
 
@@ -203,6 +205,8 @@ class AppTest(unittest.TestCase):
 ```
 
 - Um `KEYDOWN` do D e um tick depois, o taco da esquerda está mais à direita. Prova o caminho inteiro: o `handle_event` passa a tecla ao ecrã do jogo, que a passa ao teclado; o loop pede-lhe comandos, o `Move` escreve a intenção e a simulação move o taco.
+
+**Problema:** largar uma tecla tem de parar o taco, e a IA tem de jogar sozinha no taco da direita sem o que o jogador faz no da esquerda a mexer.
 
 ```python
     def test_letting_go_of_a_key_stops_the_paddle(self) -> None:
@@ -532,6 +536,8 @@ class AppTest(unittest.TestCase):
 - **O escolhido joga:** depois de uma seta e um Enter, a partida é da petanca e a escolha guardada é o nível 1, o médio.
 - **O `MinigameChoiceTest`** testa a escolha sozinha, com as opções do jogo: a petanca tem «fácil», «médio» e «difícil», os outros uma opção; escolher um minijogo volta ao primeiro nível; um nível que não existe e um minijogo sem opções são recusados.
 
+**Problema:** cada minijogo tem o seu desenho, e um estado da Pinta desenhado pelo desenho do hóquei dava erro ou lixo; o F3 tem de ligar os dois, e na janela tem de caber a arena da Pinta.
+
 ```python
     def test_each_minigame_is_drawn_by_its_own_renderer_and_f3_switches_both(self) -> None:
         hockey, paint = HockeyRenderer(), PaintRenderer()
@@ -580,7 +586,9 @@ class AppTest(unittest.TestCase):
 
 ```python
     def setUp(self) -> None:
-        ...
+        self.lan_up = True
+        self.host = _Pc(FIRST_NUMBER, self._make_room())
+        self.guest = _Pc(OTHER_FIRST_NUMBER, self._make_room())
         self.host.choose_mode(1, minigame=1)  # Pinta a arena, Criar sala
         self.guest.choose_mode(2)  # Procurar sala: the guest's menu choice does not matter, the room's does
         announced = self.host.sockets[0]
@@ -588,6 +596,9 @@ class AppTest(unittest.TestCase):
         _card, datagram, _address = announced.sent[-1]
         self.assertIs(unpack_announcement(datagram), MinigameId.PAINT)  # the room says what it plays
         self.guest.sockets[0].inbox.append((datagram, (HOST_IP, HOST_PORT)))
+        self._frames(1)
+        _tap(self.guest.flow, pygame.K_RETURN)  # the room heard
+        self.host.net.listeners[0].arrived.append(self.guest.net.far_ends[0])
 ```
 
 - **A preparação** é a do hóquei (`_TwoPcsInARoom`, mais abaixo), com três diferenças: o anfitrião escolhe a Pinta antes de criar a sala; o convidado ouve o anúncio que o anfitrião mandou de verdade, e não um feito à mão, e o teste confirma que diz «Pinta»; e a partida monta-se com o `room_match`, que escolhe pelo minijogo do lobby.
@@ -672,11 +683,16 @@ class _Pc:
         keyboard = KeyboardController()
         self.renderer: MinigameRenderers = _renderers()
         self.queue: EventQueue = EventQueue()  # this PC's game events
-        choice = MinigameChoice({MinigameId.HOCKEY: hockey_against_ai, MinigameId.PAINT: paint_against_ai}, NETWORKED)
+        self.choice: MinigameChoice = MinigameChoice({
+            MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
+            MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
+            MinigameId.PETANQUE: AGAINST_AI[MinigameId.PETANQUE],
+        }, NETWORKED)
+        choice = self.choice
         playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, choice.against_ai, self.renderer, Hud(), self.queue.events, self.down.__contains__
         )
-        self.room: RoomMatchScreen[HockeyState] = RoomMatchScreen(
+        self.room: RoomMatchScreen[Any] = RoomMatchScreen(
             self.session, keyboard, make_room, self.renderer, self.queue.events, self.down.__contains__
         )
         self.flow: Flow[Screen] = build_flow(
@@ -993,6 +1009,8 @@ class SubscribeSoundsTest(unittest.TestCase):
 
 Um teste do `AppTest` faz o mesmo caminho no jogo montado: o fim sai do ecrã da partida, passa pela fila e pelo `deliver_events`, e pede o som.
 
+**Problema:** o som do fim só pode tocar no frame que ouve o evento, um depois de a partida acabar, e não no frame em que ela acaba.
+
 ```python
     def test_the_end_of_a_match_asks_for_its_sound_on_the_frame_that_hears_it(self) -> None:
         self._assemble(won_at_once)
@@ -1081,6 +1099,8 @@ RUN_CAP: int = 77  # a cap no constant of the game has, to see that `run` uses t
 
 - `FASTEST_SCREEN_HZ`: os ecrãs mais rápidos à venda em portáteis e monitores comuns. A guarda tem de ficar acima.
 - `RUN_CAP = 77`: um número que nenhuma constante do jogo tem. Se o `run` usasse o 120 ou o 500 em vez do que recebeu, o teste via-o.
+
+**Problema:** num sistema sem renderer rápido, o pedido de vsync só dá um aviso e não trava nada, e o jogo correria à velocidade que o PC deixasse.
 
 ```python
     def test_with_no_fast_renderer_the_window_opens_without_vsync_and_capped(self) -> None:

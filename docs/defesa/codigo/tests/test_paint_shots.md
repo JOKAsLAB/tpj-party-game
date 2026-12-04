@@ -8,6 +8,8 @@ Os testes dos protótipos de disparo (`party/minigames/paint/shots.py`, [explica
 
 ### `_data`: o ficheiro, para estragar
 
+**Problema:** para provar que cada erro no ficheiro dos disparos é apanhado ao ler, cada teste tem de o poder estragar à sua maneira sem mexer no ficheiro verdadeiro.
+
 ```python
 def _data() -> dict[str, Any]:
     data: dict[str, Any] = json.loads(SHOTS_FILE.read_text(encoding="utf-8"))

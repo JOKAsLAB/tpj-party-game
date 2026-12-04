@@ -8,6 +8,8 @@ Os testes do codec (`party/minigames/paint/codec.py`, [explicação](../party/mi
 
 ### `_states`: estados como o anfitrião os mandaria
 
+**Problema:** o codec só se testa com estados que mudam de tick para tick, e em vez de jogar uma partida, que era lento, o teste pinta umas poucas casas por tick, sempre as mesmas.
+
 ```python
 def _states(ticks: int, painted_per_tick: int = 3) -> list[PaintState]:
     state = PaintSimulation(5).initial_state()

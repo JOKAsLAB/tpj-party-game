@@ -27,9 +27,12 @@ def _goal(seat: int) -> pygame.event.Event:
 **Problema:** o `GameEvents` do jogo mete os eventos na fila do pygame, que só existe com o pygame iniciado e é partilhada por todos os testes. Os testes precisam de uma fila sua, que possam ver e esvaziar quando quiserem.
 
 ```python
-self.queue: EventQueue = EventQueue()
+    def setUp(self) -> None:
+        self.queue: EventQueue = EventQueue()
+        self.heard: list[pygame.event.Event] = []
 ```
 
+- O `setUp` corre antes de cada teste ([bases: Testes com unittest](../../bases.md#testes-com-unittest)): cada teste começa com uma fila vazia e com a lista `heard`, onde guarda o que os handlers ouviram.
 - O `EventQueue` está em `tests/doubles.py` ([explicação](doubles.md#eventqueue-a-fila-do-pygame-numa-lista)). Guarda os eventos publicados numa lista (`posted`) e tem um `GameEvents` que publica para essa lista (`events`).
 - `deliver()` faz o que o `run` do jogo faz no início de cada frame: entrega ao `dispatch` os eventos que estavam na lista. Os eventos publicados durante a entrega ficam para a entrega seguinte, como no jogo.
 - Isto é a injeção de dependências que a P7 p.28 pede para testar eventos: o teste dá ao `GameEvents` a função que mete na fila, e o código não sabe se é a do pygame ou uma lista.

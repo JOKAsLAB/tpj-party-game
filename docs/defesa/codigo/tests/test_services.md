@@ -137,6 +137,8 @@ class ImagesTest(unittest.TestCase):
 
 O áudio tem os mesmos dois testes:
 
+**Problema:** o serviço nulo do som tem de aceitar todos os sons sem tocar nenhum, e a interface `Audio` sozinha não pode criar-se, porque lhe falta o `play`.
+
 ```python
 class NullAudioTest(unittest.TestCase):
     def test_takes_every_sound_and_plays_none(self) -> None:

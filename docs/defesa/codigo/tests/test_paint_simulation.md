@@ -8,6 +8,8 @@ Os testes das regras da Pinta (`party/minigames/paint/simulation.py`, [explicaç
 
 ### Constantes e auxiliares
 
+**Problema:** os testes precisam de saber em que tick uma bola cai ou quanto tempo leva a andar até uma borda, e refazer essa conta em cada teste repetia-a e escondia de onde vem cada número.
+
 ```python
 DT: float = 1 / TICK_RATE
 FLIGHT_TICKS: int = math.ceil(FLIGHT_SECONDS * TICK_RATE)  # a ball shot in tick 1 lands in this tick
@@ -53,6 +55,8 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 
 ### Disparar
 
+**Problema:** um toque tem de fazer a bola cair onde a carga diz, e a tinta tem de ficar à volta de onde ela caiu, nem mais longe nem no sítio de onde partiu.
+
 ```python
     def test_the_ball_lands_where_the_charge_says_and_paints_round_it(self) -> None:
         match = Match()
@@ -72,6 +76,8 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 - **`landing_point`** fica à distância do `shot_range` da carga.
 - **O intervalo:** um segundo toque logo a seguir perde-se; depois do intervalo, sai outra bola.
 ### Os salpicos (#25)
+
+**Problema:** a bola rebenta em gotas que voam e pintam mais longe, e sem ver o tick em que caem a tinta podia aparecer cedo, tarde ou no sítio errado.
 
 ```python
     def test_the_drops_land_round_the_splat_and_paint_there(self) -> None:
@@ -101,22 +107,39 @@ IDLE: tuple[PlayerIntent, PlayerIntent] = _intents()
 
 ### O marcador
 
+**Problema:** quando duas tintas se sobrepõem, só pode mudar de dono o que a mancha cobre, e o marcador tem de acompanhar a troca.
+
 ```python
     def test_paint_over_the_other_seats_takes_its_cells(self) -> None:
         """Seat 1 charges three quarters (320 world units) and lands where a tap of seat 0 lands next.
         Seat 0's splat takes every cell it covers; seat 1 keeps the cells its drops painted, which
         are past the splat's edge. Seat 0's own drops are still in the air."""
-        ...
+        match = Match()
+        x, y = START[0][0] + MIN_RANGE, START[0][1]
+        match.play((PlayerIntent(), PlayerIntent(charging=True)), THREE_QUARTERS_TICKS)
+        match.play((PlayerIntent(), PlayerIntent(released=True)))
+        match.play(IDLE, FLIGHT_TICKS - 1)
+        right_painted = match.play(IDLE, DROP_FLIGHT_TICKS)  # the splat and its drops
+        self.assertEqual(right_painted.floor[cell_at(x, y)], paint_of(1))
+        match.play(TAP)
+        left_painted = match.play(IDLE, FLIGHT_TICKS - 1)
         for cell, (before, after) in enumerate(zip(right_painted.floor, left_painted.floor)):
             row, column = divmod(cell, COLUMNS)
             covered = math.hypot((column + 0.5) * CELL_SIZE - x, (row + 0.5) * CELL_SIZE - y) <= SPLAT_RADIUS
             self.assertEqual(after, paint_of(0) if covered else before, cell)
+        kept = left_painted.floor.count(paint_of(1))
+        self.assertGreater(kept, 0)
+        self.assertEqual(
+            left_painted.score, (left_painted.floor.count(paint_of(0)) * PERCENT_MAX // CELLS, kept * PERCENT_MAX // CELLS)
+        )
 ```
 
 - **A percentagem:** depois de uma mancha, o marcador do lugar 0 é as casas da sua cor × 100 ÷ 1200, arredondado para baixo.
 - **Tinta por cima:** o lugar 1, a 600, carrega 3/4 (alcance 320) e cai em 280, onde a seguir cai um toque do lugar 0 (200 + 80). Antes das gotas, o teste via o marcador do lugar 1 passar todo para o 0. Com as gotas, o lugar 1 fica com as casas que as suas gotas pintaram, a 70 do centro, fora da mancha do lugar 0. Por isso o teste passou a comparar o chão casa a casa: cada casa dentro da mancha do lugar 0 é dele, e cada casa fora fica como estava. É mais forte do que antes, porque prova também que a mancha não pinta fora do raio. O marcador tem de bater com as casas de cada um.
 
 ### As apanhas e os tipos de disparo (#29)
+
+**Problema:** uma apanha dá um disparo diferente durante um tempo, e os testes precisam de saber quando a marca aparece e quanto dura sem ter esses números escritos à mão.
 
 ```python
 USUAL, FAST, WIDE = SHOTS.prototypes  # the shot every player starts with, then the two to pick up
@@ -134,6 +157,8 @@ LASTS_TICKS: int = round(SHOTS.lasts_seconds * TICK_RATE)
 - Escritos antes do código, falhavam no import (`PICKUP_REACH` ainda não existia).
 
 ### A arena por semente (#30)
+
+**Problema:** uma arena com blocos muda onde se anda e onde a tinta chega, e os testes precisam de uma semente conhecida com um bloco no sítio onde cai um toque.
 
 ```python
 BLOCKED_SEED: int = 5  # a block from x 260 to 340 and y 260 to 320: in front of seat 0, where a tap lands

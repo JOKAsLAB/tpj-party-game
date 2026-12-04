@@ -8,6 +8,8 @@ Os testes do jogador feito de componentes (`party/minigames/paint/player.py`, [e
 
 ### Auxiliares
 
+**Problema:** todos os testes dos componentes precisam da mesma arena e de um corpo do tamanho do jogador, e montá-los em cada teste era repetir a mesma coisa.
+
 ```python
 DT: float = 1 / TICK_RATE
 WIDTH: float = 800.0

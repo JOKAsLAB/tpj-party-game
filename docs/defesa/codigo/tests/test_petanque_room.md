@@ -12,11 +12,14 @@ Os testes do `ThrowSender` (`party/minigames/petanque/room.py`, [explicação](.
 
 ### `RemoteSeatTest`: o anfitrião
 
+**Problema:** no anfitrião, o lugar do convidado não pode lançar com as teclas locais, só com o lançamento que chega pela rede, senão a bola saía sem a mira e a força que o convidado escolheu.
+
 ```python
         inbox.put(AIM, CHARGE)
         state = simulation.update(tick, IDLE, TICK_SECONDS)
         self.assertIs(state.phase, Phase.MOVING)
-        ...
+        ball = state.balls[-1]
+        self.assertEqual(ball.seat, GUEST)
         self.assertEqual(state.aim, AIM)
 ```
 
