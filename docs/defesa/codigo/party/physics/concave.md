@@ -249,6 +249,8 @@ def _cut(points: list[Point], corner: int) -> tuple[list[Point], list[Point]]:
 
 - O corte começa no canto de dentro (`v`) e segue a direção da aresta que lá chega (de `p` para `v`), como se essa aresta continuasse. Num canto de dentro, esse prolongamento entra na peça. No L dos testes, a aresta que chega ao canto de dentro é a de cima do pé, e o corte atravessa a barra; no L do hóquei, desenhado pela outra ordem, é o lado de dentro da barra, e o corte atravessa o pé. Nos dois casos ficam dois retângulos.
 
+**Problema:** para saber até onde vai o corte, é preciso achar a primeira aresta que ele encontra, senão podia sair da peça.
+
 ```python
     for j in range(count):
         if j == corner or (j + 1) % count == corner:
@@ -269,6 +271,8 @@ def _cut(points: list[Point], corner: int) -> tuple[list[Point], list[Point]]:
 - O encontro de uma semirreta (o corte) com um segmento (a aresta) resolve-se com dois produtos vetoriais. `along_cut` diz quanto o corte anda até ao encontro (em múltiplos da aresta de chegada); `along_edge` diz onde, na aresta, fica o encontro (de 0 no princípio a 1 no fim). Fora dos slides.
 - Aceita-se o encontro se for para a frente (`along_cut > 0`) e dentro do segmento (`along_edge` entre 0 e 1). Fica o mais perto: o corte para na primeira borda que encontra, por isso fica todo dentro da peça.
 - Uma aresta paralela ao corte nunca o encontra, e salta-se (sem isso, dividia-se por quase zero).
+
+**Problema:** achado o ponto de corte, falta partir o contorno em dois, um de cada lado do corte.
 
 ```python
     hit = (vx + nearest * dx, vy + nearest * dy)

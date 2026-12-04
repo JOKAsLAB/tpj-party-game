@@ -89,6 +89,8 @@ def _nearest_on_segment(ax: float, ay: float, bx: float, by: float) -> tuple[flo
 
 - **Segmento:** se o mais perto é uma ponta, a outra ponta já não serve e sai. Fica só o que é preciso.
 
+**Problema:** o simplex de três pontos é um triângulo: ou a origem está lá dentro, e as formas sobrepõem-se, ou fica só a aresta mais perto da origem.
+
 ```python
     side_ab = (bx - ax) * (0.0 - ay) - (by - ay) * (0.0 - ax)
     side_bc = (cx - bx) * (0.0 - by) - (cy - by) * (0.0 - bx)
@@ -141,6 +143,8 @@ def gjk_point(body: Body, polygon: Polygon, x: float, y: float) -> tuple[float, 
 - **Ponto:** a forma B é só o ponto (x, y). A diferença A − B é o polígono deslocado de −(x, y): a função de suporte é a do polígono, menos o ponto.
 - O ponto mais perto da diferença, somado de volta ao ponto, é o ponto do polígono mais perto do centro da bola. É daí que sai a normal do choque, em [`collision.md`](collision.md).
 - O `lambda` é uma função pequena sem nome ([`bases.md`](../../../bases.md)).
+
+**Problema:** construir a diferença de dois polígonos ponto a ponto seria caro; basta saber qual é o ponto mais longe numa direção, a partir dos dois.
 
 ```python
     def support(dx: float, dy: float) -> Point:

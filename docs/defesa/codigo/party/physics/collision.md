@@ -200,6 +200,8 @@ def _polygon_point(body: Body, polygon: Polygon, x: float, y: float) -> Hit:
 - Exemplo do dia a dia: para saber se um carro está dentro de um lugar de estacionamento inclinado, é mais fácil olhar a partir do lugar (endireitar o lugar na cabeça e ver onde fica o carro) do que endireitar o lugar no mapa.
 - A rotação de um ponto (x, y) por −θ é (x·cos θ + y·sen θ, y·cos θ − x·sen θ). Calculam-se o `cos` e o `sin` uma vez.
 
+**Problema:** a volta às arestas procura duas coisas ao mesmo tempo e precisa de pontos de partida que o primeiro valor encontrado melhore sempre.
+
 ```python
     points = polygon.points
     count = len(points)
@@ -215,6 +217,8 @@ def _polygon_point(body: Body, polygon: Polygon, x: float, y: float) -> Hit:
   - o **ponto do contorno mais perto** do ponto (`closest_*`), para quando o ponto está fora;
   - a **aresta mais perto** (`nearest_edge_*`), para quando o ponto está dentro.
 - Começam com infinito, para o primeiro valor encontrado ganhar sempre.
+
+**Problema:** para cada aresta, é preciso saber de que lado dela está o ponto, para decidir se ele está dentro e por que aresta sairia mais depressa.
 
 ```python
     for i in range(count):
@@ -237,6 +241,8 @@ def _polygon_point(body: Body, polygon: Polygon, x: float, y: float) -> Hit:
 - Se for positiva para alguma aresta, o ponto está fora do polígono. Num convexo, estar dentro é estar do lado de dentro de todas as arestas.
 - Guarda-se a aresta com a maior distância com sinal. Se o ponto estiver dentro, as distâncias são todas negativas, e a maior é a da aresta mais perto: é por aí que se sai.
 
+**Problema:** com o ponto fora, a aresta mais perto não chega, porque o mais perto pode ser um canto: é preciso o ponto do contorno mais perto.
+
 ```python
         along = min(max((to_x * edge_x + to_y * edge_y) / length_squared, 0.0), 1.0)
         point_x, point_y = ax + along * edge_x, ay + along * edge_y
@@ -247,6 +253,8 @@ def _polygon_point(body: Body, polygon: Polygon, x: float, y: float) -> Hit:
 
 - O ponto da aresta mais perto: projeta-se o ponto na reta da aresta (`along` vai de 0 em `a` a 1 em `b`) e prende-se a [0, 1], para ficar no segmento e não na reta infinita. Se a projeção cair antes de `a` ou depois de `b`, o mais perto é o canto.
 - De todas as arestas, fica o ponto mais perto. Comparam-se quadrados, para não tirar raízes dentro do ciclo.
+
+**Problema:** as duas procuras têm de dar uma só resposta, a distância com sinal e a normal, passada do ponto de vista do polígono para o mundo.
 
 ```python
     if inside:
@@ -285,6 +293,8 @@ def _polygon_polygon(a: Body, a_polygon: Polygon, b: Body, b_polygon: Polygon) -
 - Há infinitos eixos possíveis, mas para dois polígonos basta experimentar as normais das arestas de cada um (P6 p.15). Dois retângulos dão 4 + 4 = 8 eixos; como as arestas opostas de um retângulo são paralelas, na prática são 4 direções diferentes.
 - Primeiro as normais de `a`, depois as de `b`. Mal um eixo os separe, a resposta é "não se tocam" e não se testa mais nada. É o que torna o SAT barato para peças afastadas: muitas vezes o primeiro eixo chega.
 - O `cos` e o `sin` de cada ângulo calculam-se uma vez e passam-se às funções, em vez de se recalcularem por eixo.
+
+**Problema:** de todos os eixos testados, fica o de menor sobreposição como direção de saída, e com o sentido certo, de `a` para `b`.
 
 ```python
     normal_x, normal_y, depth = on_a if on_a[2] <= on_b[2] else on_b
@@ -411,6 +421,8 @@ def _impact(
 
 - A ideia, o **avanço conservador** (fora dos slides): se o círculo está a 5 de distância e anda a 100 por segundo, nos próximos 5 ÷ 100 = 0,05 s não pode tocar em nada, porque a distância não encolhe mais depressa do que a velocidade. Avança-se o tempo esses 0,05 s, mede-se outra vez a distância e repete-se. Cada salto fica sempre antes do choque, nunca depois. Como andar para uma parede às escuras dando passos do tamanho da distância que ainda falta: nunca se bate com força nela.
 
+**Problema:** uma peça em L não é convexa, e a regra que para a procura só vale para formas convexas, por isso a peça procura-se parte a parte.
+
 ```python
     if isinstance(shape, Compound):
         if _circle_distance(circle.x, circle.y, radius, body, shape.hull) > speed * dt:
@@ -426,6 +438,8 @@ def _impact(
 - Uma peça côncava procura-se parte a parte, e fica o choque mais cedo. Antes, o hull serve de teste rápido: se o círculo nem o hull alcança neste passo, não alcança nenhuma parte.
 - Porque não procurar a distância à peça inteira? Porque a regra de paragem (abaixo) só vale para formas convexas. **A primeira versão fazia isso, e falhava**: um círculo a cair ao lado da barra do L tinha a distância parada (a da barra) durante um bocado e depois descia (a do pé). A procura via "a distância deixou de descer" e desistia. O teste `test_a_concave_piece_is_met_at_its_parts_not_its_hull` apanhou o erro.
 
+**Problema:** se já se tocam, ou estão longe de mais para se tocarem neste passo, não vale a pena procurar, e isso despacha quase todos os pares.
+
 ```python
     distance = _circle_distance(circle.x, circle.y, radius, body, shape)
     if distance <= TOI_TOLERANCE or distance > speed * dt:
@@ -433,6 +447,8 @@ def _impact(
 ```
 
 - Antes de procurar: se já estão sobrepostos (distância quase zero ou negativa), a fase discreta trata deles. Se estão mais longe do que o círculo anda neste passo (velocidade × dt), não se tocam neste passo. Esta segunda verificação deixa de fora quase todos os pares.
+
+**Problema:** a procura avança aos saltos, cada um sem nunca passar do choque, até o círculo tocar ou se ver que não vai tocar.
 
 ```python
     moment = 0.0

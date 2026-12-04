@@ -250,7 +250,12 @@ class PhysicsWorld:
 
 ```python
     def _find_impacts(self, dt: float) -> None:
-        """How long each body moves this step, into `_travel`: ..."""
+        """How long each body moves this step, into `_travel`: all of dt, or only up to its first
+        time of impact if it is a circle that moves fast enough, against something, to pass
+        through it (continuous collision detection, P6 pp.17-18). Slower bodies are left to the
+        discrete test, and bodies in the air touch nothing. The broad phase gives the candidates:
+        each body's box is grown by how far it can go in this step, so two bodies that can meet
+        in it have boxes that overlap."""
         bodies = self._bodies
         travel = self._travel
         travel.clear()
@@ -406,6 +411,8 @@ def _resolve(contact: Contact) -> None:
 - `inverse_mass` é 1 ÷ massa, e 0 nas paredes (`body.md`). A soma nunca é 0, porque dois corpos estáticos nunca chegam aqui.
 - `closing_speed` é a **velocidade relativa ao longo da normal**: a velocidade de `b` vista por `a`, projetada na direção do choque (produto escalar). Se for negativa, estão a aproximar-se; se for positiva, já se estão a afastar.
 
+**Problema:** dois corpos que já se afastam não podem levar outro empurrão, senão colavam-se ou vibravam; só quando se aproximam o impulso troca a velocidade, com a restituição certa.
+
 ```python
     if closing_speed < 0.0:
         restitution = min(a.restitution, b.restitution)
@@ -421,6 +428,8 @@ def _resolve(contact: Contact) -> None:
 - A fórmula do impulso: a velocidade de aproximação inverte-se e é multiplicada pela restituição. Com restituição 1, afastam-se tão depressa como se aproximaram; com 0, ficam com a mesma velocidade ao longo da normal. O `1 +` existe porque o impulso tem primeiro de parar a aproximação (o "1") e depois criar o afastamento (a restituição). Dividir pela soma das massas inversas reparte o impulso pelos dois.
 - **3.ª lei de Newton, ação e reação** (P6 p.2): `a` leva o impulso num sentido (`-=`) e `b` no outro (`+=`), com o mesmo tamanho. É por isso que o **momento linear** (massa × velocidade, somado) se conserva em todos os choques; o teste `test_momentum_is_kept_whatever_the_masses_and_restitution` verifica-o.
 - **2.ª lei de Newton, F = m·a** (P6 p.2): cada um muda de velocidade em impulso × (1 ÷ massa). O mais leve muda mais. Uma parede, com massa inversa 0, não muda nada, e a bola ressalta nela com a mesma fórmula.
+
+**Problema:** mudar as velocidades deixa os corpos ainda um dentro do outro neste passo, por isso é preciso afastá-los até ficarem só encostados.
 
 ```python
     push = contact.depth / inverse_total

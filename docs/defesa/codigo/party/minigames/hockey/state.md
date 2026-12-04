@@ -1,5 +1,7 @@
 # `party/minigames/hockey/state.py`
 
+**Em resumo:** este ficheiro descreve a fotografia de um instante do hóquei: onde estão o disco, os tacos e o power-up, e o que aconteceu, como um golo ou um toque. O desenho, a IA e o outro PC leem essa fotografia, e aqui diz-se como ela vira bytes para viajar pela rede.
+
 O estado do hóquei: o disco, os dois tacos, o power-up e os eventos do tick. É o que o desenho desenha, o que a IA lê e o que o anfitrião manda ao outro PC 30 vezes por segundo. A parte comum (cabeçalho com o marcador e o resultado, validação, `pack`, `unpack`) está em `party/core/state.py`; aqui fica só o que é do hóquei.
 
 O power-up no gelo também vai no estado: o tipo, num byte, e a posição (ADR 0018).
@@ -8,13 +10,15 @@ O power-up no gelo também vai no estado: o tipo, num byte, e a posição (ADR 0
 
 ### Importações
 
+**Problema:** o estado do hóquei reaproveita o que é comum a todos os minijogos (cabeçalho, marcador, resultado) e precisa de dizer num só sítio os tipos e os limites que usa.
+
 ```python
 import struct
 from dataclasses import dataclass
 from enum import IntFlag
 from typing import Self
 
-from party.core.state import Header, MinigameId, State
+from party.core.state import BodyValue, Header, MinigameId, State
 
 NO_POWERUP: int = 0  # the kind of an empty ice; kind k > 0 is the k-th power-up type in powerups.json
 POWERUP_KIND_MAX: int = 255  # the kind travels as one unsigned byte
@@ -22,11 +26,13 @@ POWERUP_KIND_MAX: int = 255  # the kind travels as one unsigned byte
 
 - `IntFlag` é uma enumeração de bits: os valores combinam-se com `|` (`GOAL | PUCK_HIT_WALL`).
 - O hóquei depende do `core`, nunca o contrário: o `core` não sabe que o hóquei existe.
-- `Header` é o cabeçalho já lido, que o `unpack` da base passa ao `_from_body` (abaixo).
+- `Header` é o cabeçalho já lido, que o `unpack` da base passa ao `_from_body` (abaixo). `BodyValue` é o tipo de cada valor do corpo (um número ou bytes), definido na base ([`state.md`](../../core/state.md)).
 - O `SCORE_MAX` (o maior marcador que cabe num byte) estava aqui e passou para o `party/core/state.py`, com o marcador (ADR 0021).
 - `NO_POWERUP` é o tipo de "não há power-up no gelo"; o tipo 1 é o primeiro do `powerups.json`, o 2 o segundo, e assim por diante (`powerups.md`). `POWERUP_KIND_MAX` é o maior tipo que cabe num byte.
 
 ### `HockeyEvent`: o que aconteceu neste tick
+
+**Problema:** o outro PC não vê os choques, só recebe posições, por isso tem de ser avisado do que aconteceu neste tick (golo, toque, serviço) para tocar o som certo, e dois choques no mesmo tick dão um só som.
 
 ```python
 class HockeyEvent(IntFlag):
@@ -47,6 +53,8 @@ class HockeyEvent(IntFlag):
 - `SERVE` (ADR 0022): neste tick, o disco e os tacos foram postos no sítio do serviço, de um salto. O desenho lê-o para não os fazer deslizar até lá (`renderer.md`), e o som do M4 e o outro PC ficam a saber do serviço pelo mesmo bit. É um evento, e não um campo, porque só é verdade num tick.
 
 ### `PuckState` e `PaddleState`
+
+**Problema:** o disco e os tacos têm de ser lidos pela IA e viajar pela rede só com o que alguém usa: o disco leva a velocidade, que a IA usa para o prever, e o taco só a posição.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -71,6 +79,8 @@ class PaddleState:
 
 ### `PowerUpState`: o power-up no gelo
 
+**Problema:** o power-up no gelo tem de ir no estado para o outro PC o ver, e diz-se com um número pequeno em vez de um objeto com o efeito.
+
 ```python
 @dataclass(frozen=True, slots=True)
 class PowerUpState:
@@ -88,6 +98,8 @@ NO_POWERUP_STATE: PowerUpState = PowerUpState(NO_POWERUP, 0.0, 0.0)
 - `NO_POWERUP_STATE` é o "gelo vazio": tipo 0. Como é imutável, um só objeto serve para todos os estados sem power-up.
 
 ### `HockeyState`: o estado e o seu formato
+
+**Problema:** é preciso juntar tudo numa só fotografia do tick e dizer como ela se escreve em bytes, para ir pela rede sempre com o mesmo tamanho.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -117,6 +129,8 @@ class HockeyState(State[HockeyEvent]):
 
 ### `_validate`: o tipo do power-up
 
+**Problema:** um tipo de power-up que não cabe num byte só daria erro ao empacotar, e só em rede, longe de onde está a causa.
+
 ```python
     def _validate(self) -> None:
         if not NO_POWERUP <= self.powerup.kind <= POWERUP_KIND_MAX:
@@ -130,8 +144,10 @@ class HockeyState(State[HockeyEvent]):
 
 ### `_body_values`: do estado aos números
 
+**Problema:** o `struct` só escreve uma fila de números por uma ordem fixa, por isso é preciso tirar do estado os números, por essa ordem.
+
 ```python
-    def _body_values(self) -> tuple[float | int, ...]:
+    def _body_values(self) -> tuple[BodyValue, ...]:
         puck = self.puck
         left, right = self.paddles
         return (
@@ -146,9 +162,11 @@ class HockeyState(State[HockeyEvent]):
 
 ### `_from_body`: dos números ao estado
 
+**Problema:** o outro PC recebe só números, e é preciso voltar a fazer deles um estado, pela mesma ordem e com os eventos outra vez no tipo certo.
+
 ```python
     @classmethod
-    def _from_body(cls, header: Header, values: tuple[float | int, ...]) -> Self:
+    def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
         px, py, pvx, pvy, lx, ly, rx, ry, kind, ux, uy = values
         return cls(
             header.tick,
@@ -164,7 +182,7 @@ class HockeyState(State[HockeyEvent]):
 - O contrário do anterior, pela mesma ordem. Desempacotar em 11 nomes dá erro se vierem mais ou menos valores.
 - O `header` é o cabeçalho que o `unpack` da base já leu: o tick, os eventos, o marcador e o resultado. O hóquei só os passa ao estado, pela ordem dos campos.
 - `HockeyEvent(header.events)` transforma o número que chegou outra vez num `HockeyEvent`. Sem isso, no anfitrião `events` seria um `HockeyEvent` e no outro PC um `int`, e `HockeyEvent.GOAL in state.events` dava `TypeError` só no outro PC. O teste `test_decoded_events_work_like_the_hosts` verifica isto.
-- O `struct` já devolve o tipo do power-up como `int`; o `int()` é para o verificador de tipos, que só sabe que os valores são `float | int`.
+- O `struct` já devolve o tipo do power-up como `int`; o `int()` é para o verificador de tipos, que só sabe que cada valor é um `BodyValue` (um número ou bytes).
 
 ## Matéria usada
 
