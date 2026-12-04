@@ -125,6 +125,19 @@ class HudTest(unittest.TestCase):
         hud.draw(surface, replace(won, tick=3))  # the match is over, and the frames go on
         self.assertIs(hud.result, result)
 
+    def test_a_new_kind_of_score_alone_renders_the_numbers_again(self) -> None:
+        """One HUD serves every minigame against the AI. The Pinta and the hockey both start at 0-0
+        and playing, so only the kind of score tells the numbers to change: from the "0" the HUD
+        is made with to "0%", and back to "0"."""
+        hud = Hud()
+        pinta, hockey = pygame.Surface((WIDTH, HEIGHT)), pygame.Surface((WIDTH, HEIGHT))
+        hud.draw(pinta, SHARE_START)
+        hud.draw(hockey, START)
+        whole = hockey.get_rect()
+        fresh = _pixels(_frame(START), whole)
+        self.assertNotEqual(_pixels(pinta, whole), fresh)
+        self.assertEqual(_pixels(hockey, whole), fresh)
+
 
 class HudPlacesTest(unittest.TestCase):
     """Where each part of the HUD ends up on the screen: each node is placed relative to its

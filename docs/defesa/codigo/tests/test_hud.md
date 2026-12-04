@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda. Numa partida em rede, a palavra «TU» aparece só por baixo do número deste PC, e o fim diz «GANHASTE» ou «PERDESTE». Outros testes confirmam com contas onde fica cada peça: os números, o «TU» e o resultado. Quando o HUD ouve um golo, o número de quem marcou cresce e volta ao tamanho normal; os testes veem-no com um relógio que eles próprios avançam. Por fim, a imagem de cada jogador fica ao lado do seu número, tão transparente como ele.
 
-Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 32: 12 do marcador e do resultado (`HudTest`), 6 do sítio de cada peça (`HudPlacesTest`), 10 do pulso do golo (`HudPulseTest`) e 4 dos avatares (`HudAvatarTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
+Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 33: 13 do marcador e do resultado (`HudTest`), 6 do sítio de cada peça (`HudPlacesTest`), 10 do pulso do golo (`HudPulseTest`) e 4 dos avatares (`HudAvatarTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
 
 ## O código, bloco a bloco
 
@@ -188,6 +188,29 @@ class HudTest(unittest.TestCase):
 - Com um marcador novo, aqui o da vitória, o HUD desenha os números outra vez, e o da esquerda passa a ter outra imagem.
 - **O painel do fim também não se refaz.** Com a partida acabada, os frames continuam (o mundo parado desenha-se até alguém sair). Num frame seguinte, o `hud.result` continua a ser o mesmo nó.
 - O teste lê propriedades públicas, só de leitura, que o HUD dá para isto e para os testes dos sítios. O que se testa não se vê nos píxeis: o ecrã fica igual com ou sem reaproveitamento. A alternativa era contar as chamadas ao `font.render` com um objeto falso (um mock), o que prendia o teste ao código. Antes da árvore, este teste lia os campos privados `_numbers` e `_result`.
+
+**Problema:** contra a IA, um só HUD serve os três minijogos ([`app.md`](../party/app.md)). A Pinta e o hóquei começam os dois a 0-0 e a decorrer, por isso só o tipo de marcador diz ao HUD que tem de voltar a escrever os números: o «0» com que nasce passa a «0%» na Pinta, e volta a «0» no hóquei (#127).
+
+```python
+    def test_a_new_kind_of_score_alone_renders_the_numbers_again(self) -> None:
+        """One HUD serves every minigame against the AI. The Pinta and the hockey both start at 0-0
+        and playing, so only the kind of score tells the numbers to change: from the "0" the HUD
+        is made with to "0%", and back to "0"."""
+        hud = Hud()
+        pinta, hockey = pygame.Surface((WIDTH, HEIGHT)), pygame.Surface((WIDTH, HEIGHT))
+        hud.draw(pinta, SHARE_START)
+        hud.draw(hockey, START)
+        whole = hockey.get_rect()
+        fresh = _pixels(_frame(START), whole)
+        self.assertNotEqual(_pixels(pinta, whole), fresh)
+        self.assertEqual(_pixels(hockey, whole), fresh)
+```
+
+- **O mesmo HUD desenha duas partidas:** primeiro o `SHARE_START`, o estado de teste em percentagem ([`doubles.md`](doubles.md)), e depois o início do hóquei, cada um na sua imagem preta. Os dois estão a 0-0 e a decorrer: o marcador e o resultado não mudam, só o tipo.
+- **`fresh`** é o ecrã inteiro de um HUD novo no início do hóquei, com «0» e «0». É a referência para as duas asserções.
+- **Primeira asserção:** a Pinta não pode ficar igual ao HUD novo, porque tem de mostrar «0%». É a que apanha o problema: tirando do `draw` a condição do tipo (`kind is not self._score_kind`, [`hud.md`](../party/core/hud.md#draw-por-cima-do-frame)), o teste falha aqui, e só ele falha nos 33 do ficheiro.
+- **Segunda asserção:** no hóquei, o ecrã volta a ser igual ao de um HUD novo, píxel a píxel. É o caso que a revisão da #109 descreveu: uma partida da Pinta, pausa, menu e hóquei, com os números a ler «0%» até ao primeiro golo.
+- Compara-se o ecrã inteiro, e não só a faixa de cima, para um resto da Pinta noutro sítio também contar.
 
 ### Onde fica cada peça: `HudPlacesTest`
 
@@ -535,3 +558,4 @@ Fora dos slides: o `unittest`, as máscaras do pygame para contar píxeis, o rel
 16. **Porque é que o teste dos avatares lê a cor de um píxel, se já confere o sítio?** Porque o sítio não diz que imagem lá está. Um HUD que trocasse os avatares de lado acertava nas contas. As imagens de mentira têm uma cor por jogador, e o píxel do meio diz qual é.
 17. **Porque é que o HUD copia a imagem antes de lhe mudar a transparência?** Porque a imagem é do serviço, e outros podem pedi-la. Mudar-lhe o alfa mudava-a para todos. O teste confere as duas coisas: o avatar do HUD tem o `SCORE_ALPHA`, e a imagem do serviço continua opaca.
 18. **Os outros testes do HUD não ficam com as imagens de mentira?** Não. O `addCleanup` devolve o serviço nulo no fim de cada teste dos avatares, mesmo quando falha. Os outros correm sem avatares, como antes da #49.
+19. **Como sabem que o teste do tipo de marcador prova alguma coisa, se passou à primeira?** Tirámos do `draw` a condição que ele protege e corremos os testes: falhou esse, e só esse. Depois repusemos a condição. Um teste que passa com e sem o código que diz proteger não prova nada.
