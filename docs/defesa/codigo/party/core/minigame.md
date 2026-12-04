@@ -46,7 +46,8 @@ class Minigame[S: State[Any], E: IntFlag](ABC):
     """Subclass Sandbox (P4 pp.28-29). Each minigame writes its rules in `_play`, the sandbox
     method, with the operations this base gives it: `_add_body`, `_remove_body`, `_step_physics`
     and `_landings` for the physics world, `_emit` for the tick's events, and `_award_point` or
-    `_set_score` for the score. A match ends in one of two ways: on points, when a seat reaches `points_to_win` (the hockey), or
+    `_set_score` for the score.
+    A match ends in one of two ways: on points, when a seat reaches `points_to_win` (the hockey), or
     when the minigame calls `_end_match` (the Pinta, on time; ADR 0037). Only the base holds the
     world, the events, the score and the outcome, so changing one of them changes a method here,
     not every minigame; the bodies stay the minigame's own (ADR 0008).

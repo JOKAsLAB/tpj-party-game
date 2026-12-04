@@ -71,7 +71,7 @@ class Group(Enum):
 
 ### `SoundShape`: um som como números
 
-**Problema:** cada som novo não pode pedir código novo. Cinco sons hoje, mais de vinte no fim do M4: uma função por som era repetir o mesmo código com números diferentes.
+**Problema:** cada som novo não pode pedir código novo. São 24 sons hoje: uma função por som era repetir o mesmo código com números diferentes.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -127,6 +127,8 @@ def load_shapes(text: str) -> dict[Sound, SoundShape]:
 - `Sound.__members__` é o dicionário dos nomes da enumeração. `Sound["GOAL"]` dá `Sound.GOAL`.
 - **As duas direções:** um nome no JSON que o `Sound` não tem é uma gralha; um `Sound` sem receita no JSON ia tocar nada. Os dois dão `ValueError`. É a mesma regra dos obstáculos do hóquei: validar ao carregar (ADR 0017).
 
+**Problema:** cada receita lida do JSON tem de virar números a sério e de ser verificada, para um tom de 0 Hz, um tempo negativo ou um `NaN` não chegarem a tocar.
+
 ```python
 def _shape(name: str, fields: dict[str, Any]) -> SoundShape:
     wave, group = Wave(field(fields, "wave")), Group(field(fields, "group"))
@@ -177,6 +179,8 @@ def synthesize(shape: SoundShape, rate: int, pitch: float = 1.0) -> array[int]:
 - **`loudest`**: a amostra mais alta deste som. Com o `PEAK` de 0,5 e um volume de 0,8, é 0,4 × 32 767 ≈ 13 107.
 - **`pitch`**: multiplica todos os tons. Com 1,04, o som fica 4 % mais agudo e dura o mesmo. O `MixerAudio` usa-o para fazer três versões de cada som.
 
+**Problema:** em cada amostra, o tom tem de avançar um bocadinho no seu deslize, sem estalos e sem saltar de onde estava.
+
 ```python
     for i in range(count):
         hz = (shape.start_hz + (shape.end_hz - shape.start_hz) * i / count) * pitch
@@ -191,6 +195,8 @@ def synthesize(shape: SoundShape, rate: int, pitch: float = 1.0) -> array[int]:
 - **Porque se soma a fase, e não se calcula `hz × tempo`:** com o tom a mudar, `hz × tempo` dá o tom errado. O `hz` de agora multiplica o tempo todo desde o início, como se o som tivesse estado sempre neste tom, e o deslize anda ao dobro da velocidade. Medido: de 200 para 800 Hz em 0,2 s, dá 159 vaivéns em vez de 99, e o `MENU_CONFIRM` acabava perto dos 1320 Hz em vez de 990. Somar a fase aos bocadinhos segue o tom de cada instante. É a acumulação de fase dos sintetizadores, e serve também para um tom que muda aos saltos (um arpejo, por exemplo), em que `hz × tempo` dava mesmo um pulo na onda, um estalo.
 - O `phase -= math.floor(phase)` tira a parte inteira: só interessa onde estamos dentro do vaivém.
 - **O ruído:** a cada vaivém novo, tira-se um valor ao calhas e segura-se até ao próximo (`held`). Assim, o ruído também tem «tom»: com o `hz` a descer, os valores mudam mais devagar, e o chiado fica mais grave. Os sons da interface não usam o ruído nem o seno; usam-nos os dos minijogos (#42 a #44).
+
+**Problema:** em cada amostra, o volume tem de seguir o envelope (subir, ficar, descer) e multiplicar o valor da onda, sem nunca passar do máximo do som.
 
 ```python
         if i < attack_end:
@@ -207,7 +213,7 @@ def synthesize(shape: SoundShape, rate: int, pitch: float = 1.0) -> array[int]:
 - Se o ataque for 0, o `attack_end` é 0 e o primeiro `if` nunca acontece: o som começa logo no máximo.
 - O `if decay_length else 0.0` evita dividir por zero num som sem decaimento (nesse caso, o `else` só se alcançaria depois do fim).
 - **A amostra** é o volume máximo × o envelope × o valor da onda (de −1 a 1), arredondada a inteiro. Como os três fatores nunca passam de 1 em valor absoluto, nenhuma amostra passa do `loudest`, e um teste confirma-o para cada som do jogo.
-- **O custo:** um ciclo em Python puro por amostra. Para os 33 sons de hoje (11 × 3 tons), cerca de 151 000 amostras, 37 a 41 ms no arranque ([`measure_sounds.md`](../../tools/measure_sounds.md)). Corre uma vez, antes do primeiro frame, e nunca durante o jogo.
+- **O custo:** um ciclo em Python puro por amostra. Para os 72 sons de hoje (24 × 3 tons), cerca de 278 000 amostras, 71 ms no arranque ([`measure_sounds.md`](../../tools/measure_sounds.md)). Corre uma vez, antes do primeiro frame, e nunca durante o jogo.
 
 ### `_wave`: a forma de cada vaivém
 
@@ -263,7 +269,14 @@ SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encodi
   "PAINT_DRIP": {"wave": "noise", "start_hz": 3000, "end_hz": 1800, "attack": 0.001, "sustain": 0.005, "decay": 0.03, "volume": 0.2, "group": "game"},
   "POWERUP_SHOWN": {"wave": "sine", "start_hz": 880, "end_hz": 1760, "attack": 0.005, "sustain": 0.06, "decay": 0.25, "volume": 0.5, "group": "game"},
   "POWERUP_ENDED": {"wave": "saw", "start_hz": 1500, "end_hz": 300, "attack": 0.002, "sustain": 0.06, "decay": 0.14, "volume": 0.5, "group": "game"},
-  "CHARGE_FULL": {"wave": "sine", "start_hz": 1760, "end_hz": 1760, "attack": 0.001, "sustain": 0.01, "decay": 0.08, "volume": 0.55, "group": "game"}
+  "CHARGE_FULL": {"wave": "sine", "start_hz": 1760, "end_hz": 1760, "attack": 0.001, "sustain": 0.01, "decay": 0.08, "volume": 0.55, "group": "game"},
+  "BALL_THROWN": {"wave": "noise", "start_hz": 400, "end_hz": 1600, "attack": 0.02, "sustain": 0.03, "decay": 0.08, "volume": 0.3, "group": "game"},
+  "BALL_LANDED": {"wave": "noise", "start_hz": 500, "end_hz": 150, "attack": 0.001, "sustain": 0.01, "decay": 0.08, "volume": 0.4, "group": "game"},
+  "BALLS_CLACK": {"wave": "square", "start_hz": 1800, "end_hz": 1500, "attack": 0.001, "sustain": 0.003, "decay": 0.07, "volume": 0.5, "group": "game"},
+  "JACK_HIT": {"wave": "sine", "start_hz": 990, "end_hz": 660, "attack": 0.001, "sustain": 0.005, "decay": 0.06, "volume": 0.65, "group": "game"},
+  "BALL_OUT": {"wave": "sine", "start_hz": 660, "end_hz": 165, "attack": 0.005, "sustain": 0.08, "decay": 0.15, "volume": 0.5, "group": "game"},
+  "THROW_UNDONE": {"wave": "square", "start_hz": 990, "end_hz": 330, "attack": 0.002, "sustain": 0.02, "decay": 0.1, "volume": 0.45, "group": "game"},
+  "ROUND_VOID": {"wave": "square", "start_hz": 330, "end_hz": 165, "attack": 0.01, "sustain": 0.15, "decay": 0.2, "volume": 0.35, "group": "game"}
 }
 ```
 
@@ -299,15 +312,15 @@ Fora dos slides: a síntese (as ondas, o envelope, a acumulação de fase, o ru�
 
 - "Os sons fazem-se por código no arranque, como os desenhos. Cada som é um Type Object (P4 p.30): um `SoundShape` com a onda, os tons, o envelope e o volume, lido do `sounds.json`. Um som novo é uma linha de JSON."
 - "O sintetizador soma a fase amostra a amostra, para o tom deslizar sem estalos, e multiplica pela forma da onda e pelo envelope. Cada som chega no máximo a metade da escala, para dois juntos não saturarem."
-- "Não há ficheiros de som de terceiros, por isso não há licenças. O custo são 20 a 30 ms no arranque, medidos."
+- "Não há ficheiros de som de terceiros, por isso não há licenças. O custo são 74 a 105 ms no arranque, medidos."
 
 ## Perguntas que o docente pode fazer
 
-1. **Porque não ficheiros `.wav`, como no slide?** Porque teríamos de os fazer numa ferramenta de fora, guardá-los no git e registar a origem. Com as receitas no JSON, afinar um som é mudar um número, e o repositório não tem binários. O preço são 20 a 30 ms no arranque (ADR 0055).
+1. **Porque não ficheiros `.wav`, como no slide?** Porque teríamos de os fazer numa ferramenta de fora, guardá-los no git e registar a origem. Com as receitas no JSON, afinar um som é mudar um número, e o repositório não tem binários. O preço são 74 a 105 ms no arranque, uma vez (ADR 0055).
 2. **Onde está o Type Object?** No `SoundShape`: cada instância é um tipo de som, e todos passam pelo mesmo `synthesize`. Um tipo novo é uma entrada no `sounds.json` e um nome no `Sound`.
 3. **Porque se soma a fase em vez de calcular `sin(2π·f·t)`?** Porque o tom muda ao longo do som. Com `f·t`, a mudança de `f` multiplicava o tempo todo e a onda saltava. A soma da fase segue o tom de cada instante.
 4. **O que é o `PEAK` e porque 0,5?** O volume máximo de cada som: metade da escala, −6 dBFS. O mixer soma os sons que tocam juntos; dois no máximo passavam a escala e cortavam-se. Com metade, dois cabem.
 5. **Porque é que o ruído tem semente fixa?** Para o som ser igual em todos os jogos, e para os testes o poderem comparar. Um gerador só dele não mexe no gerador global, que sorteia a semente das arenas da Pinta.
 6. **Porque um `array` e não uma lista?** Uma lista guarda um objeto Python por amostra; o `array("h")` guarda 2 bytes. E o mixer pede bytes, que o `tobytes()` dá de uma vez, porque as amostras já estão seguidas na memória.
-7. **Isto não pesa no jogo?** Não: corre uma vez, no arranque, 20 ms medidos (30 ms com a cópia para estéreo, no `MixerAudio`). Durante o jogo, tocar um som é só começar amostras que já existem.
-8. **Porque não numpy?** Faria o ciclo mais depressa, mas é uma dependência para 20 ms no arranque. As regras do projeto pedem que uma biblioteca de fora se justifique; aqui não se justifica.
+7. **Isto não pesa no jogo?** Não: corre uma vez, no arranque, 71 ms medidos no sintetizador (74 ms com o `MixerAudio` em mono, 105 ms em estéreo). Durante o jogo, tocar um som é só começar amostras que já existem.
+8. **Porque não numpy?** Faria o ciclo mais depressa, mas é uma dependência para 71 ms no arranque. As regras do projeto pedem que uma biblioteca de fora se justifique; aqui não se justifica.
