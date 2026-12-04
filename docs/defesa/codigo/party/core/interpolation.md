@@ -1,10 +1,14 @@
 # `party/core/interpolation.py`
 
-Duas funções para calcular valores entre dois estados: o desenho usa-as para mostrar o jogo entre dois ticks (ver `loop.md`, propriedade `alpha`). Estão em Python puro, fora do desenho, porque se testam sem pygame e porque o M2 vai precisar delas para interpolar os estados que chegam pela rede.
+**Em resumo:** o ecrã desenha mais vezes por segundo do que o jogo avança, por isso, entre dois momentos do jogo, é preciso calcular as posições do meio. Estas duas funções fazem essa conta: uma para posições, a outra para ângulos, que dão a volta aos 180°.
+
+Duas funções para calcular valores entre dois estados: o desenho usa-as para mostrar o jogo entre dois ticks (ver `loop.md`, propriedade `alpha`). Estão em Python puro, fora do desenho, porque se testam sem pygame e porque a rede as usa da mesma maneira, com os estados que chegam do anfitrião ([`remote_state.md`](../net/remote_state.md)).
 
 ## O código, bloco a bloco
 
 ### `lerp`
+
+**Problema:** o ecrã desenha entre dois ticks, e o disco tem de aparecer no ponto certo do caminho entre a posição antiga e a nova, em vez de saltar de uma para a outra.
 
 ```python
 def lerp(start: float, end: float, alpha: float) -> float:
@@ -17,13 +21,15 @@ def lerp(start: float, end: float, alpha: float) -> float:
 
 ### `lerp_angle`
 
+**Problema:** um ângulo dá a volta aos 180°, e a conta normal levava a mira pelo caminho comprido.
+
 ```python
 def lerp_angle(start: float, end: float, alpha: float) -> float:
     """Like `lerp`, but the short way round: from 170° to -170° turns 20°, not 340°."""
     return start + math.remainder(end - start, math.tau) * alpha
 ```
 
-- Hoje nenhum estado leva um ângulo: os tacos do hóquei são redondos e não rodam (ADR 0020), e o ângulo saiu do estado na #14. O `lerp_angle` fica para a mira da Pinta e da petanca, que roda com Q e E (M3), e até lá só os testes o chamam. Uma mira que roda de 170° para -170° deu 20° de volta, mas passou a fronteira de ±180°. Um `lerp` normal ia de 170 a -170 pelo caminho comprido, 340° para o outro lado, e a mira dava uma volta quase inteira no ecrã num só tick.
+- O hóquei não leva ângulo: os tacos são redondos e não rodam (ADR 0020), e o ângulo saiu do estado na #14. A Pinta e a petanca levam a mira (`aim`), que roda com Q e E, mas o desenho usa a mira do estado mais novo, sem interpolar (`paint/renderer.py` e `petanque/renderer.py`). Por isso, hoje só os testes chamam o `lerp_angle`. Uma mira que roda de 170° para -170° deu 20° de volta, mas passou a fronteira de ±180°. Um `lerp` normal ia de 170 a -170 pelo caminho comprido, 340° para o outro lado, e a mira dava uma volta quase inteira no ecrã num só tick.
 - `math.remainder(diferença, tau)` traz a diferença para [-π, π], ou seja, o caminho mais curto: -340° passa a +20°. `math.tau` é 2π, uma volta inteira.
 - O resultado pode sair de [-π, π] (190° no exemplo). Para desenhar não importa, porque o seno e o cosseno dão o mesmo.
 

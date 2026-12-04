@@ -8,6 +8,8 @@ O controlador do jogador que está ao teclado deste PC. Transforma as teclas pre
 
 ### Importações
 
+**Problema:** o controlador tem de saber que números são as teclas e que comandos pode criar, e isso está noutros ficheiros.
+
 ```python
 from collections.abc import Callable
 from dataclasses import astuple, dataclass
@@ -23,6 +25,8 @@ from party.core.state import State
 - Depende dos comandos e do `State`, e nenhum deles depende dele.
 
 ### `KeyBindings`: que tecla faz o quê
+
+**Problema:** cada ação precisa da sua tecla, e trocar as teclas não deve obrigar a mexer no código nem deixar duas ações na mesma tecla.
 
 ```python
 BACK_KEY: int = pygame.K_ESCAPE  # kept by the screens: it goes back, and in a match it pauses; never an action's
@@ -69,6 +73,8 @@ DEFAULT_BINDINGS: KeyBindings = KeyBindings()
 
 ### `TickCommand`
 
+**Problema:** quando a tecla desce, ainda não se sabe em que tick o comando vai ser aplicado, e um comando sem tick não se pode criar.
+
 ```python
 TickCommand = Callable[[int], Command]  # a command made from the tick alone: Charge, Release, Neutral, Undo
 ```
@@ -77,6 +83,8 @@ TickCommand = Callable[[int], Command]  # a command made from the tick alone: Ch
 - A fila não guarda o comando já feito porque, quando a tecla é premida, ainda não se sabe em que tick vai ser aplicada. Só o `poll` sabe.
 
 ### `KeyboardController`: o que guarda
+
+**Problema:** as teclas chegam a qualquer momento entre dois ticks, e o controlador tem de se lembrar do que está premido e do que ficou por entregar até o tick seguinte o pedir.
 
 ```python
 class KeyboardController:
@@ -121,6 +129,8 @@ class KeyboardController:
 
 ### `press`: uma tecla desceu
 
+**Problema:** um toque no Espaço ou no U é um acontecimento que não se pode perder, mas a repetição automática de uma tecla premida não pode contar como um toque novo.
+
 ```python
     def press(self, key: int) -> None:
         """A key went down. Keys this player does not use, and repeats of a held key, do nothing."""
@@ -145,6 +155,8 @@ class KeyboardController:
 - A guarda da repetição, no início, conta aqui também: o `KEYDOWN` repetido de uma tecla que continua premida não é um segundo toque, e não lança.
 
 ### `release`: uma tecla subiu
+
+**Problema:** largar o Espaço é o lançamento, mas uma tecla largada que o jogo não viu descer lançava uma carga que nunca começou.
 
 ```python
     def release(self, key: int) -> None:
@@ -213,6 +225,8 @@ class KeyboardController:
 
 ### `poll`: os comandos de um tick
 
+**Problema:** as teclas chegam ao ritmo dos frames e os comandos aplicam-se ao ritmo dos ticks, e nenhum toque se pode perder pelo caminho.
+
 ```python
     def poll(self, tick: int, state: State[Any]) -> list[Command]:
         """The queued commands for `tick`, oldest first, then Move and Aim if the held keys changed
@@ -244,6 +258,8 @@ class KeyboardController:
 - A lista devolvida é sempre a mesma, esvaziada no início. O loop executa os comandos logo a seguir, e num tick em que as teclas não mudam não nasce nenhum objeto (ver o `_axis`). É o combinado do `PhysicsWorld.step` e do `frame_states` do loop: quem quiser guardar a lista copia-a.
 
 ### `_axis`: um eixo a partir de duas teclas
+
+**Problema:** duas teclas opostas fazem um só eixo, e alguém tem de decidir o que acontece quando as duas estão premidas.
 
 ```python
     def _axis(self, negative: int, positive: int) -> int:
