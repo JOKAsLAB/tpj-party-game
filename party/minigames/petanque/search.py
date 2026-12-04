@@ -63,10 +63,15 @@ def throw_toward(aim_now: float, x: float, y: float, inverse: Inverse = formula_
 
 
 def throws(table: Table, inverse: Inverse = formula_inverse) -> tuple[Throw, ...]:
-    """The operators (P10 p.9): the throws the thrower may try from `table`. Nine draws, to stop
-    round the jack (DRAW_ALONG by DRAW_ACROSS), and, if the other seat has a ball in play, one
-    shot at its ball nearest the jack, to stop SHOOT_PAST beyond it: on the way, it hits it. The
-    search picks the points; `inverse` says how to throw to each."""
+    """The operators (P10 p.9): the throws the thrower may try from `table`, one to each of the
+    `target_points`. The search picks the points; `inverse` says how to throw to each."""
+    return tuple(throw_toward(table.aim, x, y, inverse) for x, y in target_points(table))
+
+
+def target_points(table: Table) -> tuple[tuple[float, float], ...]:
+    """Where the thrower's throws from `table` aim to stop. Nine draws round the jack (DRAW_ALONG
+    by DRAW_ACROSS), and, if the other seat has a ball in play, one shot at its ball nearest the
+    jack, to stop SHOOT_PAST beyond it: on the way, it hits it. The debug view draws them."""
     jack = table.jack
     dx, dy = jack.x - CIRCLE_X, jack.y - CIRCLE_Y
     length = math.hypot(dx, dy) or 1.0  # a jack on the circle's centre: any line will do
@@ -81,7 +86,7 @@ def throws(table: Table, inverse: Inverse = formula_inverse) -> tuple[Throw, ...
         bx, by = ball.x - CIRCLE_X, ball.y - CIRCLE_Y
         reach = math.hypot(bx, by) or 1.0
         targets.append((ball.x + SHOOT_PAST * bx / reach, ball.y + SHOOT_PAST * by / reach))
-    return tuple(throw_toward(table.aim, x, y, inverse) for x, y in targets)
+    return tuple(targets)
 
 
 def last_word(table: Table, seat: int) -> int:

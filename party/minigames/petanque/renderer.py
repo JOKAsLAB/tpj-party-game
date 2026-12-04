@@ -6,6 +6,7 @@ from collections.abc import Sequence
 import pygame
 
 from party.core.interpolation import lerp
+from party.minigames.petanque.mcts import MctsTargets
 from party.minigames.petanque.simulation import (
     BALL_RADIUS,
     CIRCLE_RADIUS,
@@ -54,6 +55,13 @@ POINT_RING_WIDTH: int = 2
 STONE_COLOUR: Colour = (128, 124, 116)  # grey rock on the earth
 STONE_EDGE_COLOUR: Colour = (80, 76, 70)
 STONE_EDGE_WIDTH: int = 2
+SEARCH_COLOUR: Colour = (90, 255, 140)  # the debug view's MCTS points: green, as the hockey's hitboxes, apart from both seats
+SEARCH_EDGE: int = 1  # pixels of a dark rim round each dot and each side of the ring, as the full charge dot's
+SEARCH_EDGE_COLOUR: Colour = DOT_COLOUR  # dark: 3:1 or more against the balls and the jack, where the green is not
+SEARCH_MIN_RADIUS: float = 3.0  # pixels: where the dots' sizes start; every point drawn was tried, so none is this small
+SEARCH_MAX_RADIUS: float = 10.0  # pixels: the point the most rollouts went through
+SEARCH_CHOSEN_RADIUS: int = 15  # pixels: the ring round the point played, outside the largest dot and its rim
+SEARCH_CHOSEN_WIDTH: int = 2
 
 
 class PetanqueRenderer:
@@ -72,12 +80,15 @@ class PetanqueRenderer:
     seat without the point: the balls inside it are the points. A round with no points says so in
     words under the score instead, as its sound does. The stones are drawn from the same outlines
     the physics tests, under everything else; they never move, so they are not in the state and the
-    renderer gets them as the simulation does."""
+    renderer gets them as the simulation does. In debug, over everything, the hard AI's last
+    search from `targets`: a dot at each point it tried, larger the more rollouts went through it,
+    and a ring round the one it played (ADR 0047, as the Pinta's path)."""
 
-    __slots__ = ("debug", "_stones", "_no_points", "_no_points_at", "_no_points_box")
+    __slots__ = ("debug", "_stones", "_targets", "_no_points", "_no_points_at", "_no_points_box")
 
-    def __init__(self, stones: Sequence[Stone] = STONES) -> None:
+    def __init__(self, stones: Sequence[Stone] = STONES, targets: MctsTargets | None = None) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
+        self._targets: MctsTargets | None = targets
         self._stones: tuple[tuple[tuple[float, float], ...], ...] = tuple(
             tuple((stone.x + x, stone.y + y) for x, y in stone.polygon.points) for stone in stones
         )  # each stone's corners where it lies, worked out once
@@ -107,6 +118,25 @@ class PetanqueRenderer:
             self._draw_aim(surface, current)
         elif current.phase is Phase.ROUND_OVER:
             self._draw_round_over(surface, jack, current.balls)
+        if self.debug and self._targets is not None:
+            self._draw_targets(surface, self._targets)
+
+    def _draw_targets(self, surface: pygame.Surface, targets: MctsTargets) -> None:
+        """The last search's points and the ring, each with its dark rim. A dot's radius is
+        SEARCH_MIN_RADIUS plus the span up to SEARCH_MAX_RADIUS times its visits over the most
+        any point had: the most tried gets the largest dot."""
+        most = max(targets.visits, default=0)
+        for index, (point, visits) in enumerate(zip(targets.points, targets.visits)):
+            share = visits / most if most else 0.0
+            radius = SEARCH_MIN_RADIUS + (SEARCH_MAX_RADIUS - SEARCH_MIN_RADIUS) * share
+            pygame.draw.circle(surface, SEARCH_EDGE_COLOUR, point, radius + SEARCH_EDGE)
+            pygame.draw.circle(surface, SEARCH_COLOUR, point, radius)
+            if index == targets.chosen:
+                pygame.draw.circle(
+                    surface, SEARCH_EDGE_COLOUR, point, SEARCH_CHOSEN_RADIUS + SEARCH_EDGE,
+                    SEARCH_CHOSEN_WIDTH + 2 * SEARCH_EDGE,
+                )
+                pygame.draw.circle(surface, SEARCH_COLOUR, point, SEARCH_CHOSEN_RADIUS, SEARCH_CHOSEN_WIDTH)
 
     def _draw_spares(self, surface: pygame.Surface, balls_left: tuple[int, int], in_hand: int | None) -> None:
         """The balls each seat has still to throw, beside the circle; `in_hand`'s next one is in the circle."""

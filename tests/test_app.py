@@ -6,8 +6,9 @@ import tempfile
 import unittest
 import warnings
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 import pygame
@@ -24,6 +25,7 @@ from party.app import (
     MinigameRenderers,
     MinigameSounds,
     build_flow,
+    clearing_targets,
     deliver_events,
     handle_event,
     hockey_against_ai,
@@ -33,6 +35,7 @@ from party.app import (
     room_match,
     paint_against_ai,
     paint_codes,
+    petanque_levels,
     run,
     start_audio,
     start_images,
@@ -54,6 +57,8 @@ from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.arena import OPEN_SEED
 from party.minigames.paint.renderer import DEFAULT_PALETTE, PALETTES, PaintRenderer
+from party.minigames.petanque.mcts import NO_CHOICE, MctsTargets
+from party.minigames.petanque.simulation import PetanqueSimulation
 from party.minigames.petanque.state import PetanqueState, Phase
 from party.minigames.paint.simulation import ARENA_HEIGHT as PAINT_HEIGHT
 from party.minigames.paint.simulation import ARENA_WIDTH as PAINT_WIDTH
@@ -875,6 +880,10 @@ class MinigameChoiceTest(unittest.TestCase):
         self.assertEqual(labels[MinigameId.HOCKEY], [AGAINST_AI_LABEL])
         self.assertEqual(labels[MinigameId.PAINT], [AGAINST_AI_LABEL])
 
+    def test_the_petanque_levels_that_show_the_hard_search_are_the_same_levels(self) -> None:
+        showing = [option.label for option in petanque_levels(MctsTargets())]
+        self.assertEqual(showing, [option.label for option in AGAINST_AI[MinigameId.PETANQUE]])
+
     def test_picking_a_minigame_goes_back_to_its_first_level(self) -> None:
         self.choice.choose(MinigameId.PETANQUE)
         self.choice.choose_level(1)
@@ -889,6 +898,32 @@ class MinigameChoiceTest(unittest.TestCase):
     def test_a_minigame_with_no_option_against_the_ai_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             MinigameChoice({MinigameId.HOCKEY: ()}, NETWORKED)
+
+
+class PetanqueSearchTargetsTest(unittest.TestCase):
+    def test_the_hard_level_writes_its_search_into_the_targets_it_is_given(self) -> None:
+        targets = MctsTargets()
+        make = petanque_levels(targets)[-1].make
+        self.assertIsInstance(make, partial)
+        planner = cast(partial[Any], make).keywords["planner"]()  # what the hard match's AI plans with
+        for _ in planner.plan(PetanqueSimulation().initial_state()):
+            pass
+        self.assertTrue(targets.points)
+        self.assertNotEqual(targets.chosen, NO_CHOICE)
+
+    def test_each_match_starts_with_no_search_to_show(self) -> None:
+        targets = MctsTargets()
+        targets.points.append((300.0, 200.0))
+        targets.visits.append(4)
+        targets.chosen = 0
+        seen: list[tuple[list[tuple[float, float]], list[int], int]] = []
+
+        def make(number: int) -> int:
+            seen.append((list(targets.points), list(targets.visits), targets.chosen))
+            return number
+
+        self.assertEqual(clearing_targets(targets, make)(7), 7)
+        self.assertEqual(seen, [([], [], NO_CHOICE)])
 
 
 class PaintCodesTest(unittest.TestCase):

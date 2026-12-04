@@ -12,6 +12,7 @@ from party.minigames.petanque.search import (
     Throw,
     formula_inverse,
     release_plan,
+    target_points,
     throw_toward,
     throws,
     voids,
@@ -29,6 +30,7 @@ SEED: int = 36  # the planner's own random numbers: the same match plays the sam
 WIN: float = 1.0  # the rewards of a round: won, lost, or with no points for either seat
 LOSS: float = 0.0
 DRAW: float = 0.5
+NO_CHOICE: int = -1  # MctsTargets.chosen while no search has shown its throw
 
 
 def reward(table: Table, seat: int) -> float:
@@ -74,6 +76,38 @@ class Node:
         return (mean if for_seat else 1.0 - mean) + EXPLORATION * math.sqrt(math.log(parent_visits) / self.visits)
 
 
+class MctsTargets:
+    """What the last search looked at from its root, for the debug view to draw, as the Pinta's
+    AIPaths (ADR 0047): the point each throw tried there aims to stop at, how many rollouts went
+    through it, and which one was played (an index into `points`). The search writes it and the
+    renderer only reads it: the search is the AI's, not the simulation's, so it never goes in the
+    state. Empty while the AI thinks."""
+
+    __slots__ = ("points", "visits", "chosen")
+
+    def __init__(self) -> None:
+        self.points: list[tuple[float, float]] = []
+        self.visits: list[int] = []
+        self.chosen: int = NO_CHOICE
+
+    def clear(self) -> None:
+        self.points.clear()
+        self.visits.clear()
+        self.chosen = NO_CHOICE
+
+    def show(self, root: Node, picked: Node, inverse: Inverse) -> None:
+        """Keep the children of `root`, a search's root: where each one's throw aims, its visits,
+        and which of them is `picked`. Two children may share a throw, so the one played is told
+        apart by the node, not by its throw."""
+        aimed = dict(zip(throws(root.table, inverse), target_points(root.table)))
+        self.clear()
+        for throw, child in root.children:
+            if child is picked:
+                self.chosen = len(self.points)
+            self.points.append(aimed[throw])
+            self.visits.append(child.visits)
+
+
 def grow(look: LookAhead, table: Table, iterations: int, chance: random.Random) -> Generator[None, None, Node]:
     """Monte Carlo Tree Search (P10 p.12): `iterations` times, the four phases, from a root at
     `table`. Selection goes down the tree by UCB1 while every throw of a node has been tried;
@@ -116,36 +150,45 @@ def grow(look: LookAhead, table: Table, iterations: int, chance: random.Random) 
     return root
 
 
-def mcts(look: LookAhead, table: Table, iterations: int, chance: random.Random) -> Generator[None, None, Throw]:
+def mcts(
+    look: LookAhead, table: Table, iterations: int, chance: random.Random, targets: MctsTargets | None = None,
+) -> Generator[None, None, Throw]:
     """The throw MCTS picks from `table` (`grow`): the root's child tried the most, the one the
     search trusts most, and not the one with the best mean, which may come from a lucky rollout or
     two. On a tie, the first. With no child, as when too few iterations each voided the round, the
-    first of `throws`. A generator, as `LookAhead.throw`."""
+    first of `throws`. `targets`, if given, is emptied as the search starts and filled once it picks
+    from the root's children. A generator, as `LookAhead.throw`."""
+    if targets is not None:
+        targets.clear()
     root = yield from grow(look, table, iterations, chance)
     if not root.children:
         return throws(table, look.inverse)[0]
-    throw, _ = max(root.children, key=lambda pair: pair[1].visits)
+    throw, picked = max(root.children, key=lambda pair: pair[1].visits)
+    if targets is not None:
+        targets.show(root, picked, look.inverse)
     return throw
 
 
 class MctsPlanner(SearchPlanner):
     """A planner for `PetanqueAI` for the hard level (P10 p.12, p.15; ADR 0051): MCTS from the
     tick's table, with the same operators and successor as MINIMAX. Its random numbers come from
-    its own generator, seeded once: the same match plays the same way, and a test can repeat it."""
+    its own generator, seeded once: the same match plays the same way, and a test can repeat it.
+    Each search goes to `targets`, if given, for the debug view."""
 
-    __slots__ = ("_iterations", "_chance")
+    __slots__ = ("_iterations", "_chance", "_targets")
 
     def __init__(
         self, iterations: int = ITERATIONS, seed: int = SEED, stones: Sequence[Stone] = STONES,
-        inverse: Inverse = formula_inverse,
+        inverse: Inverse = formula_inverse, targets: MctsTargets | None = None,
     ) -> None:
         if iterations < 1:
             raise ValueError(f"the search needs at least one iteration, got {iterations}")
         super().__init__(stones, inverse)
         self._iterations: int = iterations
         self._chance: random.Random = random.Random(seed)
+        self._targets: MctsTargets | None = targets
 
     def plan(self, state: PetanqueState) -> Thinking:
         """The throw MCTS tries the most from the tick's state."""
-        throw = yield from mcts(self._look, self._table(state), self._iterations, self._chance)
+        throw = yield from mcts(self._look, self._table(state), self._iterations, self._chance, self._targets)
         return release_plan(throw)
