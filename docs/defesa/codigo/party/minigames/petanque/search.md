@@ -40,11 +40,15 @@ RELEASE_EARLY: float = 0.5
 - **`CHARGE_TICKS` e `AIM_STEP`:** a carga cheia leva 72 ticks a carregar, e cada tick a rodar move a mira 1/60 rad. A IA só consegue dar cargas e miras que são números inteiros destes passos.
 - **`RELEASE_EARLY`:** a IA larga meio tick antes da carga planeada. A carga soma-se tick a tick em `float`, e uma soma um nada abaixo não pode custar um tick a mais.
 
+**Problema:** a procura precisa de saber onde pôr os nove lançamentos à volta do bolim, quanto apontar para lá da bola do adversário e qual é a maior distância possível; este bloco dá nome a esses números.
+
 ```python
+# Where a draw may stop, round the jack: world units along the line from the circle to the jack
+# (short of it, on it, past it) and across it (left, on it, right). Nine draws.
 DRAW_ALONG: tuple[float, ...] = (-25.0, 0.0, 25.0)
 DRAW_ACROSS: tuple[float, ...] = (-20.0, 0.0, 20.0)
-SHOOT_PAST: float = 60.0
-FAR: float = math.hypot(FIELD_WIDTH, FIELD_HEIGHT)
+SHOOT_PAST: float = 60.0  # world units past the ball it shoots at, so it rolls into it with speed to spare
+FAR: float = math.hypot(FIELD_WIDTH, FIELD_HEIGHT)  # no ball is farther than this from the jack
 ```
 
 - **Os 9 alvos à volta do bolim** são 3 × 3: antes, em cima e depois dele, na linha do círculo ao bolim; à esquerda, no meio e à direita. Um alvo em cima do bolim quer dizer que a bola bate nele e o empurra.
@@ -68,6 +72,8 @@ def formula_inverse(x: float, y: float) -> tuple[float, float]:
 - **`Inverse`** é o tipo de uma função que recebe um ponto e dá a mira e a carga. Há duas: a fórmula, aqui, e a rede neuronal ([`net.md`](net.md), #37). A procura recebe uma delas e não sabe qual é.
 - **A direção:** o `atan2` dá o ângulo do círculo ao alvo. O `% math.tau` leva-o para o lado mais perto de «a direito». Sem isso, um alvo à esquerda e um pouco abaixo do círculo dava +3 rad em vez de −3, e a mira ia para o lado errado.
 - **A carga:** o `charge_for` ([`ai.md`](ai.md)) dá a carga que faz a bola parar naquela distância.
+
+**Problema:** a fórmula dá uma mira e uma carga com decimais, mas a IA só roda e carrega em passos inteiros de tick; este bloco arredonda-as ao que a IA consegue dar.
 
 ```python
     wanted, charge = inverse(x, y)
@@ -94,6 +100,8 @@ def formula_inverse(x: float, y: float) -> tuple[float, float]:
 
 - **`along_x, along_y`** é a direção do círculo para o bolim, com comprimento 1. **`(-along_y, along_x)`** é a perpendicular, a direção «para o lado».
 - Cada alvo é o bolim mais `along` na direção dele e `across` para o lado. Duas listas de 3 dão 9 alvos.
+
+**Problema:** pôr a bola ao pé do bolim não tira as bolas do adversário; este bloco acha a bola do adversário mais perto do bolim, para a procura também poder atirar contra ela.
 
 ```python
     theirs = [ball for ball in table.balls if ball.seat != table.thrower]
@@ -128,17 +136,22 @@ def formula_inverse(x: float, y: float) -> tuple[float, float]:
 - **Uma ronda do início**, com três bolas cada, vai para quem lança em segundo: A, B, A, B, A, B, e B tem a última.
 - **Sem bolas por lançar**, o ciclo não corre, e o valor é o resultado verdadeiro da ronda (`score_round`).
 
+**Problema:** para duas mesas com o mesmo resultado a IA tem de preferir a melhor; este bloco trata o bolim fora e junta um desempate pela distância das bolas mais perto do bolim.
+
 ```python
     if not table.jack.in_play:
         again = Table(table.jack, (), table.starter, table.aim, (BALLS_PER_SEAT, BALLS_PER_SEAT), table.starter)
         return float(last_word(again, seat))
     value = float(last_word(table, seat))
-    ...
+    nearest = [FAR, FAR]
+    for ball in table.balls:
+        mine = 0 if ball.seat == seat else 1
+        nearest[mine] = min(nearest[mine], math.hypot(ball.x - table.jack.x, ball.y - table.jack.y))
     return value + (nearest[1] - nearest[0]) / (2 * FAR)
 ```
 
 - **O bolim fora** anula a ronda, e a mesma pessoa começa outra. Por isso vale o que vale uma ronda nova começada por ela: −1 para quem começa, +1 para o outro.
-- **O desempate:** a diferença entre a bola mais perto de cada um, dividida por duas diagonais do campo, vale sempre menos de meio ponto. Entre duas mesas com o mesmo `last_word`, ganha a que tem a nossa bola mais perto, ou a do adversário mais longe.
+- **O desempate:** o `nearest` guarda a distância da bola mais perto do bolim de cada lado (a nossa no 0, a do outro no 1), com `FAR` se um lado não tem bolas. A diferença entre as duas, dividida por duas diagonais do campo, vale sempre menos de meio ponto. Entre duas mesas com o mesmo `last_word`, ganha a que tem a nossa bola mais perto, ou a do adversário mais longe.
 - **É de soma zero:** o valor para um lugar é o simétrico do valor para o outro. O MINIMAX precisa disto: o MIN do adversário é o MAX dele.
 
 ### `voids`: o bolim fora não se joga
@@ -186,7 +199,7 @@ def voids(table: Table) -> bool:
         return evaluate(table, seat)
     values: list[float] = []
     after = table
-    for throw in throws(table):
+    for throw in throws(table, look.inverse):
         after = yield from look.throw(table, throw)
         if not voids(after):
             values.append((yield from minimax(look, after, seat, depth - 1)))
@@ -203,8 +216,10 @@ def voids(table: Table) -> bool:
 
 ### `best_throw`: a raiz
 
+**Problema:** o MINIMAX dá o valor de uma mesa, mas a IA precisa do lançamento; a raiz experimenta cada um, pede o valor da mesa a seguir e guarda o de valor maior.
+
 ```python
-    options = throws(table)
+    options = throws(table, look.inverse)
     best, best_value = options[0], -math.inf
     for throw in options:
         after = yield from look.throw(table, throw)
@@ -234,6 +249,8 @@ def voids(table: Table) -> bool:
 - **`SearchPlanner`** é a base dos dois: guarda o `LookAhead`, dá o `cost` (os lançamentos simulados, que a ferramenta de medição lê) e faz a mesa.
 - **Quem começou a ronda** não vem no estado. A IA descobre-o no seu primeiro lançamento de cada ronda: se o outro ainda não lançou, começou ela; se já lançou, começou ele. Nos lançamentos seguintes da ronda, guarda o que descobriu.
 - **Do estado à mesa:** a IA só lê o estado, como o jogador vê o ecrã (ADR 0008).
+
+**Problema:** a IA espera do planeador um plano (mira e carga) que se pensa aos poucos; este bloco liga a procura a isso: pede o melhor lançamento ao `best_throw` e devolve-o como plano.
 
 ```python
     def plan(self, state: PetanqueState) -> Thinking:

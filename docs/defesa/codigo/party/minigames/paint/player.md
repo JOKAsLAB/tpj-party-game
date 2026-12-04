@@ -29,6 +29,8 @@ SHOT_COOLDOWN: float = 0.25  # seconds between two shots: so at most MAX_BALLS_P
 
 ### `_wrap` e `_stop_at_edge`
 
+**Problema:** o ângulo da pontaria não pode crescer sem fim com as voltas; e a arena não tem paredes, mas o jogador não pode passar da borda. Uma função resolve cada caso.
+
 ```python
 def _wrap(angle: float) -> float:
     return math.remainder(angle, math.tau)
@@ -71,6 +73,8 @@ class Movement:
 
 ### `Aim`: o componente da pontaria
 
+**Problema:** a pontaria roda quando o jogador pede, e só isso; uma peça com um ângulo e uma função trata disto sem mexer no movimento nem no disparo.
+
 ```python
 class Aim:
     __slots__ = ("angle",)
@@ -104,6 +108,8 @@ class Aim:
 - **O protótipo** (Prototype, P4 pp.15–17; [`shots.md`](shots.md)): o `Launcher` guarda o tipo de disparo que o jogador tem. Começa no de sempre, o `usual`.
 - **`shoot`** é o `Spawner` da P4 p.17: cada disparo é um clone do protótipo, com o lugar de quem atira. A simulação chama-o quando faz a bola.
 - **`load`** troca de protótipo durante uns segundos: é o que acontece quando o jogador apanha uma marca no chão.
+
+**Problema:** em cada tick, o disparo tem de contar a carga enquanto a tecla está premida, largar o tiro quando ela sobe, recusar um tiro dentro do intervalo e acabar o tipo apanhado quando o tempo passa; este bloco faz tudo isso e diz se há tiro.
 
 ```python
     def update(self, intent: PlayerIntent, dt: float) -> float | None:

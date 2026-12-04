@@ -186,6 +186,8 @@ class TcpLink:
 - O `settimeout` também está dentro do `try`, e foi uma correção. Se o jogador sair logo a seguir a escolher a sala, o `close` pode chegar antes de a thread correr a primeira linha. Num socket fechado, o próprio `settimeout` dá `OSError` (no Windows, o `WinError 10038`). Fora do `try`, esse erro matava a thread sem ninguém o tratar: um erro escrito na consola e nenhum `REFUSED`. Aconteceu 8 vezes em 300 numa medição. O teste `test_a_link_closed_before_its_thread_runs_is_refused` apanha-o.
 - Se ligou, mete o `CONNECTED`. O lobby do convidado responde com o `Join`.
 
+**Problema:** a thread tem de ir lendo o que chega, juntar os bytes em mensagens inteiras e pô-las na fila, sem nunca deixar a fila crescer sem limite, e acabar sempre com um aviso de fim, qualquer que seja a causa.
+
 ```python
         reader = MessageReader()
         buffer = bytearray(RECV_SIZE)  # reused by every recv
@@ -255,6 +257,8 @@ class LobbyListener:
 - `setblocking(False)` faz o `accept` voltar logo quando não há ninguém, em vez de esperar. Assim pode ler-se uma vez por frame, sem thread, como os sockets das salas (ADR 0028).
 - Porque não uma thread também aqui? Com o convidado na fila do `listen`, o `accept` não tem nada a esperar. Uma thread parada no `accept` só servia para esperar, e teria de ser acordada para fechar a sala (ADR 0029).
 - `getsockname()[1]` lê a porta onde o socket ficou. Com a porta 0, o sistema escolhe uma livre, e é assim que os testes correm sem disputar a 50001.
+
+**Problema:** o anfitrião tem de ver, uma vez por frame, se alguém ligou, sem esperar por ninguém; só aceita um convidado, e o socket que recebe dele tem de esperar por mensagens na thread.
 
 ```python
     def accept(self) -> TcpLink | None:

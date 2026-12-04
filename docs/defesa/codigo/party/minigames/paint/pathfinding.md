@@ -39,6 +39,8 @@ def octile(cell: int, goal: int) -> float:
 
 ### `path_cost`: o custo de um caminho
 
+**Problema:** a IA tem de comparar o seu caminho com o do outro jogador, por isso precisa de um número que diga quanto custa percorrer uma lista de casas.
+
 ```python
 def path_cost(path: Sequence[int]) -> float:
     return sum(
@@ -62,10 +64,14 @@ def path_cost(path: Sequence[int]) -> float:
     while frontier:
         _f, cost, cell = heapq.heappop(frontier)
         if cell == goal:
-            ...  # walk came_from back from the goal, then reverse
+            path = [cell]
+            while cell in came_from:
+                cell = came_from[cell]
+                path.append(cell)
+            path.reverse()
             return path
         if cost > best[cell]:
-            continue
+            continue  # a cheaper way to this cell was found after this entry was pushed
 ```
 
 - **`best` (g):** o custo mais barato conhecido desde a partida até cada casa. **`came_from`:** de que casa se chegou a cada uma por esse caminho.
@@ -73,6 +79,8 @@ def path_cost(path: Sequence[int]) -> float:
 - **Tira sempre a casa com o f mais pequeno.** Quando tira o destino, o caminho é o mais barato, porque a heurística nunca exagera.
 - **O caminho** reconstrói-se de trás para a frente, seguindo o `came_from` desde o destino até à partida, e vira-se ao contrário.
 - **`cost > best[cell]`:** uma casa pode entrar no heap mais do que uma vez, se depois se achar um caminho mais barato para ela. A entrada antiga, mais cara, salta-se. É mais simples do que tirar entradas do meio do heap.
+
+**Problema:** de cada casa tirada da fronteira, olham-se as vizinhas: quais se podem pisar, sem bloco e sem cortar cantos, e guarda-se o caminho mais barato até cada uma.
 
 ```python
         row, column = divmod(cell, COLUMNS)

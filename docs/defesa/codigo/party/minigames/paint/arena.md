@@ -50,6 +50,8 @@ HALF_COLUMNS: int = COLUMNS // 2  # the mirror runs between columns HALF_COLUMNS
 
 ### `Block`: um retângulo de casas
 
+**Problema:** o gerador tem de guardar cada retângulo e de saber se está longe de outro, onde fica o seu espelho e a que distância está um ponto; um `Block` guarda os quatro números e responde a isto.
+
 ```python
 @dataclass(frozen=True, slots=True)
 class Block:
@@ -83,6 +85,8 @@ class Block:
 - `"Block"` entre aspas: dentro da própria classe, o nome ainda não existe quando o Python lê a anotação.
 
 ### `Arena`: o que a semente dá
+
+**Problema:** depois de gerada, a arena tem de guardar o que os outros precisam: os blocos, que casas estão tapadas e quantas se podem pintar; assim ninguém refaz estas contas.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -118,7 +122,12 @@ def generate_arena(seed: int) -> Arena:
             if _clear(block) and all(block.apart_from(kept) for kept in left):
                 left.append(block)
     blocks = tuple(left) + tuple(block.mirrored() for block in left)
-    ...
+    blocked = bytearray(CELLS)
+    for block in blocks:
+        for row in range(block.row, block.row + block.height):
+            start = row * COLUMNS + block.column
+            blocked[start:start + block.width] = b"\x01" * block.width
+    return Arena(seed, blocks, bytes(blocked), CELLS - sum(blocked))
 ```
 
 - **`random.Random(seed)`** é um gerador de números ao calhas só desta arena, começado pela semente. «Ao calhas» é uma sequência fixa: a mesma semente dá sempre os mesmos números, em qualquer PC com o mesmo Python. Não usa o gerador global do módulo `random`, que outras partes do programa também gastam: aí, a arena dependia do que mais se tivesse sorteado antes.
@@ -126,7 +135,7 @@ def generate_arena(seed: int) -> Arena:
 - **Fica com os que cumprem as regras:** longe das partidas e das marcas (`_clear`) e afastados dos que já ficaram. Os outros deitam-se fora, e tenta-se outro.
 - **Depois, o espelho:** cada bloco da esquerda ganha o seu par na direita. A arena fica igual para os dois lugares.
 - **A semente 0 não tem blocos:** é o chão dos testes que já existiam, e um chão simples.
-- No fim, o `blocked` faz-se pondo 1 nas casas de cada bloco, linha a linha. `b"\x01" * width` são `width` bytes com 1, e a fatia `blocked[start:start + width]` troca essas casas de uma vez.
+- No fim, o `blocked` faz-se pondo 1 nas casas de cada bloco, linha a linha, e a `Arena` leva o `paintable`, as casas que ficam sem bloco (`CELLS - sum(blocked)`). `b"\x01" * width` são `width` bytes com 1, e a fatia `blocked[start:start + width]` troca essas casas de uma vez.
 
 ## Números
 

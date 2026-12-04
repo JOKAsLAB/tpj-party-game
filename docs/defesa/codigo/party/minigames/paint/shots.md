@@ -32,6 +32,8 @@ Pensa num carimbo. Fazes o desenho uma vez, com todo o cuidado, e depois cada ca
 
 ### Constantes e o tipo `Direction`
 
+**Problema:** o código precisa de saber onde está o ficheiro dos tipos, quantos tipos pode haver e como se guarda uma direção, com nomes em vez de números soltos.
+
 ```python
 SHOTS_FILE: Path = Path(__file__).with_name("shots.json")
 NO_SEAT: int = -1  # the seat of a prototype: it is nobody's ball until it is cloned
@@ -54,12 +56,12 @@ Direction = tuple[float, float]  # cos and sin of a direction along the floor
 class Shot:
     kind: int  # its place in the file, which the state carries
     name: str
-    colour: Colour
-    launch_speed: float
+    colour: Colour  # of its pick-up on the floor and of the ring round the player who holds it
+    launch_speed: float  # world units per second upwards: it sets how long the ball flies
     flight_seconds: float
     ball_radius: float
-    splat_radius: float
-    directions: tuple[Direction, ...]
+    splat_radius: float  # world units round the landing point that the paint covers
+    directions: tuple[Direction, ...]  # one for each drop of the splash, evenly round it
     seat: int = NO_SEAT
 
     def clone(self, seat: int) -> "Shot":
@@ -74,6 +76,8 @@ class Shot:
 - `"Shot"` entre aspas: dentro da própria classe, o nome ainda não existe quando o Python lê a anotação, e as aspas adiam-na.
 
 ### `ShotSchedule`: os protótipos e as marcas
+
+**Problema:** o ficheiro diz também onde e de quanto em quanto tempo aparecem as marcas; este objeto guarda tudo junto, sem se poder mudar, e confere que as marcas ficam dentro da arena.
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -105,17 +109,19 @@ def load_shots(text: str) -> ShotSchedule:
     for kind, (name, fields) in enumerate(field(data, "types").items()):
         launch_speed = _positive(f"{name}: launch_speed", float(field(fields, "launch_speed")))
         drops = int(field(fields, "drops"))
-        ...
+        if drops < 0:
+            raise ValueError(f"{name}: drops must not be negative, got {drops}")
         prototypes.append(Shot(
             kind, name, colour(name, field(fields, "colour")), launch_speed, time_to_land(0.0, launch_speed, GRAVITY),
-            ...
+            _positive(f"{name}: ball_radius", float(field(fields, "ball_radius"))),
+            _positive(f"{name}: splat_radius", float(field(fields, "splat_radius"))),
             _directions(drops),
         ))
 ```
 
 - **O número de cada tipo** é a sua ordem no ficheiro (`enumerate`). É esse número que vai no estado.
 - **`field` e `colour`** vêm de `party/core/data.py` ([`data.md`](../../core/data.md)), os mesmos que os ficheiros do hóquei usam: um campo em falta ou uma cor estragada dão `ValueError` com o nome.
-- **`_positive`** recusa uma velocidade ou um raio que não seja positivo e finito. **`_directions`** faz as direções das gotas com `cos` e `sin`, uma vez.
+- **`_positive`** recusa uma velocidade ou um raio que não seja positivo e finito. **`_directions`** faz as direções das gotas com `cos` e `sin`, uma vez. Um número de gotas negativo também dá `ValueError`.
 - No fim confere que há entre 2 e 255 tipos, pelo menos um sítio para as marcas, e tempos positivos.
 - **`SHOTS`**, no fim do módulo, lê o ficheiro uma vez, quando o módulo carrega. O estado, a simulação e o desenho leem daqui.
 

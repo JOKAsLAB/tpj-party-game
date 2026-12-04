@@ -111,7 +111,9 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         self._painted: list[int] = [0] * PLAYERS  # cells of each seat's paint, kept as they change
         self._floor_bytes: bytes = bytes(self._floor)  # the floor the last state showed
         self._ticks_left: int = MATCH_TICKS
-        ...
+        self._pickup: PickupState | None = None  # the pick-up on the floor, if any
+        self._pickup_wait: int = PICKUP_TICKS  # ticks until the next pick-up shows, while there is none
+        self._pickups_made: int = 0  # the next one's spot and kind follow, in turn
         for painter in self._painters:
             self._add_body(painter.body)
         for block in self._arena.blocks:

@@ -228,6 +228,8 @@ class RoomAnnouncer:
 - `setblocking(False)`: um socket normal fica à espera quando não pode fazer o que se lhe pede. Este nunca espera; se não puder, dá logo um erro (`BlockingIOError`). Assim, o loop do jogo nunca pára por causa da rede, e não é preciso uma thread.
 - `addresses` fica guardado para o ecrã mostrar o IP deste PC.
 
+**Problema:** a sala tem de se anunciar de meio em meio segundo, por todas as placas de rede, sem parar o jogo e sem repetir anúncios depois de um frame longo; só dá erro se nenhuma placa conseguir mandar.
+
 ```python
     def update(self, frame_ns: int) -> None:
         """A frame went by; announce if it is time. After a long frame it announces once, not once
@@ -305,6 +307,8 @@ class RoomFinder:
 - `bind(("", PORT))` liga o socket à porta, em todas as placas. O slide liga-o ao endereço do grupo (p.18), mas no Windows isso dá o erro 10049; com o endereço vazio funciona (testado a 2026-09-28, `design.md`, secção Rede).
 - `IP_ADD_MEMBERSHIP` junta o socket ao grupo, como na P8 p.18: é o pedido à placa de rede para entregar os datagramas do grupo. O valor são 8 bytes: o grupo e a placa. O slide usa `INADDR_ANY` como placa, que é o 0.0.0.0, a escolha do sistema; aqui junta-se em cada placa, pela razão do `local_addresses`.
 - Uma placa que não consegue entrar no grupo não impede as outras. Só se nenhuma entrou é que o erro sobe, e o ecrã mostra «Sem rede».
+
+**Problema:** o ecrã de procura tem de ler o que chegou sem esperar por mais, e tirar da lista as salas que se calaram, sem tirar por engano as que só pareceram caladas num frame longo.
 
 ```python
     @property

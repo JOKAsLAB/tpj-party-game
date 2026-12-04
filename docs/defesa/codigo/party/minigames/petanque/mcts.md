@@ -12,12 +12,16 @@ O MCTS junta isto a uma árvore. As jogadas que parecem boas recebem mais tentat
 
 ### Constantes
 
+**Problema:** a IA precisa de alguns números fixos (quantas vezes pensa, quanto explora, onde aponta ao acaso) e do valor de cada fim de ronda; este bloco dá-lhes nome, em vez de os espalhar pelo código.
+
 ```python
-ITERATIONS: int = 60
+ITERATIONS: int = 60  # rounds of the four phases a plan runs: 3.2 s of thinking on average, measured
+# UCB1's constant: how much a child seldom tried is worth trying again. Under the usual √2: with 60
+# iterations for 10 throws, a search that explores more tries each throw about the same.
 EXPLORATION: float = 0.7
-ROLLOUT_SPREAD: float = 60.0
-SEED: int = 36
-WIN: float = 1.0
+ROLLOUT_SPREAD: float = 60.0  # world units round the jack where a rollout's random throw is aimed
+SEED: int = 36  # the planner's own random numbers: the same match plays the same way
+WIN: float = 1.0  # the rewards of a round: won, lost, or with no points for either seat
 LOSS: float = 0.0
 DRAW: float = 0.5
 ```
@@ -29,6 +33,8 @@ DRAW: float = 0.5
 - **`WIN`, `LOSS`, `DRAW`:** o prémio de uma ronda: ganha, perdida, ou sem pontos para ninguém.
 
 ### `reward`: quanto vale uma ronda acabada
+
+**Problema:** a IA tem de transformar uma ronda acabada num só número, para comparar lançamentos: 1 se ficou com os pontos, 0 se os perdeu, meio se ninguém os ganhou.
 
 ```python
     if not table.jack.in_play:
@@ -47,7 +53,7 @@ DRAW: float = 0.5
 **Problema:** uma jogada até ao fim da ronda (rollout) precisa de lançamentos ao acaso, mas ao calhas a sério (qualquer mira, qualquer força) quase nunca chega perto do bolim, e a ronda simulada não diria nada sobre a mesa.
 
 ```python
-    reach = ROLLOUT_SPREAD * math.sqrt(chance.random())
+    reach = ROLLOUT_SPREAD * math.sqrt(chance.random())  # the square root spreads the points evenly over the disc
     angle = chance.uniform(0.0, math.tau)
     x, y = table.jack.x + reach * math.cos(angle), table.jack.y + reach * math.sin(angle)
     return throw_toward(table.aim, x, y, inverse)
@@ -58,6 +64,8 @@ DRAW: float = 0.5
 - **`chance`** é um `random.Random` com semente, e não o `random` do módulo: cada IA tem o seu, e o jogo repete-se.
 
 ### `Node`: um nó da árvore
+
+**Problema:** a árvore tem de guardar, para cada mesa, os lançamentos ainda por experimentar, os que já deram um filho e como correram até agora; o `Node` junta isso num só objeto.
 
 ```python
     def __init__(self, table: Table, untried: Sequence[Throw]) -> None:
@@ -71,6 +79,8 @@ DRAW: float = 0.5
 - Cada nó é uma mesa. Guarda os lançamentos ainda por experimentar (os mesmos operadores do MINIMAX, `throws`), os filhos com o lançamento que leva a cada um, quantas jogadas passaram por ele (`visits`) e a soma dos prémios (`total`), sempre do ponto de vista da IA.
 - Os lançamentos a experimentar vêm de fora: o `grow` dá-lhos com o `inverse` da procura (a fórmula ou a rede, [`net.md`](net.md)). Uma mesa com a ronda acabada não tem nenhum: é uma folha.
 
+**Problema:** para escolher qual lançamento experimentar a seguir, a IA tem de dar uma nota a cada um, que premeie os que correm bem sem esquecer os pouco experimentados.
+
 ```python
         mean = self.total / self.visits
         return (mean if for_seat else 1.0 - mean) + EXPLORATION * math.sqrt(math.log(parent_visits) / self.visits)
@@ -80,6 +90,8 @@ DRAW: float = 0.5
 - **Do ponto de vista de quem lança:** num nó onde lança o adversário, ele quer o prémio baixo, por isso conta `1 − média`. É o MIN do MINIMAX, dito em médias.
 
 ### `grow`: as quatro fases (P10 p.12)
+
+**Problema:** cada volta tem de chegar a uma mesa com um lançamento ainda por experimentar, sem gastar voltas nos ramos fracos; este bloco desce a árvore pelo filho de melhor nota até uma mesa dessas, ou até uma ronda acabada.
 
 ```python
     def node(at: Table) -> Node:
@@ -98,6 +110,8 @@ DRAW: float = 0.5
 
 1. **Seleção:** desce a árvore pelo filho com maior UCB1, enquanto o nó já experimentou todos os seus lançamentos. O `leaf` acaba no nó onde a descida parou, e o `path` guarda o caminho.
 
+**Problema:** a árvore tem de crescer: este bloco experimenta, na física verdadeira, um lançamento novo da mesa onde a descida parou e junta a mesa que sai como filho; um lançamento que atire o bolim para fora só entra se não houver outro.
+
 ```python
         if leaf.untried:
             throw = leaf.untried.pop(0)
@@ -111,6 +125,8 @@ DRAW: float = 0.5
 ```
 
 2. **Expansão:** experimenta um lançamento novo do nó, pela física verdadeira (`LookAhead`), e junta o filho. Um lançamento que atira o bolim para fora não entra, como no MINIMAX (ADR 0050), a não ser que seja o único que resta.
+
+**Problema:** uma mesa a meio da ronda ainda não diz quem ganha; este bloco joga a ronda até ao fim com lançamentos ao acaso e soma o resultado a todas as mesas do caminho.
 
 ```python
         end = leaf.table
@@ -129,15 +145,17 @@ DRAW: float = 0.5
 
 ### `mcts`: a escolha
 
+**Problema:** depois de pensar, a IA tem de escolher um só lançamento; este bloco devolve o da raiz que foi mais experimentado, ou o primeiro dos operadores se a raiz não ficou com nenhum filho.
+
 ```python
     root = yield from grow(look, table, iterations, chance)
     if not root.children:
-        return throws(table)[0]
+        return throws(table, look.inverse)[0]
     throw, _ = max(root.children, key=lambda pair: pair[1].visits)
     return throw
 ```
 
-- Escolhe o filho da raiz **mais experimentado**, e não o de melhor média. Uma média alta com 2 tentativas pode ser sorte; o UCB1 já mandou mais tentativas para onde valia a pena.
+- Escolhe o filho da raiz **mais experimentado**, e não o de melhor média. Uma média alta com 2 tentativas pode ser sorte; o UCB1 já mandou mais tentativas para onde valia a pena. Se a raiz não ficou com nenhum filho (por exemplo, se todos os lançamentos experimentados deixaram o bolim fora), devolve o primeiro dos operadores, com o `inverse` da procura.
 
 ### `MctsPlanner`: o MCTS dentro da IA
 
