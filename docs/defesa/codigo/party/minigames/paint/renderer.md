@@ -10,12 +10,21 @@ Pensa num quadro de giz onde vais pintando quadrados. Não apagas o quadro intei
 
 ### Constantes
 
+**Problema:** as cores, os raios e as larguras do desenho têm de estar num só sítio, com nome, para se ajustarem sem procurar números pelo código.
+
 ```python
 FLOOR_COLOUR: Colour = (40, 42, 48)
 # as in the hockey: each player's colour in everything of theirs
 PLAYER_COLOURS: tuple[Colour, Colour] = ((230, 80, 80), (80, 150, 230))
 PAINT_COLOURS: tuple[Colour, Colour, Colour] = (FLOOR_COLOUR, (150, 55, 55), (50, 100, 160))  # by the floor's byte
-...
+SPECKLE_SHADE: float = 0.75  # a speckle is the ink's colour this much darker
+SPECKLE_RADIUS: int = 2  # pixels
+# Where the speckles sit inside a cell's tile, in pixels from its corner; the centre stays the ink's colour.
+SPECKLES: tuple[tuple[int, int], ...] = ((4, 5), (14, 3), (16, 14), (5, 15))
+AIM_LENGTH: float = 14.0  # pixels the aim line goes past the player's edge
+AIM_WIDTH: int = 3
+TARGET_RADIUS: int = 10  # the ring where a charged shot would land
+TARGET_WIDTH: int = 2
 FULL_DOT_RADIUS: int = 4  # a full charge fills the middle of the target ring: a shape, not a colour, and still
 FULL_DOT_COLOUR: Colour = (245, 245, 245)  # light: 3:1 or more against the bare floor and both paints (WCAG)
 SHADOW_COLOUR: Colour = (15, 15, 18)
@@ -30,7 +39,7 @@ CLOCK_SIZE: int = 56  # pixels: the default font's height for the seconds left
 - **As cores dos jogadores** são as do hóquei: a cor de cada um em tudo o que é dele (`design.md`, Aspeto).
 - **`PAINT_COLOURS`** está pela ordem do byte da casa: 0 é o chão, 1 a tinta do lugar 0, 2 a do lugar 1. A tinta é mais escura do que o jogador, para ele se ver por cima da sua cor.
 - **`BALL_LIFT`:** visto de cima, a altura não se vê. A bola desenha-se acima da sombra, meio píxel por unidade de altura, como se a câmara estivesse um pouco inclinada (ADR 0036).
-- **`SPECKLE_SHADE`, `SPECKLE_RADIUS` e `SPECKLES`:** os salpicos de cada ladrilho de tinta: 75% da cor, 2 píxeis de raio, em quatro sítios fixos dentro da casa, longe do centro. O centro fica na cor da tinta.
+- **`SPECKLE_SHADE`, `SPECKLE_RADIUS` e `SPECKLES`:** os salpicos de cada ladrilho de tinta: 75% da cor, 2 píxeis de raio, em quatro sítios fixos dentro da casa, longe do centro. O centro fica na cor da tinta. **`AIM_LENGTH` e `AIM_WIDTH`:** o risco da pontaria passa 14 píxeis da borda do jogador e tem 3 de largura. **`TARGET_RADIUS` e `TARGET_WIDTH`:** o anel do alvo tem 10 píxeis de raio e 2 de largura.
 - **`SHOT_RING_GAP`, `SHOT_RING_WIDTH` e `PICKUP_CORE`** (#29): o anel à volta do jogador que tem um disparo apanhado, 4 píxeis fora dele e com 2 de largura; e a marca no chão, um disco com o meio da cor do chão (metade do raio).
 - **`DROP_RADIUS`:** a gota não tem tamanho nas regras (não choca com nada), por isso o raio é só do desenho: um ponto de 3 píxeis.
 - **`FULL_DOT_RADIUS` e `FULL_DOT_COLOUR`** (#43): o ponto claro de 4 píxeis que enche o meio do anel do alvo quando a carga está no máximo (bloco do `_draw_player`).
@@ -69,16 +78,22 @@ def ink_tile(byte: int) -> pygame.Surface:
         self._floor.fill(FLOOR_COLOUR)
         self._shown: bytes = bytes(CELLS)  # the floor `_floor` shows
         self._arena: Arena = generate_arena(OPEN_SEED)  # the last state's arena, made again only when its seed changes
-        ...
+        pygame.font.init()  # safe to call again; the renderer may be made before pygame.init()
+        self._font: pygame.font.Font = pygame.font.Font(None, CLOCK_SIZE)
+        self._clock: pygame.Surface | None = None  # rendered again only when the second changes
+        self._clock_seconds: int = -1
+        self._clock_at: tuple[float, float] = (0.0, 0.0)
 ```
 
 - **`_floor`** é uma imagem do chão que vive de frame para frame. **`_shown`** é o chão que essa imagem mostra.
 - **`_tiles`:** os três ladrilhos, um por tinta, pela ordem do byte.
 - **`_arena`:** a arena do último estado desenhado, gerada a partir da semente dele (#30). Começa no chão sem blocos.
 - **`debug`** liga a vista de debug; o F3 muda-o, pela `app.py`.
-- **`_paths`:** o caminho que a IA planeia, que o debug desenha (#31). Chega pelo construtor, o mesmo objeto que a `app.py` dá à IA ([`ai.md`](ai.md)); sem ele, não há caminho para desenhar.
+- **`_paths`:** o caminho que a IA planeia, que o debug desenha (#31). Chega pelo construtor, o mesmo objeto que a `app.py` dá à IA ([`ai.md`](ai.md)); sem ele, não há caminho para desenhar. **`_font`, `_clock`, `_clock_seconds` e `_clock_at`:** a letra do relógio, a imagem do último número desenhado, o segundo a que corresponde e o sítio onde se cola; só se refaz quando o segundo muda (`_draw_clock`, a seguir). O `pygame.font.init()` liga as letras e pode chamar-se outra vez sem mal, porque o desenho pode ser criado antes do `pygame.init()`.
 
 ### `draw`: um frame
+
+**Problema:** cada frame tem de desenhar tudo por camadas, de baixo para cima, para o que fica por cima tapar o que está por baixo: o chão, os blocos, a marca, as bolas, as gotas, os jogadores e o relógio.
 
 ```python
     def draw(self, surface: pygame.Surface, previous: PaintState, current: PaintState, alpha: float) -> None:
@@ -108,6 +123,8 @@ def ink_tile(byte: int) -> pygame.Surface:
 
 ### `_paint_floor`: só o que mudou
 
+**Problema:** o chão tem 1200 casas e quase nunca muda de um frame para o seguinte; só se voltam a desenhar as casas cuja tinta mudou.
+
 ```python
     def _paint_floor(self, floor: bytes) -> None:
         if floor == self._shown:
@@ -125,6 +142,8 @@ def ink_tile(byte: int) -> pygame.Surface:
 - É uma cache, como a do texto do HUD; não vem dos slides.
 
 ### `_draw_player`: o jogador, a pontaria e o alvo
+
+**Problema:** o jogador tem de aparecer entre dois ticks, sem saltos, com a pontaria, o anel do tipo de disparo apanhado e o alvo onde a bola cairia; este bloco desenha as quatro coisas.
 
 ```python
         x, y = lerp(before.x, after.x, alpha), lerp(before.y, after.y, alpha)
@@ -170,6 +189,8 @@ def ink_tile(byte: int) -> pygame.Surface:
 
 ### `_draw_pickup` e o anel do jogador
 
+**Problema:** o jogador tem de ver no chão onde está a marca e que tipo de disparo dá; é um anel na cor desse tipo, feito com dois círculos, o de dentro na cor do chão.
+
 ```python
     def _draw_pickup(self, surface: pygame.Surface, pickup: PickupState) -> None:
         centre = (pickup.x, pickup.y)
@@ -185,6 +206,8 @@ def ink_tile(byte: int) -> pygame.Surface:
 - **O relógio:** os segundos inteiros que faltam, arredondados para cima, para mostrar 0 só no fim. O texto só se desenha outra vez quando o segundo muda: o `font.render` cria uma imagem nova a cada chamada, e assim cria uma por segundo, e não uma por frame.
 - **A grelha, em debug:** as linhas entre as casas, para se ver que a tinta é uma grelha e não manchas redondas.
 - **O caminho da IA, em debug** (#31): uma linha pelos centros das casas que cada IA ainda vai andar, na cor do lugar. É o A\* (P10 p.13) à vista: dá para ver o caminho a contornar os blocos e a encurtar à medida que a IA anda.
+
+**Problema:** a IA planeia um caminho que ninguém vê; em debug, este bloco desenha-o como uma linha pelos centros das casas, na cor do lugar da IA.
 
 ```python
         if self._paths is None:

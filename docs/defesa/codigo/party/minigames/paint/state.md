@@ -83,6 +83,13 @@ EMPTY_BALL: BallState = BallState(0, 0.0, 0.0, 0.0)  # fills the slots of the ba
 
 
 @dataclass(frozen=True, slots=True)
+class PickupState:
+    kind: int
+    x: int
+    y: int
+
+
+@dataclass(frozen=True, slots=True)
 class DropState:
     seat: int
     x: int
@@ -91,13 +98,6 @@ class DropState:
 
 
 EMPTY_DROP: DropState = DropState(0, 0, 0, 0)  # fills the slots of the drops that are not in the air
-
-
-@dataclass(frozen=True, slots=True)
-class PickupState:
-    kind: int
-    x: int
-    y: int
 ```
 
 - **`PaintEvent`** são interruptores, um bit cada, como no hóquei ([bases: Enum](../../../../bases.md#enum-intenum-e-intflag)): `SHOT` quando sai uma bola, `SPLAT` quando uma cai e pinta, `DRIP` quando uma gota cai e pinta.
@@ -218,6 +218,8 @@ class PaintState(State[PaintEvent]):
 - **Cada lugar vazio também conta:** a base confere todos estes valores à procura de NaN em cada estado. As vagas das gotas (16 desde a #29) são mais 64 valores, e o estado ficou 6 a 7 µs mais caro de criar (medido; [`simulation.md`](simulation.md)).
 - É o Template Method do `state.md`: a base tem o `pack` e o `unpack`, e cada minijogo preenche estes dois passos.
 
+**Problema:** o estado chega da rede como uma fila de números; é preciso pô-los outra vez em jogadores, bolas, gotas e marca, pela mesma ordem em que se escreveram.
+
 ```python
     @classmethod
     def _from_body(cls, header: Header, values: tuple[BodyValue, ...]) -> Self:
@@ -225,9 +227,16 @@ class PaintState(State[PaintEvent]):
         floor = values[-1]
         if not isinstance(floor, bytes):
             raise ValueError("the floor must come as bytes")
-        ...
+        players: list[PlayerState] = []
+        at = 0
+        for _ in range(PLAYERS):
+            x, y, aim, charge, shot = numbers[at:at + 5]
+            players.append(PlayerState(x, y, aim, charge, int(shot)))
+            at += 5
         ticks_left, count = int(numbers[at]), int(numbers[at + 1])
-        ...
+        at += 2
+
+        balls: list[BallState] = []
         for _ in range(count):
             seat, x, y, z, kind = numbers[at:at + 5]
             balls.append(BallState(int(seat), x, y, z, int(kind)))
