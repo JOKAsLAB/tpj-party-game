@@ -6,7 +6,7 @@
 
 - **O que é:** um party game 2D para dois jogadores, com três minijogos de arena vista de cima: hóquei, Pinta a arena e petanca. Escolhe-se o minijogo e o modo (contra a IA ou em rede, entre dois PCs), joga-se, e no fim há revanche ou sair (`docs/design.md`).
 - **Para que serve, na cadeira:** cada minijogo carrega tópicos diferentes da matéria, sem repetir. O hóquei monta o motor e a física, a Pinta leva ECS, A* e geração procedural, a petanca leva GJK, MINIMAX e MCTS. As listas por aula, abaixo, dizem onde está cada tópico.
-- **Onde está:** hoje joga-se o hóquei contra a IA até aos 5 golos. O disco desliza, ressalta nos tacos e nas paredes e entra nas balizas; depois de cada golo, o mundo para 1 s e serve quem sofreu. O que falta são as issues do GitHub, por milestone; os marcos estão no `docs/ROADMAP.md`.
+- **Onde está:** os três minijogos jogam-se contra a IA e em rede, entre dois PCs, com revanche; a petanca tem três níveis de IA. Falta ensaiar a rede em dois PCs a sério (#23). O que falta são as issues do GitHub, por milestone; os marcos estão no `docs/ROADMAP.md`.
 - **Como está dividido:** ninguém é dono de nada. Cada tarefa é uma issue do GitHub, e quem tem tempo pega na seguinte (ADR 0023). Na defesa, os dois explicam tudo, também o que não escreveram.
 
 ## O caminho de um tick
@@ -71,10 +71,10 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [X] `bases.md` e este ficheiro
 - [X] Contratos: `codigo/party/core/commands.md`, `controller.md`, `state.md`, `loop.md`, `minigame.md`
-- [ ] Resto do motor: `keyboard.md`, `interpolation.md`, `app.md`, `__main__.md`
-- [ ] Hóquei e física: `codigo/party/minigames/hockey/*.md`, `codigo/party/physics/*.md`
-- [ ] Testes e medição: `codigo/tests/*.md`, `codigo/tools/measure_tick.md`, `codigo/tools/measure_own_goals.md`
-- [ ] Por aula: `p04_padroes.md`, `p08_rede.md`; e o README do protótipo de rede
+- [X] Resto do motor: `keyboard.md`, `interpolation.md`, `app.md`, `__main__.md`
+- [X] Hóquei e física: `codigo/party/minigames/hockey/*.md`, `codigo/party/physics/*.md`
+- [X] Testes e medição: `codigo/tests/*.md`, `codigo/tools/measure_tick.md`, `codigo/tools/measure_own_goals.md`
+- [X] Por aula: `p04_padroes.md`, `p08_rede.md`; e o README do protótipo de rede
 
 ## Mapa do código
 
@@ -177,7 +177,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] Game Loop: passo fixo com acumulador
 - [X] Update Method: o loop chama o `update` do minijogo, e o `_play` do minijogo o de cada taco
 - [X] Double Buffer: `display.flip`, e os estados `previous` e `current` com interpolação
-- [ ] Command: teclado, IA e rede dão os mesmos comandos; desfazer na petanca (em parte: os comandos, o contrato, os controladores do teclado e da IA e o desfazer da petanca, guardando a mesa de antes de cada lançamento (ADR 0053), estão explicados; falta o da rede)
+- [X] Command: teclado, IA e rede dão os mesmos comandos (no anfitrião, a rede é mais um controlador, o `NetworkController`); desfazer na petanca, guardando a mesa de antes de cada lançamento (ADR 0053)
 - [X] State: fluxo do jogo, um objeto por ecrã
 - [X] Subclass Sandbox: `Minigame`, com o hóquei a primeira subclasse; o fim por pontos ou pelo apito do minijogo, com empate (ADR 0037)
 - [X] Component: o jogador da Pinta feito de componentes, movimento, pontaria e disparo (ADR 0021 e 0041)
@@ -218,17 +218,17 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 ## P8 Rede: `p08_rede.md`
 
 - [X] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs (falta o ensaio em dois PCs no hotspot)
-- [X] Sockets e TCP: lobby, revanche e lançamentos da petanca: o lobby por TCP, com o framing, a thread, o prazo, o anfitrião árbitro, os ecrãs, a partida e a revanche em rede; e o lançamento do convidado da petanca, numa mensagem `Throw` pelo lobby, com a mira e a força que ele viu (ADR 0054)
-- [ ] UDP: estado dos três minijogos
+- [X] Sockets e TCP: lobby, revanche e lançamentos da petanca: o lobby por TCP, com o framing, a thread, o prazo, o anfitrião árbitro, os ecrãs, a partida e a revanche em rede; e o lançamento do convidado da petanca, numa mensagem `Throw` pelo lobby, com a mira e a força que ele viu (ADR 0054); cinco testes do `LobbyTest` provam que o `Throw` da partida chega à caixa do anfitrião e que um `Throw` fora de sítio cai ou fecha o lobby ([`test_lobby.md`](codigo/tests/test_lobby.md))
+- [X] UDP: o estado dos três minijogos, um por tick, que o convidado desenha 3 ticks atrás (ADR 0027); a Pinta manda só as casas que mudaram (ADR 0048), e a petanca roda a mira por UDP e manda o lançamento por TCP (ADR 0054)
 - [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); a partida em rede lê a porta da sala uma vez por frame, só do outro PC, e vê a queda pelo silêncio (ADR 0031); o silêncio fecha a sala, e o lobby diz que a ligação caiu (ADR 0032)
 - [X] Protocolo binário com `struct`: comandos e estado do hóquei, com os tamanhos medidos
 - [X] MTU e envio de diferenças: a Pinta em rede manda só as casas que mudaram, repetidas 8 ticks, e o chão inteiro uma vez por segundo, sempre abaixo dos 1472 bytes (ADR 0048)
 
 ## P9 Game engines: `p09_engines.md`
 
-- [ ] Actor e componentes: entidades
+- [X] Actor e componentes: o jogador da Pinta, feito de três componentes (movimento, pontaria e disparo), explicado no Component da P4 e ligado na P9, em Subsistemas (ADR 0041)
 - [X] ECS e data oriented design: gotas da Pinta, comparadas com sprites e com objetos (ADR 0040)
-- [ ] Singletons e alternativas: Service Locator
+- [X] Singletons e alternativas: nenhum Singleton; o áudio e as imagens pedem-se ao Service Locator, e a rede chega pelo construtor (P9, em Subsistemas; ADR 0028 e 0034)
 - [X] Scene graph: os menus, os painéis, o fim e o HUD são árvores de nós com posições relativas ao pai (ADR 0035)
 - [X] Subsistemas: que módulo faz de rendering, física, som, scripting, IA, rede e scene graph, com a coesão e o acoplamento de cada um (README, secção Pacotes, dependências e subsistemas; #45)
 
@@ -239,7 +239,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 - [X] A*: a IA da Pinta anda à volta dos blocos até às marcas e às zonas longe; o caminho vê-se no F3 (ADR 0047)
 - [X] Agente que resolve problemas: estado, operadores, sucessores e custo, na petanca (a mesa, dez lançamentos, a simulação da própria petanca, os lançamentos simulados)
 - [X] MINIMAX e função de avaliação: petanca, níveis fácil e médio, com a avaliação pela última bola (ADR 0050); medido com `tools/measure_petanque_ai`
-- [X] MCTS e Monte Carlo: petanca, nível difícil, comparado com o MINIMAX em 10 partidas por confronto (ADR 0051): ganha 10–0 ao NPC simples e perde 1–9 ao médio
+- [X] MCTS e Monte Carlo: petanca, nível difícil, comparado com o MINIMAX em 10 partidas por confronto (ADR 0051): ganha 10–0 ao NPC simples e, com a rede neuronal, perde 0–10 ao fácil e ao médio (1–9 ao médio com a fórmula)
 - [X] Redes neuronais: petanca, direção e força para pôr a bola num ponto (ADR 0052); treinada com `tools/train_petanque_net`, erra 1,6 unidades em média contra 1,2 da fórmula
 
 ## P11 Engines e bibliotecas: `p11_bibliotecas.md`

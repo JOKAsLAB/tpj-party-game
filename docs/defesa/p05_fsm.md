@@ -360,6 +360,8 @@ O fim de cada tick do `_play`, onde a MOVING e a ROUND_OVER mudam de estado:
 
 Um exemplo pequeno, fora do nosso código (testado), com dois códigos, «ai» e «ao», que começam pela mesma letra:
 
+**Problema:** reconhecer dois códigos que começam pela mesma letra sem saber, ao ler essa letra, qual deles vem; cada célula da tabela dá um conjunto de estados, e segue-se o conjunto todo.
+
 ```python
 delta = {
     ("q0", "a"): {"q0", "ai:1", "ao:1"},   # o A pode ser o início de "ai" ou de "ao"
@@ -393,6 +395,8 @@ for symbol in "oaai":
 
 A tabela δ, com as células como conjuntos (P5 p.12):
 
+**Problema:** montar a tabela δ a partir da lista de códigos, sem a escrever à mão; q₀ ganha uma célula por símbolo, e cada letra depois da primeira dá uma regra.
+
 ```python
     table: dict[tuple[CodeState, str], frozenset[CodeState]] = {
         (START, symbol): frozenset({START} | {CodeState(code, 1) for code in words if code[0] == symbol})
@@ -404,6 +408,8 @@ A tabela δ, com as células como conjuntos (P5 p.12):
 ```
 
 Um passo da simulação, como o traço da p.13:
+
+**Problema:** dar um passo com uma tecla em todos os estados ativos de uma vez; o conjunto seguinte é a união dos próximos estados de cada um, e um código acaba quando o seu estado final lá está.
 
 ```python
         self._active = frozenset().union(*(self._table.get((state, symbol), frozenset()) for state in self._active))

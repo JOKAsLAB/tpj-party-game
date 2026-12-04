@@ -38,6 +38,8 @@ def _type(recogniser: CodeRecogniser, symbols: Iterable[str]) -> list[str]:
 - O teste central: a célula (q₀, «c») tem quatro estados. É o «vários próximos estados para o mesmo par» da P5 p.11.
 - Um `frozenset` compara-se com `==` a um `set` com os mesmos valores, por isso o lado direito pode ser um conjunto normal.
 
+**Problema:** provar as duas regras da tabela: q₀ volta a si em todos os símbolos, e dentro de um ramo só a letra seguinte avança.
+
 ```python
     def test_the_start_goes_back_to_itself_on_every_symbol(self) -> None:
         for symbol in ALPHABET:
@@ -51,6 +53,8 @@ def _type(recogniser: CodeRecogniser, symbols: Iterable[str]) -> list[str]:
 
 - O laço de q₀ em todos os 27 símbolos é o que deixa um código começar em qualquer tecla. O `subTest` diz qual dos símbolos falhou, se algum falhar ([bases: testes](../../bases.md#testes-com-unittest)).
 - Dentro de um ramo, só a letra seguinte do código tem regra. O par (cobre:2, «r») não está na tabela: leva a nenhum estado (zero próximos estados, P5 p.11).
+
+**Problema:** provar que um código completo não tem saída e que a tabela tem só as regras que devia; conta-se cada entrada contra a conta das regras.
 
 ```python
     def test_a_complete_code_has_no_way_on(self) -> None:
@@ -83,6 +87,8 @@ def _type(recogniser: CodeRecogniser, symbols: Iterable[str]) -> list[str]:
 ```
 
 - É o traço do slide, com os nossos códigos: depois de cada letra, o conjunto tem as hipóteses ainda vivas e q₀.
+
+**Problema:** provar que um código se reconhece mesmo quando começa na letra que estragou outro; é o caso que justifica o NDFA.
 
 ```python
     def test_a_code_can_start_on_the_letter_that_broke_another(self) -> None:

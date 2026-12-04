@@ -251,6 +251,8 @@ SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encodi
 
 ## O `sounds.json`
 
+**Problema:** afinar os sons sem tocar no código; cada som é uma linha de números neste ficheiro de dados (Type Object, P4 pp.30–31).
+
 ```json
 {
   "MENU_MOVE": {"wave": "square", "start_hz": 880, "end_hz": 880, "attack": 0.002, "sustain": 0.015, "decay": 0.025, "volume": 0.35, "group": "ui"},

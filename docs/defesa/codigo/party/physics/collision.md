@@ -183,6 +183,8 @@ def _polygon_circle(body: Body, polygon: Polygon, circle: Body, radius: float) -
 
 Desde o GJK (ADR 0049), a física só lhe pergunta pelo caso do ponto lá dentro, para saber quão fundo está. Os testes do GJK usam-no como referência: os dois têm de dar a mesma distância.
 
+**Problema:** saber a que distância um ponto está de um polígono convexo, e para que lado o empurrar; o ponto roda para o referencial do polígono, e o ponto mais próximo do polígono dá a distância e a normal.
+
 ```python
 def _polygon_point(body: Body, polygon: Polygon, x: float, y: float) -> Hit:
     """How far the point (x, y) is from a convex polygon, signed (below 0 inside), and the unit

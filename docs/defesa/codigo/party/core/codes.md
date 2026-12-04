@@ -130,6 +130,8 @@ class CodeRecogniser:
 - `__slots__` fixa os atributos do objeto ([bases: classes e objetos](../../../bases.md#classes-e-objetos)).
 - O objeto guarda três coisas: os códigos, a tabela feita uma vez, e o **conjunto dos estados ativos**, que começa em {q₀}, como o traço da P5 p.13 começa em {A}.
 
+**Problema:** quem está de fora tem de ler os códigos e os estados ativos sem os poder trocar; cada um sai por uma `property`, sem setter.
+
 ```python
     @property
     def codes(self) -> tuple[str, ...]:
@@ -147,6 +149,8 @@ class CodeRecogniser:
 
 - `codes` e `active` só se leem de fora ([bases: property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Os testes usam o `active` para seguir o traço.
 - `reset` volta a {q₀}. O menu chama-o no `enter`, para cada visita começar sem letras escritas (o ciclo de vida da P5 p.19). Não é preciso depois de uma letra errada: o laço de q₀ trata disso.
+
+**Problema:** cada tecla tem de avançar todas as hipóteses ao mesmo tempo e dizer que código acabou; o `read` junta os próximos estados de cada estado ativo e procura entre eles o fim de um código.
 
 ```python
     def read(self, symbol: str) -> tuple[str, ...]:

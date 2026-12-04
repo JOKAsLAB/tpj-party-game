@@ -82,11 +82,13 @@ values: tuple[float, ...] = (1.0, 2.0, 3.0)   # tuplo de qualquer tamanho, tudo 
 
 - Um **conjunto** (`set`, ou `frozenset` se não muda) guarda cada valor uma vez, sem ordem. Juntam-se e comparam-se com operadores:
 
+**Problema:** juntar valores sem repetidos e perguntar o que dois grupos têm em comum; o conjunto faz a união, a interseção e a inclusão com um operador cada.
+
 ```python
 a, b = frozenset({1, 2}), frozenset({2, 3})
 print(a | b, a & b, {1} <= a)        # frozenset({1, 2, 3}) frozenset({2}) True
 print(frozenset().union(a, b, {9}))  # frozenset({1, 2, 3, 9}): a união de vários de uma vez
-print(frozenset().union(*[a, b]))    # o mesmo, com os conjuntos numa lista; o * espalha-a
+print(frozenset().union(*[a, b]))    # frozenset({1, 2, 3}): a | b, com os conjuntos numa lista; o * espalha-a
 ```
 
   `|` é a união (o que está num ou no outro), `&` a interseção (o que está nos dois) e `<=` pergunta se um está todo dentro do outro. Os estados ativos do NDFA dos códigos são um `frozenset` (`p05_fsm.md`).
@@ -345,6 +347,8 @@ except AttributeError:
 - `eq=False` (no `Body` da física) desliga a comparação por campos: dois corpos com os mesmos valores continuam a ser dois corpos diferentes.
 - `astuple(obj)` dá os valores dos campos por ordem; `replace(obj, x=5.0)` dá uma cópia com um campo trocado (o original não muda).
 - Um **`NamedTuple`** (de `typing`) é a forma mais leve do mesmo: um tuplo com nomes nos campos. É imutável, compara-se pelos valores e pode ser chave de um dicionário ou valor de um conjunto, como um tuplo.
+
+**Problema:** dar nomes aos campos de um tuplo sem perder o que o tuplo tem de bom; o `NamedTuple` lê-se pelo nome ou pela posição e compara-se pelos valores.
 
 ```python
 from typing import NamedTuple
