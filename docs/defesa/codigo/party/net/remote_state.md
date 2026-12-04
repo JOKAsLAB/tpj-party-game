@@ -18,7 +18,7 @@ Aqui é igual, em ponto pequeno. Cada estado é uma fotografia de um tick do jog
 import queue
 from collections import deque
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Protocol
 
 from party.core.loop import MAX_FRAME_NS, TICK_NS
 from party.core.state import NO_TICK, State
@@ -31,6 +31,7 @@ MAX_READ_PER_TICK: int = 2 * JUMP_LAG_TICKS  # more come only after a stop, and 
 ```
 
 - `queue` e `deque` são as mesmas filas dos comandos, explicadas no [`remote_commands.md`](remote_commands.md). Não vêm dos slides.
+- `Protocol` é um contrato sem herança ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)): é o do `StateCodec`, mais abaixo.
 - `TICK_NS` e `MAX_FRAME_NS` vêm do loop ([explicação](../core/loop.md)). Um tick dura 16,7 ms, e depois de um frame lento o loop corre no máximo 250 ms de ticks seguidos, ou seja 15 ticks.
 - Do `State` vem o `unpack`, que transforma bytes num estado ([explicação](../core/state.md)). Nenhum contrato muda: o estado viaja tal como o `pack` o escreve.
 - `MATCH_HEADER` e `match_header` são o número da partida, o mesmo dos comandos ([explicação](match.md)).
@@ -116,12 +117,13 @@ class RemoteStates[S: State[Any]]:
     0031), so nothing needs a lock. A new match needs a new object and a new match number."""
 
     __slots__ = (
-        "_state_type", "_header", "_inbox", "_buffer", "_passed", "_started", "_playout", "_handed",
+        "_codec", "_header", "_inbox", "_buffer", "_passed", "_started", "_playout", "_handed",
         "_rate", "_waits_left", "_standing", "_starving", "_samples", "_least", "_most", "_seen",
         "_resume", "other_match", "dropped", "late", "holds", "waits", "skips",
     )
 
     def __init__(self, state_type: type[S], match_number: int, codec: StateCodec[S] | None = None) -> None:
+        """`codec` reads each state; with none, the whole state, as `state_type.unpack` reads it."""
         self._codec: StateCodec[S] = PackCodec(state_type) if codec is None else codec
         self._header: bytes = match_header(match_number)
         self._inbox: queue.SimpleQueue[bytes] = queue.SimpleQueue()
@@ -148,7 +150,8 @@ class RemoteStates[S: State[Any]]:
 ```
 
 - `RemoteStates[S: State[Any]]` é uma classe genérica, como o `GameLoop` ([explicação](../core/loop.md), [bases: Genéricos](../../../bases.md#genéricos)). `S` é o tipo de estado do minijogo, por exemplo `HockeyState`. A mesma classe serve os três minijogos, e o verificador de tipos sabe que o `frame` do hóquei devolve estados do hóquei.
-- `state_type` é a própria classe do estado, e não um estado. O convidado precisa dela para chamar `HockeyState.unpack`, que sabe ler os bytes do hóquei.
+- `state_type` é a própria classe do estado, e não um estado. Sem `codec`, o convidado faz com ela um `PackCodec`, que chama, por exemplo, `HockeyState.unpack` e lê o estado inteiro.
+- `codec` é o leitor do minijogo cujo estado não viaja inteiro, como o `PaintCodec` da Pinta (ADR 0048). O que fica em uso, um ou outro, guarda-se em `_codec`.
 - `_inbox` é a fila onde a partida mete os datagramas que leu da porta, como no anfitrião ([explicação](remote_match.md)). É o padrão Event Queue (P4 pp.34–35): quem recebe mete e volta, e o tick tira mais tarde.
 - `_buffer` é a reserva: os estados por ordem de tick. O primeiro é o que está no momento do desenho ou logo antes; os outros estão à frente. Um `deque` tira do princípio sem custo.
 - `_passed` é a lista dos estados que o desenho passou num tick. É sempre a mesma lista, para não criar uma por tick.

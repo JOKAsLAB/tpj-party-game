@@ -23,7 +23,7 @@ from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulat
 from party.core.state import State
 from party.net.match import match_header
 from party.net.remote_commands import CommandSender, NetworkController
-from party.net.remote_state import RemoteStates, StateSender
+from party.net.remote_state import RemoteStates, StateCodec, StateSender
 
 # This long with nothing from the other PC, and the connection fell: both PCs send 60 datagrams
 # per second, so 3 s is 180 lost in a row (ADR 0031).
@@ -32,7 +32,7 @@ HOST_SEAT: int = 0  # the host's keyboard plays seat 0, the left paddle
 GUEST_SEAT: int = 1  # the guest's player, through the network, seat 1, the right paddle
 ```
 
-- As importações dizem de onde vem cada peça: o loop de passo fixo ([`loop.md`](../core/loop.md)), os dois lados dos comandos ([`remote_commands.md`](remote_commands.md)), os dois lados do estado ([`remote_state.md`](remote_state.md)) e o número da partida ([`match.md`](match.md)).
+- As importações dizem de onde vem cada peça: o loop de passo fixo ([`loop.md`](../core/loop.md)), os dois lados dos comandos ([`remote_commands.md`](remote_commands.md)), os dois lados do estado e o `StateCodec`, que diz como cada estado vira bytes ([`remote_state.md`](remote_state.md)), e o número da partida ([`match.md`](match.md)).
 - `PEER_SILENCE_NS` é o prazo, em nanossegundos, como todo o tempo do loop ([`loop.md`](../core/loop.md)). Os dois PCs mandam um datagrama por tick, 60 por segundo. Em 3 s, perder 180 seguidos por azar não acontece numa rede que funcione; o mais certo é o outro PC ter saído.
 - `HOST_SEAT` e `GUEST_SEAT` dão nome aos dois lugares: o anfitrião joga no 0, à esquerda, e o convidado no 1, à direita. O `HostMatch` monta o loop por essa ordem, e o ecrã da partida em rede usa os mesmos nomes para pôr o «TU» do HUD no lado certo ([`screens.md`](../screens.md)). Com os nomes num só sítio, os dois não se podem desencontrar.
 - **O prazo é uma escolha nossa.** A P8 Expanded p.43 diz que o silêncio pode ser perda, congestão, um processo que caiu ou um caminho cortado, e que um timeout é uma decisão de política. Mais curto, um soluço do Wi-Fi acabava a partida; mais longo, o jogador ficava mais tempo a olhar para um jogo parado.
@@ -122,6 +122,8 @@ class HostMatch[S: State[Any]]:
 - `StateSender` põe o número da partida à frente de cada estado ([`remote_state.md`](remote_state.md)).
 - **Sem pausa.** Contra a IA, o Esc para o relógio do loop. Em rede, o relógio do outro PC não para, e a partida continua: o Esc abre um menu por cima dela (ADR 0031 e 0032; [`screens.md`](../screens.md)).
 
+**Problema:** o ecrã desenha uma partida sem saber se é a do anfitrião ou a do convidado, por isso o `HostMatch` tem de responder às mesmas perguntas que o `GameLoop`, e dizer se o outro PC se calou.
+
 ```python
     @property
     def previous(self) -> S:
@@ -148,6 +150,8 @@ class HostMatch[S: State[Any]]:
 
 - Os quatro primeiros têm os mesmos nomes que no `GameLoop` ([`loop.md`](../core/loop.md)) e passam-lhe a pergunta. Assim, o ecrã da partida desenha o `HostMatch`, o `GuestMatch` ou o `GameLoop` da mesma maneira: o desenho entre os dois últimos estados (Double Buffer, P4 p.23) e os eventos de cada tick do frame. O `RoomMatch` de [`screens.md`](../screens.md) junta-os numa interface comum, um `Protocol`.
 - `peer_silent` é a pergunta nova: o convidado ainda está lá?
+
+**Problema:** em cada frame o anfitrião tem de ler o que o convidado mandou, correr os ticks e mandar ao convidado cada estado novo, por esta ordem.
 
 ```python
     def advance(self, frame_ns: int) -> int:
@@ -214,6 +218,8 @@ class GuestMatch[S: State[Any]]:
 - `_tick` é o relógio do convidado, que começa no tick do estado inicial, 0. Os ticks do convidado e os do anfitrião não precisam de bater certo: o anfitrião só usa o tick dos comandos para os pôr por ordem e não repetir nenhum ([`remote_commands.md`](remote_commands.md)).
 - `initial` é o estado do tick 0, o mesmo nos dois PCs, porque o minijogo começa sempre igual. Assim, o ecrã tem o que desenhar desde o primeiro frame, antes de chegar algum estado.
 
+**Problema:** o ecrã tem de poder fazer ao convidado as mesmas perguntas que faz ao anfitrião: que dois estados desenhar, onde entre eles, que eventos ouvir e se o outro PC se calou.
+
 ```python
     @property
     def previous(self) -> S:
@@ -241,6 +247,8 @@ class GuestMatch[S: State[Any]]:
 
 - Os mesmos nomes do `HostMatch` e do `GameLoop`. Aqui, `previous` e `current` são os dois estados entre os quais o momento desenhado está, e `alpha` diz onde, de 0 a 1 (Double Buffer, P4 p.23). Vêm do `frame` do buffer ([`remote_state.md`](remote_state.md)).
 - `frame_states` são os estados do anfitrião que o momento desenhado passou neste frame, cada um uma vez e por ordem, para os eventos (um golo, por exemplo) se ouvirem no convidado também.
+
+**Problema:** em cada frame o convidado tem de ler o que veio do anfitrião, mandar os comandos do jogador a cada tick, mesmo que não haja nenhum, e avançar o desenho.
 
 ```python
     def advance(self, frame_ns: int) -> int:

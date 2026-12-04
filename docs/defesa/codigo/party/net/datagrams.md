@@ -173,6 +173,8 @@ class UdpPort:
 
 ### `close`: devolver a porta
 
+**Problema:** quando a sala acaba, o socket tem de voltar ao sistema para a porta ficar livre, e fechar duas vezes não pode dar erro.
+
 ```python
     def close(self) -> None:
         self.closed = True
