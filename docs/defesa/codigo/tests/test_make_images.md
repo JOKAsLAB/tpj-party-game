@@ -8,6 +8,8 @@ Os testes de `tools/make_images.py` ([explicação](../tools/make_images.md)). C
 
 ### Importações e constantes
 
+**Problema:** os testes precisam das imagens do jogo, das cores dos jogadores e de medidas do script, e sem estas constantes cada teste tinha de as calcular ou copiar à mão.
+
 ```python
 from party.app import WINDOW_SIZE
 from party.core.images import (
@@ -108,6 +110,8 @@ class MakeImagesTest(unittest.TestCase):
 - **Transparentes à volta, opacos no meio:** o canto tem alfa 0; o centro da forma tem a marca branca, opaca. O centro fica 1 px acima e à esquerda do meio da imagem, para a sombra caber.
 - **Na cor do jogador:** `IN_THE_COLOUR` (12 px) à direita do centro, já fora da marca branca e ainda dentro do contorno, está a cor do jogador, opaca.
 - **A mesma cor nos três minijogos:** o avatar usa as cores do hóquei e aparece no HUD dos três. Se a Pinta ou a petanca mudassem a cor de um jogador, o avatar mentia.
+
+**Problema:** duas cores diferentes não chegam para distinguir dois avatares a quem não vê cores, e um avatar só com pixéis opacos ou só transparentes teria bordas duras e sem sombra.
 
 ```python
     def test_differ_in_shape_and_not_only_in_colour(self) -> None:

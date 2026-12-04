@@ -8,6 +8,8 @@ Os testes da IA da Pinta (`party/minigames/paint/ai.py`, [explicação](../party
 
 ### O adversário parado e a partida
 
+**Problema:** para ver se a IA joga bem, é preciso um adversário previsível e uma partida a correr como no jogo verdadeiro, sem janela nem rede.
+
 ```python
 class Idle:
     """A player who never touches the keys."""
@@ -16,11 +18,20 @@ class Idle:
         return []
 
 
-def _match(seat: int) -> GameLoop[PaintState]:
-    """The AI on `seat`, and an idle player on the other."""
+TAKE_SECONDS: int = 4  # time enough to walk round a block to the pick-up
+FAR_X, FAR_Y = 30.0, 30.0  # the top left corner: farther from seat 1 than any shot reaches
+BLOCKED_SEED: int = 5  # a block in front of seat 0, where its nearest cell would be
+
+
+def _match(seat: int, seed: int = OPEN_SEED, paths: AIPaths | None = None) -> GameLoop[PaintState]:
+    """The AI on `seat`, and an idle player on the other, in the arena of `seed`."""
+    controllers = [PaintAI(seat, paths) if place == seat else Idle() for place in range(PLAYERS)]
+    return GameLoop(PaintSimulation(seed), controllers, FixedStep())
 ```
 
-- `Idle` é um controlador que nunca dá comandos. A partida corre no game loop verdadeiro (`GameLoop`, com `FixedStep`), um tick por `advance(TICK_NS)`.
+- `Idle` é um controlador que nunca dá comandos.
+- `TAKE_SECONDS`, `FAR_X` e `FAR_Y` servem os testes do A\* (#31), mais abaixo. `BLOCKED_SEED` é a semente 5, a arena com um bloco à frente do lugar 0, que os testes das duas classes usam.
+- O `_match` põe a IA num lugar e o `Idle` no outro, na arena da semente dada (por omissão, `OPEN_SEED`, o chão sem blocos). O `paths` recebe os caminhos que a IA publica, para os testes do A\* os lerem. A partida corre no game loop verdadeiro (`GameLoop`, com `FixedStep`), um tick por `advance(TICK_NS)`.
 
 ### Os testes
 

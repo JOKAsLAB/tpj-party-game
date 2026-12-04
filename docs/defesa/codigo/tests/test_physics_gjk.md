@@ -44,6 +44,8 @@ def _random_polygon(chance: random.Random) -> Polygon:
 - Um quadrado de lado 20 com o centro na origem: o canto está em (10, 10). O ponto (13, 14) está a 3 e 4 dele, ou seja a 5 (o triângulo 3-4-5). O ponto mais perto tem de ser o canto.
 - Ao lado de uma aresta, a distância é só a folga; rodado 45°, o canto aponta para o ponto e a distância é 30 − 10√2.
 
+**Problema:** para confiar no GJK, a distância que ele dá tem de ser a mesma que o teste aresta a aresta dava antes, em muitos pontos e polígonos diferentes.
+
 ```python
             expected = _polygon_point(body, polygon, x, y)[2]
             with self.subTest(pair=pair):

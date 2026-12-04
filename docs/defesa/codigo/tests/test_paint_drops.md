@@ -46,6 +46,8 @@ def _tick(drops: Drops, paint: _Landings) -> int:
 
 ### `FlyAndLandTest`: os sistemas
 
+**Problema:** uma gota que voa tem de cair exatamente onde a velocidade a leva, nem um tick antes nem uma casa ao lado, senão a tinta aparecia onde ninguém apontou.
+
 ```python
     def test_a_drop_flies_an_arc_and_lands_where_its_speed_takes_it(self) -> None:
         drops, paint = Drops(1), _Landings()

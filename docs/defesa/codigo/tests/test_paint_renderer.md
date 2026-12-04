@@ -12,6 +12,8 @@ Os testes do desenho da Pinta (`party/minigames/paint/renderer.py`, [explicaçã
 - `PAINTED_CELL` é a casa da linha 3, coluna 5: longe dos jogadores, do relógio e do marcador.
 - `_contrast(first, second)` (#43) dá o contraste entre duas cores, de 1:1 (iguais) a 21:1 (preto e branco), pela fórmula das WCAG 2.x (fora dos slides). O `_linear` volta a pôr cada canal em luz linear: os 0 a 255 de um píxel estão comprimidos para o olho, e a conta da luz precisa da luz a sério. Depois pesa os canais como o olho, o verde muito mais do que o azul (0,7152 contra 0,0722). `GRAPHICS_CONTRAST`, 3:1, é o mínimo da regra 1.4.11 para um gráfico de que o jogador precisa.
 
+**Problema:** para provar que o ponto da carga cheia se vê sobre qualquer chão é preciso medir o contraste entre duas cores, e o pygame não traz essa conta.
+
 ```python
 def _contrast(first: tuple[int, ...], second: tuple[int, ...]) -> float:
     """The WCAG 2.x contrast ratio of two colours, from 1:1 to 21:1."""

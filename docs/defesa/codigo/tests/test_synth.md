@@ -50,6 +50,8 @@ def _crossings(samples: array[int]) -> int:
 
 - O `sounds.json` do jogo tem receita para todos os nomes do `Sound`, e só para eles. Um nome novo no `Sound` sem receita faz este teste falhar (e o import, antes dele).
 
+**Problema:** um ficheiro de receitas com um valor impossível, como uma onda que não existe, um tom de zero, um volume de zero ou acima de 1, ou um número infinito, tem de dar erro ao carregar, e não um som estragado a meio do jogo.
+
 ```python
     def test_bad_values_are_refused(self) -> None:
         for changed in (
@@ -64,6 +66,8 @@ def _crossings(samples: array[int]) -> int:
 - Cada caso é um erro diferente: uma onda que não existe, um grupo que não existe, um tom de 0, um tempo negativo, um som sem duração, volumes fora de (0, 1].
 - **Os números infinitos e o NaN** (*not a number*, «não é um número», o resultado de contas como 0/0): o `json` do Python lê `Infinity` e `NaN` num ficheiro, apesar de o JSON padrão não os ter. Um tom infinito passava o «maior do que zero», e o NaN passa todas as comparações como falso ([bases: Números especiais](../../bases.md#números-especiais-nan-infinito-e-float32)). Por isso o `load_shapes` pede números finitos (`math.isfinite`), e estes três casos provam-no.
 - O `subTest` diz qual dos casos falhou, se algum falhar, e continua para os outros.
+
+**Problema:** um JSON válido que não seja uma tabela de sons tem de dar um erro que diga o que está mal, e não um erro obscuro de dentro da leitura.
 
 ```python
     def test_a_file_that_is_not_a_table_of_sounds_is_refused(self) -> None:
@@ -88,6 +92,8 @@ def _crossings(samples: array[int]) -> int:
 
 - A duração não muda com o tom. Os três tons de um som têm o mesmo comprimento, e o ritmo do jogo não depende do tom que calhou.
 
+**Problema:** o volume tem de bater certo: o pico da onda é o que a receita manda, e nenhum som do jogo pode passar da sua parte do pico nem ser silêncio.
+
 ```python
     def test_a_square_wave_at_full_volume_peaks_at_peak_and_no_higher(self) -> None:
         samples = synthesize(SQUARE_BEEP, RATE)
@@ -104,6 +110,8 @@ def _crossings(samples: array[int]) -> int:
 
 - **O pico:** a quadrada a volume 1 chega exatamente a metade da escala (`PEAK`), para cima e para baixo. Dois sons juntos chegam ao topo da escala, no máximo um passo acima.
 - **Cada som do jogo** fica abaixo do seu pico (o `PEAK` vezes o volume da receita) e não é silêncio.
+
+**Problema:** o tom de um som mede-se contando vaivéns, e uma fase mal calculada desafinava o som, sobretudo quando um vaivém não acaba numa amostra certa.
 
 ```python
     def test_the_frequency_gives_the_cycles(self) -> None:
@@ -129,6 +137,8 @@ def _crossings(samples: array[int]) -> int:
 - **O deslize:** um som que sobe de 200 para 800 Hz tem mais vaivéns na segunda metade do que na primeira.
 - **O deslize no total:** o tom sobe em linha reta, por isso a média é 500 Hz, e 0,2 s a 500 Hz são 100 vaivéns. O teste anterior só via que sobe; este vê quanto. O `delta=2` aceita um vaivém a mais ou a menos nas pontas.
 - **Um vaivém que não acaba numa amostra certa:** 880 Hz à taxa do jogo, 0,1 s, são 88 vaivéns. Se a fase voltasse a 0 em cada vaivém, em vez de guardar a sobra, cada vaivém ficava com 26 amostras, e o tom descia para uns 848 Hz. Os dois últimos testes vieram da revisão: tirar a sobra da fase (`phase = 0.0`) passava a suite de então, e agora não passa.
+
+**Problema:** um som que começa e acaba no volume máximo dá um estalo, e por isso o envelope tem de começar em silêncio e acabar quase em silêncio.
 
 ```python
     def test_the_envelope_starts_and_ends_near_silence(self) -> None:

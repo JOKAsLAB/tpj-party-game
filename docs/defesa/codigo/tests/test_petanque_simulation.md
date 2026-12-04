@@ -82,6 +82,8 @@ STONE_CHARGE_TICKS: int = 32
 - `HITS` junta os três bits de choque: o `& HITS` tira aos eventos de uma jogada tudo o que não é choque, e o teste compara só esses.
 - `STONE_AHEAD` é um triângulo em frente ao círculo, copiado do `test_petanque_stones.py`, onde estas contas já estão provadas: um lançamento de 32 ticks de carga cai antes da pedra e rola até ela.
 
+**Problema:** cada tipo de choque tem de ligar o seu bit e nenhum outro, e duas bolas só encostadas não podem contar como choque, senão o jogo fazia barulho sem nada ter batido.
+
 ```python
     def test_a_ball_that_rolls_into_another_is_a_ball_hit(self) -> None:
         match = Match(AWAY)
@@ -131,6 +133,8 @@ def _throw_at_a_resting_ball(ahead: float) -> tuple[PetanqueEvent, float]:
 - O `_throw_at_a_resting_ball` põe uma bola do lugar 1 parada a direito, a `ahead` do círculo, e o lugar 0 lança a meia carga contra ela. Devolve os eventos de toda a jogada e quanto a bola parada andou.
 - O `(after,) = (...)` desempacota um gerador que tem de dar exatamente uma bola do lugar 1; com zero ou duas, rebenta, e o teste falha logo.
 - O `HALF_ROLL_STEP` é o mesmo acerto do `ROLL_STEP`, para meia carga: nos ticks, a bola para meio tick de viagem antes do que a fórmula do `stop_distance` diz.
+
+**Problema:** só conta como choque um encontro com velocidade suficiente, e por isso o teste põe a bola a bater a metade e a vez e meia do limite; uma bola que cai em cima de outra também conta.
 
 ```python
     def test_only_balls_that_part_at_hit_speed_or_more_are_a_hit(self) -> None:

@@ -8,6 +8,8 @@ Os testes do estado da Pinta (`party/minigames/paint/state.py`, [explicação](.
 
 ### O estado de exemplo
 
+**Problema:** para provar que o estado vai e volta igual, cada campo tem de ter um valor diferente, senão dois campos trocados no `pack` passavam sem ninguém dar por isso.
+
 ```python
 def _state(
     balls: tuple[BallState, ...] = (BallState(1, 300.5, 200.25, 40.0, 2),),
@@ -21,23 +23,36 @@ def _state(
 
 ### Ida e volta e tamanho
 
+**Problema:** o estado tem de sobreviver à viagem em bytes, vazio ou cheio, e o pacote tem de caber num só datagrama, senão a rede perde-o.
+
 ```python
     def test_survives_pack_and_unpack(self) -> None:
         state = _state()
         self.assertEqual(PaintState.unpack(state.pack()), state)
 
-    def test_survives_with_no_ball_and_with_every_ball(self) -> None: ...
+    def test_survives_with_no_ball_and_with_every_ball(self) -> None:
+        full = tuple(BallState(slot % 2, float(slot), 2.0 * slot, 3.0 * slot) for slot in range(MAX_BALLS))
+        for balls in ((), full):
+            with self.subTest(balls=len(balls)):
+                state = _state(balls)
+                self.assertEqual(PaintState.unpack(state.pack()), state)
 
-    def test_survives_with_no_drop_and_with_every_drop(self) -> None: ...
+    def test_survives_with_no_drop_and_with_every_drop(self) -> None:
+        full = tuple(DropState(slot % 2, 800 - slot, 600 - slot, slot) for slot in range(MAX_DROPS))
+        for drops in ((), full):
+            with self.subTest(drops=len(drops)):
+                state = _state(drops=drops)
+                self.assertEqual(PaintState.unpack(state.pack()), state)
 
     def test_size_is_known_and_fits_one_datagram(self) -> None:
         packed = _state().pack()
         self.assertEqual(len(packed), PAINT_STATE_BYTES)
+        self.assertEqual(PaintState.packed_size(), PAINT_STATE_BYTES)
         self.assertLess(len(packed), MAX_UDP_PAYLOAD)
 ```
 
 - **Ida e volta:** `pack` e depois `unpack` dá o mesmo estado, com uma bola, sem nenhuma e com as 8; e com uma gota, sem nenhuma e com as 18. As 18 gotas usam valores perto dos limites da arena (800 e 600), para provar que os inteiros de 2 bytes chegam.
-- **Tamanho:** 1467 bytes (1351 antes das gotas, 1460 antes dos tipos de disparo, 1463 antes da semente), abaixo dos 1472 de um datagrama sem fragmentar (MTU de 1500, P8 p.7). Mudar o formato obriga a mudar este número, de propósito.
+- **Tamanho:** 1467 bytes (1351 antes das gotas, 1460 antes dos tipos de disparo, 1463 antes da semente), abaixo dos 1472 de um datagrama sem fragmentar (MTU de 1500, P8 p.7). Mudar o formato obriga a mudar este número, de propósito. O `packed_size` tem de dar o mesmo número sem fazer nenhum estado, porque o `unpack` e o codec o usam para saber o tamanho.
 
 ### O marcador e a tinta
 

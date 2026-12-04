@@ -95,6 +95,8 @@ def _frame(renderer: PetanqueRenderer, state: PetanqueState, previous: PetanqueS
 - **Nada por baixo aparece:** no pedaço onde estão as bolas e o bolim, nenhuma cor deles. O `isdisjoint` diz se dois conjuntos não têm nada em comum. Sem o fundo, a cor das bolas aparecia entre as letras, e o teste falhou antes de o fundo existir.
 - **Contraste:** o texto contra o fundo, pela fórmula da WCAG ([`wcag.md`](wcag.md)): 18:1, muito acima dos 3:1.
 
+**Problema:** o ponto que avisa que a carga está cheia pode cair sobre a terra, uma pedra, uma bola ou o bolim, e na bola azul um ponto só claro não chegava ao contraste pedido.
+
 ```python
     def test_the_full_charge_dot_stands_out_on_whatever_it_lies_on(self) -> None:
         state = replace(START_STATE, charge=CHARGE_MAX)

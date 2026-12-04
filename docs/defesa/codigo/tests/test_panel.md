@@ -8,6 +8,8 @@ Os testes de `party/ui/panel.py` ([explicação](../party/ui/panel.md)). Comando
 
 ### Constantes e auxiliar
 
+**Problema:** os testes da coluna precisam de linhas de tamanho conhecido e de uma folga e uma margem diferentes uma da outra, senão trocar uma pela outra dava o mesmo número e ninguém dava por isso.
+
 ```python
 BACKDROP: tuple[int, int, int] = (10, 12, 16)
 GAP: int = 3

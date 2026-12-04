@@ -87,6 +87,8 @@ class HitTestCase(unittest.TestCase):
 - **Canto:** o centro em (1,5; 1,5) fica na diagonal do canto (1, 1). A normal sai do canto na diagonal, e a sobreposição é o raio menos a distância ao canto, √(0,5² + 0,5²) ≈ 0,707.
 - **Quase no canto:** em (1,8; 1,8), a distância ao canto é ≈ 1,13, mais do que o raio. Não há choque, embora o quadrado à volta do círculo (de 0,8 a 2,8) se sobreponha ao quadrado. Um teste só com caixas diria que sim; este teste mostra que o canto é tratado como redondo.
 
+**Problema:** um círculo só encostado ou afastado não pode contar como choque, um centro que já está dentro do polígono tem de sair pela face mais perto, e um polígono rodado tem de ser tratado rodado.
+
 ```python
     def test_circle_that_only_touches_or_is_apart_misses(self) -> None:
         for x in (HALF + RADIUS, HALF + RADIUS + 1.0):
@@ -127,6 +129,8 @@ class HitTestCase(unittest.TestCase):
 - **Menor sobreposição:** o segundo quadrado está deslocado (1,5; 0,2). Em x sobrepõem-se 0,5, em y 1,8. O mais curto é separá-los em x: normal (1, 0), profundidade 0,5. É o exemplo do `p06_fisica.md`.
 - **Separados:** a 2,5 de distância em x, há folga nesse eixo.
 - **Folga na diagonal:** o losango e um quadrado direito em (1,9; 1,9). As caixas à volta dos dois sobrepõem-se (o losango vai até 1,414 em x e y; o quadrado começa em 0,9). Mas o canto do quadrado, (0,9; 0,9), está para lá da face do losango: no eixo diagonal, a sombra do quadrado começa em 1,27 e a do losango acaba em 1. O SAT encontra essa folga numa das normais do losango. É o caso que mostra porque o SAT testa os eixos de **ambos** os polígonos.
+
+**Problema:** quando um canto entra numa face rodada a normal tem de ser a dessa face, e tem de apontar sempre do primeiro corpo para o segundo, seja qual for a ordem dos dois.
 
 ```python
     def test_a_corner_into_a_turned_face_parts_along_that_face_normal(self) -> None:
@@ -170,6 +174,8 @@ class CompoundTest(HitTestCase):
 - **Em cima do pé:** a 0,15 da face de cima do pé, sobrepõe-se 0,05, com a normal para cima.
 - **No canto de dentro, a tocar as duas partes:** a 0,12 da barra (sobreposição 0,08) e a 0,1 do pé (sobreposição 0,1). Fica o pé, a mais funda, com a normal para cima.
 
+**Problema:** um disco longe do hull tem de falhar logo, sem se testar nenhuma parte, e as partes têm de andar e rodar com o corpo e dar a normal certa a um polígono por cima do pé, nas duas ordens.
+
 ```python
     def test_a_circle_far_from_the_hull_misses(self) -> None:
         self.assertIsNone(collide(Body(L_PIECE, 0.0, 0.0), Body(Circle(SMALL_RADIUS), 5.0, 5.0)))
@@ -206,6 +212,8 @@ class TimeOfImpactTest(unittest.TestCase):
 - O instante esperado é (folga + pele) ÷ velocidade: o tempo de fechar a folga e entrar a pele no outro corpo. A tolerância é a da procura, também a dividir pela velocidade, porque está em distância e o resultado em tempo.
 - **A primeira versão desta fórmula tinha "folga − pele"**, com o mesmo engano que o código. Os testes passavam os dois juntos. Foi o teste do mundo, que verifica o contacto no fim do passo, que mostrou que ambos estavam mal (`test_physics_api.md`). Um teste que copia a conta do código não a confirma.
 
+**Problema:** o instante do choque tem de dar certo contra um círculo parado, uma parede mais fina do que o passo, um alvo que também se mexe e uma peça côncava.
+
 ```python
     def test_a_circle_meets_a_still_circle_when_the_gap_closes(self) -> None:
         moving = Body(Circle(RADIUS), 0.0, 0.0, vx=FAST)
@@ -232,6 +240,8 @@ class TimeOfImpactTest(unittest.TestCase):
 - **Parede fina:** uma parede de 0,5 com o centro a 5. A face está a 4,75, e a folga até à borda do círculo é 3,75. Num passo, o círculo anda 10: na fase discreta ia de 0 a 10 e passava a parede sem nunca a tocar numa fotografia. Aqui o choque é encontrado.
 - **Velocidade relativa:** dois círculos a 50 um contra o outro tocam no mesmo instante que um a 100 contra um parado.
 - **O L:** um círculo pequeno cai a direito sobre o pé, ao lado da barra. Toca o pé ao fim de 3,8 de folga. **Este teste falhou com a primeira versão**, que procurava a distância ao L inteiro: ao lado da barra a distância ficava parada, e a procura desistia antes de chegar ao pé.
+
+**Problema:** a deteção contínua não pode inventar choques onde não os há, e um par que só encosta tem de ser apanhado logo, para a fase discreta o ver neste passo.
 
 ```python
     def test_no_impact_when_too_far_moving_away_or_passing_by(self) -> None:

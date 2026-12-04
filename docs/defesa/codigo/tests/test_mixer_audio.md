@@ -70,6 +70,8 @@ def _open_mixer(
 - O `Channel(0).get_sound()` diz que som está a tocar no canal da interface, e o `get_raw()` dá as amostras dele. Com isso, os testes veem o tamanho, o volume e o tom do que tocou.
 - O `MixerAudio` recebe as receitas compridas (`SHAPES`), para cada som ainda tocar quando o teste o lê.
 
+**Problema:** numa placa estéreo cada amostra tem de ir para os dois lados, e numa placa que abre a outra taxa o som tem de ser feito a essa taxa, senão toca ao dobro da velocidade, uma oitava acima.
+
 ```python
     def test_every_sound_lasts_its_shapes_seconds_on_every_channel_of_the_card(self) -> None:
         self.audio.play(Sound.MENU_CONFIRM)
@@ -92,6 +94,8 @@ def _open_mixer(
 - **A taxa da placa:** pedimos 22 050, mas a placa pode abrir a 44 100. O `MixerAudio` faz os sons à taxa que o mixer tem de facto, e não à que pedimos. Com a taxa errada, o som tinha metade das amostras e tocava ao dobro da velocidade, uma oitava acima. Este teste veio da revisão: fixar a taxa pedida no `MixerAudio` passava a suite de então, e agora não passa.
 - O `assert playing is not None` diz ao verificador de tipos que há som; se não houvesse, o teste falhava aí.
 
+**Problema:** os sons do jogo não podem ocupar o canal do menu, senão, com muitos ao mesmo tempo, um clique do menu deixava de se ouvir.
+
 ```python
     def test_a_game_sound_never_takes_the_interfaces_channel(self) -> None:
         for _ in range(CHANNELS):  # more than the channels left to it: the last ones find none free
@@ -101,6 +105,8 @@ def _open_mixer(
 
 - **O canal guardado:** 16 golos seguidos enchem os 15 canais do jogo, e o último não encontra nenhum livre. Mesmo assim, o canal 0 fica livre. Sem o `set_reserved`, o 16.º golo ia para o canal 0.
 - Outros dois testes: um som da interface toca no canal 0, e o seguinte corta o anterior (o canal toca o `MENU_BACK`, que dura o tempo dele).
+
+**Problema:** um som repetido muitas vezes cansa, e por isso muda de tom à vez; é preciso garantir que a ordem se repete e que cada som tem a sua vez.
 
 ```python
     def test_a_repeated_sound_takes_each_pitch_in_turn_then_starts_over(self) -> None:
@@ -117,6 +123,9 @@ def _open_mixer(
 
 - **A vez:** o `_variants` toca o som três vezes e guarda as amostras de cada. As três são diferentes (três tons), e as três seguintes repetem-nas pela mesma ordem.
 - **Uma vez por som:** tocar o `MENU_MOVE` no meio não muda a ordem do `MENU_BACK`. Com uma vez partilhada, a segunda volta começava noutro tom, e o teste falhava.
+
+**Problema:** os sons do menu têm de tocar mais baixo do que os do jogo, e por isso cada som tem de sair com o volume do seu grupo.
+
 ```python
     def test_the_interface_plays_under_the_game(self) -> None:
         self.audio.play(Sound.MENU_MOVE)

@@ -6,6 +6,8 @@ Testa o número da partida (`party/net/match.py`). São 2 testes.
 
 ## O código, bloco a bloco
 
+**Problema:** se o número da partida, que vai à frente de cada pacote, mudasse de formato num só PC, os dois deixavam de se entender sem nenhum erro à vista.
+
 ```python
     def test_the_header_is_one_byte_with_the_match_number(self) -> None:
         self.assertEqual(MATCH_HEADER.size, 1)
