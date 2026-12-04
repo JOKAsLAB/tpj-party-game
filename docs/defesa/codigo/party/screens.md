@@ -32,6 +32,7 @@ DIM_ALPHA: int = 150  # of 255: how much the pause darkens the stopped match und
 END_MENU_OFFSET: int = 110  # pixels below the centre: the end's options go under the HUD's result
 END_INPUT_DELAY_NS: int = NANOSECONDS_PER_SECOND // 2  # how long the end of a match ignores keys
 GAME_TITLE: str = "PARTY GAME"
+CODE_NOTICE: str = "Tinta {} desbloqueada"  # under the main menu, with the code that was typed
 MINIGAME_NAMES: dict[MinigameId, str] = {
     MinigameId.HOCKEY: "Hóquei", MinigameId.PAINT: "Pinta a arena", MinigameId.PETANQUE: "Petanca",
 }
@@ -74,6 +75,7 @@ MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line
 - Os textos são constantes, e não estão espalhados pelo código, para os testes compararem com os mesmos nomes e para uma tradução mexer num só sítio.
 - Do pacote da rede, o ficheiro importa só o que os ecrãs leem: o `LobbyEvent` ([`lobby.md`](net/lobby.md)), a `Room` e as duas redes das salas ([`rooms.md`](net/rooms.md)), o `Listener` e a `RoomSession` ([`session.md`](net/session.md)), e os lugares do anfitrião e do convidado, `HOST_SEAT` e `GUEST_SEAT` ([`remote_match.md`](net/remote_match.md)). Nenhum ecrã toca num socket.
 - **Os dois limites** (6 salas e 3 IPs) guardam o painel dentro da janela, com a letra de 48 px. Um teste confirma que cabe ([`test_screens.md`](../tests/test_screens.md)).
+- **O `CODE_NOTICE`** é a linha que aparece debaixo do menu principal quando se escreve um código (#40). O `{}` é onde o `format` põe o nome do código em maiúsculas: «Tinta CORAL desbloqueada». Do NDFA dos códigos, o ficheiro importa o alfabeto, o símbolo das outras teclas e o `CodeRecogniser` ([`codes.md`](core/codes.md)).
 
 ### O som da interface: `interface_sound`
 
@@ -88,7 +90,7 @@ def interface_sound(sound: Sound) -> None:
 
 - **Service Locator (P4 pp.36–37):** o ecrã pede o áudio ao `services` e toca. No jogo, responde o `MixerAudio`; nos testes, o `NullAudio`, que não faz nada, ou o `RecordingAudio`, que anota ([`services.md`](core/services.md)). Os ecrãs não mudam entre os dois.
 - **Porque não pelo construtor:** os sons vêm de todos os ecrãs, porque os menus e os painéis os herdam do `MenuScreen` e do `PanelScreen`. Pelo construtor, o áudio tinha de passar por todos, e pelos testes de todos, só para tocar um clique (ADR 0034).
-- **Três sons para a interface toda** (#41): `MENU_MOVE` quando a escolha mexe, `MENU_CONFIRM` quando se escolhe ou se diz «sim», `MENU_BACK` no Esc que volta atrás, sai de uma sala ou abre a pausa. Uma tecla que não faz nada não soa: o som diz que a tecla fez alguma coisa.
+- **Três sons para a interface toda** (#41): `MENU_MOVE` quando a escolha mexe, `MENU_CONFIRM` quando se escolhe ou se diz «sim», `MENU_BACK` no Esc que volta atrás, sai de uma sala ou abre a pausa. Uma tecla que não faz nada não soa: o som diz que a tecla fez alguma coisa. Desde a #40 há um quarto, o `CODE_ACCEPTED`, quando um código entra no menu principal.
 - A função é uma linha, mas tem nome: lê-se `interface_sound(Sound.MENU_MOVE)` em vez de `services.get_audio().play(…)` em cada sítio, e a docstring diz o padrão uma vez.
 
 ### O fundo dos menus: `draw_menu_background`
@@ -405,19 +407,66 @@ class ChangingMenuScreen(MenuScreen):
 - **É uma subclasse, e não um `MenuScreen` com mais um parâmetro**, porque se comporta de outra maneira (relê as opções), como a regra deste ficheiro diz: os menus que só mudam nos dados são objetos do `MenuScreen`; os que mudam no comportamento são subclasses.
 - **Alternativa que ficou de lado:** um estado do DFA por minijogo («modos do hóquei», «modos da Pinta»). Duplicava as regras do fluxo a cada minijogo novo, e o minijogo é uma escolha do jogador, não um estado do fluxo (P5 p.7; ADR 0024 e 0039).
 
+### A letra de uma tecla: `key_symbol`
+
+**Problema:** o NDFA dos códigos lê letras, e o pygame dá números de teclas.
+
+```python
+def key_symbol(key: int) -> str:
+    """The symbol of the codes' alphabet a key stands for: its letter, or one symbol for any other
+    key. pygame names a letter key by the letter the keyboard's layout puts on it."""
+    name = pygame.key.name(key)
+    return name if len(name) == 1 and name in ALPHABET else OTHER_KEY
+```
+
+- `pygame.key.name` dá o nome de uma tecla: `"c"` para o C, `"return"` para o Enter, `"up"` para a seta.
+- **Uma letra fica a letra; tudo o resto é `?`** (`OTHER_KEY`), o símbolo de «outra tecla» do alfabeto Σ dos códigos ([`codes.md`](core/codes.md)). O `len(name) == 1` deixa de fora nomes como `"return"`; o `in ALPHABET` deixa de fora números e sinais, como `"1"`.
+- **O nome vem da disposição do teclado.** Num teclado francês (AZERTY), a tecla onde está o A dá `"a"`. Por isso os códigos escrevem-se como se leem nas teclas, seja qual for o teclado.
+- Esta tradução está aqui, e não no `codes.py`, porque usa o pygame. O autómato fica em Python puro, e testa-se sem janela.
+
 ### O menu principal: `MainMenuScreen`
 
-**Problema:** se o Esc saísse do jogo no menu principal, dois Esc seguidos num submenu fechavam o jogo sem querer.
+**Problema:** se o Esc saísse do jogo no menu principal, dois Esc seguidos num submenu fechavam o jogo sem querer. E é aqui que se escrevem os códigos secretos (#40), sem estragar o menu.
 
 ```python
 class MainMenuScreen(MenuScreen):
     """The first screen, q0. Esc does not close the game from here: it moves the choice to "Sair",
-    which Enter then confirms, so two quick presses of Esc never close the game by mistake."""
+    which Enter then confirms, so two quick presses of Esc never close the game by mistake.
+    Every key also goes to the NDFA of the codes (P5 pp.11-13; #40), and the menu still does what
+    the key does: no code has W or S, the letters that move the choice. A code recognised does what
+    `codes` says for it, sounds, and a line under the menu says which one it was, until the menu is
+    left. Each visit starts with no code typed (P5 p.19)."""
 
-    __slots__ = ()
+    __slots__ = ("_codes", "_unlock", "_notice")
 
-    def __init__(self) -> None:
+    def __init__(self, codes: Mapping[str, Callable[[], None]] | None = None) -> None:
         super().__init__(GAME_TITLE, (MenuItem("Jogar", FlowEvent.PLAY), MenuItem("Sair", FlowEvent.QUIT)))
+        self._unlock: dict[str, Callable[[], None]] = dict(codes or {})
+        self._codes: CodeRecogniser = CodeRecogniser(self._unlock)
+        self._notice: MenuPanel | None = None  # the line of the last code recognised on this visit
+
+    @property
+    def notice(self) -> MenuPanel | None:
+        """The line under the menu that says the last code recognised on this visit, if any."""
+        return self._notice
+
+    def enter(self) -> None:
+        super().enter()
+        self._codes.reset()
+        self._notice = None
+
+    def key_down(self, key: int) -> FlowEvent | None:
+        for code in self._codes.read(key_symbol(key)):
+            self._unlock[code]()
+            interface_sound(Sound.CODE_ACCEPTED)
+            self._notice = MenuPanel(None, (CODE_NOTICE.format(code.upper()),), choices=0)
+        return super().key_down(key)
+
+    def draw(self, surface: pygame.Surface) -> None:
+        super().draw(surface)
+        if self._notice is not None and self._panel is not None:
+            menu = self._panel.node
+            draw_panel(surface, self._notice, menu.offset[1] + menu.size[1] + LINE_GAP)
 
     def back(self) -> FlowEvent | None:
         quit_line = len(self._items) - 1  # "Sair", the last option
@@ -432,6 +481,16 @@ class MainMenuScreen(MenuScreen):
 - **O som segue o que aconteceu:** aqui o Esc só mexeu a escolha, por isso soa a `MENU_MOVE`, e não a `MENU_BACK`. Um som de «voltar» num ecrã que não voltou a lado nenhum enganava. Com «Sair» já escolhido, o Esc não mexe nada, e fica calado.
 - Por isso a tabela do fluxo não tem regra para (menu principal, voltar).
 - O `super().__init__` chama o construtor do `MenuScreen` com o título e as duas opções.
+
+Os códigos (#40, ADR 0061; a matéria em [`p05_fsm.md`](../../p05_fsm.md#os-códigos-do-menu-um-ndfa-simulado-com-um-conjunto-de-estados-pp1113)):
+
+- **O que recebe:** `codes` é um dicionário de cada código para uma função sem argumentos, a que desbloqueia. O ecrã não sabe o que ela faz; quem decide é a `app.py`, que troca a paleta da Pinta ([`app.md`](app.md), `paint_codes`). Sem `codes`, o menu é o de sempre, e os testes que já existiam não mudaram.
+- **O autómato:** `CodeRecogniser(self._unlock)` faz o NDFA com as chaves do dicionário, os nomes dos códigos ([`codes.md`](core/codes.md)).
+- **Cada tecla vai ao autómato e ao menu.** O `key_down` traduz a tecla com o `key_symbol` e dá-a ao `read`. Se um código acabou, chama a função dele, toca o `CODE_ACCEPTED` e faz o painel da linha de aviso. Depois, a tecla segue para o `key_down` do `MenuScreen`, como sempre: o Enter confirma, as setas mexem. Nenhum código tem W nem S, as letras que mexem a escolha, por isso escrever um código não mexe no menu (há um teste na `test_app.py`).
+- **O aviso faz-se uma vez**, quando o código entra: é um `MenuPanel` de uma linha sem escolha (`choices=0`), com o fundo escuro dos painéis, para se ler sobre a imagem do fundo. Desenhá-lo em cada frame não escreve texto nenhum.
+- **Onde aparece:** o `draw` desenha o menu como sempre e, por baixo, o aviso, a `LINE_GAP` píxeis do fundo do painel. O painel do menu já foi posto no sítio pelo `super().draw`, por isso o `offset` e o `size` dele dizem onde acaba.
+- **O `enter` põe tudo a zero** (P5 p.19): o autómato volta a {q₀} e o aviso desaparece. Letras escritas noutra visita não contam, e o aviso não fica para sempre.
+- **O som:** um tom que sobe de 660 para 1760 Hz, mais longo do que o do Enter, para se distinguir dele ([`synth.md`](core/synth.md)).
 
 ### O painel sem menu: `PanelScreen`
 
@@ -1592,9 +1651,11 @@ class RoomMatchOverScreen(Screen):
 | Scene graph | P9 p.16 | o `MenuPanel` é um ramo da árvore: o fundo é o pai das linhas, e a linha escolhida é o pai do marcador |
 | Service Locator: o ecrã pede o áudio sem saber quem o faz | P4 pp.36–37 | `interface_sound`, chamado nas teclas dos menus, das salas e do Esc das partidas |
 | Estado imutável lido por quem precisa | P4 p.24 (Game Loop), ADR 0008 | os sons do minijogo ouvem os `frame_states` dos dois ecrãs da partida, como o desenho lê o `previous` e o `current` |
-| Som no PyGame | PyGame 101 p.14 | os três sons da interface, tocados pelo `MixerAudio` ([`mixer_audio.md`](core/mixer_audio.md)) |
+| Som no PyGame | PyGame 101 p.14 | os quatro sons da interface, tocados pelo `MixerAudio` ([`mixer_audio.md`](core/mixer_audio.md)) |
 | Service Locator: o ecrã pede a imagem sem saber quem a tem | P4 pp.36–37 | `draw_menu_background` |
 | Surface e `blit` | PyGame 101 p.5 | o fundo dos menus colado no canto da janela |
+| NDFA, simulado com o conjunto dos estados ativos | P5 pp.11–13 | o `MainMenuScreen` dá cada tecla ao `CodeRecogniser` ([`codes.md`](core/codes.md)) |
+| Ciclo de vida: o enter põe a zero | P5 p.19 | o `enter` do menu principal volta o autómato a {q₀} e apaga o aviso |
 
 Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_version`, `_choices` e `_chosen_line`; `_lines`), o `Protocol` genérico, a classe abstrata genérica `RoomScreen`, as posições relativas ao pai no painel, o painel feito uma vez (uma cache, como no HUD) e refeito só quando a versão muda, o meio segundo sem teclas no fim, o marcador além da cor (acessibilidade), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos, o `Silent` (Null Object, do capítulo do Service Locator do livro que a P4 segue, Nystrom, *Game Programming Patterns*).
 
@@ -1646,3 +1707,6 @@ Fora dos slides: o *Template Method* (`_draw_under` e `_panel_top`; `_text`, `_v
 37. **Para que serve o `Silent`?** É o valor por defeito dos sons: um objeto com os mesmos métodos, que não faz nada (Null Object). O ecrã chama-o sempre, sem `if` para ver se há sons, e os testes que não ouvem nada criam o ecrã como antes. Não vem dos slides; vem do livro que a P4 segue, onde o serviço de áudio nulo faz o mesmo.
 38. **Porque é que a pausa e o fim não têm o fundo dos menus?** Porque se desenham por cima da partida, e o jogador continua a ver o campo por baixo. Um fundo tapava-o.
 39. **Como chega a imagem do fundo aos menus, sem passar pelos construtores?** Pelo Service Locator, como o som: o `draw_menu_background` pede-a ao `services` em cada frame. Com o serviço nulo, pinta a cor lisa de antes, e os testes dos menus não mudaram.
+40. **Onde se escrevem os códigos, e porque só aí?** No menu principal. Lá, as letras não fazem nada, menos o W e o S, que nenhum código tem. Nos outros ecrãs, as letras já querem dizer outra coisa: no jogo, o A e o D movem o jogador.
+41. **Escrever um código mexe no menu?** Não. Cada tecla vai ao autómato e depois ao menu, como sempre. As letras dos códigos não são teclas do menu; uma seta ou o Enter a meio fazem o que fazem e partem o código, porque são o símbolo `?`.
+42. **Porque é que o ecrã não sabe o que o código faz?** Recebe uma função por código, e a `app.py` decide o que ela faz. Assim, o ecrã não depende da Pinta, e os testes dão-lhe funções que só apontam o código numa lista.

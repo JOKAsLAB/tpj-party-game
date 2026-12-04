@@ -1,6 +1,6 @@
 # P5 Máquinas de estados, no nosso código
 
-**Em resumo:** uma máquina de estados é uma maneira de organizar comportamento: algo está sempre num de poucos "modos", e certos acontecimentos fazem-no mudar de um para outro. No nosso jogo há três: o adversário do hóquei controlado pelo computador, com três modos (defender, atacar, recuperar), o fluxo do jogo, que passa do menu à partida, à pausa e ao fim, e a ronda da petanca, que passa de apontar a rolar e ao fim da ronda. Este ficheiro explica a matéria da P5 tal como está no código. Cada tópico entra quando o código entra; por agora há a FSM de um NPC e Moore e Mealy (ADR 0019) e o DFA do fluxo do jogo (ADR 0024), e o da ronda da petanca (ADR 0045). O NDFA dos códigos de teclas entra com o #40.
+**Em resumo:** uma máquina de estados é uma maneira de organizar comportamento: algo está sempre num de poucos "modos", e certos acontecimentos fazem-no mudar de um para outro. No nosso jogo há quatro: o adversário do hóquei controlado pelo computador, com três modos (defender, atacar, recuperar), o fluxo do jogo, que passa do menu à partida, à pausa e ao fim, a ronda da petanca, que passa de apontar a rolar e ao fim da ronda, e os códigos secretos do menu principal, que se reconhecem enquanto se escrevem. Este ficheiro explica a matéria da P5 tal como está no código: a FSM de um NPC e Moore e Mealy (ADR 0019), o DFA do fluxo do jogo (ADR 0024), o da ronda da petanca (ADR 0045) e o NDFA dos códigos (ADR 0061).
 
 Os slides são os da P5, "Finite State Machines", de Diogo Gomes (36 páginas).
 
@@ -345,3 +345,112 @@ O fim de cada tick do `_play`, onde a MOVING e a ROUND_OVER mudam de estado:
 1. **Porque não usaram uma tabela, como no fluxo?** Porque cada uma das quatro transições faz trabalho próprio, e a tabela só diria para onde se vai. No fluxo são 51 regras sobre 14 estados, e aí a tabela paga-se.
 2. **E se o jogador largar a bola durante a MOVING?** Nada acontece: só a AIMING lê a intenção de quem lança. É um laço, e há um teste que o prova.
 3. **Como sabem que a MOVING acaba?** O atrito tira velocidade a tudo o que rola, em cada tick, até 0, e os choques nunca acrescentam energia (ADR 0012; [`p06_fisica.md`](p06_fisica.md)).
+
+## Os códigos do menu: um NDFA simulado com um conjunto de estados (pp.11–13)
+
+### O conceito
+
+- Um código secreto é uma palavra que se escreve no menu principal, letra a letra, sem caixa de texto. O jogo tem de perceber quando a palavra acabou de ser escrita, no meio de todas as outras teclas.
+- Exemplo do dia a dia: estás a ouvir alguém soletrar e queres saber se disse «CORAL» ou «COBRE». Depois do C e do O ainda não sabes qual vai ser; guardas as duas hipóteses na cabeça e só deitas uma fora quando chega a letra que a contradiz.
+- É isto um **NDFA**, um autómato finito não determinístico (P5 p.11). Num DFA, cada par (estado, símbolo) tem exatamente um próximo estado. Num NDFA, pode ter **zero, um ou vários**.
+- Na tabela de um NDFA, cada célula é um **conjunto de estados** (P5 p.12), e não um estado só.
+- Para correr um NDFA, **simula-se**: guarda-se o conjunto de todos os estados onde a máquina pode estar. Cada símbolo leva cada um desses estados pela tabela, e a união de onde vão dá o conjunto novo (P5 p.11, «set of possibilities»).
+- O NDFA **aceita** se pelo menos um dos caminhos acabar num estado de aceitação, um estado do F (P5 p.11). O traço da p.13 mostra-o: começa em {A}, lê «0» e fica {A, B}, lê outro «0» e fica {A, B, C}; como C é de aceitação, aceita.
+- Aqui, ao contrário do fluxo do jogo, o **F aplica-se**: o autómato é mesmo um *reconhecedor* de palavras, e cada código tem o seu estado de aceitação.
+
+Um exemplo pequeno, fora do nosso código (testado), com dois códigos, «ai» e «ao», que começam pela mesma letra:
+
+```python
+delta = {
+    ("q0", "a"): {"q0", "ai:1", "ao:1"},   # o A pode ser o início de "ai" ou de "ao"
+    ("q0", "i"): {"q0"},
+    ("q0", "o"): {"q0"},
+    ("ai:1", "i"): {"ai"},
+    ("ao:1", "o"): {"ao"},
+}
+accepting = {"ai", "ao"}
+
+active = {"q0"}
+for symbol in "oaai":
+    active = set().union(*(delta.get((state, symbol), set()) for state in active))
+    print(symbol, sorted(active), sorted(active & accepting))
+# o ['q0'] []
+# a ['ai:1', 'ao:1', 'q0'] []
+# a ['ai:1', 'ao:1', 'q0'] []
+# i ['ai', 'q0'] ['ai']
+```
+
+- A célula (q0, «a») tem três estados: é aí que a máquina deixa de ser determinística.
+- O q0 volta sempre a si próprio. Por isso o segundo «a» não estraga nada: os caminhos do primeiro morrem, e o q0 começa-os outra vez.
+- `set().union(...)` junta os conjuntos de todos os estados ativos ([bases: variáveis e type hints, os conjuntos](bases.md#variáveis-e-type-hints)). Um par que não está na tabela dá o conjunto vazio, e esse caminho morre.
+
+### Onde está no nosso código
+
+- `party/core/codes.py`: Σ (`ALPHABET`), os estados (`CodeState`), q₀ (`START`), a tabela δ (`build_transitions`) e o simulador (`CodeRecogniser`). Python puro, sem pygame. Explicação linha a linha em [`codigo/party/core/codes.md`](codigo/party/core/codes.md).
+- `party/screens.py`: o `MainMenuScreen` passa cada tecla ao autómato, e `key_symbol` traduz a tecla para um símbolo de Σ. Em [`codigo/party/screens.md`](codigo/party/screens.md).
+- `party/app.py`: `paint_codes` liga cada código a uma paleta da Pinta. Em [`codigo/party/app.md`](codigo/party/app.md).
+- `party/minigames/paint/renderer.py`: as paletas (`PALETTES`) e a troca (`use_palette`). Em [`codigo/party/minigames/paint/renderer.md`](codigo/party/minigames/paint/renderer.md).
+
+A tabela δ, com as células como conjuntos (P5 p.12):
+
+```python
+    table: dict[tuple[CodeState, str], frozenset[CodeState]] = {
+        (START, symbol): frozenset({START} | {CodeState(code, 1) for code in words if code[0] == symbol})
+        for symbol in ALPHABET
+    }
+    for code in words:
+        for matched in range(1, len(code)):
+            table[(CodeState(code, matched), code[matched])] = frozenset({CodeState(code, matched + 1)})
+```
+
+Um passo da simulação, como o traço da p.13:
+
+```python
+        self._active = frozenset().union(*(self._table.get((state, symbol), frozenset()) for state in self._active))
+        return tuple(code for code in self._codes if CodeState(code, len(code)) in self._active)
+```
+
+- Os códigos são `coral`, `cobre` e `ciano`. Os três começam por C, e dois por CO: são os prefixos comuns que pedem o não determinismo.
+- Σ = as 26 letras minúsculas e um símbolo `?` para qualquer outra tecla (Enter, setas, Esc); 27 símbolos.
+- Q = q₀ e um estado por cada letra escrita de cada código: (código, letras certas). São 1 + 3 × 5 = 16 estados. Cada código tem o seu ramo, por isso «C» e «CO» aparecem uma vez por código que começa assim.
+- q₀ = (nenhum código, 0 letras). F = os três estados com o código todo escrito.
+- A tabela tem 39 entradas: as 27 de q₀, uma por símbolo, e 4 por código (cada letra depois da primeira).
+- O traço de «cob» no nosso autómato:
+
+| Símbolo lido | Estados ativos |
+|---|---|
+| nenhum | {q₀} |
+| c | {q₀, coral:1, cobre:1, ciano:1} |
+| o | {q₀, coral:2, cobre:2} |
+| b | {q₀, cobre:3} |
+
+- Ao reconhecer um código, o menu troca a paleta da Pinta, toca o som `CODE_ACCEPTED` e mostra «Tinta CORAL desbloqueada» por baixo das opções. A tecla continua a ir para o menu: nenhum código tem W nem S, as letras que mexem na escolha, e há um teste que o confirma.
+
+### Porquê assim, e o que ficou de fora
+
+- **Um ramo por código, e não uma árvore de prefixos** (ADR 0061). Com os prefixos partilhados numa árvore (uma *trie*), cada par teria um só próximo estado, e a máquina era um DFA. Mas, quando uma letra falha, um DFA assim tem de recomeçar à mão, e não sabe recomeçar a meio: em «cocoral», o segundo C estragava «co» e o código perdia-se. No NDFA, o laço de q₀ começa um caminho novo em cada letra, e «cocoral» é reconhecido. Há um teste para isso.
+- **Simular com o conjunto, e não converter para um DFA.** Qualquer NDFA tem um DFA equivalente (a construção dos subconjuntos), em que cada estado do DFA é um conjunto de estados do NDFA. Os slides não a mostram; é o que a simulação faz em tempo real, só para os conjuntos que aparecem. Com três códigos, o conjunto nunca passa de 4 estados.
+- **Um símbolo só para todas as outras teclas.** Σ fica pequeno (27), e uma seta ou o Enter a meio parte o código, como deve.
+- **Só no menu principal, e cada visita começa do zero** (o `enter` do ecrã, P5 p.19). Num menu com opções a mudar ou durante a partida, as letras já querem dizer outra coisa (o D e o A movem o jogador).
+- **O que se desbloqueia é só desenho.** A paleta muda as cores da Pinta neste PC e não toca no estado nem na rede. Não se grava em disco: dura até se fechar o jogo.
+- **Ficou de fora** pôr códigos com W ou S, que também moveriam a escolha do menu, e uma lista de códigos num ficheiro JSON: com três códigos, as constantes chegam.
+
+### Números
+
+- 16 estados, 27 símbolos, 39 entradas na tabela. No máximo 4 estados ativos ao mesmo tempo (logo a seguir a um C).
+- Um passo é uma união de, no máximo, 4 conjuntos pequenos, por tecla premida: não se mediu, porque corre uma vez por tecla e não por frame.
+
+### O que dizer na defesa
+
+- "Os códigos do menu são um NDFA: a célula (q₀, C) da tabela tem quatro estados, porque C pode ser o início de qualquer dos três códigos. Simulamos com o conjunto dos estados ativos, como o traço da P5 p.13, e aceitamos quando o estado final de um código está no conjunto."
+- "O q₀ tem um laço em todos os símbolos, por isso um código pode começar em qualquer tecla, mesmo na letra que estragou outro. Com uma árvore de prefixos seria um DFA, mas precisava de recomeços à mão."
+
+### Perguntas que o júri pode fazer
+
+1. **O que faz disto um NDFA e não um DFA?** A célula (q₀, «c») tem quatro estados: q₀ e o primeiro estado de cada código. Há pares com vários próximos estados, e pares sem nenhum (uma letra errada dentro de um código), que um DFA completo não pode ter (P5 pp.8 e 11).
+2. **Como é que o simulam?** Com um `frozenset` dos estados ativos. Cada tecla leva cada estado pela tabela, e o conjunto novo é a união de todos os resultados. Um par que não está na tabela dá o conjunto vazio, e esse caminho morre.
+3. **Quando aceita?** Quando o estado com o código todo escrito está no conjunto: basta um caminho chegar ao F (P5 p.11).
+4. **E se eu escrever «cocoral»?** É reconhecido. O segundo C mata os caminhos de «co», mas o laço de q₀ começa outros na mesma letra.
+5. **Podiam ter usado um DFA?** Podiam: a construção dos subconjuntos transforma qualquer NDFA num DFA, em que cada estado é um conjunto de estados do NDFA. A simulação faz o mesmo à medida, sem gerar os estados todos. Uma árvore de prefixos também dava um DFA, mas obrigava a recomeçar à mão quando uma letra falha.
+6. **Porquê estes três códigos?** Para haver prefixos comuns (C nos três, CO em dois), que é onde o não determinismo se vê, e para nenhum ter W nem S, que mexem na escolha do menu.
+7. **O código muda alguma coisa na partida em rede?** Não. Muda só as cores com que este PC desenha a Pinta. O estado, a rede e o outro PC ficam iguais.

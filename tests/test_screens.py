@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pygame
 
+from party.core.codes import OTHER_KEY
 from party.core.events import GOAL_SCORED, MATCH_OVER, GameEvents
 from party.core.flow import FlowEvent
 from party.core.hud import BACKDROP_COLOUR, PULSE_NS, Hud
@@ -66,6 +67,7 @@ from party.screens import (
     RoomMatchScreen,
     RoomMenuScreen,
     Screen,
+    key_symbol,
 )
 from tests.doubles import (
     STUB_BACKGROUND, EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, RecordingSounds, StubImages, won_at_once,
@@ -362,6 +364,82 @@ class MainMenuScreenTest(unittest.TestCase):
         self.menu.key_down(BACK_KEY)
         self.assertEqual(audio.played, [Sound.MENU_MOVE])
         self.assertIs(self.menu.chosen.event, FlowEvent.QUIT)
+
+
+def _keys(word: str) -> list[int]:
+    """The keys of a word's letters, as a keyboard sends them: pygame's K_a to K_z."""
+    return [getattr(pygame, f"K_{letter}") for letter in word]
+
+
+class MainMenuCodesTest(unittest.TestCase):
+    """The codes typed on the main menu, read by the NDFA (P5 pp.11-13; #40)."""
+
+    def setUp(self) -> None:
+        self.unlocked: list[str] = []
+        self.menu: MainMenuScreen = MainMenuScreen({
+            "coral": lambda: self.unlocked.append("coral"), "cobre": lambda: self.unlocked.append("cobre"),
+        })
+        self.menu.enter()
+
+    def _type(self, keys: Sequence[int]) -> list[FlowEvent | None]:
+        return [self.menu.key_down(key) for key in keys]
+
+    def test_a_letter_key_is_its_letter_and_any_other_key_one_other_symbol(self) -> None:
+        self.assertEqual(key_symbol(pygame.K_c), "c")
+        for key in (pygame.K_RETURN, pygame.K_UP, BACK_KEY, pygame.K_1, pygame.K_F3):
+            with self.subTest(key=key):
+                self.assertEqual(key_symbol(key), OTHER_KEY)
+
+    def test_a_code_typed_does_what_it_unlocks_once(self) -> None:
+        self._type(_keys("cobre"))
+        self.assertEqual(self.unlocked, ["cobre"])
+
+    def test_two_codes_with_a_prefix_in_common_both_work(self) -> None:
+        self._type(_keys("cocoral") + _keys("cobre"))
+        self.assertEqual(self.unlocked, ["coral", "cobre"])
+
+    def test_a_code_broken_by_another_key_unlocks_nothing(self) -> None:
+        self._type([*_keys("cor"), pygame.K_DOWN, *_keys("al")])
+        self.assertEqual(self.unlocked, [])
+
+    def test_the_letters_of_a_code_do_nothing_to_the_menu(self) -> None:
+        self.assertEqual(self._type(_keys("coral")), [None] * len("coral"))
+        self.assertIs(self.menu.chosen.event, FlowEvent.PLAY)
+
+    def test_the_menu_keys_still_work_while_a_code_is_typed(self) -> None:
+        self._type(_keys("cor"))
+        self.assertIs(self.menu.key_down(pygame.K_RETURN), FlowEvent.PLAY)
+
+    def test_a_code_sounds_and_says_so_under_the_menu(self) -> None:
+        audio = _listen(self)
+        self.assertIsNone(self.menu.notice)
+        self._type(_keys("coral"))
+        self.assertEqual(audio.played, [Sound.CODE_ACCEPTED])
+        self.assertIsNotNone(self.menu.notice)
+
+    def test_the_notice_is_drawn_under_the_menu(self) -> None:
+        surface = pygame.Surface(SIZE)
+        self._type(_keys("coral"))
+        self.menu.draw(surface)
+        notice = self.menu.notice
+        assert notice is not None
+        box = pygame.Rect(notice.node.offset, notice.node.size)
+        self.assertLessEqual(box.bottom, SIZE[1])
+        self.assertEqual(tuple(surface.get_at(box.topleft))[:3], BACKDROP_COLOUR)
+
+    def test_each_visit_starts_with_no_code_typed_and_no_notice(self) -> None:
+        self._type(_keys("coral"))
+        self._type(_keys("cob"))
+        self.menu.enter()
+        self.assertIsNone(self.menu.notice)
+        self._type(_keys("re"))
+        self.assertEqual(self.unlocked, ["coral"])
+
+    def test_with_no_codes_letters_do_nothing(self) -> None:
+        menu = MainMenuScreen()
+        menu.enter()
+        self.assertEqual([menu.key_down(key) for key in _keys("coral")], [None] * len("coral"))
+        self.assertIsNone(menu.notice)
 
 
 class PlayingScreenTest(unittest.TestCase):

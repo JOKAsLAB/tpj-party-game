@@ -32,6 +32,7 @@ from party.app import (
     open_window,
     room_match,
     paint_against_ai,
+    paint_codes,
     run,
     start_audio,
     start_images,
@@ -39,6 +40,7 @@ from party.app import (
     switch_debug,
     update_screen,
 )
+from party.core.codes import OTHER_KEY
 from party.core.events import GOAL_SCORED, MATCH_OVER, GameEvents
 from party.core.flow import Flow, ScreenId, next_screen
 from party.core.hud import Hud
@@ -51,7 +53,7 @@ from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.arena import OPEN_SEED
-from party.minigames.paint.renderer import PaintRenderer
+from party.minigames.paint.renderer import DEFAULT_PALETTE, PALETTES, PaintRenderer
 from party.minigames.petanque.state import PetanqueState, Phase
 from party.minigames.paint.simulation import ARENA_HEIGHT as PAINT_HEIGHT
 from party.minigames.paint.simulation import ARENA_WIDTH as PAINT_WIDTH
@@ -61,7 +63,8 @@ from party.net.remote_match import HOST_SEAT, PEER_SILENCE_NS, GuestMatch, HostM
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder, pack_announcement, unpack_announcement
 from party.net.session import RoomSession
 from party.screens import (
-    END_INPUT_DELAY_NS, FindRoomScreen, MenuScreen, PlayingScreen, RoomMatch, RoomMatchScreen, Screen
+    CONFIRM_KEYS, DOWN_KEYS, END_INPUT_DELAY_NS, UP_KEYS, FindRoomScreen, MenuScreen, PlayingScreen, RoomMatch,
+    RoomMatchScreen, Screen, key_symbol,
 )
 from tests.doubles import (
     EventQueue,
@@ -886,6 +889,54 @@ class MinigameChoiceTest(unittest.TestCase):
     def test_a_minigame_with_no_option_against_the_ai_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             MinigameChoice({MinigameId.HOCKEY: ()}, NETWORKED)
+
+
+class PaintCodesTest(unittest.TestCase):
+    """The main menu's codes, put together as `run` does (#40): each one a palette of the Pinta."""
+
+    def setUp(self) -> None:
+        keyboard = KeyboardController()
+        renderer = _renderers()
+        events = EventQueue().events
+        choice = MinigameChoice(AGAINST_AI, NETWORKED)
+        net = FakeRoomNetwork()
+        session = RoomSession(MinigameId.HOCKEY, MatchNumbers(FIRST_NUMBER), net.open_port, net.connect)
+        self.paint: PaintRenderer = PaintRenderer()
+        self.flow: Flow[Screen] = build_flow(
+            PlayingScreen(keyboard, choice.against_ai, renderer, Hud(), events),
+            RoomMatchScreen(session, keyboard, hockey_in_room, renderer, events),
+            lambda: RoomAnnouncer(MinigameId.HOCKEY, FakeSocket(), (LOCAL_IP,)),
+            lambda: RoomFinder(FakeSocket(), (LOCAL_IP,)),
+            net.listen, session, events, choice, paint_codes(self.paint),
+        )
+
+    def _type(self, word: str) -> None:
+        for letter in word:
+            _tap(self.flow, getattr(pygame, f"K_{letter}"))
+
+    def test_there_is_one_code_per_palette_and_two_share_a_prefix(self) -> None:
+        codes = paint_codes(self.paint)
+        self.assertEqual(set(codes), set(PALETTES))
+        self.assertTrue(any(a != b and a[:2] == b[:2] for a in codes for b in codes))
+
+    def test_no_code_has_a_letter_that_moves_the_menu(self) -> None:
+        menu_letters = {key_symbol(key) for key in UP_KEYS | DOWN_KEYS | CONFIRM_KEYS} - {OTHER_KEY}
+        for code in PALETTES:
+            with self.subTest(code=code):
+                self.assertFalse(menu_letters & set(code))
+
+    def test_a_code_typed_on_the_main_menu_changes_the_pintas_palette_and_nothing_else(self) -> None:
+        self.assertEqual(self.paint.palette, DEFAULT_PALETTE)
+        self._type("cobre")
+        self.assertEqual(self.paint.palette, PALETTES["cobre"])
+        self.assertIs(self.flow.current, ScreenId.MAIN_MENU)
+        self._type("coral")
+        self.assertEqual(self.paint.palette, PALETTES["coral"])
+
+    def test_a_code_typed_on_another_screen_does_nothing(self) -> None:
+        _tap(self.flow, pygame.K_RETURN)  # Jogar: the minigame menu
+        self._type("ciano")
+        self.assertEqual(self.paint.palette, DEFAULT_PALETTE)
 
 
 class SwitchDebugTest(unittest.TestCase):

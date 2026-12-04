@@ -1,6 +1,6 @@
 # `tests/test_screens.py`
 
-**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. Nos dois ecrãs da partida, testa que o fim sai uma vez como aviso, também na revanche, que o marcador só ouve os golos com a partida no ecrã, do lado de cada PC, e que uma sala que cai não avisa nada do último frame. Testa ainda que cada tecla que muda alguma coisa num menu soa, e que as que não fazem nada não soam. Por fim, testa que os menus fora da partida ficam por cima da imagem de fundo, e da cor lisa quando não há imagens. São 133 testes.
+**Em resumo:** testa cada ecrã sozinho, sem janela: dá-lhe teclas e tempo e vê o que ele diz ao fluxo. Testa também o que se vê: a opção escolhida, com a cor e com o marcador, a pausa a escurecer o jogo e as opções do fim, que só aparecem quando aceitam teclas e ficam por baixo do resultado. Nos ecrãs das salas, testa que a rede só está aberta com o ecrã, que a falta de rede não rebenta nada, o que cada linha diz e que a lista cabe na janela. Testa também o caminho até ao lobby: o anfitrião aceita um convidado, o convidado escolhe uma sala e espera pela ligação, e no lobby cada jogador diz que sim, ou sai. Na partida em rede, testa que cada início faz uma só partida, que nada a para, nem o menu por cima, que o silêncio do outro PC acaba a sala como uma queda nos dois, e que a revanche espera pelo sim dos dois. Nos dois ecrãs da partida, testa que o fim sai uma vez como aviso, também na revanche, que o marcador só ouve os golos com a partida no ecrã, do lado de cada PC, e que uma sala que cai não avisa nada do último frame. Testa ainda que cada tecla que muda alguma coisa num menu soa, e que as que não fazem nada não soam. Por fim, testa que os menus fora da partida ficam por cima da imagem de fundo, e da cor lisa quando não há imagens, e que as palavras secretas do menu principal desbloqueiam o que devem, mesmo com um recomeço a meio. São 143 testes.
 
 ## O código, bloco a bloco
 
@@ -287,6 +287,51 @@ class MainMenuScreenTest(unittest.TestCase):
 
 - O Enter logo à entrada é Jogar.
 - O Esc devolve `None` (o fluxo não muda) e põe a escolha em Sair. Só o Enter a seguir sai.
+
+### Os códigos do menu principal: `MainMenuCodesTest` (#40)
+
+**Problema:** no menu principal, escrever uma palavra secreta desbloqueia uma paleta da Pinta. O teste tem de escrever palavras como um teclado as escreve, tecla a tecla, e ver o que o menu faz com cada uma. Um código é reconhecido por um NDFA (P5 pp.11–13), explicado em [`codes.md`](../party/core/codes.md); aqui testa-se o menu à volta dele.
+
+```python
+def _keys(word: str) -> list[int]:
+    """The keys of a word's letters, as a keyboard sends them: pygame's K_a to K_z."""
+    return [getattr(pygame, f"K_{letter}") for letter in word]
+
+
+class MainMenuCodesTest(unittest.TestCase):
+    """The codes typed on the main menu, read by the NDFA (P5 pp.11-13; #40)."""
+
+    def setUp(self) -> None:
+        self.unlocked: list[str] = []
+        self.menu: MainMenuScreen = MainMenuScreen({
+            "coral": lambda: self.unlocked.append("coral"), "cobre": lambda: self.unlocked.append("cobre"),
+        })
+        self.menu.enter()
+```
+
+- O `_keys` troca uma palavra pelas teclas do pygame: `"cor"` dá `[K_c, K_o, K_r]`. O `getattr(pygame, "K_c")` é uma função do Python que lê um atributo pelo nome escrito numa string: dá o mesmo que `pygame.K_c`, mas o nome pode ser montado na hora.
+- O menu recebe dois códigos. O que cada um faz é uma função que aponta o nome numa lista, `unlocked`: o teste vê o que se desbloqueou e por que ordem, sem montar a Pinta. Os dois começam por «co», o prefixo comum que obriga a um NDFA.
+
+```python
+    def test_two_codes_with_a_prefix_in_common_both_work(self) -> None:
+        self._type(_keys("cocoral") + _keys("cobre"))
+        self.assertEqual(self.unlocked, ["coral", "cobre"])
+```
+
+- «cocoral»: o jogador começa um código, engana-se e recomeça. O NDFA segue os dois caminhos ao mesmo tempo, porque o estado de partida tem sempre um laço para si. Uma árvore de prefixos que só seguisse um caminho perdia o «coral» do meio.
+
+Os testes:
+
+- **Que símbolo é cada tecla:** uma letra é a sua letra; o Enter, uma seta, o Esc, o 1 e o F3 são todos o mesmo símbolo, `OTHER_KEY`. Assim o alfabeto do NDFA tem 27 símbolos, e não um por tecla do teclado.
+- **Um código faz o que desbloqueia, uma vez:** «cobre» desbloqueia o cobre, só ele, só uma vez.
+- **Dois códigos com prefixo comum funcionam os dois** (o excerto).
+- **Outra tecla no meio quebra o código:** «cor», seta para baixo, «al» não desbloqueia nada. A seta é `OTHER_KEY`, que só o estado de partida aceita.
+- **As letras de um código não mexem no menu:** escrever «coral» devolve `None` a cada tecla, e a escolha continua em Jogar. É por isso que nenhum código tem as letras W e S, que mexem no menu (o `test_app.py` confirma-o com as teclas verdadeiras).
+- **As teclas do menu continuam a funcionar a meio de um código:** depois de «cor», o Enter ainda é Jogar.
+- **Um código soa e avisa:** com o serviço de áudio que aponta os sons (`_listen`, Service Locator, P4 pp.36–37), «coral» toca `CODE_ACCEPTED`, e o menu passa a ter um aviso.
+- **O aviso desenha-se por baixo do menu:** o aviso cabe na janela, e o canto de cima à esquerda da sua caixa tem a cor do painel (`BACKDROP_COLOUR`): foi mesmo desenhado ali.
+- **Cada visita começa do zero:** «coral», depois «cob», e o menu volta a entrar (`enter`). O aviso desaparece, e «re» não acaba o «cobre» começado antes. A ação de entrada (P5 p.19) limpa o NDFA.
+- **Sem códigos, as letras não fazem nada:** o menu sem argumento, como nos outros testes, não rebenta nem avisa.
 
 ### O jogo
 
@@ -1631,6 +1676,8 @@ class MenuBackgroundTest(unittest.TestCase):
 | Game Loop: vários ticks num frame, ou nenhum | P4 p.24 | os sons dos dois ecrãs da partida recebem os estados de cada frame, `[1, 2, 3]` e `[]` |
 | Service Locator: o serviço nulo e um provider | P4 pp.36–37 | `MenuBackgroundTest`: com o `StubImages`, o fundo é a imagem; com o nulo, a cor lisa |
 | Surface e blit | PyGame 101 p.5 | o fundo dos menus é uma imagem copiada para o canto da janela |
+| NDFA: o conjunto de estados ativos | P5 pp.11–13 | `MainMenuCodesTest`: «cocoral» desbloqueia o coral, e outra tecla no meio quebra o código |
+| Ação de entrada | P5 p.19 | `MainMenuCodesTest`: cada visita ao menu começa sem código escrito e sem aviso |
 
 Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboard`, o `_Painted`, o `_StubMatch`, o `_Matches`, e o `won_at_once`, o `FakeSocket` e o `FakeRoomNetwork` de [`doubles.md`](doubles.md)), a classe base de testes `_TwoPCsInARoom`, o `__call__`, os prazos do lobby (ADR 0029), a regra de a sala só contar como entrada se ainda estiver aberta no fim do frame (ADR 0030), o princípio de substituição de Liskov (o ecrã em rede não é uma subclasse do da partida contra a IA, ADR 0032), as máscaras de cor do pygame, a comparação de imagens pelos bytes, o `lambda` e a regra de acessibilidade de não dar informação só pela cor.
 
@@ -1661,3 +1708,5 @@ Fora dos slides: os objetos de mentira (o espião `_SpyKeyboard`, o `_LifeKeyboa
 23. **E os sons do hóquei, como chegam ao ecrã nos testes?** Os ecrãs recebem um `RecordingSounds`, que anota o primeiro estado de cada partida e os estados de cada frame. Os testes daqui só provam que o ecrã os passa; o que soa com cada estado testa-se em [`test_hockey_sounds.md`](test_hockey_sounds.md).
 24. **Como sabem que o fundo é a imagem e não a cor lisa?** Pela cor do canto. A imagem de mentira é de um roxo escuro que o jogo não usa, por isso, se o canto tem essa cor, veio da imagem.
 25. **Porque testam um menu e um painel, se chamam a mesma função?** Porque a chamam de sítios diferentes: o menu no `_draw_under`, que a pausa e o fim trocam pela partida, e o painel no seu `draw`. Um teste só ao menu deixava passar um painel que se esquecesse da imagem.
+26. **Como testam os códigos sem montar a Pinta?** O menu recebe, por cada código, uma função. No teste, essa função só aponta o nome numa lista. Que o código muda mesmo a paleta testa-se em [`test_app.md`](test_app.md), com o fluxo montado como no `run`.
+27. **Porque é que «cocoral» é o teste mais importante dos códigos?** Porque é o caso que separa um NDFA de um reconhecedor ingénuo. Depois de «coco», um reconhecedor com um só caminho estava a meio do «co…» errado e perdia o recomeço. O NDFA tem os dois caminhos ativos ao mesmo tempo.
