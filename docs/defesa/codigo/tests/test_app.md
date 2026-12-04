@@ -1244,7 +1244,7 @@ class StartImagesTest(unittest.TestCase):
 | Tópico | Slides | No código |
 |---|---|---|
 | Game Loop: o input é a primeira fase do ciclo | P4 p.24 | `handle_event` |
-| Command: a tecla chega ao taco como comando | P4 pp.3–4 | `test_keys_reach_the_left_paddle_through_the_keyboard` |
+| Command: a tecla chega ao taco como comando | P4 pp.3–7 | `test_keys_reach_the_left_paddle_through_the_keyboard` |
 | DFA: os caminhos do jogador e os laços | P5 pp.7–8 | os testes do menu, da pausa e do foco |
 | State: o Esc pausa no jogo e retoma na pausa | P4 pp.20–22 | `test_esc_pauses_a_match_and_esc_again_resumes_it` |
 | Um tick: as transições e depois o trabalho do estado | P5 p.23 | o `_tick`, pelo `_frame`; o fim da partida |

@@ -428,7 +428,7 @@ Medido a 2026-11-13, num portátil, uma corrida a seguir à outra, sem mais nada
 | Tópico | Slides | No código |
 |---|---|---|
 | NPC que reage ao jogador | P10 pp.4–5 | o que se mede: a IA contra um jogador |
-| Command: o jogador ao acaso dá `Move`, como o teclado | P4 pp.3–4 | `RandomPlayer`, vindo dos testes |
+| Command: o jogador ao acaso dá `Move`, como o teclado | P4 pp.3–7 | `RandomPlayer`, vindo dos testes |
 | Subclass Sandbox: o jogo com o disco posto à mão | P4 pp.28–29 | `RallySimulation`, vinda dos testes |
 | Game Loop: decidir, mexer, avançar um tick | P4 p.24 | o ciclo do `_rally` e do `_matches` |
 

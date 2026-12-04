@@ -71,7 +71,7 @@ Os testes do desfazer de `party/minigames/petanque/simulation.py` ([explicação
 | Tópico | Slides | No teste |
 |---|---|---|
 | Command: desfazer | P4 p.7 | `UndoTest`, `KeyboardUndoTest` |
-| Command: o pedido como objeto | P4 pp.3–4 | o U vira um `Undo` que chega ao minijogo |
+| Command: o pedido como objeto | P4 pp.3–7 | o U vira um `Undo` que chega ao minijogo |
 
 ## O que dizer na defesa
 

@@ -261,7 +261,7 @@ class KeyBindingsTest(unittest.TestCase):
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Command: as teclas viram comandos | P4 pp.3–4 | cada teste compara os comandos que saem |
+| Command: as teclas viram comandos | P4 pp.3–7 | cada teste compara os comandos que saem |
 | Command: comandos mapeados dinamicamente | P4 p.5 | `KeyBindingsTest`; `TapToChargeTest`, dois toques para os mesmos comandos |
 | Event Queue: a ordem FIFO e o processamento mais tarde | P4 pp.34–35 | `test_queued_presses_keep_their_order_and_take_the_tick_of_the_poll` |
 

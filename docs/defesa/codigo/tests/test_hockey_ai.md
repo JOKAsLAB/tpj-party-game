@@ -665,7 +665,7 @@ def _stands_still(_tick: int, _intent: PlayerIntent) -> None:
 ```
 
 - `Rival` é o tipo de quem joga do outro lado: uma função que recebe o tick e a intenção desse lugar. A instrução `type` dá-lhe um nome (PEP 695).
-- `RandomPlayer` é um jogador ao acaso. Escolhe um stick ao acaso, mantém-no uns ticks e depois escolhe outro, sempre com `Move`, como o teclado (Command, P4 pp.3–4). O `__call__` faz com que o objeto se chame como uma função, por isso serve de `Rival`. O gerador de números ao acaso vem de fora, com semente, para as jogadas se repetirem.
+- `RandomPlayer` é um jogador ao acaso. Escolhe um stick ao acaso, mantém-no uns ticks e depois escolhe outro, sempre com `Move`, como o teclado (Command, P4 pp.3–7). O `__call__` faz com que o objeto se chame como uma função, por isso serve de `Rival`. O gerador de números ao acaso vem de fora, com semente, para as jogadas se repetirem.
 - `_stands_still` é um rival que não mexe no stick: fica no seu sítio, no meio da baliza. Os parâmetros começam por `_` porque não se usam.
 
 **Problema:** uma jogada tem de correr o jogo sem janela e dizer quem marcou e quem tocou por último, e o disco não pode nascer em cima do taco.
@@ -863,7 +863,7 @@ class HockeyAIRallyTest(unittest.TestCase):
 | Máquina de Mealy: a saída depende do estado e do evento | P5 pp.14–15 | `MealyOutputTest`: a tabela `OUTPUTS`, o `step`, e Defender com som ou sem ele |
 | Service Locator: trocar o provider num teste | P4 pp.36–37 | o `setUp` do `MealyOutputTest` dá o `RecordingAudio` e o `addCleanup` repõe o nulo |
 | Traço de uma jornada | P5 pp.4, 31 | `test_after_the_hit_it_recovers_then_defends_at_home` |
-| Command: a IA dá os mesmos comandos que o teclado | P4 pp.3–4 | os testes comparam `Move`s |
+| Command: a IA dá os mesmos comandos que o teclado | P4 pp.3–7 | os testes comparam `Move`s |
 | Update Method: o taco transforma a intenção em movimento | P4 pp.25–26 | `paddle.update` na malha fechada |
 | NPC que reage ao jogador | P10 pp.4–5 | o poste livre, escolhido pelo taco do rival |
 | Subclass Sandbox: o hóquei é uma subclasse de `Minigame` | P4 pp.28–29 | `RallySimulation` herda dele e só acrescenta as aberturas de teste |
