@@ -35,6 +35,8 @@ PADDLE_EDGE_POINT: tuple[int, int] = (  # the rightmost point of the left paddle
 
 Mais dois pontos, para a broad phase (P6 pp.4–8, ADR 0044):
 
+**Problema:** a caixa do taco e a célula da grelha só se veem se o teste souber onde olhar, por isso precisa de dois pontos onde apenas essas linhas podem estar pintadas.
+
 ```python
 PADDLE_BOX_CORNER: tuple[int, int] = (  # the top left corner of the left paddle's box, outside its circle
     round(PADDLE_START_INSET - PADDLE_RADIUS), round(ARENA_HEIGHT / 2 - PADDLE_RADIUS),
@@ -95,6 +97,8 @@ def _colour_near(surface: pygame.Surface, point: tuple[int, int], colour: tuple[
 - Cada teste tem as duas metades: com o debug, a cor está lá; sem ele, não. A segunda metade garante que o teste não passa por a cor existir no jogo por outra razão.
 - No teste do taco, sem debug, o ponto tem a cor do taco (vermelho); com debug, o contorno verde fica por cima.
 - O corte entre as partes é o mais interessante: sem debug, o L pinta-se de uma vez, pelo contorno, e o corte não se vê. Com debug, cada parte da decomposição tem o seu contorno, e o corte aparece.
+
+**Problema:** a caixa e a célula da broad phase são linhas de depuração, e só podem aparecer com o debug ligado, senão o jogador via-as no jogo.
 
 ```python
     def test_the_box_of_a_paddle_shows_only_in_debug_mode(self) -> None:

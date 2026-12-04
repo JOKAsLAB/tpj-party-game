@@ -8,6 +8,8 @@ Os testes de `party/minigames/hockey/simulation.py`: posição inicial, velocida
 
 ### Constantes e auxiliares
 
+**Problema:** os testes da simulação precisam de correr ticks com intenções, de pôr o disco onde querem e de provocar golos, sem depender do loop nem de controladores a sério.
+
 ```python
 DT: float = 1 / TICK_RATE
 QUARTER_SECOND_TICKS: int = TICK_RATE // 4
@@ -124,6 +126,8 @@ class IdleController:
 
 ### Arranque e velocidade
 
+**Problema:** o estado inicial tem de estar certo, e o taco tem de andar à sua velocidade, sem ser mais rápido na diagonal.
+
 ```python
     def test_starts_with_paddles_apart_and_the_puck_in_the_centre(self) -> None:
         state = HockeySimulation().initial_state()
@@ -155,6 +159,8 @@ class IdleController:
 
 ### A regra da metade
 
+**Problema:** o taco nunca pode sair da sua metade nem entrar na parede, e encostado a ela não pode tremer.
+
 ```python
     def test_paddles_never_leave_their_half(self) -> None:
         simulation = HockeySimulation()
@@ -182,6 +188,8 @@ class IdleController:
 - **Este teste falhou com o taco redondo**, sem nenhuma mudança no teste. O taco encostado tremia: 30,000000000000004 num tick, 30,0 no seguinte. A física fazia-o entrar na parede e empurrava-o para fora (`simulation.md`, `_stop_at_edge`). O teste ficou igual, e a correção foi no código.
 
 ### O taco não roda
+
+**Problema:** o taco é redondo, por isso rodar não pode mudar nada nele.
 
 ```python
     def test_a_round_paddle_ignores_turning(self) -> None:
@@ -258,6 +266,8 @@ class IdleController:
 
 - O taco a 1,5 vezes durante meio segundo anda a 600 em vez de 400. Ao fim de meio segundo (mais dois ticks de folga, porque somar 1/60 trinta vezes não dá exatamente 0,5), volta aos 400.
 
+**Problema:** um power-up tem de aparecer quando o período passa, e quando o disco o apanha tem de acontecer o que o programa dele diz.
+
 ```python
     def test_a_power_up_appears_once_its_period_has_passed(self) -> None:
         simulation = HockeySimulation(PowerUpSchedule(POWERUPS.kinds, (ON_THE_PUCK_PATH,), SOON))
@@ -288,6 +298,8 @@ class IdleController:
 - Os testes passam à simulação um calendário próprio (`PowerUpSchedule`): um só sítio, à direita do centro, no caminho por onde o taco manda o disco, e meio segundo de espera. Não dependem do ficheiro do jogo.
 - **Aparecer:** no primeiro tick o gelo está vazio; ao fim de meio segundo há um power-up do tipo 1 no sítio pedido.
 - **Apanhar:** bate-se no disco como nos testes dos choques, e o disco, a caminho da direita, passa pelo power-up. Nesse tick há o evento `POWERUP_TAKEN`, o gelo fica vazio, e o disco vai 1,5 vezes mais depressa do que saiu do taco (com 5% de folga para o atrito do gelo). O `for ... else` corre o `else` só se o ciclo acabar sem `break`: aqui, se o disco nunca apanhar o power-up.
+
+**Problema:** todos os power-ups do ficheiro do jogo têm de correr sem erro, e ninguém pode apanhar um antes de o disco ser tocado.
 
 ```python
     def test_every_power_up_in_the_game_file_runs_in_a_match(self) -> None:
@@ -375,6 +387,8 @@ class GoalTest(unittest.TestCase):
 - **Golo para o outro lugar, nas duas balizas:** um remate na baliza do lugar 0 dá 0–1, e na do lugar 1 dá 1–0. No tick do golo, o disco está todo dentro da baliza e parado: a rede parou-o. O `subTest` corre as duas balizas como dois casos, e um falhanço diz qual foi.
 - **O disco na linha ainda não é golo:** com o centro exatamente a um raio para lá da linha, metade do disco ainda toca a linha, e não conta. Um milionésimo mais à frente, conta. São os dois lados da fronteira, nas duas balizas.
 
+**Problema:** um golo conta sempre para quem não defende aquela baliza, mesmo sendo autogolo; depois dele o mundo para, serve quem sofreu, e uma pausa de zero também serve no tick seguinte.
+
 ```python
     def test_a_puck_knocked_into_its_own_goal_is_a_point_to_the_other_seat(self) -> None:
         _, state = _own_goal(self, HockeySimulation())
@@ -412,6 +426,8 @@ class GoalTest(unittest.TestCase):
 - **E o jogo continua:** no tick a seguir, o taco da esquerda já obedece ao stick.
 - **Uma pausa de 0 s.** O `mock.patch` troca o valor de `GOAL_PAUSE` por 0 dentro do `with` e repõe-no à saída. É assim que um teste experimenta uma afinação sem mexer no ficheiro do jogo. O serviço vem logo no tick a seguir ao golo, e o marcador fica em 0–1. Sem o mínimo de um tick do `_ticks`, o disco ficava parado na baliza e dava um golo por tick.
 
+**Problema:** o golo da vitória tem de acabar a partida com o disco deixado na baliza, sem serviço depois.
+
 ```python
     def test_the_winning_goal_ends_the_match_with_the_puck_left_in_the_goal(self) -> None:
         simulation = HockeySimulation()
@@ -431,6 +447,8 @@ class GoalTest(unittest.TestCase):
 - Depois de cada um dos quatro primeiros, o serviço chega exatamente 60 ticks depois do golo, com o evento `SERVE`, e o remate seguinte parte do tick a seguir.
 - No tick do quinto golo, o estado diz 5–0 e que o lugar 0 ganhou.
 - **Sem serviço:** durante o dobro da pausa a seguir, o disco fica exatamente onde estava, dentro da baliza. A base deixou de chamar o `_play`, e o golo da vitória não marcou pausa.
+
+**Problema:** um disco parado, ou que ninguém toca, tem de ser servido de novo ao fim de 3 s ao jogador do lado onde está, e um serviço não pode deixar power-ups apanhados nem tacos acelerados.
 
 ```python
     def test_a_stopped_puck_is_served_again_to_the_seat_whose_half_it_is_in(self) -> None:

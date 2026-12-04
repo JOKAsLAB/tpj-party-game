@@ -1,10 +1,14 @@
 # `tools/measure_tick.py`
 
+**Em resumo:** este script mede quanto tempo e quanta memória custam um tick do hóquei e o desenho de um frame. Serve para provar com números que o jogo tem folga a 60 imagens por segundo, antes de se mexer no desempenho.
+
 O script que mede quanto custa um tick do hóquei e um frame desenhado: o tempo, onde se gasta e a memória. A regra do `CLAUDE.md` é otimizar só com medição antes e depois. Este script dá a medição de base, que mostrou que não há nada a otimizar (ver Números). Corre-se na raiz do repositório com `python -m tools.measure_tick`.
 
 ## O código, bloco a bloco
 
 ### Constantes e montagem
+
+**Problema:** para as medições serem comparáveis, todas têm de medir o mesmo jogo e o mesmo número de ticks, e repetir-se, para o resto do PC não estragar uma medida isolada.
 
 ```python
 TICKS: int = 10_000
@@ -27,6 +31,8 @@ def _loop() -> GameLoop[HockeyState]:
 
 ### O tempo de um tick
 
+**Problema:** um tick é rápido demais para se medir com o relógio, por isso medem-se muitos seguidos e divide-se.
+
 ```python
 def _tick_us() -> list[float]:
     """Microseconds per tick in each repeat; one advance per tick, as at 60 FPS."""
@@ -43,6 +49,8 @@ def _tick_us() -> list[float]:
 - Cada `advance(TICK_NS)` corre exatamente um tick, como a 60 FPS. O tempo total a dividir por 10 000 dá o tempo de um tick, com o loop, a simulação, a física e o `State`.
 
 ### A memória
+
+**Problema:** um tick que cria objetos a mais, ou que guarda memória sem querer, faz o jogo ficar lento ao fim de uns minutos, e só se vê medindo a memória.
 
 ```python
 def _memory() -> tuple[float, float]:
@@ -73,6 +81,8 @@ def _memory() -> tuple[float, float]:
 
 ### Onde vai o tempo
 
+**Problema:** saber que o tick custa uns microssegundos não diz que função gasta mais, e sem isso não se sabe o que otimizar.
+
 ```python
 def _profile() -> None:
     loop = _loop()
@@ -88,6 +98,8 @@ def _profile() -> None:
 - O profiler torna tudo mais lento (cada chamada é registada), por isso os tempos absolutos vêm do `_tick_us`, sem profiler. Daqui tiram-se as proporções.
 
 ### O desenho
+
+**Problema:** o desenho também gasta tempo em cada frame, e tem de se medir sem janela nem espera pelo monitor, para o número ser do nosso código.
 
 ```python
 def _draw_us() -> float:

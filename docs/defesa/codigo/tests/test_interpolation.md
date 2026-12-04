@@ -1,8 +1,12 @@
 # `tests/test_interpolation.py`
 
+**Em resumo:** estes testes verificam as duas funções que calculam um ponto a meio entre dois valores, para o jogo desenhar movimento suave entre dois ticks. Uma trata números e a outra ângulos, e a dos ângulos tem de escolher o caminho mais curto.
+
 Os testes de `party/core/interpolation.py`. São três e correm sem pygame.
 
 ## O código, bloco a bloco
+
+**Problema:** o jogo desenha entre dois ticks, e um ângulo que passa de 170° para -170° tem de rodar 20° e não quase uma volta inteira.
 
 ```python
 class InterpolationTest(unittest.TestCase):
