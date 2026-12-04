@@ -268,6 +268,22 @@ class HudPulseTest(unittest.TestCase):
         self.clock_ns = PULSE_NS
         self.assertEqual(_pixels(self._draw(), LEFT_TOP), _pixels(self.still, LEFT_TOP))
 
+    def test_a_shares_pulse_keeps_its_percent_sign(self) -> None:
+        """37 pulses once as goals and once as a share, the Pinta's score: the share's pulse keeps
+        its percent sign, so it is the wider of the two, and at its peak it is wider than the "37%"
+        it stands in for, as every pulse is wider than its number."""
+        surface = pygame.Surface((WIDTH, HEIGHT))
+        widths: list[tuple[int, int]] = []  # each HUD's pulse at its peak and the number it stands in for
+        for scored in (replace(START, tick=1, score=(37, 0)), replace(SHARE_START, tick=1, score=(37, 0))):
+            hud = Hud(now=lambda: self.clock_ns)
+            hud.draw(surface, scored)  # the frame of the goal comes before its event, as in the game
+            hud.goal(pygame.event.Event(GOAL_SCORED, seat=0, score=scored.score, tick=scored.tick))
+            hud.draw(surface, scored)
+            widths.append((hud.glows[0].size[0], hud.numbers[0].size[0]))
+        (goals_pulse, _), (share_pulse, share_number) = widths
+        self.assertGreater(share_pulse, goals_pulse)
+        self.assertGreater(share_pulse, share_number)
+
     def test_the_sizes_are_rendered_at_the_goal_and_not_on_each_frame(self) -> None:
         self._goal()
         sizes = self.hud._pulse

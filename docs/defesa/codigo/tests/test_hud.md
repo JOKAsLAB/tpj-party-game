@@ -2,7 +2,7 @@
 
 **Em resumo:** estes testes desenham o HUD (o marcador e, no fim, quem ganhou) numa imagem preta fora do ecrã e comparam pixels. Cada número tem de aparecer do lado do seu jogador e deixar ver o que está por baixo. O resultado só aparece quando alguém ganhou, com a frase do lado certo, e o texto só se volta a desenhar quando o marcador muda. Numa partida em rede, a palavra «TU» aparece só por baixo do número deste PC, e o fim diz «GANHASTE» ou «PERDESTE». Outros testes confirmam com contas onde fica cada peça: os números, o «TU» e o resultado. Quando o HUD ouve um golo, o número de quem marcou cresce e volta ao tamanho normal; os testes veem-no com um relógio que eles próprios avançam. Por fim, a imagem de cada jogador fica ao lado do seu número, tão transparente como ele.
 
-Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 31: 12 do marcador e do resultado (`HudTest`), 6 do sítio de cada peça (`HudPlacesTest`), 9 do pulso do golo (`HudPulseTest`) e 4 dos avatares (`HudAvatarTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
+Os testes de `party/core/hud.py` ([explicação](../party/core/hud.md)). Comando: `python -m unittest tests.test_hud`, na raiz e com o `.venv` ativo ([bases: Testes com unittest](../../bases.md#testes-com-unittest)). São 32: 12 do marcador e do resultado (`HudTest`), 6 do sítio de cada peça (`HudPlacesTest`), 10 do pulso do golo (`HudPulseTest`) e 4 dos avatares (`HudAvatarTest`). Usam o pygame, mas sem janela: desenham numa `pygame.Surface` na memória.
 
 ## O código, bloco a bloco
 
@@ -335,6 +335,34 @@ class HudPulseTest(unittest.TestCase):
 - **A meio do pulso** (200 ms), o número já é menor do que no pico e ainda maior do que o normal: está a voltar.
 - **No fim** (400 ms), a zona é igual, píxel a píxel, à do frame sem pulso. Não fica nenhum resto do pulso no ecrã.
 
+**Problema:** num marcador em percentagem, o da Pinta, o pulso tem de escrever «37%», como o número parado, e não «37» (#109).
+
+```python
+    def test_a_shares_pulse_keeps_its_percent_sign(self) -> None:
+        """37 pulses once as goals and once as a share, the Pinta's score: the share's pulse keeps
+        its percent sign, so it is the wider of the two, and at its peak it is wider than the "37%"
+        it stands in for, as every pulse is wider than its number."""
+        surface = pygame.Surface((WIDTH, HEIGHT))
+        widths: list[tuple[int, int]] = []  # each HUD's pulse at its peak and the number it stands in for
+        for scored in (replace(START, tick=1, score=(37, 0)), replace(SHARE_START, tick=1, score=(37, 0))):
+            hud = Hud(now=lambda: self.clock_ns)
+            hud.draw(surface, scored)  # the frame of the goal comes before its event, as in the game
+            hud.goal(pygame.event.Event(GOAL_SCORED, seat=0, score=scored.score, tick=scored.tick))
+            hud.draw(surface, scored)
+            widths.append((hud.glows[0].size[0], hud.numbers[0].size[0]))
+        (goals_pulse, _), (share_pulse, share_number) = widths
+        self.assertGreater(share_pulse, goals_pulse)
+        self.assertGreater(share_pulse, share_number)
+```
+
+- **Os mesmos 37 pontos, duas vezes:** primeiro num estado do hóquei, que conta golos, depois no `SHARE_START`, o estado de teste cujo marcador é uma percentagem ([`doubles.md`](doubles.md)). Cada um tem o seu HUD novo. O relógio fica no zero, por isso o segundo `draw` mostra o pulso no pico.
+- **Primeiro um frame, depois o golo.** O HUD só sabe que o marcador é uma percentagem quando o `draw` lê o estado. No jogo é sempre assim: o golo vai para a fila e chega no frame seguinte, depois de o frame do golo já estar desenhado ([`events.md`](../party/core/events.md)).
+- **O que se compara são larguras**, lidas dos nós pelas propriedades `glows` e `numbers`. Não é preciso ler o texto: o «%» acrescenta largura.
+- **Primeira asserção:** o pulso da percentagem é mais largo do que o dos golos. Antes da correção, os dois escreviam «37», e o teste falhou com 82 contra 82 px.
+- **Segunda asserção:** no pico, o pulso é mais largo do que o «37%» parado que ele substitui, como todos os pulsos. Com o bug não era: o «37» do pico (82 px) ficava mais estreito do que o «37%» (98 px), e o jogador via o «%» desaparecer durante o pulso.
+- **`(goals_pulse, _), (share_pulse, share_number) = widths`** desfaz a lista de pares numa linha; o `_` diz que a largura do número do hóquei não interessa ([bases: Variáveis e type hints](../../bases.md#variáveis-e-type-hints)).
+- Este teste não usa o `_draw` nem o `_goal` da classe: o `_draw` desenha o `self.scored` e o `_goal` entrega o golo dele, e o `self.scored` está tipado como `HockeyState`, onde um estado em percentagem não cabe. Escreve os dois passos à mão, com o estado de cada volta.
+
 **Problema:** o pulso tem de ocupar o lugar do número, que fica escondido, centrado nele, e o «TU» tem de ficar por cima do pulso.
 
 ```python
@@ -501,8 +529,9 @@ Fora dos slides: o `unittest`, as máscaras do pygame para contar píxeis, o rel
 10. **Como testam uma animação que dura 400 ms sem esperar?** O HUD recebe o relógio por parâmetro. O teste passa um que devolve um número que ele próprio muda, e desenha nos momentos que quer: 0, 200 e 400 ms. O teste corre em milissegundos e dá sempre o mesmo resultado, seja qual for a velocidade do PC.
 11. **Como sabem que o número cresceu, se não leem o texto?** Contam os píxeis acesos na zona do número. Um número maior acende mais. Os números são transparentes, por isso conta-se tudo o que não é preto, e não a cor do texto.
 12. **Como sabem que o número que pulsa é o certo, se não leem o texto?** Comparam picos entre si. O mesmo número de quem marcou dá o mesmo pico, seja qual for o número do outro lado; um número diferente dá outro pico. Não é preciso saber que imagem tem o «2»: basta que o pico só mude quando muda o número de quem marcou.
-13. **Porque é que um teste começa com o relógio a meio?** Porque no jogo o relógio nunca está no zero quando há um golo. Se o HUD contasse o pulso desde o zero do relógio, e não desde o golo, os testes que começam no zero passavam e o jogo não mostrava pulso nenhum.
-14. **Se já há testes de píxeis, para que servem os dos sítios?** Os de píxeis dizem de que lado ficou cada coisa, mas não o sítio exato: um «TU» 3 píxeis ao lado passava. Os dos sítios leem a posição de cada nó e comparam-na com a conta.
-15. **Porque é que o teste dos avatares lê a cor de um píxel, se já confere o sítio?** Porque o sítio não diz que imagem lá está. Um HUD que trocasse os avatares de lado acertava nas contas. As imagens de mentira têm uma cor por jogador, e o píxel do meio diz qual é.
-16. **Porque é que o HUD copia a imagem antes de lhe mudar a transparência?** Porque a imagem é do serviço, e outros podem pedi-la. Mudar-lhe o alfa mudava-a para todos. O teste confere as duas coisas: o avatar do HUD tem o `SCORE_ALPHA`, e a imagem do serviço continua opaca.
-17. **Os outros testes do HUD não ficam com as imagens de mentira?** Não. O `addCleanup` devolve o serviço nulo no fim de cada teste dos avatares, mesmo quando falha. Os outros correm sem avatares, como antes da #49.
+13. **Como provam que a Pinta pulsa com o «%», se a Pinta não publica golos?** O teste entrega o golo ao HUD à mão, com um estado de teste em percentagem. Prende o HUD sozinho: no dia em que um minijogo de percentagem publicar golos, o pulso já está certo. Antes da correção, o teste falhava com dois pulsos de 82 px; foi escrito primeiro, como manda a regra dos bugs.
+14. **Porque é que um teste começa com o relógio a meio?** Porque no jogo o relógio nunca está no zero quando há um golo. Se o HUD contasse o pulso desde o zero do relógio, e não desde o golo, os testes que começam no zero passavam e o jogo não mostrava pulso nenhum.
+15. **Se já há testes de píxeis, para que servem os dos sítios?** Os de píxeis dizem de que lado ficou cada coisa, mas não o sítio exato: um «TU» 3 píxeis ao lado passava. Os dos sítios leem a posição de cada nó e comparam-na com a conta.
+16. **Porque é que o teste dos avatares lê a cor de um píxel, se já confere o sítio?** Porque o sítio não diz que imagem lá está. Um HUD que trocasse os avatares de lado acertava nas contas. As imagens de mentira têm uma cor por jogador, e o píxel do meio diz qual é.
+17. **Porque é que o HUD copia a imagem antes de lhe mudar a transparência?** Porque a imagem é do serviço, e outros podem pedi-la. Mudar-lhe o alfa mudava-a para todos. O teste confere as duas coisas: o avatar do HUD tem o `SCORE_ALPHA`, e a imagem do serviço continua opaca.
+18. **Os outros testes do HUD não ficam com as imagens de mentira?** Não. O `addCleanup` devolve o serviço nulo no fim de cada teste dos avatares, mesmo quando falha. Os outros correm sem avatares, como antes da #49.

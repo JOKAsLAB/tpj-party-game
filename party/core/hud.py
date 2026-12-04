@@ -132,10 +132,12 @@ class Hud:
     def goal(self, event: pygame.event.Event) -> None:
         """Handler of GOAL_SCORED (Observer, P4 p.14): the scorer's number grows and shrinks back,
         so the eye goes to the side that scored, by place and size, with no flash and no colour.
+        It reads as the plain number does (`score_text`), with the kind the last `draw` read from
+        the state: the goal's own frame is drawn before its event comes, on the next frame.
         The sizes are rendered here, once per goal, shrunk from text rendered at the peak so they
         stay sharp, and each frame only picks one: no surface is made per frame."""
         seat: int = event.seat
-        peak = self._pulse_font.render(str(event.score[seat]), True, TEXT_COLOUR)
+        peak = self._pulse_font.render(score_text(event.score[seat], self._score_kind), True, TEXT_COLOUR)
         width, height = peak.get_size()
         frames: list[pygame.Surface] = []
         for step in range(PULSE_STEPS):
