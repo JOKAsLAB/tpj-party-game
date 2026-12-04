@@ -1,5 +1,7 @@
 # P8 Rede, no nosso código
 
+**Em resumo:** este ficheiro explica como os dois PCs se encontram e jogam juntos pela rede. Um PC anuncia a sala, e o outro encontra-a sem ninguém escrever endereços. Depois trocam os pedidos dos jogadores e o estado do jogo: uns por um canal que garante a entrega, outros por um canal mais rápido que pode perder mensagens. Para cada passo, o ficheiro mostra o código, os tamanhos e os tempos medidos e as alternativas que ficaram de fora.
+
 A matéria da P8 tal como está no party game. A descoberta, o TCP e o UDP medidos no M0 estão no protótipo (`prototypes/network/README.md`) e no ADR 0007; a rede do jogo entra no M2. Por agora há as salas anunciadas por multicast (#18), o lobby por TCP, com os ecrãs até ao início da partida (#19), o formato binário das mensagens, das interfaces do M1, e, do M2, a repetição dos comandos do convidado, o estado desenhado com atraso e a partida em rede, que os põe a circular pela porta UDP da sala (passo 3a da #19; o ecrã vem no 3b).
 
 ## Salas por multicast (pp.4, 10, 13 e 18–20)
@@ -21,6 +23,8 @@ Os dois lados, como nas pp.18–19:
 
 Em `party/net/rooms.py` ([explicação](codigo/party/net/rooms.md)). O anfitrião anuncia por cada placa de rede do PC:
 
+**Problema:** um PC com várias placas de rede (WSL, VPN) pode mandar o anúncio por uma placa onde o outro PC não está; o anfitrião anuncia por cada placa, e uma placa em baixo não impede as outras.
+
 ```python
         for interface in self._interfaces:
             try:
@@ -36,11 +40,15 @@ Em `party/net/rooms.py` ([explicação](codigo/party/net/rooms.md)). O anfitriã
 
 E quem procura entra no grupo em cada placa:
 
+**Problema:** no Windows o `bind` ao endereço do grupo dá erro, e dois jogos no mesmo PC não podiam ouvir a mesma porta; o `bind` é só à porta, e o socket aceita que outro a partilhe.
+
 ```python
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # two games on one PC can both listen
         sock.bind(("", PORT))
         group = socket.inet_aton(GROUP)
 ```
+
+**Problema:** ouvir a porta não chega para receber multicast: o PC tem de entrar no grupo, em cada placa, para o sistema lhe entregar os anúncios.
 
 ```python
                 sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, group + interface)
@@ -84,6 +92,8 @@ E quem procura entra no grupo em cada placa:
 
 A P8 p.20 dá regras para protocolos de jogo, e uma delas é usar protocolos binários, por eficiência: mensagens menores fragmentam-se menos. Numa mensagem de texto, o número 300.25 são 6 caracteres e tem de ser interpretado ao chegar; em binário é um `float32`, sempre 4 bytes, que se lê diretamente. O `struct` do Python passa números para bytes com um formato fixo:
 
+**Problema:** números escritos como texto gastam mais bytes e têm de ser interpretados ao chegar; o `struct` põe-nos em bytes de tamanho fixo, que se leem diretamente.
+
 ```python
 import struct
 
@@ -98,6 +108,8 @@ assert struct.unpack("!BIff", packet) == (1, 812, -1.0, 0.5)
 
 - **Comandos**, de quem joga para o anfitrião: `Command.pack` e `unpack_command`, em `party/core/commands.py` ([explicação](codigo/party/core/commands.md)). Cabeçalho `!BI` (tipo, tick) e os campos de cada comando.
 - **Estado**, do anfitrião para o outro PC: `State.pack` e `State.unpack`, em `party/core/state.py` ([explicação](codigo/party/core/state.md)), com o corpo do hóquei em `party/minigames/hockey/state.py` ([explicação](codigo/party/minigames/hockey/state.md)). Cabeçalho `!BIHBBB` (minijogo, tick, eventos, os dois pontos do marcador e o resultado) e o corpo `!4f4fB2f`.
+
+**Problema:** os dois PCs têm de ler o corpo do estado do hóquei pela mesma ordem e com o mesmo tamanho; o formato fixa quantos números há e como se escrevem.
 
 ```python
     BODY = struct.Struct("!4f4fB2f")  # puck x y vx vy, two paddles x y, power-up kind x y
@@ -150,12 +162,14 @@ Há dois cuidados que o TCP pede:
 
 - **O TCP entrega bytes, e não mensagens.** Um `recv` pode trazer meia mensagem, ou duas e um bocado. Numa sessão que fica aberta, quem recebe tem de saber onde acaba cada mensagem: é o *framing* explícito da P8 Expanded p.25, a cargo da aplicação, como a tabela da p.11 diz. No nosso protocolo, o primeiro byte é o tipo, e o tipo dá o tamanho:
 
+**Problema:** o TCP entrega bytes seguidos, sem marcar onde acaba cada mensagem, e um `recv` pode trazer meia mensagem; o `MessageReader` junta os bocados e só entrega mensagens inteiras.
+
 ```python
 from party.net.lobby import MessageReader, Ready, Start, pack
 
 reader = MessageReader()
-stream = pack(Ready()) + pack(Start(7))       # 1 + 2 bytes seguidos, como o TCP os entrega
-assert len(stream) == 3
+stream = pack(Ready()) + pack(Start(7))       # 1 + 6 bytes seguidos, como o TCP os entrega
+assert len(stream) == 7
 assert reader.feed(stream[:2]) == [Ready()]   # o Ready inteiro e o primeiro byte do Start
 assert reader.feed(stream[2:]) == [Start(7)]  # o resto do Start
 ```
@@ -164,10 +178,12 @@ assert reader.feed(stream[2:]) == [Start(7)]  # o resto do Start
 
 ### Onde está no nosso código
 
-- **As regras da conversa**, em `party/net/lobby.py` ([explicação](codigo/party/net/lobby.md)): as cinco mensagens (`Join`, `Welcome`, `Ready`, `Start`, `Leave`), o `MessageReader` que corta o fluxo, e os dois lados, `HostLobby` e `GuestLobby`. Não tem sockets, por isso testa-se sem rede.
+- **As regras da conversa**, em `party/net/lobby.py` ([explicação](codigo/party/net/lobby.md)): as seis mensagens (`Join`, `Welcome`, `Ready`, `Start`, `Leave`, `Throw`), o `MessageReader` que corta o fluxo, e os dois lados, `HostLobby` e `GuestLobby`. Não tem sockets, por isso testa-se sem rede.
 - **A ligação**, em `party/net/link.py` ([explicação](codigo/party/net/link.md)): o `TcpLink`, com uma thread por ligação, e o `LobbyListener`, o socket do anfitrião que espera pelo convidado.
 
 A thread lê até o outro lado fechar, como o servidor da p.16, só mete mensagens inteiras na fila, e nunca deixa a fila passar de 16:
+
+**Problema:** o `recv` fica parado até chegarem bytes, e o loop do jogo não pode esperar; uma thread lê o socket e mete só mensagens inteiras numa fila com teto.
 
 ```python
         while True:
@@ -188,18 +204,21 @@ A thread lê até o outro lado fechar, como o servidor da p.16, só mete mensage
         self._inbox.put(LinkEvent.CLOSED)
 ```
 
-E o anfitrião é o árbitro: com os dois sins, escolhe o número da partida e manda o `Start`:
+E o anfitrião é o árbitro:
+
+**Problema:** se cada lado começasse sozinho quando os dois dizem sim, os sins podiam cruzar-se e os PCs ficavam com números de partida diferentes; o anfitrião é o árbitro, escolhe o número e a semente e manda o `Start`.
 
 ```python
     def _start_if_both(self) -> None:
         if self.local_ready and self.remote_ready:
-            number = self._numbers.next()
-            if self._send(Start(number)):
-                self._begin(number)
+            number, seed = self._numbers.next(), self._draw_seed()
+            if self._send(Start(number, seed)):
+                self.throws.clear()  # nothing of the match before carries into this one
+                self._begin(number, seed)
 ```
 
 - O convidado liga-se e manda o `Join`, com a marca `TPJL`, a versão e a porta onde recebe o estado. O anfitrião responde com o `Welcome`: o minijogo e a porta onde recebe os comandos.
-- «Começar» e «Revanche» são o mesmo `Ready`. Com os dois, o anfitrião manda o `Start` com o número da partida, que vai à frente de cada datagrama dela (ADR 0026). Cada partida soma 1 ao número (`MatchNumbers`).
+- «Começar» e «Revanche» são o mesmo `Ready`. Com os dois, o anfitrião manda o `Start` com o número da partida, que vai à frente de cada datagrama dela (ADR 0026). Cada partida soma 1 ao número (`MatchNumbers`). O `Start` leva também a semente da partida, sorteada pelo anfitrião e nunca 0: a Pinta faz a arena a partir dela, por isso só a semente viaja, uma vez, e nunca a arena (ADR 0046 e ADR 0048). Antes de começar, o anfitrião esvazia os lançamentos da petanca que tenham ficado da partida anterior.
 - O número também não se repete numa sala nova, seja quem for o anfitrião dela. Cada PC tem um contador que vive o jogo todo, e o convidado avança o seu a cada `Start` que recebe (`follow`). Depois de uma partida, os dois contadores concordam.
 - Cada mensagem confere-se com o estado do lobby antes de mudar alguma coisa, como a P8 Expanded p.42 pede: um `Start` sem os dois sins, ou com o número da partida anterior, fecha a ligação.
 - O lobby diz ao ecrã como acabou. Antes de os dois se conhecerem, é `FAILED`. Depois, é `OTHER_LEFT` se o outro avisou com um `Leave`, e `CONNECTION_LOST` se a ligação acabou sem aviso ou o outro partiu as regras. É para isso que serve o `Leave`.
@@ -209,11 +228,14 @@ E o anfitrião é o árbitro: com os dois sins, escolhe o número da partida e m
 - **Os ecrãs e a sala** (passo 2 da #19): o anfitrião espera na sua sala, o convidado escolhe uma da lista e espera pela ligação, e os dois passam ao lobby, onde cada um diz que sim ([`screens.md`](codigo/party/screens.md)). A ligação e o lobby vivem num objeto só, a sala (`RoomSession`, em `party/net/session.py`), que os quatro ecrãs partilham ([`session.md`](codigo/party/net/session.md)).
 - **A porta UDP abre com a sala**, em `party/net/datagrams.py` ([explicação](codigo/party/net/datagrams.md)), porque o `Join` e o `Welcome` levam o número dela. O sistema escolhe uma porta livre:
 
+**Problema:** dois jogos no mesmo PC não podem disputar a mesma porta UDP, e o outro PC tem de saber qual é; pede-se uma porta livre ao sistema e lê-se qual foi.
+
 ```python
-        sock.bind((ANY_ADDRESS, ANY_PORT))
+        sock.bind((ip, ANY_PORT))
         self.port: int = sock.getsockname()[1]
 ```
 
+- O `ip` é, por omissão, `ANY_ADDRESS` (todas as placas). O anfitrião liga a sua porta ao IP que o convidado marcou, para os datagramas saírem do IP de onde o convidado os espera, mesmo num PC com duas placas na mesma rede.
 - O `ANY_PORT` é 0: o `bind` à porta 0 pede ao sistema uma porta livre, e o `getsockname` diz qual. Assim, dois jogos no mesmo PC não disputam a mesma porta UDP. O UDP não tem ligação (p.11): para mandar para esta porta, o outro PC só precisa do IP, que já tem, e deste número, que o lobby lhe dá.
 - **Do lobby à partida:** quando o anfitrião tem os dois sins, o lobby passa à partida, que manda os comandos e o estado pela porta UDP (secção "Partida em rede", abaixo). No fim, a revanche volta a pedir os dois sins pelo mesmo lobby TCP, sem sair do ecrã de fim (ADR 0032; [`screens.md`](codigo/party/screens.md)).
 
@@ -232,7 +254,8 @@ E o anfitrião é o árbitro: com os dois sins, escolhe o número da partida e m
 |---|---|
 | `Join`: tipo, marca, versão, porta UDP | 8 |
 | `Welcome`: tipo, minijogo, porta UDP | 4 |
-| `Start`: tipo, número da partida | 2 |
+| `Start`: tipo, número da partida, semente | 6 |
+| `Throw`: tipo, número da partida, pontaria, carga | 10 |
 | `Ready`, `Leave`: só o tipo | 1 |
 
 Medido no Windows 11, no loopback, a 2026-11-27: o `close` solta a thread parada no `recv` em 0,5 ms; um `connect` recusado leva 2,0 s; o socket do `accept` herda o modo sem bloquear de quem escuta, embora o Python diga que bloqueia; e, antes da correção, um envio com o `connect` a meio parava o jogo 5,0 s ([`link.md`](codigo/party/net/link.md)). Entre dois PCs, no hotspot, falta ensaiar.
@@ -265,6 +288,8 @@ A P8 p.11 compara os dois protocolos. O TCP é fiável: não duplica e reenvia o
 
 A solução é repetir e numerar. Cada datagrama leva os comandos do último segundo, e cada comando leva o seu tick. Quem recebe guarda o tick mais recente que já aceitou e só deixa entrar comandos mais novos:
 
+**Problema:** o UDP perde, repete e troca a ordem dos pacotes; repetir os comandos e numerá-los pelo tick faz com que cada um conte uma vez, pela ordem.
+
 ```python
 from party.core.commands import Charge, Release
 from party.net.remote_commands import CommandSender, NetworkController
@@ -284,6 +309,8 @@ O anfitrião não lê o estado, por isso o exemplo passa `None` no lugar dele. O
 
 - **No convidado:** `CommandSender`, em `party/net/remote_commands.py` ([explicação](codigo/party/net/remote_commands.md)). Faz um datagrama por tick: o número da partida, o `Charge`, o `Release` e o `Neutral` do último segundo e o `Move` e o `Aim` atuais.
 - **No anfitrião:** `NetworkController`, no mesmo ficheiro. É o controlador do jogador do outro PC. Deita fora os datagramas de outra partida e filtra os comandos pelo tick, no fim do `_take`:
+
+**Problema:** o mesmo comando chega em vários datagramas e não pode ser aplicado duas vezes; o anfitrião só deixa entrar comandos com um tick mais novo do que o último aceite.
 
 ```python
         floor = self._newest_tick  # fixed for the whole datagram: one tick can hold several commands
@@ -333,6 +360,8 @@ No outro sentido, o anfitrião manda ao convidado o estado de cada tick, também
 
 A solução é desenhar um pouco atrasado, como um vídeo em direto que guarda uma reserva. O convidado desenha 3 ticks (50 ms) atrás do estado mais recente. Quando um estado se perde, o seguinte já lá está, e o desenho passa do anterior para o seguinte por cima do buraco:
 
+**Problema:** um estado perdido ou atrasado dava um solavanco se o convidado desenhasse cada estado quando chega; o convidado desenha uns ticks atrás e passa por cima do buraco.
+
 ```python
 from dataclasses import replace
 
@@ -358,6 +387,8 @@ O `replace` faz cópias do estado inicial com outro tick ([bases: Dataclasses](b
 
 - **No anfitrião:** `StateSender`, em `party/net/remote_state.py` ([explicação](codigo/party/net/remote_state.md)). Cada datagrama é o número da partida e o estado em binário.
 - **No convidado:** `RemoteStates`, no mesmo ficheiro. Guarda os estados por ordem de tick. O momento desenhado anda um tick por tick, no relógio do convidado; se não houver nada à frente, a imagem para no último estado, e nada se inventa. De 30 em 30 ticks com estado, confere a reserva:
+
+**Problema:** a rede e os relógios dos dois PCs mudam com o tempo, e o desenho afastava-se dos 3 ticks de reserva, para mais ou para menos; de 30 em 30 ticks com estado, o convidado vê a que distância chegam os estados e salta à frente ou espera o que falta.
 
 ```python
         if self._least > PLAYOUT_DELAY_TICKS:
@@ -426,6 +457,8 @@ O atraso do taco do convidado são contas com as medianas do RTT do hotspot (8,7
 
 - **`party/minigames/paint/codec.py`:** o `PaintCodec` escreve e lê os estados da Pinta. Cada datagrama leva o estado sem o chão (267 bytes) e, ou o chão inteiro (de 60 em 60 ticks e no primeiro), ou as casas que mudaram nos últimos 8 ticks, 3 bytes cada (o índice e a tinta). Explicação em [`codigo/party/minigames/paint/codec.md`](codigo/party/minigames/paint/codec.md).
 
+**Problema:** mandar o chão inteiro em cada tick enche o datagrama até ao limite; vai o chão inteiro de tempos a tempos, ou quando mudaram muitas casas, e nos outros ticks só as casas que mudaram.
+
 ```python
         if self._last_keyframe is None or tick - self._last_keyframe >= KEYFRAME_TICKS or len(cells) > MAX_CHANGES:
             self._last_keyframe = tick
@@ -487,6 +520,8 @@ Falta uma coisa: saber quando o outro PC saiu. O UDP não tem ligação (P8 p.11
 
 Para o silêncio querer dizer alguma coisa, os dois têm de falar sempre. O anfitrião manda um estado em cada tick. O convidado, num tick sem comandos, manda só o número da partida, um byte. É um **datagrama de presença**: diz "continuo aqui".
 
+**Problema:** o UDP não tem ligação, por isso um PC que saiu só se nota pelo silêncio; para o silêncio querer dizer alguma coisa, os dois têm de mandar algo em todos os ticks.
+
 ```python
 from typing import Any
 
@@ -525,6 +560,8 @@ Dez frames de um tick. As portas de mentira ([`doubles.md`](codigo/tests/doubles
 
 - **A porta**, em `party/net/datagrams.py` ([explicação](codigo/party/net/datagrams.md)). O `UdpPort` lê sem bloquear, no máximo 30 por frame, e só aceita datagramas do outro PC:
 
+**Problema:** ler a porta não pode bloquear, nem parar o jogo quando vem um erro, nem deixar entrar datagramas de quem não é o outro PC; lê-se um máximo por frame, e cada falha só se conta.
+
 ```python
         for _ in range(MAX_READ_PER_FRAME):
             try:
@@ -557,6 +594,8 @@ Dez frames de um tick. As portas de mentira ([`doubles.md`](codigo/tests/doubles
 - **A sala**, em `party/net/session.py` ([explicação](codigo/party/net/session.md)), aponta a porta ao outro PC quando o lobby abre: o IP vem da ligação TCP, e a porta UDP vem no `Join` ou no `Welcome`.
 - **A partida**, em `party/net/remote_match.py` ([explicação](codigo/party/net/remote_match.md)). O `HostMatch` tem um `GameLoop`, com o teclado no lugar 0 e o jogador do outro PC no lugar 1, como mais um controlador (Command, P4 pp.3–7):
 
+**Problema:** o anfitrião tem de ler os comandos do convidado, avançar a partida e mandar o estado de cada tick, tudo no mesmo frame e sem esperar.
+
 ```python
     def advance(self, frame_ns: int) -> int:
         received = self._port.receive()
@@ -570,6 +609,8 @@ Dez frames de um tick. As portas de mentira ([`doubles.md`](codigo/tests/doubles
 ```
 
 - O `GuestMatch` não corre minijogo. Tem o seu próprio passo fixo, e em cada tick manda os comandos do teclado, ou o datagrama de presença:
+
+**Problema:** o convidado tem de mandar alguma coisa em cada tick, mesmo sem comandos, para o anfitrião saber que ele ainda lá está.
 
 ```python
             self._port.send(self._sender.datagram(self._tick, commands) or self._alive)
@@ -629,6 +670,8 @@ A leitura vazia e o `sendto` mediram-se no Windows 11, neste portátil, a 2026-1
 - **A mensagem `Throw`** (`party/net/lobby.py`): 10 bytes, com o tipo, o número da partida, a mira e a carga. Vai pela ligação TCP do lobby, a mesma do `Ready` e do `Start`. O anfitrião guarda os da partida em curso numa `ThrowInbox` ([`codigo/party/net/lobby.md`](codigo/party/net/lobby.md)).
 - **No convidado**, o `ThrowSender` embrulha o teclado: os comandos seguem todos por UDP, e ao largar manda também o `Throw`, com a mira e a carga do estado que está a desenhar ([`codigo/party/minigames/petanque/room.md`](codigo/party/minigames/petanque/room.md)).
 - **No anfitrião**, a simulação tira da caixa um lançamento por tick e lança-o, se for a vez do convidado ([`codigo/party/minigames/petanque/simulation.md`](codigo/party/minigames/petanque/simulation.md)).
+
+**Problema:** um lançamento do convidado só conta na vez dele e enquanto se aponta; o que chegar fora de vez deita-se fora, e é o anfitrião que confere.
 
 ```python
         if self._throws is None:
