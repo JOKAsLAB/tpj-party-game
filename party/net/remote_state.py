@@ -5,7 +5,7 @@ from collections import deque
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from party.core.loop import MAX_FRAME_NS, TICK_NS
+from party.core.loop import MAX_FRAME_NS, TICK_NS, TICK_RATE
 from party.core.state import NO_TICK, State
 from party.net.match import MATCH_HEADER, match_header
 
@@ -13,6 +13,31 @@ PLAYOUT_DELAY_TICKS: int = 3  # drawn 3 ticks (50 ms) behind the newest state: 2
 CHECK_SAMPLES: int = 30  # ticks with a state between two checks of the delay: half a second
 JUMP_LAG_TICKS: int = PLAYOUT_DELAY_TICKS + MAX_FRAME_NS // TICK_NS  # more than the longest frame's ticks explain
 MAX_READ_PER_TICK: int = 2 * JUMP_LAG_TICKS  # more come only after a stop, and the start over keeps the newest
+OPENING_TICKS: int = TICK_RATE  # the first second after the first states, where a slow start holds (ADR 0027)
+
+
+class PlayoutCounts(Protocol):
+    """What the guest's debug view reads of its playout, and never writes: how many times the
+    picture held, waited and skipped, how many states came late, and, apart, the holds that began
+    in the first second after the first states and the ticks the picture stood on them."""
+
+    @property
+    def holds(self) -> int: ...
+
+    @property
+    def waits(self) -> int: ...
+
+    @property
+    def skips(self) -> int: ...
+
+    @property
+    def late(self) -> int: ...
+
+    @property
+    def opening_holds(self) -> int: ...
+
+    @property
+    def opening_held_ticks(self) -> int: ...
 
 
 class StateCodec[S: State[Any]](Protocol):
@@ -72,12 +97,15 @@ class RemoteStates[S: State[Any]]:
     datagrams (P8 p.11); each state carries its tick, so the buffer keeps them in tick order, each
     once. The match reads the room's port once per frame and only queues each datagram; `advance`
     takes them in the tick (Event Queue, P4 pp.34-35). It all runs in the game loop's thread (ADR
-    0031), so nothing needs a lock. A new match needs a new object and a new match number."""
+    0031), so nothing needs a lock. A new match needs a new object and a new match number. The
+    counters are what the guest's debug view shows (`PlayoutCounts`); the holds of the first
+    second count apart too, since a slow start holds there until a check mends the delay."""
 
     __slots__ = (
         "_codec", "_header", "_inbox", "_buffer", "_passed", "_started", "_playout", "_handed",
         "_rate", "_waits_left", "_standing", "_starving", "_samples", "_least", "_most", "_seen",
-        "_resume", "other_match", "dropped", "late", "holds", "waits", "skips",
+        "_resume", "_since_start", "_opening_hold", "other_match", "dropped", "late", "holds", "waits", "skips",
+        "opening_holds", "opening_held_ticks",
     )
 
     def __init__(self, state_type: type[S], match_number: int, codec: StateCodec[S] | None = None) -> None:
@@ -99,12 +127,16 @@ class RemoteStates[S: State[Any]]:
         self._most: int = 0  # and the most
         self._seen: int = NO_TICK  # the newest tick of a state that came, kept or late
         self._resume: S | None = None  # in this tick, the newest late state, if it is newer than all kept
+        self._since_start: int = 0  # ticks since the first states, up to OPENING_TICKS; a later start over leaves it
+        self._opening_hold: bool = False  # the last hold began in the first OPENING_TICKS ticks
         self.other_match: int = 0  # datagrams from another match, normal for a moment around a rematch
         self.dropped: int = 0  # datagrams thrown away because something in them was invalid
         self.late: int = 0  # states that came after their tick was drawn, or twice
         self.holds: int = 0  # times the picture stopped on the newest state, with no newer one
         self.waits: int = 0  # times the drawn moment waited, because the states came later than before
         self.skips: int = 0  # times it skipped: the states came earlier, or one of the PCs stood still
+        self.opening_holds: int = 0  # holds that began in the first OPENING_TICKS ticks after the first states
+        self.opening_held_ticks: int = 0  # ticks the picture stood on those holds, each to its end
 
     def receive(self, datagram: bytes) -> None:
         """Queue one datagram, read from the room's port; the next advance takes it."""
@@ -130,6 +162,8 @@ class RemoteStates[S: State[Any]]:
         passed.clear()
         if self._started:
             self._playout += self._rate
+            if self._since_start < OPENING_TICKS:
+                self._since_start += 1
         overdue = self._playout - self._seen - 1  # ticks since the state after the newest that came was due
         queued = self._inbox.qsize()  # only this thread takes, so they are all still there
         for _ in range(queued - MAX_READ_PER_TICK):  # after a stop: the start over would skip them anyway
@@ -169,6 +203,11 @@ class RemoteStates[S: State[Any]]:
         starving = newest <= self._playout
         if starving and not self._starving:
             self.holds += 1
+            self._opening_hold = self._since_start < OPENING_TICKS
+            if self._opening_hold:
+                self.opening_holds += 1
+        if starving and self._opening_hold:
+            self.opening_held_ticks += 1
         self._starving = starving
         for state in buffer:
             if state.tick > self._playout:

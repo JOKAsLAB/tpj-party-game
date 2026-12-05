@@ -19,9 +19,10 @@ from party.core.services import Sound, services
 from party.core.state import MinigameId, State
 from party.net.lobby import Lobby, LobbyEvent
 from party.net.remote_match import GUEST_SEAT, HOST_SEAT
+from party.net.remote_state import PlayoutCounts
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder
 from party.net.session import Listener, RoomSession
-from party.ui.node import BoxNode, ImageNode
+from party.ui.node import BoxNode, ImageNode, Position
 from party.ui.panel import centred, column
 
 UP_KEYS: frozenset[int] = frozenset({pygame.K_UP, pygame.K_w})
@@ -67,6 +68,12 @@ ROOM_END_OPTIONS: tuple[str, ...] = ("Revanche", LEAVE_ROOM)  # at the end of a 
 REMATCH_OPTION: int = 0  # "Revanche" is first, the choice most often wanted
 MAX_ROOMS_SHOWN: int = 6  # rooms listed at most; with more, a line says how many are left out
 MAX_ADDRESSES_SHOWN: int = 3  # this PC's IPs on the host's screen, one per line: Wi-Fi and a few virtual
+COUNTS_SIZE: int = 24  # pixels: the default font's height for the guest's playout counters, in debug
+COUNTS_PADDING: int = 6  # pixels of backdrop around them
+COUNTS_GAP: int = 2  # pixels between their two lines
+COUNTS_CORNER: Position = (8, 8)  # where their backdrop starts: the top left corner
+COUNTS_LINE: str = "holds {}   waits {}   skips {}   late {}"
+OPENING_LINE: str = "1.º segundo: {} holds, {} ticks parado"
 
 
 def interface_sound(sound: Sound) -> None:
@@ -885,7 +892,58 @@ class RoomMatch[S](Protocol):
     @property
     def frame_states(self) -> Sequence[S]: ...
 
+    @property
+    def counters(self) -> PlayoutCounts | None:
+        """The guest's playout counters, for the debug view; None on the host, which has no playout."""
+        ...
+
     def advance(self, frame_ns: int) -> int: ...
+
+
+def playout_lines(counts: PlayoutCounts) -> tuple[str, str]:
+    """The two lines of the playout counters: the four of the whole match, then the holds of the
+    first second and the ticks the picture stood on them."""
+    return (
+        COUNTS_LINE.format(counts.holds, counts.waits, counts.skips, counts.late),
+        OPENING_LINE.format(counts.opening_holds, counts.opening_held_ticks),
+    )
+
+
+class PlayoutCountsPanel:
+    """The guest's playout counters, in debug: two lines on a dark backdrop, as a branch of the
+    scene graph (P9 p.16), in the top left corner. pygame makes a new surface for every text it
+    renders, so the panel keeps the branch and makes it again only when a number changed. It is
+    the idea of a Dirty Flag, from the book P4 follows (Nystrom, "Dirty Flag"), not from the
+    slides, with the flag worked out by comparing the numbers with those shown, since the
+    `RemoteStates` must not know the view. That copy is a new tuple per frame while F3 is on,
+    against the rule of no new objects per frame: 0.04 µs (timeit), so not worth avoiding. `font`
+    writes the lines; with none, the default font at COUNTS_SIZE."""
+
+    __slots__ = ("_font", "_node", "_shown")
+
+    def __init__(self, font: pygame.font.Font | None = None) -> None:
+        if font is None:
+            pygame.font.init()  # safe to call again; the screen may be made before pygame.init()
+            font = pygame.font.Font(None, COUNTS_SIZE)
+        self._font: pygame.font.Font = font
+        self._node: BoxNode | None = None  # made on the first draw, and when a number changes
+        self._shown: tuple[int, ...] = ()  # the numbers the node shows
+
+    def draw(self, surface: pygame.Surface, counts: PlayoutCounts) -> None:
+        numbers = (
+            counts.holds, counts.waits, counts.skips, counts.late, counts.opening_holds, counts.opening_held_ticks,
+        )
+        if self._node is None or numbers != self._shown:
+            lines = [ImageNode(self._font.render(line, True, TEXT_COLOUR)) for line in playout_lines(counts)]
+            self._node = column(lines, COUNTS_GAP, COUNTS_PADDING, BACKDROP_COLOUR)
+            self._node.offset = COUNTS_CORNER
+            self._shown = numbers
+        self._node.draw(surface)
+
+
+def debug_off() -> bool:
+    """F3 is off: a match screen built without the switch, as the tests that do not look."""
+    return False
 
 
 class RoomMatchScreen[S: State[Any]](Screen):
@@ -899,11 +957,13 @@ class RoomMatchScreen[S: State[Any]](Screen):
     moves here (ADR 0024), and the HUD says which player is this PC's. As against the AI, the goals
     and the end go out as game events (ADR 0033), and the HUD hears the goals from `enter` to
     `exit`; the minigame's `sounds` hear the states of each frame, the menu over it included.
-    `make_hud` makes the HUD of each side; a test gives one that notes what it hears."""
+    `make_hud` makes the HUD of each side; a test gives one that notes what it hears. While
+    `debug_on` says F3 is on, the guest's screen shows its playout counters over the HUD; the menu
+    and the end draw this screen under them, so the counters read there too."""
 
     __slots__ = (
         "_session", "_keyboard", "_make_match", "_renderer", "_events", "_match_events", "_huds", "_is_down",
-        "_sounds", "_match", "_lobby", "_number", "_hud",
+        "_sounds", "_debug_on", "_counts", "_match", "_lobby", "_number", "_hud",
     )
 
     def __init__(
@@ -916,6 +976,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
         is_down: Callable[[int], bool] = is_key_down,
         make_hud: Callable[[int], Hud] = Hud,
         sounds: MatchSounds[S] = SILENT,
+        debug_on: Callable[[], bool] = debug_off,
     ) -> None:
         self._session: RoomSession = session
         self._keyboard: KeyboardController = keyboard
@@ -926,6 +987,8 @@ class RoomMatchScreen[S: State[Any]](Screen):
         self._huds: tuple[Hud, Hud] = (make_hud(HOST_SEAT), make_hud(GUEST_SEAT))  # one per side this PC may play
         self._is_down: Callable[[int], bool] = is_down
         self._sounds: MatchSounds[S] = sounds
+        self._debug_on: Callable[[], bool] = debug_on
+        self._counts: PlayoutCountsPanel = PlayoutCountsPanel()
         self._match: RoomMatch[S] | None = None
         self._lobby: Lobby | None = None  # the lobby that started the match above: one per room
         self._number: int | None = None  # the number of the match above
@@ -1019,6 +1082,9 @@ class RoomMatchScreen[S: State[Any]](Screen):
         match = self._room_match()
         self._renderer.draw(surface, match.previous, match.current, match.alpha)
         self._hud.draw(surface, match.current)
+        counters = match.counters
+        if counters is not None and self._debug_on():
+            self._counts.draw(surface, counters)
 
     def _room_match(self) -> RoomMatch[S]:
         if self._match is None:

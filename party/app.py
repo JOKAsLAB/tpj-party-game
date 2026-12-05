@@ -558,7 +558,8 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
             keyboard, clearing_targets(targets, choice.against_ai), renderer, Hud(), events, sounds=sounds
         )
         room: RoomMatchScreen[Any] = RoomMatchScreen(
-            session, keyboard, clearing_targets(targets, room_match), renderer, events, sounds=sounds
+            session, keyboard, clearing_targets(targets, room_match), renderer, events, sounds=sounds,
+            debug_on=lambda: renderer.debug,  # F3 shows the guest's playout counters too
         )
         flow = build_flow(
             playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,

@@ -4,6 +4,7 @@ import unittest
 from collections.abc import Iterable
 
 from party.core.interpolation import lerp
+from party.core.loop import TICK_RATE
 from party.core.state import Outcome
 from party.minigames.hockey.state import HockeyEvent, HockeyState, PaddleState, PuckState
 from party.net.match import MATCH_HEADER, match_header
@@ -11,6 +12,7 @@ from party.net.remote_state import (
     CHECK_SAMPLES,
     JUMP_LAG_TICKS,
     MAX_READ_PER_TICK,
+    OPENING_TICKS,
     PLAYOUT_DELAY_TICKS,
     RemoteStates,
     StateSender,
@@ -425,6 +427,89 @@ class PlayoutTest(unittest.TestCase):
                 self.assertAlmostEqual(_drawn_x(guest, 0.0), last - change - PLAYOUT_DELAY_TICKS)
                 if change < PLAYOUT_DELAY_TICKS:  # none came late, so all passed, those the skip jumps too
                     self.assertEqual(passed, list(range(passed[-1] + 1)))
+
+
+class OpeningTest(unittest.TestCase):
+    """The holds of the first second after the first states, apart from the rest (#145)."""
+
+    def test_a_hold_in_the_first_second_is_an_opening_hold_with_its_ticks(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        _run(guest, range(20, 24), lost=[20, 21, 22])  # the picture holds in tick 22 only, as in PlayoutTest
+        self.assertEqual((guest.holds, guest.opening_holds, guest.opening_held_ticks), (1, 1, 1))
+
+    def test_a_hold_after_the_first_second_is_not_an_opening_hold(self) -> None:
+        guest = _guest()
+        first_lost = OPENING_TICKS + 20
+        _run(guest, range(0, first_lost))
+        _run(guest, range(first_lost, first_lost + 4), lost=range(first_lost, first_lost + 3))
+        self.assertEqual((guest.holds, guest.opening_holds, guest.opening_held_ticks), (1, 0, 0))
+
+    def test_a_hold_after_the_first_second_adds_nothing_to_an_opening_hold_before_it(self) -> None:
+        guest = _guest()
+        later = OPENING_TICKS + 20
+        _run(guest, range(0, later + 4), lost=[20, 21, 22, later, later + 1, later + 2])
+        self.assertEqual((guest.holds, guest.opening_holds, guest.opening_held_ticks), (2, 1, 1))
+
+    def test_the_first_second_is_the_first_tick_rate_ticks_from_the_first_states(self) -> None:
+        # By hand: with the states of T - 2 to T lost, the picture holds in tick T alone. The first states come in
+        # tick 0, so TICK_RATE - 1 is the last tick of the first second and TICK_RATE the first after it. The ticks
+        # this PC ran before the first states came do not count
+        for before, hold_tick, opening in ((0, TICK_RATE - 1, 1), (0, TICK_RATE, 0), (10, TICK_RATE - 1, 1)):
+            with self.subTest(before=before, hold_tick=hold_tick):
+                guest = _guest()
+                for _ in range(before):
+                    guest.begin_frame()
+                    guest.advance()
+                _run(guest, range(0, hold_tick - 2))
+                _run(guest, range(hold_tick - 2, hold_tick + 2), lost=range(hold_tick - 2, hold_tick + 1))
+                self.assertEqual((guest.holds, guest.opening_holds), (1, opening))
+
+    def test_a_start_over_after_the_host_stood_still_does_not_open_the_first_second_again(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, 20))
+        for _ in range(30):  # the host stood still for half a second, inside the first second: an opening hold
+            guest.advance()
+        _send(guest, range(20, 35))  # then ran the ticks it owed in one frame
+        guest.advance()
+        self.assertEqual((guest.skips, guest.opening_holds), (1, 1))
+        first_lost = 35 + 20  # 20 ticks on: the first second is over
+        _run(guest, range(35, first_lost))
+        _run(guest, range(first_lost, first_lost + 4), lost=range(first_lost, first_lost + 3))
+        self.assertEqual((guest.holds, guest.opening_holds), (2, 1))
+
+    def test_a_start_over_after_this_pc_stood_still_does_not_open_the_first_second_again(self) -> None:
+        guest = _guest()
+        _run(guest, range(0, OPENING_TICKS))
+        newest = OPENING_TICKS + 60
+        _send(guest, range(OPENING_TICKS, newest + 1))  # they came while this PC stood still
+        guest.advance()
+        self.assertEqual(guest.skips, 1)
+        _run(guest, range(newest + 1, newest + 5), lost=range(newest + 1, newest + 4))
+        self.assertEqual((guest.holds, guest.opening_holds), (1, 0))
+
+    def test_a_slow_start_is_one_opening_hold_for_as_long_as_one_state_stays_on_screen(self) -> None:
+        # The slow start of PlayoutTest: state 0 on time, each one after it `late_by` ticks late. By hand, with +3,
+        # the frame shows state 0 twice from tick 3, when the drawn moment reaches it, to tick 33, when the check
+        # waits: 31 ticks. From tick 34 the picture stands still between two states, a wait and not a hold. With
+        # +21 the hold goes on past the first second, and all of it counts
+        for late_by in (3, 21):
+            with self.subTest(late_by=late_by):
+                guest = _guest()
+                _send(guest, [0])
+                coming = 1  # the next state to send
+                still = 0  # ticks the frame showed one state twice, once the drawn moment could have reached state 0
+                for tick in range(4 * CHECK_SAMPLES):
+                    while coming <= tick - late_by:
+                        _send(guest, [coming])
+                        coming += 1
+                    guest.begin_frame()
+                    guest.advance()
+                    previous, current, _ = _frame_ticks(guest, 0.0)
+                    if tick >= PLAYOUT_DELAY_TICKS and previous == current:
+                        still += 1
+                self.assertEqual(guest.opening_holds, 1)
+                self.assertEqual(guest.opening_held_ticks, still)
 
 
 class FilterTest(unittest.TestCase):

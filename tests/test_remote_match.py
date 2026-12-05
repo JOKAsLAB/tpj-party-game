@@ -9,7 +9,7 @@ from party.minigames.hockey.simulation import HockeySimulation
 from party.minigames.hockey.state import HockeyState
 from party.net.match import match_header
 from party.net.remote_match import PEER_SILENCE_NS, GuestMatch, HostMatch
-from party.net.remote_state import PLAYOUT_DELAY_TICKS
+from party.net.remote_state import PLAYOUT_DELAY_TICKS, RemoteStates, StateSender
 from tests.doubles import FakePort
 
 MATCH_NUMBER: int = 41  # agreed in the lobby; the game draws the first one at random
@@ -260,6 +260,17 @@ class RemoteMatchTest(unittest.TestCase):
         self.host_port.inbox.append(match_header(MATCH_NUMBER))
         host.advance(TICK_NS)
         self.assertTrue(host.peer_silent)
+
+    def test_the_host_has_no_playout_counters(self) -> None:
+        self.assertIsNone(self._host().counters)  # it draws its own states, with nothing to play out
+
+    def test_the_guests_counters_are_those_of_the_remote_states_it_draws(self) -> None:
+        guest = self._guest()
+        datagram = StateSender(MATCH_NUMBER).datagram(HockeySimulation().initial_state())
+        self.guest_port.inbox.extend([datagram, datagram])  # the same state twice: the second is late
+        guest.advance(TICK_NS)
+        self.assertIsInstance(guest.counters, RemoteStates)
+        self.assertEqual(guest.counters.late, 1)
 
 
 if __name__ == "__main__":

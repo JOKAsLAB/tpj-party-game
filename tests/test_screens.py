@@ -1,6 +1,7 @@
 import unittest
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, fields, replace
+from unittest import mock
 
 import pygame
 
@@ -18,12 +19,15 @@ from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, HockeyS
 from party.minigames.hockey.state import HockeyState
 from party.net.lobby import JOIN_TIMEOUT_NS, Lobby, LobbyEvent, MatchNumbers, Ready, Welcome
 from party.net.remote_match import GUEST_SEAT, HOST_SEAT
+from party.net.remote_state import PlayoutCounts
 from party.net.rooms import ROOM_TIMEOUT_NS, RoomAnnouncer, RoomFinder, pack_announcement
 from party.net.session import RoomSession
 from party.screens import (
     BACK_HINT,
     CHOSEN_COLOUR,
     CONNECTION_LOST,
+    COUNTS_CORNER,
+    COUNTS_SIZE,
     END_INPUT_DELAY_NS,
     END_MENU_OFFSET,
     FIND_TITLE,
@@ -63,11 +67,13 @@ from party.screens import (
     PanelScreen,
     PauseScreen,
     PlayingScreen,
+    PlayoutCountsPanel,
     RoomMatchOverScreen,
     RoomMatchScreen,
     RoomMenuScreen,
     Screen,
     key_symbol,
+    playout_lines,
 )
 from tests.doubles import (
     STUB_BACKGROUND, EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, RecordingSounds, StubImages, won_at_once,
@@ -147,6 +153,7 @@ class _StubMatch:
         self.peer_silent: bool = False
         self.frames: list[int] = []
         self.frame_states: list[HockeyState] = []  # the states of the last frame, for the sounds
+        self.counters: PlayoutCounts | None = None  # the guest's playout counters, which a test sets
 
     def advance(self, frame_ns: int) -> int:
         self.frames.append(frame_ns)
@@ -1459,6 +1466,94 @@ class RoomMatchScreenTest(_TwoPCsInARoom):
         other_host.ready()
         self.assertIs(self.guest_room.update(TICK_NS), FlowEvent.STARTED)
         self.assertEqual([match.number for match in self.guest_matches.made], [FIRST_NUMBER, FIRST_NUMBER])
+
+
+@dataclass
+class _Counts:
+    """A guest's playout counters, as a test sets them."""
+
+    holds: int = 2
+    waits: int = 0
+    skips: int = 1
+    late: int = 3
+    opening_holds: int = 1
+    opening_held_ticks: int = 42
+
+
+class PlayoutCountsPanelTest(unittest.TestCase):
+    def test_the_lines_say_each_counter_then_the_first_second(self) -> None:
+        self.assertEqual(
+            playout_lines(_Counts()), ("holds 2   waits 0   skips 1   late 3", "1.º segundo: 1 holds, 42 ticks parado")
+        )
+
+    def test_the_text_is_rendered_again_only_when_a_number_changes(self) -> None:
+        pygame.font.init()
+        font = mock.Mock(wraps=pygame.font.Font(None, COUNTS_SIZE))
+        panel = PlayoutCountsPanel(font)
+        surface = pygame.Surface(SIZE)
+        counts = _Counts()
+        panel.draw(surface, counts)
+        panel.draw(surface, counts)
+        self.assertEqual(font.render.call_count, 2)  # its two lines, once
+        for field in fields(counts):
+            with self.subTest(counter=field.name):
+                setattr(counts, field.name, getattr(counts, field.name) + 1)
+                rendered = font.render.call_count
+                panel.draw(surface, counts)
+                panel.draw(surface, counts)
+                self.assertEqual(font.render.call_count, rendered + 2)
+
+    def test_after_a_change_it_shows_the_new_numbers(self) -> None:
+        panel = PlayoutCountsPanel()
+        counts = _Counts()
+        panel.draw(pygame.Surface(SIZE), counts)
+        for field in fields(counts):
+            with self.subTest(counter=field.name):
+                setattr(counts, field.name, getattr(counts, field.name) + 1)
+                shown, fresh = pygame.Surface(SIZE), pygame.Surface(SIZE)
+                panel.draw(shown, counts)
+                PlayoutCountsPanel().draw(fresh, counts)  # a panel that never showed the old numbers
+                self.assertEqual(pygame.image.tobytes(shown, "RGB"), pygame.image.tobytes(fresh, "RGB"))
+
+
+class RoomMatchCountsTest(_TwoPCsInARoom):
+    """The guest's playout counters on its match's screen, with F3 (#145)."""
+
+    def _room(self, session: RoomSession, debug: bool, counts: _Counts | None) -> RoomMatchScreen[HockeyState]:
+        """The screen of this PC's match, already made, with F3 on or off; `counts` are its match's counters."""
+        matches = _Matches()
+        room = RoomMatchScreen(
+            session, KeyboardController(), matches, HockeyRenderer(), EventQueue().events, _never_down, Hud,
+            debug_on=lambda: debug,
+        )
+        room.follow_lobby()
+        matches.made[-1].counters = counts
+        return room
+
+    def _match_alone(self, seat: int) -> pygame.Surface:
+        """The match and the HUD of that seat's side, with nothing over them."""
+        surface = pygame.Surface(SIZE)
+        HockeyRenderer().draw(surface, INITIAL, INITIAL, 0.0)
+        Hud(seat).draw(surface, INITIAL)
+        return surface
+
+    def test_with_f3_the_guests_match_shows_its_counters_in_the_corner(self) -> None:
+        self._both_say_yes()
+        counts = _Counts()
+        shown = pygame.Surface(SIZE)
+        self._room(self.guest, True, counts).draw(shown)
+        expected = self._match_alone(GUEST_SEAT)
+        PlayoutCountsPanel().draw(expected, counts)
+        self.assertEqual(pygame.image.tobytes(shown, "RGB"), pygame.image.tobytes(expected, "RGB"))
+        self.assertEqual(tuple(shown.get_at(COUNTS_CORNER))[:3], BACKDROP_COLOUR)
+
+    def test_nothing_more_on_the_host_with_f3_nor_on_the_guest_without_it(self) -> None:
+        self._both_say_yes()
+        for room, seat in (
+            (self._room(self.host, True, None), HOST_SEAT), (self._room(self.guest, False, _Counts()), GUEST_SEAT),
+        ):
+            with self.subTest(seat=seat):
+                self.assertEqual(_drawn(room), pygame.image.tobytes(self._match_alone(seat), "RGB"))
 
 
 class RoomMenuScreenTest(_TwoPCsInARoom):

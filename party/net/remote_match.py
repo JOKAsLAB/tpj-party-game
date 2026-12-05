@@ -11,7 +11,7 @@ from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulat
 from party.core.state import State
 from party.net.match import match_header
 from party.net.remote_commands import CommandSender, NetworkController
-from party.net.remote_state import RemoteStates, StateCodec, StateSender
+from party.net.remote_state import PlayoutCounts, RemoteStates, StateCodec, StateSender
 
 # This long with nothing from the other PC, and the connection fell: both PCs send 60 datagrams
 # per second, so 3 s is 180 lost in a row (ADR 0031).
@@ -96,6 +96,11 @@ class HostMatch[S: State[Any]]:
         """Whether the guest sent nothing for PEER_SILENCE_NS: the connection fell. It stays so."""
         return self._silence.fell
 
+    @property
+    def counters(self) -> None:
+        """None: the host draws the states it makes, so it has no playout to count."""
+        return None
+
     def advance(self, frame_ns: int) -> int:
         """Read the guest's datagrams, run the frame's ticks and send their states; returns how
         many ticks ran. The match goes on after its end, so the end reaches the guest even if some
@@ -163,6 +168,11 @@ class GuestMatch[S: State[Any]]:
     def peer_silent(self) -> bool:
         """Whether the host sent nothing for PEER_SILENCE_NS: the connection fell. It stays so."""
         return self._silence.fell
+
+    @property
+    def counters(self) -> PlayoutCounts:
+        """The playout's counters, for the debug view: how this PC drew the host's states."""
+        return self._states
 
     def advance(self, frame_ns: int) -> int:
         """Read the host's datagrams and tell the states a frame began, then, in each of the frame's
