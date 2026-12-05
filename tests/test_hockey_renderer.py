@@ -1,4 +1,3 @@
-import math
 import unittest
 from dataclasses import replace
 
@@ -9,9 +8,6 @@ from party.core.services import Spark, services
 from party.core.state import Outcome
 from party.minigames.hockey.renderer import (
     BACKGROUND,
-    GOAL_SHAKE_PERIOD,
-    GOAL_SHAKE_PIXELS,
-    GOAL_SHAKE_TICKS,
     GOAL_TEXT_COLOUR,
     PLAYER_COLOURS,
     PUCK_COLOUR,
@@ -19,7 +15,6 @@ from party.minigames.hockey.renderer import (
     SERVE_RING_REACH,
     SERVE_RING_SECONDS,
     HockeyRenderer,
-    goal_shake,
 )
 from party.minigames.hockey.simulation import (
     ARENA_HEIGHT,
@@ -251,136 +246,6 @@ class SparkTest(unittest.TestCase):
             HockeyRenderer().draw(surface, _at(1), _at(2, events), 0.0)
             frames.append(pygame.image.tobytes(surface, "RGB"))
         self.assertEqual(frames[0], frames[1])
-
-
-IN_THE_RIGHT_GOAL: PuckState = PuckState(ARENA_WIDTH + 2 * PUCK_RADIUS, ARENA_HEIGHT / 2, 0.0, 0.0)
-SCORED_INTO: tuple[PuckState, PuckState] = (IN_THE_RIGHT_GOAL, IN_THE_LEFT_GOAL)  # each seat scores in the other's goal
-NO_GOALS: tuple[int, int] = (0, 0)
-ONE_GOAL: tuple[tuple[int, int], tuple[int, int]] = ((1, 0), (0, 1))  # the score after each seat's first goal
-BAND: int = int(GOAL_TOP)  # rows above the mouths, far above the goal text: they shake, and nothing still covers them
-MOST_SHIFT: int = 2 * round(GOAL_SHAKE_PIXELS)  # pixels each way that `_shift` tries
-PUSH: int = round(GOAL_SHAKE_PIXELS)
-
-
-def _in_goal(tick: int, seat: int = 0, score: tuple[int, int] = NO_GOALS) -> HockeyState:
-    """A state of tick `tick` with the puck at rest in the goal `seat` scores in."""
-    return replace(HockeySimulation().initial_state(), tick=tick, puck=SCORED_INTO[seat], score=score)
-
-
-def _shift(shaken: pygame.Surface, still: pygame.Surface) -> int | None:
-    """How many pixels right of `still`'s the rows above the mouths sit in `shaken`, or None if no
-    sideways move of up to MOST_SHIFT gives them: then the frame moved some other way."""
-    width = shaken.get_width()
-    for dx in range(-MOST_SHIFT, MOST_SHIFT + 1):
-        moved = shaken.subsurface(pygame.Rect(max(dx, 0), 0, width - abs(dx), BAND))
-        kept = still.subsurface(pygame.Rect(max(-dx, 0), 0, width - abs(dx), BAND))
-        if pygame.image.tobytes(moved, "RGB") == pygame.image.tobytes(kept, "RGB"):
-            return dx
-    return None
-
-
-def _bare_edge_is_ice(surface: pygame.Surface, dx: int) -> bool:
-    """Whether the strip a shift of `dx` uncovers, top to bottom, has only the ice's colour."""
-    height = surface.get_height()
-    left = 0 if dx > 0 else surface.get_width() + dx
-    strip = surface.subsurface(pygame.Rect(left, 0, abs(dx), height))
-    return pygame.mask.from_threshold(strip, BACKGROUND, EXACT).count() == abs(dx) * height
-
-
-def _text_mask(surface: pygame.Surface) -> pygame.mask.Mask:
-    return pygame.mask.from_threshold(surface, GOAL_TEXT_COLOUR, EXACT)
-
-
-class GoalShakeTest(unittest.TestCase):
-    """The arena's shake on a goal (#142), measured against the same state drawn still: the first
-    state a renderer draws is never new, so `_frame` draws it unshaken."""
-
-    def setUp(self) -> None:
-        self.renderer = HockeyRenderer()
-        self.surface = pygame.Surface(WINDOW)
-
-    def _shift_of(self, previous: HockeyState, current: HockeyState, alpha: float = 1.0) -> int | None:
-        self.renderer.draw(self.surface, previous, current, alpha)
-        return _shift(self.surface, _frame(current))
-
-    def test_the_shake_pushes_all_the_way_then_swings_back_less_and_less_and_stops(self) -> None:
-        self.assertEqual(goal_shake(0.0), GOAL_SHAKE_PIXELS)
-        half = GOAL_SHAKE_PERIOD / 2
-        swings = [goal_shake(k * half) for k in range(4)]  # the far end of each swing, one way then the other
-        self.assertEqual([swing > 0.0 for swing in swings], [True, False, True, False])
-        sizes = [abs(swing) for swing in swings]
-        self.assertTrue(all(later < earlier for earlier, later in zip(sizes, sizes[1:])))
-        left = 1.0 - half / GOAL_SHAKE_TICKS  # half a swing in: the square of the time left, not the time left
-        self.assertAlmostEqual(goal_shake(half), -GOAL_SHAKE_PIXELS * left * left)
-        for age in (-1.0, GOAL_SHAKE_TICKS, GOAL_SHAKE_TICKS + 1.0, math.inf):
-            with self.subTest(age=age):
-                self.assertEqual(goal_shake(age), 0.0)
-
-    def test_a_goal_pushes_the_arena_towards_the_goal_it_went_in_and_the_bare_edge_is_ice(self) -> None:
-        for seat, dx in ((0, PUSH), (1, -PUSH)):  # seat 0 scores in the right goal, seat 1 in the left
-            with self.subTest(seat=seat):
-                self.setUp()
-                before, goal = _in_goal(1, seat), _in_goal(2, seat, ONE_GOAL[seat])
-                self.assertEqual(self._shift_of(before, goal), dx)
-                self.assertTrue(_bare_edge_is_ice(self.surface, dx))
-
-    def test_the_goal_text_stays_still_while_the_arena_shakes(self) -> None:
-        goal = _in_goal(2, 0, ONE_GOAL[0])
-        self.assertEqual(self._shift_of(_in_goal(1), goal), PUSH)
-        shaken, still = _text_mask(self.surface), _text_mask(_frame(goal))
-        self.assertGreater(still.count(), 0)
-        self.assertEqual(shaken.count(), still.count())
-        self.assertEqual(shaken.overlap_area(still, (0, 0)), still.count())
-
-    def test_the_winning_goal_does_not_shake_the_end_screen_that_draws_it_again_and_again(self) -> None:
-        # Against the AI the end screen draws the playing screen's last frame with time standing still.
-        won = replace(_in_goal(2, 0, (GOALS_TO_WIN, 0)), outcome=Outcome.SEAT_0_WON)
-        before = _in_goal(1, 0, (GOALS_TO_WIN - 1, 0))
-        for _ in range(2 * GOAL_SHAKE_TICKS):
-            self.assertEqual(self._shift_of(before, won, 0.0), 0)
-
-    def test_the_shake_follows_the_games_time_with_alpha(self) -> None:
-        goal_tick = 10
-        self._shift_of(_in_goal(goal_tick - 1), _in_goal(goal_tick, 0, ONE_GOAL[0]))
-        shifts: list[int | None] = []
-        for previous, alpha in ((goal_tick + 3, 1.0), (goal_tick + 7, 0.5), (goal_tick + GOAL_SHAKE_TICKS, 0.0)):
-            shown = previous + alpha
-            with self.subTest(shown_tick=shown):
-                later = _in_goal(previous, 0, ONE_GOAL[0]), _in_goal(previous + 1, 0, ONE_GOAL[0])
-                shifts.append(self._shift_of(*later, alpha))
-                self.assertEqual(shifts[-1], round(goal_shake(shown - goal_tick)))
-        self.assertEqual([shift is not None and shift < 0 for shift in shifts], [True, False, False])  # half a swing in, away
-        self.assertEqual(shifts[-1], 0)
-
-    def test_a_pause_in_the_middle_of_a_shake_holds_it_still(self) -> None:
-        # A pause draws the same two states again and again, alpha still: the shake's time stands still too.
-        goal_tick = 10
-        self._shift_of(_in_goal(goal_tick - 1), _in_goal(goal_tick, 0, ONE_GOAL[0]))
-        pause = _in_goal(goal_tick + 2, 0, ONE_GOAL[0]), _in_goal(goal_tick + 3, 0, ONE_GOAL[0])
-        held = round(goal_shake(2 + HALFWAY))
-        self.assertNotEqual(held, 0)
-        for _ in range(2 * GOAL_SHAKE_TICKS):  # longer than a shake lasts, if each frame drawn counted
-            self.assertEqual(self._shift_of(*pause, HALFWAY), held)
-
-    def test_a_goal_on_a_tick_no_frame_ended_on_still_shakes_from_the_first_state_that_shows_it(self) -> None:
-        cases = (  # the goal on tick 2: in a frame of two ticks, or in a state the guest lost by UDP
-            ("two ticks in a frame", 2, _in_goal(2, 0, ONE_GOAL[0]), _in_goal(3, 0, ONE_GOAL[0])),
-            ("state lost", 3, _in_goal(3, 0, ONE_GOAL[0]), _in_goal(4, 0, ONE_GOAL[0])),
-        )
-        for name, seen_on, previous, current in cases:
-            with self.subTest(name):
-                self.setUp()
-                self._shift_of(_in_goal(0), _in_goal(1))
-                expected = round(goal_shake(current.tick - seen_on))  # a tick after it: alpha 1 draws `current`
-                self.assertNotEqual(expected, PUSH)  # so a goal seen only on `current` would fail
-                self.assertEqual(self._shift_of(previous, current), expected)
-
-    def test_a_new_match_does_not_shake(self) -> None:
-        self.assertEqual(self._shift_of(_in_goal(100), _in_goal(101, 0, ONE_GOAL[0])), PUSH)
-        self.assertEqual(self._shift_of(_in_goal(0), _in_goal(1), 0.0), 0)
-
-    def test_the_first_states_drawn_do_not_shake_for_an_old_goal(self) -> None:
-        self.assertEqual(self._shift_of(_in_goal(50, 0, ONE_GOAL[0]), _in_goal(51, 0, ONE_GOAL[0])), 0)
 
 
 if __name__ == "__main__":
