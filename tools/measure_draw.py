@@ -2,7 +2,7 @@
 in its three looks and the hockey's arena. measure_tick draws the hockey and the HUD together,
 where a change of a few microseconds in the interface hides in the cost of the arena. Each part
 is timed twice in the same run: with no pictures, as before the images, and with the game's
-(ADR 0060), where the menu has its background, the HUD its avatars and the arena a spark.
+(ADR 0060), where the menu has its background and the arena a spark.
 
 Run from the repository root: python -m tools.measure_draw
 """
@@ -55,8 +55,8 @@ def _match_over() -> MatchOverScreen:
 
 
 def _parts() -> dict[str, Draw]:
-    """The parts to time, made anew for each images service: the HUD asks for its avatars as it
-    is made. The arena draws a hit's state again and again at the same moment, so its spark stays
+    """The parts to time, made anew for each images service: an arena that has drawn the hit once
+    takes it as old and starts no spark. The arena draws a hit's state again and again at the same moment, so its spark stays
     on its first frame, always on, and never starts again."""
     start = HockeySimulation().initial_state()
     won = replace(start, score=(GOALS_TO_WIN, 0), outcome=Outcome.SEAT_0_WON)

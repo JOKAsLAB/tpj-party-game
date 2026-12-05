@@ -81,16 +81,6 @@ class LoadImagesTest(unittest.TestCase):
         self.assertEqual(background.get_size(), WINDOW_SIZE)
         self.assertFalse(background.get_flags() & pygame.SRCALPHA)  # convert: no alpha to blend
 
-    def test_the_avatars_keep_their_alpha(self) -> None:
-        pygame.display.set_mode(WINDOW_SIZE)
-        images = load_images()
-        for seat in (0, 1):
-            with self.subTest(seat=seat):
-                avatar = images.avatar(seat)
-                assert avatar is not None
-                self.assertTrue(avatar.get_flags() & pygame.SRCALPHA)  # convert_alpha: alpha per pixel
-                self.assertEqual(avatar.get_at((0, 0)).a, 0)
-
     def test_each_spark_has_every_frame_at_its_size(self) -> None:
         pygame.display.set_mode(WINDOW_SIZE)
         images = load_images()
