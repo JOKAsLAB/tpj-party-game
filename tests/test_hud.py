@@ -6,14 +6,13 @@ import pygame
 
 from party.core.events import GOAL_SCORED
 from party.core.hud import (
-    AVATAR_GAP, DRAW_TEXT, PULSE_NS, PULSE_PEAK, PULSE_STEPS, SCORE_ALPHA, SCORE_GAP, SCORE_TOP, TEXT_COLOUR,
+    DRAW_TEXT, PULSE_NS, PULSE_PEAK, PULSE_STEPS, SCORE_ALPHA, SCORE_GAP, SCORE_TOP, TEXT_COLOUR,
     WINNER_TEXT, YOU_LOST, YOU_WON, Hud, pulse_scale, result_text, score_text,
 )
-from party.core.services import services
 from party.core.state import Outcome, ScoreKind, State
 from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH, GOALS_TO_WIN, HockeySimulation
 from party.minigames.hockey.state import HockeyState
-from tests.doubles import SHARE_START, StubImages
+from tests.doubles import SHARE_START
 
 WIDTH: int = int(ARENA_WIDTH)
 HEIGHT: int = int(ARENA_HEIGHT)
@@ -314,49 +313,17 @@ class HudPulseTest(unittest.TestCase):
         self.assertGreater(first_drop, last_drop)  # slower as it gets there: no jump at the end
 
 
-class HudAvatarTest(unittest.TestCase):
-    """Each player's avatar beside its number (ADR 0060), with the stub's pictures: seat 0's green,
-    seat 1's blue."""
+class HudAlphaTest(unittest.TestCase):
+    """The numbers, the pulse and "TU" share one alpha, set on the whole surface (`set_alpha`)."""
 
-    def setUp(self) -> None:
-        self.images = StubImages((WIDTH, HEIGHT))
-        services.provide_images(self.images)
-        self.addCleanup(services.provide_images, None)  # the null service back, for the tests after
-        self.surface = pygame.Surface((WIDTH, HEIGHT))
-
-    def test_each_seats_avatar_sits_a_gap_outside_its_number_centred_on_its_height(self) -> None:
-        hud = Hud()
-        hud.draw(self.surface, replace(START, score=(10, 3)))
-        (left_avatar, right_avatar), (left, right) = hud.avatars, hud.numbers
-        x, y = left.global_position
-        left_place = (x - AVATAR_GAP - left_avatar.size[0], y + (left.size[1] - left_avatar.size[1]) // 2)
-        self.assertEqual(left_avatar.global_position, left_place)
-        x, y = right.global_position
-        right_place = (x + right.size[0] + AVATAR_GAP, y + (right.size[1] - right_avatar.size[1]) // 2)
-        self.assertEqual(right_avatar.global_position, right_place)
-        for avatar, channel in ((left_avatar, 1), (right_avatar, 2)):  # green on the left, blue on the right
-            x, y = avatar.global_position
-            middle = self.surface.get_at((x + avatar.size[0] // 2, y + avatar.size[1] // 2))
-            self.assertGreater(middle[channel], 0)
-
-    def test_a_wider_number_on_the_right_takes_its_avatar_along(self) -> None:
-        hud = Hud()
-        hud.draw(self.surface, START)
-        before = hud.avatars[1].global_position[0]
-        narrow = hud.numbers[1].size[0]
-        hud.draw(self.surface, replace(START, score=(0, 10)))
-        self.assertEqual(hud.avatars[1].global_position[0] - before, hud.numbers[1].size[0] - narrow)
-
-    def test_the_avatars_are_see_through_as_the_numbers_and_the_services_pictures_stay_as_they_were(self) -> None:
-        hud = Hud()
-        for avatar in hud.avatars:
-            self.assertEqual(avatar.image.get_alpha(), SCORE_ALPHA)
-        for picture in self.images.avatars:
-            self.assertIn(picture.get_alpha(), (None, 255))
-
-    def test_with_no_pictures_the_hud_has_no_avatars(self) -> None:
-        services.provide_images(None)
-        self.assertEqual(Hud().avatars, ())
+    def test_the_numbers_the_pulse_and_tu_are_see_through(self) -> None:
+        hud = Hud(local_seat=0, now=lambda: 0)
+        scored = replace(START, tick=1, score=(1, 0))
+        hud.goal(pygame.event.Event(GOAL_SCORED, seat=0, score=scored.score, tick=scored.tick))
+        hud.draw(pygame.Surface((WIDTH, HEIGHT)), scored)
+        assert hud.you is not None
+        for node in (*hud.numbers, *hud.glows, hud.you):
+            self.assertEqual(node.image.get_alpha(), SCORE_ALPHA)
 
 
 if __name__ == "__main__":

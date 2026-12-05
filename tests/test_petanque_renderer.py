@@ -4,6 +4,8 @@ from dataclasses import replace
 
 import pygame
 
+from party.minigames.hockey.renderer import PLAYER_COLOURS as HOCKEY_COLOURS
+from party.minigames.paint.renderer import PLAYER_COLOURS as PAINT_COLOURS
 from party.minigames.petanque.mcts import MctsTargets
 from party.minigames.petanque.renderer import (
     AIM_LENGTH,
@@ -97,6 +99,10 @@ class PetanqueRendererTest(unittest.TestCase):
         self.assertEqual(_colour(frame, *EMPTY_SPOT), FIELD_COLOUR)
         self.assertEqual(_colour(frame, CIRCLE_X + CIRCLE_RADIUS - 1, CIRCLE_Y), CIRCLE_COLOUR)
         self.assertEqual(_colour(frame, *JACK), JACK_COLOUR)
+
+    def test_each_players_colour_is_the_same_in_the_three_minigames(self) -> None:
+        self.assertEqual(PLAYER_COLOURS, HOCKEY_COLOURS)
+        self.assertEqual(PLAYER_COLOURS, PAINT_COLOURS)
 
     def test_the_stones_are_drawn_where_the_physics_has_them(self) -> None:
         frame = _frame(PetanqueRenderer(), START_STATE)

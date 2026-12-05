@@ -9,8 +9,7 @@ from tests.doubles import RecordingAudio
 
 def _images() -> LoadedImages:
     """An images provider with plain surfaces: no window, so nothing converted."""
-    avatars = pygame.Surface((1, 1)), pygame.Surface((1, 1))
-    return LoadedImages(pygame.Surface((1, 1)), avatars, {spark: (pygame.Surface((1, 1)),) for spark in Spark})
+    return LoadedImages(pygame.Surface((1, 1)), {spark: (pygame.Surface((1, 1)),) for spark in Spark})
 
 
 class ServiceLocatorTest(unittest.TestCase):
@@ -78,9 +77,6 @@ class NullImagesTest(unittest.TestCase):
     def test_has_no_picture(self) -> None:
         null = NullImages()
         self.assertIsNone(null.menu_background())
-        for seat in (0, 1):
-            with self.subTest(seat=seat):
-                self.assertIsNone(null.avatar(seat))
         for spark in Spark:
             with self.subTest(spark.name):
                 self.assertEqual(null.spark_frames(spark), ())

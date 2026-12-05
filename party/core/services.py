@@ -83,10 +83,6 @@ class Images(ABC):
         """What the menus outside a match go over, as big as the window."""
 
     @abstractmethod
-    def avatar(self, seat: int) -> Surface | None:
-        """The mark of the player in `seat`, with alpha per pixel: transparent around its shape."""
-
-    @abstractmethod
     def spark_frames(self, spark: Spark) -> tuple[Surface, ...]:
         """The frames of `spark`'s animation, in the order they show."""
 
@@ -100,9 +96,6 @@ class NullImages(Images):
     def menu_background(self) -> Surface | None:
         return None
 
-    def avatar(self, seat: int) -> Surface | None:
-        return None
-
     def spark_frames(self, spark: Spark) -> tuple[Surface, ...]:
         return ()
 
@@ -113,7 +106,7 @@ class ServiceLocator:
     not forbid a second locator, and what it hands out is an interface, whose provider can be
     swapped while the game runs. The game's locator is still global state, with the cost P9 p.5
     puts on Singletons (a hidden dependency, tests that must put it back), so it holds only the
-    audio and the images, which the menus, the HUD and the renderers all draw from (ADR 0060). It
+    audio and the images, which the menus and the renderers draw from (ADR 0060). It
     starts with the null services, so code that provides nothing, as the tests, runs silent and
     draws with no pictures."""
 

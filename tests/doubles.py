@@ -109,8 +109,6 @@ class RecordingAudio(Audio):
 
 
 STUB_BACKGROUND: tuple[int, int, int] = (40, 0, 40)  # the stub's colours: none is drawn by the game
-STUB_AVATAR_COLOURS: tuple[tuple[int, int, int], tuple[int, int, int]] = ((0, 200, 0), (0, 0, 200))
-STUB_AVATAR_SIZE: int = 48
 STUB_SPARK_COLOURS: tuple[tuple[int, int, int], ...] = tuple(  # one per frame
     (250, 40 * index, 0) for index in range(SPARK_FRAME_COUNT)
 )
@@ -128,12 +126,11 @@ class StubImages(Images):
     colour of its own, so a test tells by a pixel which one was drawn. It needs no window, which
     `load_images` does."""
 
-    __slots__ = ("background", "avatars", "sparks")
+    __slots__ = ("background", "sparks")
 
     def __init__(self, size: tuple[int, int]) -> None:
         self.background: pygame.Surface = pygame.Surface(size)
         self.background.fill(STUB_BACKGROUND)
-        self.avatars: tuple[pygame.Surface, ...] = tuple(_square(STUB_AVATAR_SIZE, c) for c in STUB_AVATAR_COLOURS)
         self.sparks: dict[Spark, tuple[pygame.Surface, ...]] = {
             spark: tuple(_square(side, colour) for colour in STUB_SPARK_COLOURS)
             for spark, side in STUB_SPARK_SIZES.items()
@@ -141,9 +138,6 @@ class StubImages(Images):
 
     def menu_background(self) -> pygame.Surface | None:
         return self.background
-
-    def avatar(self, seat: int) -> pygame.Surface | None:
-        return self.avatars[seat]
 
     def spark_frames(self, spark: Spark) -> tuple[pygame.Surface, ...]:
         return self.sparks[spark]

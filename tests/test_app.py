@@ -50,7 +50,7 @@ from party.core.hud import Hud
 from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, TICK_NS, GameLoop
 from party.core.mixer_audio import MixerAudio, ask_for_mixer
-from party.core.images import AVATAR_FILES, IMAGES_DIR, SPARK_SHEET_FILE, LoadedImages
+from party.core.images import IMAGES_DIR, SPARK_SHEET_FILE, LoadedImages
 from party.core.services import Audio, Images, NullAudio, NullImages, Sound, services
 from party.core.state import MinigameId, Outcome
 from party.minigames.hockey.renderer import HockeyRenderer
@@ -1074,10 +1074,10 @@ class StartImagesTest(unittest.TestCase):
         self.assertEqual(terminal, "")
 
     def test_with_a_picture_missing_the_game_draws_without_them_and_says_which(self) -> None:
-        (self.folder / AVATAR_FILES[1]).unlink()
+        (self.folder / SPARK_SHEET_FILE).unlink()
         images, terminal = self._start()
         self.assertIsNone(images)
-        self.assertIn(AVATAR_FILES[1], terminal)
+        self.assertIn(SPARK_SHEET_FILE, terminal)
         self.assertIn("tools.make_images", terminal)
 
     def test_with_a_broken_picture_the_game_draws_without_them(self) -> None:

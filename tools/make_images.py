@@ -1,5 +1,5 @@
 """Draws the game's pictures and saves them as PNG in party/assets/images/, where load_images reads
-them (ADR 0060): the menus' background, one avatar per seat and the sheet of a hit's spark. They are
+them (ADR 0060): the menus' background and the sheet of a hit's spark. They are
 drawn by code, with no image from anyone else, and come out the same on every run: the random
 choices come from a fixed seed. The smooth scaling uses pygame's plain C version and not the one for
 the processor's vector instructions, which might round differently on another processor; on PC 1
@@ -8,7 +8,7 @@ saved files against what this draws.
 
 Each picture is drawn SUPERSAMPLE times bigger and scaled down with `smoothscale`, which averages
 each block of pixels into one: a pixel that an edge crosses comes out partly covered, so the edges
-are soft and, on the transparent pictures, half see-through (antialiasing by supersampling). The
+are soft and, on the transparent sheet, half see-through (antialiasing by supersampling). The
 average takes the colour of the transparent pixels too, so they hold the colour of what is drawn on
 them, at alpha 0, and the edges do not darken.
 
@@ -17,7 +17,6 @@ Run from the repository root: python -m tools.make_images
 
 import math
 import random
-from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -26,14 +25,12 @@ import pygame
 from party.app import WINDOW_SIZE
 from party.core.data import Colour
 from party.core.images import (
-    AVATAR_FILES,
     IMAGES_DIR,
     MENU_BACKGROUND_FILE,
     SPARK_FRAME_COUNT,
     SPARK_FRAME_SIZE,
     SPARK_SHEET_FILE,
 )
-from party.minigames.hockey.renderer import PLAYER_COLOURS
 
 type Point = tuple[float, float]
 type Rgba = tuple[int, int, int, int]
@@ -48,16 +45,6 @@ BACKGROUND_RING: Rgba = (255, 255, 255, 16)  # white at 16 of 255 over the gradi
 BACKGROUND_RINGS: int = 28
 BACKGROUND_RING_RADII: tuple[int, int] = (8, 56)  # pixels: the smallest ring and the biggest
 BACKGROUND_RING_WIDTH: int = 2  # pixels
-
-AVATAR_SIZE: int = 48  # pixels, square: two thirds of the score's height (SCORE_SIZE, 72)
-AVATAR_RADIUS: float = 20.0  # pixels from the centre to the shape's edge, leaving room for the shadow
-AVATAR_OUTLINE: Colour = (10, 12, 16)  # the HUD's backdrop colour: the mark reads over ice, paint and sand
-AVATAR_OUTLINE_WIDTH: float = 3.0  # pixels
-AVATAR_SHADOW: Rgba = (0, 0, 0, 90)
-AVATAR_SHADOW_OFFSET: float = 2.0  # pixels down and to the right
-AVATAR_MARK: Colour = (245, 245, 245)  # the HUD's text colour
-AVATAR_MARK_SCALE: float = 0.35  # the inner mark's size, of the shape's
-SQUARE_CORNERS: int = 4  # the diamond is a square on its corner
 
 SPARK_CORE: Colour = (255, 255, 255)
 SPARK_STREAK: Colour = (255, 214, 120)  # pale gold: stands out on the dark ice and is neither player's colour
@@ -118,42 +105,6 @@ def draw_menu_background() -> pygame.Surface:
         pygame.draw.circle(rings, BACKGROUND_RING, centre, radius, BACKGROUND_RING_WIDTH * SUPERSAMPLE)
     big.blit(rings, (0, 0))
     return _shrunk(big, WINDOW_SIZE)
-
-
-def _circle(surface: pygame.Surface, colour: Colour | Rgba, centre: Point, radius: float) -> None:
-    pygame.draw.circle(surface, colour, centre, radius)
-
-
-def _diamond(surface: pygame.Surface, colour: Colour | Rgba, centre: Point, radius: float) -> None:
-    """A square on its corner, `radius` from the centre to each corner. Its edges are nearer the
-    centre than a circle's, by a factor of the square root of 2, so it is drawn that much bigger to
-    weigh as much as the circle."""
-    reach = radius * math.sqrt(2)
-    corners = [_towards(centre, math.tau / SQUARE_CORNERS * corner, reach) for corner in range(SQUARE_CORNERS)]
-    pygame.draw.polygon(surface, colour, corners)
-
-
-AVATAR_SHAPES: tuple[Callable[[pygame.Surface, Colour | Rgba, Point, float], None], ...] = (  # one per seat
-    _circle, _diamond,
-)
-
-
-def draw_avatar(seat: int) -> pygame.Surface:
-    """The mark of the player in `seat`: a shape of its own, so the colour is never the only sign,
-    with a shadow, a dark outline, the player's colour and a white mark in the middle of the same
-    shape. Transparent around it, with alpha per pixel: the shadow is half see-through."""
-    shape = AVATAR_SHAPES[seat]
-    size = AVATAR_SIZE * SUPERSAMPLE
-    big = pygame.Surface((size, size), pygame.SRCALPHA)
-    big.fill((*AVATAR_OUTLINE, 0))
-    centre = size / 2 - AVATAR_SHADOW_OFFSET * SUPERSAMPLE / 2, size / 2 - AVATAR_SHADOW_OFFSET * SUPERSAMPLE / 2
-    radius = AVATAR_RADIUS * SUPERSAMPLE
-    shadow = centre[0] + AVATAR_SHADOW_OFFSET * SUPERSAMPLE, centre[1] + AVATAR_SHADOW_OFFSET * SUPERSAMPLE
-    shape(big, AVATAR_SHADOW, shadow, radius)
-    shape(big, AVATAR_OUTLINE, centre, radius)
-    shape(big, PLAYER_COLOURS[seat], centre, radius - AVATAR_OUTLINE_WIDTH * SUPERSAMPLE)
-    shape(big, AVATAR_MARK, centre, radius * AVATAR_MARK_SCALE)
-    return _shrunk(big, (AVATAR_SIZE, AVATAR_SIZE))
 
 
 def _star(surface: pygame.Surface, centre: Point, tip: float, waist: float, turn: float) -> None:
@@ -221,10 +172,7 @@ def draw_spark_sheet() -> pygame.Surface:
 
 def draw_pictures() -> dict[str, pygame.Surface]:
     """Every picture, by the name of its file."""
-    pictures = {MENU_BACKGROUND_FILE: draw_menu_background(), SPARK_SHEET_FILE: draw_spark_sheet()}
-    for seat, name in enumerate(AVATAR_FILES):
-        pictures[name] = draw_avatar(seat)
-    return pictures
+    return {MENU_BACKGROUND_FILE: draw_menu_background(), SPARK_SHEET_FILE: draw_spark_sheet()}
 
 
 def make_images(directory: Path) -> tuple[Path, ...]:
