@@ -19,7 +19,7 @@ from party.minigames.petanque.state import (
 from party.minigames.petanque.stones import STONE_RESTITUTION, STONES, Stone
 from party.physics.body import Body, Circle
 from party.physics.gjk import gjk_point
-from party.physics.world import GRAVITY, Contact, time_to_land
+from party.physics.world import GRAVITY, time_to_land
 
 FIELD_WIDTH: float = 800.0  # world units, as the hockey's rink: the same window
 FIELD_HEIGHT: float = 600.0
@@ -46,7 +46,6 @@ ROUND_PAUSE_TICKS: int = 3 * TICK_RATE  # how long the end of a round shows its 
 FIRST_STARTER: int = 0  # the seat that throws first in the first round
 TICK_SECONDS: float = 1.0 / TICK_RATE  # the step the game loop gives every tick
 STONE_CLEARANCE: float = 4 * BALL_RADIUS  # room a stone leaves round the circle and the jack's spots: two balls
-HIT_SPEED: float = 20.0  # world units per second two bodies part at, at least, for a touch to be a hit
 # Where the jack waits, a spot a round, in turn: all of them reachable, at different distances and sides.
 JACK_SPOTS: tuple[tuple[float, float], ...] = (
     (400.0, 260.0), (300.0, 200.0), (520.0, 170.0), (400.0, 320.0), (470.0, 230.0),
@@ -289,13 +288,10 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
                 self.start_throw(*remote)
             else:
                 self._aim(intents[self._thrower], dt)
-        contacts = self._step_physics(dt)
-        if contacts:  # most ticks have none: a flag made and merged each tick slows the AI's search
-            self._emit(self._hits(contacts))
+        self._step_physics(dt)
         for ball in self._landings():
             ball.vx *= LANDING_KEEP
             ball.vy *= LANDING_KEEP
-            self._emit(PetanqueEvent.LAND)
         self._take_out()
         if self._phase is Phase.MOVING and self._at_rest():
             self._pass_turn()
@@ -334,7 +330,6 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         self._thrown[seat] += 1
         self._add_body(ball)
         self._phase = Phase.MOVING
-        self._emit(PetanqueEvent.THROW)
 
     def _remote_throw(self) -> tuple[float, float] | None:
         """The remote seat's throw that came, if it is that seat's turn to throw: its aim and its
@@ -361,27 +356,6 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
         while history[-1].thrower != seat:
             history.pop()
         self.set_table(history.pop())
-        self._emit(PetanqueEvent.UNDO)
-
-    def _hits(self, contacts: Sequence[Contact]) -> PetanqueEvent:
-        """What hit what this tick, from the physics contacts, as the hockey's `_puck_hits`: the
-        static bodies are the stones, and the only other moving bodies are the balls and the jack.
-        The contacts come already resolved, so the speed their bodies part at along the normal is
-        the hit's: a ball leaning on another parts at 0, and only HIT_SPEED or more is a hit. A
-        ball that lands half over another pushes it out as it rolls on, at its own speed: a hit too."""
-        events = PetanqueEvent(0)
-        jack = self._jack
-        for contact in contacts:
-            a, b = contact.a, contact.b
-            if (b.vx - a.vx) * contact.normal_x + (b.vy - a.vy) * contact.normal_y < HIT_SPEED:
-                continue
-            if a.is_static or b.is_static:
-                events |= PetanqueEvent.STONE_HIT
-            elif a is jack or b is jack:
-                events |= PetanqueEvent.JACK_HIT
-            else:
-                events |= PetanqueEvent.BALL_HIT
-        return events
 
     def _take_out(self) -> None:
         """A ball or the jack on the ground whose centre has left the field is out of the round, and
@@ -393,12 +367,10 @@ class PetanqueSimulation(Minigame[PetanqueState, PetanqueEvent]):
             if not body.is_airborne and not _inside(body.x, body.y):
                 self._remove_body(body)
                 del balls[index]
-                self._emit(PetanqueEvent.OUT)
         jack = self._jack
         if self._jack_in and not _inside(jack.x, jack.y):
             self._jack_in = False
             self._remove_body(jack)
-            self._emit(PetanqueEvent.OUT)
 
     def _at_rest(self) -> bool:
         """Nothing flies and nothing rolls. It always comes: the ground takes speed from everything

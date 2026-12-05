@@ -73,16 +73,15 @@ class PetanqueRenderer:
     higher it flies (ADR 0036). The seats' balls differ by colour and by a dot on MARKED_SEAT's.
     While a seat aims, a line from the circle shows the aim, in its colour, and while it charges a
     ring marks where the throw would land, with a light dot rimmed in dark in its middle once the
-    charge is full: the full charge's sound has a sign to see too, as in the Pinta. The balls each
-    seat has still to throw wait beside the circle, the left seat's on the left; the thrower's next
-    one is in its hand, in the circle, so whose turn it is shows by place and by the dot, not by
-    colour alone. When a round is over, a ring round the jack passes through the best ball of the
-    seat without the point: the balls inside it are the points. A round with no points says so in
-    words under the score instead, as its sound does. The stones are drawn from the same outlines
-    the physics tests, under everything else; they never move, so they are not in the state and the
-    renderer gets them as the simulation does. In debug, over everything, the hard AI's last
-    search from `targets`: a dot at each point it tried, larger the more rollouts went through it,
-    and a ring round the one it played (ADR 0047, as the Pinta's path)."""
+    charge is full, as in the Pinta. The balls each seat has still to throw wait beside the circle,
+    the left seat's on the left; the thrower's next one is in its hand, in the circle, so whose turn
+    it is shows by place and by the dot, not by colour alone. When a round is over, a ring round the
+    jack passes through the best ball of the seat without the point: the balls inside it are the
+    points. A round with no points says so in words under the score instead. The stones are drawn
+    from the same outlines the physics tests, under everything else; they never move, so they are
+    not in the state and the renderer gets them as the simulation does. In debug, over everything,
+    the hard AI's last search from `targets`: a dot at each point it tried, larger the more rollouts
+    went through it, and a ring round the one it played (ADR 0047, as the Pinta's path)."""
 
     __slots__ = ("debug", "_stones", "_targets", "_no_points", "_no_points_at", "_no_points_box")
 

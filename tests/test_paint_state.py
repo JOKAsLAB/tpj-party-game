@@ -43,7 +43,7 @@ def _state(
 ) -> PaintState:
     """Every number different, so that two swapped fields give a different state."""
     return PaintState(
-        1234, PaintEvent.SHOT | PaintEvent.SPLAT | PaintEvent.DRIP, (12, 7), Outcome.PLAYING,
+        1234, PaintEvent.SPLAT | PaintEvent.DRIP, (12, 7), Outcome.PLAYING,
         (PlayerState(100.0, 250.5, 0.5, 0.25, 1), PlayerState(700.0, 350.75, -2.0, 0.0, 2)),
         3456, balls, drops, _floor() if floor is None else floor, pickup, seed,
     )

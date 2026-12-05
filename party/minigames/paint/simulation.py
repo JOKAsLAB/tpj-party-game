@@ -165,7 +165,6 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         )
         self._flying[ball] = shot
         self._add_body(ball)
-        self._emit(PaintEvent.SHOT)
 
     def _splash(self, x: float, y: float, shot: Shot) -> None:
         """A drop for each of the shot's directions leaves (x, y), the spot where its ball landed, to

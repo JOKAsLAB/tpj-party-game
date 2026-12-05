@@ -14,7 +14,6 @@ from party.minigames.petanque.simulation import (
     FIRST_STARTER,
     FLIGHT_SECONDS,
     GROUND_FRICTION,
-    HIT_SPEED,
     JACK_MASS,
     JACK_RADIUS,
     JACK_SPOTS,
@@ -26,16 +25,13 @@ from party.minigames.petanque.simulation import (
     ROUND_PAUSE_TICKS,
     STRAIGHT,
     PetanqueSimulation,
-    Table,
     landing_point,
     next_thrower,
     score_round,
     stop_distance,
     throw_range,
 )
-from party.minigames.petanque.state import BALLS_PER_SEAT, BallState, JackState, PetanqueEvent, PetanqueState, Phase
-from party.minigames.petanque.stones import Stone
-from party.physics.body import Polygon
+from party.minigames.petanque.state import BALLS_PER_SEAT, BallState, JackState, PetanqueState, Phase
 
 DT: float = 1 / TICK_RATE
 CHARGE_TICKS: int = round(CHARGE_SECONDS * TICK_RATE)  # holding the charge this long is a full charge
@@ -45,38 +41,15 @@ SETTLE_TICKS: int = 10 * TICK_RATE  # far longer than any throw takes to stop; p
 TURN_TICKS: int = math.ceil(AIM_LIMIT / DT) + TICK_RATE  # turning this long reaches the aim's limit
 # A roll falls short of `stop_distance` by about half a tick's travel at the speed it lands with.
 ROLL_STEP: float = LANDING_KEEP * MAX_RANGE / FLIGHT_SECONDS * DT / 2 + 1e-9
-HALF_ROLL_STEP: float = LANDING_KEEP * throw_range(0.5) / FLIGHT_SECONDS * DT / 2  # the same, for a half charge
 AHEAD: tuple[tuple[float, float], ...] = ((CIRCLE_X, CIRCLE_Y - 280.0),)  # a jack straight ahead, 280 away
 AWAY: tuple[tuple[float, float], ...] = ((100.0, 100.0),)  # a jack far from the straight line, out of the way
 NEUTRAL: PlayerIntent = PlayerIntent()
 JACK: JackState = JackState(0.0, 0.0)
-HITS: PetanqueEvent = PetanqueEvent.BALL_HIT | PetanqueEvent.JACK_HIT | PetanqueEvent.STONE_HIT
-# A stone straight ahead, as test_petanque_stones has it: a throw of STONE_CHARGE_TICKS lands 229
-# ahead, just short of its near edge, 250 ahead, and rolls into it.
-STONE_AHEAD: Stone = Stone(CIRCLE_X, CIRCLE_Y - 260.0, Polygon(((-30.0, 10.0), (0.0, -25.0), (30.0, 10.0))))
-STONE_CHARGE_TICKS: int = 32
 
 
 def _ahead(distance: float, seat: int = 0) -> BallState:
     """A ball of `seat` `distance` below the jack at (0, 0)."""
     return BallState(seat, 0.0, distance)
-
-
-def _throw_at_a_resting_ball(ahead: float) -> tuple[PetanqueEvent, float]:
-    """A half charge's throw straight ahead, at a ball of the other seat resting `ahead` from the
-    circle: every event of the throw and how far the resting ball moved."""
-    simulation = PetanqueSimulation(AWAY)
-    resting = BallState(1, CIRCLE_X, CIRCLE_Y - ahead)
-    simulation.set_table(Table(JackState(*AWAY[0]), (resting,), 0, STRAIGHT, (2, 2), FIRST_STARTER))
-    released = [PlayerIntent(charging=True)] * HALF_TICKS + [PlayerIntent(released=True)]
-    events = PetanqueEvent(0)
-    balls: tuple[BallState, ...] = ()
-    for tick, intent in enumerate(released + [NEUTRAL] * SETTLE_TICKS, start=1):
-        state = simulation.update(tick, (intent, NEUTRAL), DT)
-        events |= state.events
-        balls = state.balls
-    (after,) = (ball for ball in balls if ball.seat == 1)
-    return events, resting.y - after.y
 
 
 class Match:
@@ -85,13 +58,11 @@ class Match:
     def __init__(self, spots: tuple[tuple[float, float], ...] = AHEAD) -> None:
         self.simulation: PetanqueSimulation = PetanqueSimulation(spots)
         self.state: PetanqueState = self.simulation.initial_state()
-        self.events: PetanqueEvent = PetanqueEvent(0)  # every event since the last `throw`
         self.tick: int = 0
 
     def step(self, first: PlayerIntent = NEUTRAL, second: PlayerIntent = NEUTRAL) -> PetanqueState:
         self.tick += 1
         self.state = self.simulation.update(self.tick, (first, second), DT)
-        self.events |= self.state.events
         return self.state
 
     def play(self, seat: int, intent: PlayerIntent) -> PetanqueState:
@@ -102,7 +73,6 @@ class Match:
         """The thrower turns, then holds the charge `charge_ticks` ticks and lets go (0: a tap). Returns
         the last state before the release, which shows the aim and the charge the ball leaves with."""
         seat = self.state.thrower
-        self.events = PetanqueEvent(0)
         for _ in range(turn_ticks):
             self.play(seat, PlayerIntent(turn=turn))
         for _ in range(charge_ticks):
@@ -219,7 +189,7 @@ class ThrowTest(unittest.TestCase):
             match.step(PlayerIntent(charging=True))
         self.assertEqual(match.step().charge, 0.0)  # a pause or a lost focus sends the neutral intent
         match.throw(0)
-        while PetanqueEvent.LAND not in match.step().events:
+        while match.step().balls[0].z > 0.0:  # until it lands
             pass
         self.assertAlmostEqual(CIRCLE_Y - match.state.balls[0].y, throw_range(0.0))  # the tap that follows
 
@@ -234,7 +204,6 @@ class ThrowTest(unittest.TestCase):
     def test_a_release_throws_a_ball_from_the_circle_and_nobody_plays_until_it_stops(self) -> None:
         match = Match()
         match.throw(HALF_TICKS)
-        self.assertIn(PetanqueEvent.THROW, match.state.events)
         self.assertIs(match.state.phase, Phase.MOVING)
         self.assertEqual(match.state.balls_left, (BALLS_PER_SEAT - 1, BALLS_PER_SEAT))
         ball = match.state.balls[0]
@@ -246,7 +215,7 @@ class ThrowTest(unittest.TestCase):
     def test_a_ball_lands_where_the_aim_and_the_charge_said(self) -> None:
         match = Match(AWAY)
         before = match.throw(HALF_TICKS, turn=1.0, turn_ticks=TICK_RATE // 2)
-        while PetanqueEvent.LAND not in match.step().events:
+        while match.step().balls[0].z > 0.0:  # until it lands
             pass
         ball = match.state.balls[0]
         expected = landing_point(before.aim, before.charge)
@@ -269,7 +238,6 @@ class ThrowTest(unittest.TestCase):
         match = Match()
         match.throw(CHARGE_TICKS, turn=-1.0, turn_ticks=TURN_TICKS)
         state = match.settle()
-        self.assertIn(PetanqueEvent.OUT, match.events)
         self.assertEqual(state.balls, ())
         self.assertEqual(state.balls_left, (BALLS_PER_SEAT - 1, BALLS_PER_SEAT))
         self.assertEqual((state.phase, state.thrower), (Phase.AIMING, 0))
@@ -360,7 +328,6 @@ class TurnTest(unittest.TestCase):
         match = Match((jack,))
         match.throw(charge_ticks, turn=-1.0, turn_ticks=TURN_TICKS)
         state = match.settle()
-        self.assertIn(PetanqueEvent.OUT, match.events)
         self.assertFalse(state.jack.in_play)
         self.assertEqual(len(state.balls), 1)
         self.assertEqual((state.phase, state.score), (Phase.ROUND_OVER, (0, 0)))
@@ -375,69 +342,6 @@ class TurnTest(unittest.TestCase):
                 break
         self.assertIs(match.state.outcome, Outcome.SEAT_0_WON)
         self.assertEqual(match.state.score, (POINTS_TO_WIN, 0))
-
-
-class HitTest(unittest.TestCase):
-    def test_a_ball_that_rolls_into_another_is_a_ball_hit(self) -> None:
-        match = Match(AWAY)
-        match.throw(HALF_TICKS)
-        match.settle()
-        self.assertEqual(match.events & HITS, PetanqueEvent(0))  # nothing in its way
-        match.throw(SHORT_OF_HALF_TICKS)
-        match.settle()
-        self.assertEqual(match.events & HITS, PetanqueEvent.BALL_HIT)
-
-    def test_only_balls_that_part_at_hit_speed_or_more_are_a_hit(self) -> None:
-        # they part at RESTITUTION of the speed they meet at: half of HIT_SPEED is a touch, 1.5 times it a hit
-        for share, hit in ((0.5, PetanqueEvent(0)), (1.5, PetanqueEvent.BALL_HIT)):
-            with self.subTest(share=share):
-                speed = share * HIT_SPEED / RESTITUTION  # what the thrown ball meets the resting one at
-                # its centre stops HALF_ROLL_STEP short of stop_distance, and v² / 2f before that it moves at v
-                met = stop_distance(0.5) - HALF_ROLL_STEP - speed * speed / (2 * GROUND_FRICTION)
-                events, moved = _throw_at_a_resting_ball(met + 2 * BALL_RADIUS)
-                self.assertGreater(moved, 0.0)  # they did touch
-                self.assertEqual(events & HITS, hit)
-
-    def test_a_ball_that_lands_on_another_is_a_ball_hit(self) -> None:
-        # it lands half over the resting ball, 10 short of its centre, and pushes it away
-        events, _ = _throw_at_a_resting_ball(throw_range(0.5) + 10.0)
-        self.assertEqual(events & HITS, PetanqueEvent.BALL_HIT)
-
-    def test_a_ball_that_rolls_into_the_jack_is_a_jack_hit(self) -> None:
-        match = Match()
-        match.throw(HALF_TICKS)  # lands short of the jack and rolls into it
-        match.settle()
-        self.assertEqual(match.events & HITS, PetanqueEvent.JACK_HIT)
-
-    def test_a_ball_that_rolls_into_a_stone_is_a_stone_hit(self) -> None:
-        simulation = PetanqueSimulation(AWAY, (STONE_AHEAD,))
-        released = [PlayerIntent(charging=True)] * STONE_CHARGE_TICKS + [PlayerIntent(released=True)]
-        events = PetanqueEvent(0)
-        for tick, intent in enumerate(released + [NEUTRAL] * SETTLE_TICKS, start=1):
-            events |= simulation.update(tick, (intent, NEUTRAL), DT).events
-        self.assertEqual(events & HITS, PetanqueEvent.STONE_HIT)
-
-    def test_the_jack_sent_into_a_stone_is_a_stone_hit_too(self) -> None:
-        # the jack 55 below the stone's near edge; a ball lands half over it, head on, and sends it in
-        spot = (CIRCLE_X, CIRCLE_Y - 195.0)
-        landing = CIRCLE_Y - spot[1] - (BALL_RADIUS + JACK_RADIUS) / 2
-        charge_ticks = round((landing - MIN_RANGE) / (MAX_RANGE - MIN_RANGE) * CHARGE_TICKS)
-        simulation = PetanqueSimulation((spot,), (STONE_AHEAD,))
-        released = [PlayerIntent(charging=True)] * charge_ticks + [PlayerIntent(released=True)]
-        events = PetanqueEvent(0)
-        for tick, intent in enumerate(released + [NEUTRAL] * SETTLE_TICKS, start=1):
-            events |= simulation.update(tick, (intent, NEUTRAL), DT).events
-        self.assertEqual(events & HITS, PetanqueEvent.JACK_HIT | PetanqueEvent.STONE_HIT)
-
-    def test_balls_resting_against_each_other_are_no_hit(self) -> None:
-        x, y = CIRCLE_X, CIRCLE_Y - 200.0
-        touching = (BallState(0, x, y), BallState(1, x, y - 2 * BALL_RADIUS + 0.5))  # half a unit into each other
-        simulation = PetanqueSimulation(AWAY)
-        simulation.set_table(Table(JackState(*AWAY[0]), touching, 0, STRAIGHT, (2, 2), FIRST_STARTER))
-        events = PetanqueEvent(0)
-        for tick in range(1, TICK_RATE + 1):
-            events |= simulation.update(tick, (NEUTRAL, NEUTRAL), DT).events
-        self.assertEqual(events & HITS, PetanqueEvent(0))
 
 
 if __name__ == "__main__":

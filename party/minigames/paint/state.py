@@ -49,11 +49,10 @@ INKS: tuple[Ink, ...] = (Ink(NO_PAINT, None), *(Ink(paint_of(seat), seat) for se
 
 
 class PaintEvent(IntFlag):
-    """What happened this tick, one bit each: several splats in one tick make one sound."""
+    """What happened this tick, one bit each: on a tick with either, the floor is copied anew."""
 
-    SHOT = 1  # a ball left a player
-    SPLAT = 2  # a ball landed and painted the floor
-    DRIP = 4  # a drop of a splash landed and painted the floor
+    SPLAT = 1  # a ball landed and painted the floor
+    DRIP = 2  # a drop of a splash landed and painted the floor
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +125,7 @@ class PaintState(State[PaintEvent]):
     seed: int = OPEN_SEED
 
     MINIGAME = MinigameId.PAINT
-    EVENT_BITS = PaintEvent.SHOT | PaintEvent.SPLAT | PaintEvent.DRIP
+    EVENT_BITS = PaintEvent.SPLAT | PaintEvent.DRIP
     # two players, the ticks left, the count of balls and every ball's slot, the same for the drops, then the floor
     BODY = struct.Struct(f"!{_PLAYER * PLAYERS}IB{_BALL * MAX_BALLS}B{_DROP * MAX_DROPS}{_PICKUP}{_SEED}{CELLS}s")
     SCORE_KIND = ScoreKind.PERCENT

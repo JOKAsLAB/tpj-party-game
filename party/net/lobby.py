@@ -19,8 +19,9 @@ from party.net.match import MATCH_NUMBERS
 
 MAGIC: bytes = b"TPJL"  # first in the guest's first message: a connection from another program is dropped
 # A guest of another version is dropped, since the two could not play together (3: the seed in
-# Start; 4: the petanque's throws; 5: the petanque's hit bits).
-VERSION: int = 5
+# Start; 4: the petanque's throws; 5: the petanque's hit bits; 6: the Pinta's and the petanque's
+# event bits cut, ADR 0062).
+VERSION: int = 6
 MIN_PORT: int = 1  # port 0 means "any" to the system, so it is never where the other PC sends
 MAX_PORT: int = 65535  # a port has 16 bits
 NO_SEED: int = 0  # the seed of a match that draws nothing from one; a drawn seed is never it

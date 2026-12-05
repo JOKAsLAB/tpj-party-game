@@ -20,7 +20,7 @@ PHASE_OFFSET: int = 10  # the phase's byte, right after the header
 def _state(balls: tuple[BallState, ...] = (BallState(1, 300.5, 200.25, 40.0),), in_play: bool = True) -> PetanqueState:
     """Every number different, so that two swapped fields give a different state."""
     return PetanqueState(
-        1234, PetanqueEvent.THROW | PetanqueEvent.LAND | PetanqueEvent.OUT, (3, 2), Outcome.PLAYING,
+        1234, PetanqueEvent.NOTHING, (3, 2), Outcome.PLAYING,
         Phase.MOVING, 1, -1.25, 0.5, (2, 1), JackState(410.5, 250.75, in_play), balls,
     )
 
@@ -73,10 +73,9 @@ class PetanqueStateTest(unittest.TestCase):
             with self.subTest(name), self.assertRaises(ValueError):
                 replace(_state(), **change)
 
-    def test_the_hit_bits_survive(self) -> None:
-        hits = PetanqueEvent.BALL_HIT | PetanqueEvent.JACK_HIT | PetanqueEvent.STONE_HIT
-        state = replace(_state(), events=hits)
-        self.assertEqual(PetanqueState.unpack(state.pack()).events, hits)
+    def test_any_event_bit_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            replace(_state(), events=PetanqueEvent(1))  # IntFlag keeps bits it does not name
 
 
 if __name__ == "__main__":

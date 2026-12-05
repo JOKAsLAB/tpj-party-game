@@ -151,7 +151,6 @@ class MoveAndAimTest(unittest.TestCase):
 class ShotTest(unittest.TestCase):
     def test_a_tap_shoots_a_ball_that_flies(self) -> None:
         state = Match().play(TAP)
-        self.assertIn(PaintEvent.SHOT, state.events)
         self.assertEqual(len(state.balls), 1)
         ball = state.balls[0]
         self.assertEqual(ball.seat, 0)
