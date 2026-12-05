@@ -88,7 +88,9 @@ Por aula: um ficheiro por aula da matéria e um índice (`docs/defesa/README.md`
 4. Números, quando há medições.
 5. Perguntas que o júri pode fazer, com a resposta.
 
-Por ficheiro de código: `docs/defesa/codigo/` tem um `.md` para cada `.py`, no mesmo caminho (`a/b.py` explica-se em `docs/defesa/codigo/a/b.md`; os `__init__.py` vazios não contam). Explica o ficheiro quase linha a linha, bloco a bloco, com o excerto à frente, e diz em cada bloco a aula e a página do slide. Acaba com uma tabela da matéria usada e com as perguntas que o docente pode fazer, com resposta. O modelo é a explicação do protótipo de rede, em `prototypes/network/README.md`; os protótipos explicam-se assim, no seu README, e não em `docs/defesa/codigo/`.
+Só o código do jogo (`party/`) se explica e se entrega. Os testes e as ferramentas de medição (`tests/`, `tools/`) ficam no repositório e correm, mas não se explicam nem se entregam (ADR 0062).
+
+Por ficheiro de código: `docs/defesa/codigo/` tem um `.md` para cada `.py` de `party/`, no mesmo caminho (`a/b.py` explica-se em `docs/defesa/codigo/a/b.md`; os `__init__.py` vazios não contam). Explica o ficheiro quase linha a linha, bloco a bloco, com o excerto à frente, e diz em cada bloco a aula e a página do slide. Acaba com uma tabela da matéria usada e com as perguntas que o docente pode fazer, com resposta. O modelo é a explicação do protótipo de rede, em `prototypes/network/README.md`; os protótipos explicam-se assim, no seu README, e não em `docs/defesa/codigo/`.
 
 Explicação completa e com código; um resumo dos slides não chega. O que não vem dos slides diz-se.
 

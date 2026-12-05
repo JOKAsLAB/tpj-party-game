@@ -26,12 +26,6 @@ Ninguém é dono de nada. Regras para trabalhar sem esperar pelo outro:
 
 Data por definir. As explicações que faltam em `docs/defesa/`, a revisão e a simulação são as issues do milestone Defesa. Antes dela, simula-se a apresentação e as perguntas a partir de `docs/defesa/`, com cada um a explicar sobretudo o que o outro escreveu.
 
-## Se o tempo apertar
+## Simplificação
 
-Corta-se por esta ordem:
-
-1. Imagens em PNG: fica o desenho por código, a partir das formas da física.
-2. Rede neuronal da petanca: a procura passa a escolher a direção e a força.
-3. Códigos no menu: o NDFA passa para o README.
-4. Power-ups em bytecode.
-5. Último recurso: o minijogo que não jogar a 11 dez sai do menu, e os outros dois entregam-se.
+Corta-se o que não cobre tópico nenhum ou repete um que já está noutro sítio, sem perder matéria (ADR 0062). Os cortes são as issues do milestone Simplificação, pela ordem dele. Os testes e as ferramentas de medição ficam e correm, mas não se explicam nem se entregam.
