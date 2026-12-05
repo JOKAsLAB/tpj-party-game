@@ -157,12 +157,13 @@ class HockeyAI:
     """Controller (Command, P4 pp.3-7) for a hockey seat the computer plays, an NPC (P10 pp.4-5)
     run by a finite state machine (P5). It reads only the HockeyState, the same the screen shows
     (ADR 0008), and gives the same commands as the keyboard. Each mode stands for one behaviour,
-    its Moore output (P5 pp.14-15), which depends on the mode alone: Defend waits where the puck
-    will cross the guard line, Attack shoots at the free post, Recover goes back to the guard spot.
-    The spot a behaviour aims at, and the commands that take the paddle there, depend on the
-    snapshot too: those are Mealy outputs. The commands go out only when they change. Some
-    transitions also sound (OUTPUTS): the Mealy output of the textbook, on the transition and not
-    on the mode, played through the Service Locator (P4 pp.36-37; #42, ADR 0056)."""
+    its Moore output (P5 pp.14-15), which belongs to the mode and lasts while it does: Defend waits
+    where the puck will cross the guard line, Attack shoots at the free post, Recover goes back to
+    the guard spot. The spot a behaviour aims at, and the commands that take the paddle there, also
+    read the snapshot, but not the cue: they are that Moore output, worked out from the world's data.
+    The commands go out only when they change. Some transitions also sound (OUTPUTS): the Mealy
+    output, a response to a mode and cue pair, played through the Service Locator (P4 pp.36-37;
+    #42, ADR 0056)."""
 
     __slots__ = (
         "_seat", "_home", "_toward_goal", "_deepest_x", "_front_x", "_rival_goal_x", "_mode", "_target",
@@ -245,7 +246,8 @@ class HockeyAI:
 
     def _aim(self, state: HockeyState) -> tuple[float, float]:
         """The spot the paddle goes to. The mode alone picks the behaviour that works it out, the
-        Moore output (P5 pp.14-15); the spot also depends on the snapshot, so it is a Mealy output."""
+        Moore output (P5 pp.14-15). The spot also reads the snapshot, but not the cue, the FSM's
+        input: it stays the mode's output, not a response to a mode and cue pair (Mealy)."""
         match self._mode:
             case Mode.DEFEND:
                 return self._guard(state)
