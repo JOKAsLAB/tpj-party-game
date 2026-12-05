@@ -42,8 +42,8 @@ class Audio(ABC):
 
 
 class NullAudio(Audio):
-    """The null service: a provider that does nothing, for when there is no real one (the tests, and
-    a PC with no mixer to give). Asking for the audio thus never gives None, and no caller checks
+    """The null service: a provider that does nothing, for when there is no real one (the tests, a
+    PC with no mixer to give, and a sound file missing or broken). Asking for the audio thus never gives None, and no caller checks
     for it. From the Service Locator chapter of the book P4 follows (Nystrom), not from the slides."""
 
     __slots__ = ()

@@ -18,6 +18,7 @@ from party.app import (
     AGAINST_AI_LABEL,
     MAX_FPS,
     NETWORKED,
+    SOUNDS_NOT_LOADED,
     VSYNC_GUARD_FPS,
     WINDOW_SIZE,
     AIOption,
@@ -49,7 +50,7 @@ from party.core.flow import Flow, ScreenId, next_screen
 from party.core.hud import Hud
 from party.core.keyboard import BACK_KEY, DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, TICK_NS, GameLoop
-from party.core.mixer_audio import MixerAudio, ask_for_mixer
+from party.core.mixer_audio import SOUNDS_DIR, MixerAudio, ask_for_mixer, sound_file
 from party.core.images import IMAGES_DIR, SPARK_SHEET_FILE, LoadedImages
 from party.core.services import Audio, Images, NullAudio, NullImages, Sound, services
 from party.core.state import MinigameId, Outcome
@@ -1034,6 +1035,9 @@ class SubscribeSoundsTest(unittest.TestCase):
             subscribe_sounds(self.queue.events)
 
 
+BROKEN_SOUND: bytes = b"not a sound file"  # 12 bytes or more: SDL keeps a shorter file open after refusing it
+
+
 class StartAudioTest(unittest.TestCase):
     def test_with_a_mixer_open_the_real_provider_starts(self) -> None:
         self.enterContext(mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy"}))
@@ -1045,6 +1049,32 @@ class StartAudioTest(unittest.TestCase):
     def test_with_no_mixer_the_game_stays_silent_instead_of_stopping(self) -> None:
         pygame.mixer.quit()  # as on a PC with no sound card: pygame.init could not open it
         self.assertIsNone(start_audio())
+
+    def _start_with(self, change: Callable[[Path], object]) -> tuple[Audio | None, str]:
+        """What `start_audio` gives with a copy of the sounds that `change` spoils, and what it wrote
+        to the terminal. The game's own files stay as they are."""
+        self.enterContext(mock.patch.dict(os.environ, {"SDL_AUDIODRIVER": "dummy"}))
+        pygame.mixer.init()
+        self.addCleanup(pygame.mixer.quit)
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for sound in SOUNDS_DIR.glob("*.wav"):
+            shutil.copy(sound, folder)
+        change(folder / sound_file(Sound.GOAL))
+        terminal = io.StringIO()
+        with contextlib.redirect_stderr(terminal):
+            audio = start_audio(folder)
+        return audio, terminal.getvalue()
+
+    def test_a_missing_sound_file_leaves_the_game_silent_with_a_warning(self) -> None:
+        audio, warning = self._start_with(Path.unlink)
+        self.assertIsNone(audio)
+        self.assertIn(SOUNDS_NOT_LOADED, warning)
+        self.assertIn(sound_file(Sound.GOAL), warning)
+
+    def test_a_broken_sound_file_leaves_the_game_silent_with_a_warning(self) -> None:
+        audio, warning = self._start_with(lambda path: path.write_bytes(BROKEN_SOUND))
+        self.assertIsNone(audio)
+        self.assertIn(SOUNDS_NOT_LOADED, warning)
 
 
 class StartImagesTest(unittest.TestCase):
