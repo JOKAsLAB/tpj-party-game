@@ -19,9 +19,8 @@ from party.core.hud import Hud
 from party.core.images import IMAGES_DIR, load_images
 from party.core.keyboard import DEBUG_KEY, KeyboardController
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulation
-from party.core.mixer_audio import MixerAudio, ask_for_mixer
+from party.core.mixer_audio import SOUNDS_DIR, MixerAudio, ask_for_mixer
 from party.core.services import Audio, Images, Sound, services
-from party.core.synth import SOUND_SHAPES
 from party.core.state import MinigameId, State
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
@@ -79,6 +78,9 @@ VSYNC_GUARD_FPS: int = 500  # with vsync, above common screens (up to 360 Hz): i
 NO_FAST_RENDERER: str = "no fast renderer available"  # pygame's warning when SDL draws without a graphics card
 IMAGES_NOT_LOADED: str = (
     "The game's pictures did not load, so it draws without them; python -m tools.make_images makes them again"
+)
+SOUNDS_NOT_LOADED: str = (
+    "The game's sounds did not load, so it plays without them; python -m tools.make_sounds makes them again"
 )
 
 
@@ -450,12 +452,17 @@ def subscribe_sounds(events: GameEvents) -> None:
     events.subscribe(MATCH_OVER, play_match_over)
 
 
-def start_audio() -> Audio | None:
+def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
     """The real audio service, after pygame.init; None, which leaves the null service, when this PC
-    has no mixer to give: the game then runs silent instead of stopping (ADR 0055)."""
+    has no mixer to give or a sound file is missing or broken: the game then runs silent instead
+    of stopping (ADR 0055). A file that failed gets a warning in the terminal, with how to make the
+    sounds again; a PC with no mixer, none."""
+    if pygame.mixer.get_init() is None:
+        return None
     try:
-        return MixerAudio(SOUND_SHAPES)
-    except pygame.error:
+        return MixerAudio(directory)
+    except (FileNotFoundError, pygame.error) as error:
+        print(f"{SOUNDS_NOT_LOADED} ({error})", file=sys.stderr)
         return None
 
 

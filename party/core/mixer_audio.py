@@ -1,74 +1,61 @@
-"""The real audio service: the sounds of sounds.json, made once when the game starts and played by
-pygame's mixer (sound, PyGame 101 p.14 and ficha; ADR 0055)."""
+"""The real audio service: the game's sounds, loaded from WAV files once when the game starts and
+played by pygame's mixer (sound, PyGame 101 p.14 and ficha; ADR 0055 and 0062). The files are made
+outside the game, by `python -m tools.make_sounds`."""
 
-from array import array
+from pathlib import Path
 
 import pygame
 
 from party.core.services import Audio, Sound
-from party.core.synth import Group, SoundShape, synthesize
 
-MIXER_RATE: int = 22_050  # samples per second: plenty for short beeps, and quick to make
-MIXER_SIZE: int = -16  # signed 16-bit samples, what synthesize makes
+SOUNDS_DIR: Path = Path(__file__).resolve().parent.parent / "assets" / "sounds"
+MIXER_RATE: int = 22_050  # samples per second, in the files and in the mixer asked for: plenty for short beeps
+MIXER_SIZE: int = -16  # signed 16-bit samples, as the files hold them
 MIXER_BUFFER: int = 512  # samples the mixer fills at a time: blocks of about 23 ms, so a key is heard at least that late
-MONO: int = 1  # what the synthesizer makes; MixerAudio copies it to every channel the card gives
-PITCHES: tuple[float, ...] = (1.0, 1.04, 0.96)  # each sound in three pitches (±4%), played in turn
-GROUP_VOLUME: dict[Group, float] = {Group.UI: 0.6, Group.GAME: 1.0}  # the interface under the game
+MONO: int = 1  # the files' channels
+UI_SOUNDS: frozenset[Sound] = frozenset({Sound.MENU_MOVE, Sound.MENU_CONFIRM, Sound.MENU_BACK, Sound.CODE_ACCEPTED})
+UI_VOLUME: float = 0.6  # the interface under the game, which plays at full volume
 CHANNELS: int = 16  # sounds at once; the mixer starts with 8
 UI_CHANNEL: int = 0  # kept for the interface: the next menu sound cuts the last one, never a game sound
 
 
+def sound_file(sound: Sound) -> str:
+    """The name of `sound`'s file in SOUNDS_DIR."""
+    return f"{sound.name.lower()}.wav"
+
+
 def ask_for_mixer() -> None:
-    """Ask for the mixer the synthesizer's samples fit. It must run before pygame.init, which opens
-    the mixer; the sound device may still give another format, which MixerAudio checks."""
+    """Ask for the mixer the files are written in, so loading them converts nothing. It must run
+    before pygame.init, which opens the mixer; a sound device that gives another format gets each
+    file converted to it as it loads."""
     pygame.mixer.pre_init(MIXER_RATE, MIXER_SIZE, MONO, MIXER_BUFFER)
 
 
 class MixerAudio(Audio):
     """The real provider of the audio service (Service Locator, P4 pp.36-37): the game asks for
-    `play(sound)` and never learns that this class exists. Every sound is made at start, in each
-    of PITCHES, so `play` only starts one: a repeated sound changes pitch each time, which tires
-    less than the same beep. The interface plays on its own channel, so scrolling a menu fast
-    never takes a channel from the game."""
+    `play(sound)` and never learns that this class exists. Every file is loaded at start, so `play`
+    only starts a sound. The interface plays on its own channel, so scrolling a menu fast never
+    takes a channel from the game."""
 
-    __slots__ = ("_variants", "_turns", "_groups", "_ui")
+    __slots__ = ("_sounds", "_ui")
 
-    def __init__(self, shapes: dict[Sound, SoundShape]) -> None:
+    def __init__(self, directory: Path = SOUNDS_DIR) -> None:
         """Needs the mixer open (pygame.init, after ask_for_mixer). Raises pygame.error when it is
-        not, or when the device gave a format other than 16-bit, so the caller can stay silent."""
-        mixer = pygame.mixer.get_init()
-        if mixer is None:
+        not or a file is broken, and FileNotFoundError when one is missing, so the caller can stay
+        silent."""
+        if pygame.mixer.get_init() is None:
             raise pygame.error("the mixer is not open")
-        rate, size, channels = mixer
-        if size != MIXER_SIZE:
-            raise pygame.error(f"the mixer gave {size}-bit samples, not {MIXER_SIZE}")
-        self._variants: dict[Sound, tuple[pygame.mixer.Sound, ...]] = {}
-        self._groups: dict[Sound, Group] = {}
-        for sound, shape in shapes.items():
-            self._variants[sound] = tuple(
-                _mixer_sound(synthesize(shape, rate, pitch), channels, GROUP_VOLUME[shape.group])
-                for pitch in PITCHES
-            )
-            self._groups[sound] = shape.group
-        self._turns: dict[Sound, int] = dict.fromkeys(shapes, 0)
+        self._sounds: dict[Sound, pygame.mixer.Sound] = {
+            sound: pygame.mixer.Sound(directory / sound_file(sound)) for sound in Sound
+        }
+        for sound in UI_SOUNDS:
+            self._sounds[sound].set_volume(UI_VOLUME)
         pygame.mixer.set_num_channels(CHANNELS)
         pygame.mixer.set_reserved(UI_CHANNEL + 1)  # reserves channels 0 to UI_CHANNEL: they only play when asked for by number
         self._ui: pygame.mixer.Channel = pygame.mixer.Channel(UI_CHANNEL)
 
     def play(self, sound: Sound) -> None:
-        turn = self._turns[sound]
-        self._turns[sound] = (turn + 1) % len(PITCHES)
-        variant = self._variants[sound][turn]
-        if self._groups[sound] is Group.UI:
-            self._ui.play(variant)
+        if sound in UI_SOUNDS:
+            self._ui.play(self._sounds[sound])
         else:
-            variant.play()
-
-
-def _mixer_sound(samples: array[int], channels: int, volume: float) -> pygame.mixer.Sound:
-    """A pygame sound from mono samples, each one repeated on every channel the mixer has."""
-    if channels > 1:
-        samples = array("h", (sample for sample in samples for _ in range(channels)))
-    made = pygame.mixer.Sound(buffer=samples.tobytes())
-    made.set_volume(volume)
-    return made
+            self._sounds[sound].play()

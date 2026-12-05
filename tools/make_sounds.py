@@ -1,18 +1,26 @@
-"""The game's sounds, made by code as its pictures are: a small synthesizer of the sfxr kind (one
-wave, a volume envelope, a pitch that slides), with each sound's numbers in sounds.json. Pure
-Python, without pygame: the mixer only plays the samples made here (sound, PyGame 101 p.14 and
-ficha; ADR 0055)."""
+"""Makes the game's sounds and saves them as WAV in party/assets/sounds/, where MixerAudio loads
+them (ADR 0055 and 0062): a small synthesizer of the sfxr kind (one wave, a volume envelope, a
+pitch that slides), with each sound's numbers in sounds.json, beside this file. The files are
+16-bit and mono at the game's MIXER_RATE, written with the standard library's `wave`, and come out
+the same on every run: the noise has a fixed seed. A test checks the saved files against what this
+makes.
+
+Run from the repository root: python -m tools.make_sounds
+"""
 
 import json
 import math
 import random
+import wave
 from array import array
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
 from party.core.data import field
+from party.core.mixer_audio import MIXER_RATE, MONO, SOUNDS_DIR, sound_file
 from party.core.services import Sound
 
 SOUNDS_FILE: Path = Path(__file__).with_name("sounds.json")
@@ -31,17 +39,10 @@ class Wave(Enum):
     NOISE = "noise"
 
 
-class Group(Enum):
-    """Where a sound sits in the mix: the interface's under the game's."""
-
-    UI = "ui"
-    GAME = "game"
-
-
 @dataclass(frozen=True, slots=True)
 class SoundShape:
-    """Type Object (P4 pp.30-31): one sound as numbers, which the synthesizer turns into samples.
-    Adding a sound is a few lines of JSON and a name in `Sound`, not new code."""
+    """One sound as numbers, which the synthesizer turns into samples. Adding a sound is a few
+    lines of JSON and a name in `Sound`."""
 
     wave: Wave
     start_hz: float  # the pitch at the start; it slides in a straight line to end_hz
@@ -50,7 +51,6 @@ class SoundShape:
     sustain: float  # seconds at full volume
     decay: float  # seconds falling back to silence
     volume: float  # share of PEAK, from 0 to 1
-    group: Group
 
     @property
     def seconds(self) -> float:
@@ -59,7 +59,7 @@ class SoundShape:
 
 def load_shapes(text: str) -> dict[Sound, SoundShape]:
     """Read every sound's shape from JSON text. A mistake in the file (a name `Sound` does not
-    have, a `Sound` with no shape, a wave or group that does not exist, a time below zero, a pitch
+    have, a `Sound` with no shape, a wave that does not exist, a time below zero, a pitch
     or volume out of range, JSON's Infinity or NaN) raises ValueError while loading, not a silence
     in the middle of a match."""
     table = json.loads(text)
@@ -77,7 +77,7 @@ def load_shapes(text: str) -> dict[Sound, SoundShape]:
 
 
 def _shape(name: str, fields: dict[str, Any]) -> SoundShape:
-    wave, group = Wave(field(fields, "wave")), Group(field(fields, "group"))
+    wave = Wave(field(fields, "wave"))
     start_hz, end_hz = float(field(fields, "start_hz")), float(field(fields, "end_hz"))
     attack, sustain, decay = (float(field(fields, key)) for key in ("attack", "sustain", "decay"))
     volume = float(field(fields, "volume"))
@@ -89,14 +89,13 @@ def _shape(name: str, fields: dict[str, Any]) -> SoundShape:
         raise ValueError(f"{name}: the times must be 0 or more, and not all 0")
     if not 0 < volume <= 1:
         raise ValueError(f"{name}: volume must be in (0, 1], got {volume}")
-    return SoundShape(wave, start_hz, end_hz, attack, sustain, decay, volume, group)
+    return SoundShape(wave, start_hz, end_hz, attack, sustain, decay, volume)
 
 
-def synthesize(shape: SoundShape, rate: int, pitch: float = 1.0) -> array[int]:
-    """The samples of `shape`, 16-bit and mono, `rate` per second, with every frequency times
-    `pitch`; the length does not change with it. The phase adds up sample by sample, so the slide
-    from start_hz to end_hz is smooth, without a click; the noise holds each random value for one
-    cycle, so its pitch also slides."""
+def synthesize(shape: SoundShape, rate: int) -> array[int]:
+    """The samples of `shape`, 16-bit and mono, `rate` per second. The phase adds up sample by
+    sample, so the slide from start_hz to end_hz is smooth, without a click; the noise holds each
+    random value for one cycle, so its pitch also slides."""
     count = max(1, round(shape.seconds * rate))
     samples = array("h", bytes(count * SAMPLE_BYTES))
     noise = random.Random(NOISE_SEED)
@@ -107,7 +106,7 @@ def synthesize(shape: SoundShape, rate: int, pitch: float = 1.0) -> array[int]:
     loudest = PEAK * shape.volume * SAMPLE_MAX
     phase = 0.0
     for i in range(count):
-        hz = (shape.start_hz + (shape.end_hz - shape.start_hz) * i / count) * pitch
+        hz = shape.start_hz + (shape.end_hz - shape.start_hz) * i / count
         phase += hz / rate
         if phase >= 1.0:
             phase -= math.floor(phase)
@@ -136,3 +135,31 @@ def _wave(wave: Wave, phase: float, held: float) -> float:
 
 
 SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encoding="utf-8"))
+
+
+def make_sounds(directory: Path, shapes: Mapping[Sound, SoundShape] = SOUND_SHAPES) -> tuple[Path, ...]:
+    """Make every sound and save it as WAV in `directory`; the paths saved. WAV keeps its samples
+    little-endian, and `wave` writes them so on any processor."""
+    directory.mkdir(parents=True, exist_ok=True)
+    saved: list[Path] = []
+    for sound, shape in shapes.items():
+        samples = synthesize(shape, MIXER_RATE)
+        path = directory / sound_file(sound)
+        with wave.open(str(path), "wb") as out:
+            out.setnchannels(MONO)
+            out.setsampwidth(SAMPLE_BYTES)
+            out.setframerate(MIXER_RATE)
+            out.writeframes(samples.tobytes())
+        saved.append(path)
+    return tuple(saved)
+
+
+def main() -> None:
+    for path in make_sounds(SOUNDS_DIR):
+        with wave.open(str(path), "rb") as made:
+            seconds = made.getnframes() / made.getframerate()
+        print(f"{path.name}: {seconds:.3f} s, {path.stat().st_size} bytes")
+
+
+if __name__ == "__main__":
+    main()
