@@ -6,7 +6,6 @@ from collections.abc import Sequence
 import pygame
 
 from party.core.interpolation import lerp
-from party.core.loop import TICK_RATE
 from party.minigames.petanque.mcts import MctsTargets
 from party.minigames.petanque.simulation import (
     BALL_RADIUS,
@@ -18,7 +17,7 @@ from party.minigames.petanque.simulation import (
     landing_point,
     score_round,
 )
-from party.minigames.petanque.state import CHARGE_MAX, MAX_BALLS, BallState, JackState, PetanqueState, Phase
+from party.minigames.petanque.state import CHARGE_MAX, BallState, JackState, PetanqueState, Phase
 from party.minigames.petanque.stones import STONES, Stone
 
 Colour = tuple[int, int, int]
@@ -34,9 +33,6 @@ DOT_COLOUR: Colour = (20, 30, 60)
 DOT_RADIUS: int = 4  # pixels
 SHADOW_COLOUR: Colour = (60, 46, 32)
 BALL_LIFT: float = 0.5  # pixels up the screen per unit of height, as in the Pinta (ADR 0036)
-SQUASH: float = 0.25  # a ball as it lands: this much wider and, its area kept, lower; steel, so no bounce
-SQUASH_SECONDS: float = 0.13  # how long a ball takes to be round again
-SQUASH_TICKS: int = round(SQUASH_SECONDS * TICK_RATE)  # 8
 AIM_LENGTH: float = 60.0  # pixels the aim line goes from the circle's centre
 AIM_WIDTH: int = 3
 TARGET_RADIUS: int = 12  # the ring where a charged throw would land
@@ -68,31 +64,13 @@ SEARCH_CHOSEN_RADIUS: int = 15  # pixels: the ring round the point played, outsi
 SEARCH_CHOSEN_WIDTH: int = 2
 
 
-def squashing(age: float) -> float:
-    """How squashed a ball is `age` ticks after it landed: SQUASH as it touches the ground, then
-    less and less, fast at first and slower near the end (an ease-out, the square of the time
-    left), and round from SQUASH_TICKS on. Before it lands, not at all."""
-    if not 0.0 <= age < SQUASH_TICKS:
-        return 0.0
-    left = 1.0 - age / SQUASH_TICKS
-    return SQUASH * left * left
-
-
 class PetanqueRenderer:
     """Draws between the last two states (the Double Buffer of the game loop, P4 p.23) while the
     balls roll: a frame between two ticks puts the balls and the jack between where those ticks
     have them. Only after a tick of MOVING are the two states' balls the same balls: a throw adds
     one and a new round takes them all, so then they are drawn where the current tick has them.
     A ball's shadow is where it is over the ground, the ball itself higher up the screen the
-    higher it flies (ADR 0036). As it lands it squashes, wider and lower, and rounds again in
-    SQUASH_TICKS (`squashing`): the renderer sees a landing when the last height it saw that ball
-    at was above zero and now is zero, so it sees it even when a frame runs two ticks or the guest
-    loses a state: a height is shown by every state, while the LAND bit is in one tick's only. The
-    heights it saw are the drawing's, never the state's, as are the ticks each ball landed on, kept
-    by slot in `balls`; a slot past the balls in play forgets them, for an undo or a new round took
-    its ball. A ball knocked off the field moves the later ones down a slot: one squashing then
-    stops early, and none starts, as only the last ball thrown is ever in the air. The seats' balls
-    differ by colour and by a dot on MARKED_SEAT's.
+    higher it flies (ADR 0036). The seats' balls differ by colour and by a dot on MARKED_SEAT's.
     While a seat aims, a line from the circle shows the aim, in its colour, and while it charges a
     ring marks where the throw would land, with a light dot rimmed in dark in its middle once the
     charge is full: the full charge's sound has a sign to see too, as in the Pinta. The balls each
@@ -106,18 +84,11 @@ class PetanqueRenderer:
     search from `targets`: a dot at each point it tried, larger the more rollouts went through it,
     and a ring round the one it played (ADR 0047, as the Pinta's path)."""
 
-    __slots__ = (
-        "debug", "_stones", "_targets", "_heights", "_landed_at", "_body_box", "_dot_box", "_no_points",
-        "_no_points_at", "_no_points_box",
-    )
+    __slots__ = ("debug", "_stones", "_targets", "_no_points", "_no_points_at", "_no_points_box")
 
     def __init__(self, stones: Sequence[Stone] = STONES, targets: MctsTargets | None = None) -> None:
         self.debug: bool = False  # debug mode, switched by a key in app.py
         self._targets: MctsTargets | None = targets
-        self._heights: list[float] = [0.0] * MAX_BALLS  # each slot's ball's height in the last state drawn
-        self._landed_at: list[float] = [-math.inf] * MAX_BALLS  # the tick it landed on; -inf: none to squash
-        self._body_box: pygame.Rect = pygame.Rect(0, 0, 0, 0)  # a squashed ball's, reused: none made per frame
-        self._dot_box: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self._stones: tuple[tuple[tuple[float, float], ...], ...] = tuple(
             tuple((stone.x + x, stone.y + y) for x, y in stone.polygon.points) for stone in stones
         )  # each stone's corners where it lies, worked out once
@@ -141,10 +112,8 @@ class PetanqueRenderer:
         if jack.in_play:
             self._draw_jack(surface, previous.jack if rolling and previous.jack.in_play else jack, jack, alpha)
         same_balls = rolling and len(previous.balls) == len(current.balls)
-        self._watch_landings(current)
-        drawn = lerp(previous.tick, current.tick, alpha)  # the moment this frame shows
-        for index, (before, after) in enumerate(zip(previous.balls if same_balls else current.balls, current.balls)):
-            self._draw_ball(surface, before, after, alpha, squashing(drawn - self._landed_at[index]))
+        for before, after in zip(previous.balls if same_balls else current.balls, current.balls):
+            self._draw_ball(surface, before, after, alpha)
         if aiming:
             self._draw_aim(surface, current)
         elif current.phase is Phase.ROUND_OVER:
@@ -181,43 +150,11 @@ class PetanqueRenderer:
             surface, JACK_COLOUR, (lerp(before.x, after.x, alpha), lerp(before.y, after.y, alpha)), JACK_RADIUS
         )
 
-    def _watch_landings(self, current: PetanqueState) -> None:
-        """Note the tick each ball in play landed on, and its height, for the next frame."""
-        balls = current.balls
-        for index in range(MAX_BALLS):
-            if index < len(balls):
-                z = balls[index].z
-                if z == 0.0 and self._heights[index] > 0.0:
-                    self._landed_at[index] = current.tick
-                self._heights[index] = z
-            else:
-                self._heights[index] = 0.0
-                self._landed_at[index] = -math.inf
-
-    def _draw_ball(
-        self, surface: pygame.Surface, before: BallState, after: BallState, alpha: float, squash: float
-    ) -> None:
+    def _draw_ball(self, surface: pygame.Surface, before: BallState, after: BallState, alpha: float) -> None:
         x, y = lerp(before.x, after.x, alpha), lerp(before.y, after.y, alpha)
-        if squash > 0.0:  # on the ground, so its shadow is under it
-            self._draw_squashed(surface, after.seat, x, y, squash)
-            return
         z = lerp(before.z, after.z, alpha)
         pygame.draw.circle(surface, SHADOW_COLOUR, (x, y), BALL_RADIUS)
         self._draw_body(surface, after.seat, x, y - z * BALL_LIFT)
-
-    def _draw_squashed(self, surface: pygame.Surface, seat: int, x: float, y: float, squash: float) -> None:
-        """A ball on the ground at (x, y), 1 + `squash` times as wide and as many times lower, so
-        its area stays, with its base where a round one's is; the dot squashes with it."""
-        wide = 1.0 + squash
-        body = self._body_box
-        body.size = (round(2.0 * BALL_RADIUS * wide), round(2.0 * BALL_RADIUS / wide))
-        body.midbottom = (int(x), int(y + BALL_RADIUS))  # cut to whole pixels, as pygame cuts a circle's centre
-        pygame.draw.ellipse(surface, PLAYER_COLOURS[seat], body)
-        if seat == MARKED_SEAT:
-            dot = self._dot_box
-            dot.size = (round(2.0 * DOT_RADIUS * wide), round(2.0 * DOT_RADIUS / wide))
-            dot.center = body.center
-            pygame.draw.ellipse(surface, DOT_COLOUR, dot)
 
     def _draw_body(self, surface: pygame.Surface, seat: int, x: float, y: float) -> None:
         """A ball in its seat's colour, with a dot in the middle on MARKED_SEAT's."""

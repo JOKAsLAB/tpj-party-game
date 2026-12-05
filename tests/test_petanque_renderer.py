@@ -10,7 +10,6 @@ from party.minigames.petanque.renderer import (
     BALL_LIFT,
     CIRCLE_COLOUR,
     DOT_COLOUR,
-    DOT_RADIUS,
     FIELD_COLOUR,
     FULL_DOT_COLOUR,
     FULL_DOT_EDGE_COLOUR,
@@ -34,12 +33,9 @@ from party.minigames.petanque.renderer import (
     SHADOW_COLOUR,
     SPARE_GAP,
     SPARE_STEP,
-    SQUASH,
-    SQUASH_TICKS,
     STONE_COLOUR,
     TARGET_RADIUS,
     PetanqueRenderer,
-    squashing,
 )
 from party.minigames.petanque.simulation import (
     BALL_RADIUS,
@@ -342,92 +338,6 @@ class PetanqueRendererTest(unittest.TestCase):
         self.assertEqual(
             pygame.image.tobytes(_frame(renderer, START_STATE), "RGB"), pygame.image.tobytes(_frame(plain, START_STATE), "RGB")
         )
-
-
-WIDE: tuple[float, float] = (EMPTY_SPOT[0] + BALL_RADIUS + 1, EMPTY_SPOT[1] + 2)  # beside a round ball, in a squashed one
-TOP: tuple[float, float] = (EMPTY_SPOT[0], EMPTY_SPOT[1] - BALL_RADIUS + 2)  # in a round ball, over a squashed one
-SQUASHED_MIDDLE: tuple[float, float] = (EMPTY_SPOT[0], EMPTY_SPOT[1] + 2)  # a squashed ball's middle, lower than a round one's
-
-
-def _ball(z: float, tick: int, seat: int = 0) -> PetanqueState:
-    """One ball at EMPTY_SPOT, `z` high, at `tick`."""
-    return replace(_rolling((BallState(seat, *EMPTY_SPOT, z),)), tick=tick)
-
-
-def _landed(renderer: PetanqueRenderer, seat: int = 0) -> int:
-    """Draw `seat`'s ball coming down and landing, and return the tick it lands on."""
-    _frame(renderer, _ball(4.0, 2, seat), _ball(10.0, 1, seat))
-    _frame(renderer, _ball(0.0, 3, seat), _ball(4.0, 2, seat))
-    return 3
-
-
-class LandingSquashTest(unittest.TestCase):
-    def test_a_ball_squashes_most_as_it_lands_then_rounds_fast_at_first_and_slower_after(self) -> None:
-        self.assertEqual(squashing(-0.5), 0.0)  # still coming down
-        self.assertEqual(squashing(0.0), SQUASH)
-        ticks = [squashing(age) for age in range(SQUASH_TICKS + 1)]
-        drops = [now - after for now, after in zip(ticks, ticks[1:])]
-        self.assertTrue(all(drop > 0.0 for drop in drops))
-        self.assertTrue(all(now > after for now, after in zip(drops, drops[1:])))  # each tick it rounds less than the last
-        self.assertEqual(squashing(SQUASH_TICKS), 0.0)
-
-    def test_a_ball_that_lands_is_drawn_wider_and_lower_then_round_again(self) -> None:
-        renderer = PetanqueRenderer()
-        landed = _landed(renderer)
-        colour = PLAYER_COLOURS[0]
-        coming_down = _frame(renderer, _ball(0.0, landed, 0), _ball(4.0, landed - 1))  # drawn halfway: in the air
-        self.assertNotEqual(_colour(coming_down, *WIDE), colour)
-        squashed = _frame(renderer, _ball(0.0, landed + 1), _ball(0.0, landed))
-        self.assertEqual(_colour(squashed, *WIDE), colour)
-        self.assertEqual(_colour(squashed, *TOP), FIELD_COLOUR)  # no shadow peeps out over it
-        later = landed + SQUASH_TICKS
-        round_again = _frame(renderer, _ball(0.0, later + 1), _ball(0.0, later))
-        self.assertEqual(_colour(round_again, *TOP), colour)
-        self.assertNotEqual(_colour(round_again, *WIDE), colour)
-
-    def test_the_dot_of_the_marked_seat_squashes_with_its_ball(self) -> None:
-        for seat in range(len(PLAYER_COLOURS)):
-            with self.subTest(seat=seat):
-                renderer = PetanqueRenderer()
-                landed = _landed(renderer, seat)
-                squashed = _frame(renderer, _ball(0.0, landed + 1, seat), _ball(0.0, landed, seat))
-                self.assertEqual(_colour(squashed, *SQUASHED_MIDDLE), _centre(seat))
-                round_dot_top = (EMPTY_SPOT[0], EMPTY_SPOT[1] - DOT_RADIUS + 1)  # in a round ball's dot, not a squashed one's
-                self.assertEqual(_colour(squashed, *round_dot_top), PLAYER_COLOURS[seat])
-
-    def test_a_ball_first_drawn_on_the_ground_does_not_squash(self) -> None:
-        frame = _frame(PetanqueRenderer(), _ball(0.0, 5), _ball(0.0, 4))
-        self.assertEqual(_colour(frame, *TOP), PLAYER_COLOURS[0])
-
-    def test_a_ball_squashes_about_as_many_pixels_as_it_covers_round(self) -> None:
-        renderer = PetanqueRenderer()
-        landed = _landed(renderer)
-        squashed = _frame(renderer, _ball(0.0, landed + 1), _ball(0.0, landed))
-        round_ball = _frame(PetanqueRenderer(), _ball(0.0, landed + 1), _ball(0.0, landed))
-        box = pygame.Rect(0, 0, 4 * BALL_RADIUS, 4 * BALL_RADIUS)
-        box.center = EMPTY_SPOT
-        counts = [
-            sum(_colour(frame, x, y) == PLAYER_COLOURS[0] for x in range(box.left, box.right) for y in range(box.top, box.bottom))
-            for frame in (squashed, round_ball)
-        ]
-        self.assertAlmostEqual(counts[0] / counts[1], 1.0, delta=0.1)  # whole pixels: the area is kept within a tenth
-
-    def test_a_landing_whose_state_never_reached_the_renderer_still_squashes(self) -> None:
-        renderer = PetanqueRenderer()
-        _frame(renderer, _ball(4.0, 2), _ball(10.0, 1))
-        # ticks 3 and 4, the landing's with its LAND bit, never come: three ticks in one frame, or lost by UDP
-        coming_down = _frame(renderer, _ball(0.0, 6), _ball(0.0, 5))
-        self.assertNotEqual(_colour(coming_down, *WIDE), PLAYER_COLOURS[0])  # seen at tick 6, drawn at 5.5: not yet
-        frame = _frame(renderer, _ball(0.0, 7), _ball(0.0, 6))
-        self.assertEqual(_colour(frame, *WIDE), PLAYER_COLOURS[0])
-
-    def test_a_slot_whose_ball_went_forgets_its_landing(self) -> None:
-        renderer = PetanqueRenderer()
-        landed = _landed(renderer)
-        gone = replace(_ball(0.0, landed + 1), balls=())  # undone, or a new round
-        _frame(renderer, gone, _ball(0.0, landed))
-        frame = _frame(renderer, _ball(0.0, landed + 2), gone)  # another ball in its slot, on the ground
-        self.assertEqual(_colour(frame, *TOP), PLAYER_COLOURS[0])
 
 
 if __name__ == "__main__":
