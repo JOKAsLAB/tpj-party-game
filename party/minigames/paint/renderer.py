@@ -107,7 +107,7 @@ class PaintRenderer:
     again, at most a splat's worth per tick, instead of 1200 every frame. Each cell is drawn with
     the tile of its ink, one tile per ink made once and shared by every cell of that ink (Flyweight,
     P4 pp.8-11). While a player charges, a ring marks where the shot would land, with a light dot
-    in its middle once the charge is full, the picture of the sound of a full charge (ADR 0057).
+    in its middle once the charge is full.
     The clock shows the whole seconds left. With `debug` on, the grid of cells is drawn too.
     The colours of the seats come from a palette, which a code on the menu swaps (#40)."""
 

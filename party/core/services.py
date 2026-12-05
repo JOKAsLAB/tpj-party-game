@@ -12,8 +12,9 @@ if TYPE_CHECKING:
 
 
 class Sound(Enum):
-    """The sounds the game asks for, one per fact that has one. The menus and each minigame add
-    theirs as they get them (M4)."""
+    """The sounds the game asks for, one per fact that has one: the menus', the goal and the end,
+    and the hockey's. The petanque plays only the goal and the end, the Pinta only the end (ADR
+    0062)."""
 
     GOAL = auto()
     MATCH_OVER = auto()
@@ -22,24 +23,11 @@ class Sound(Enum):
     MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
     CODE_ACCEPTED = auto()  # a code typed on the main menu unlocked something (#40)
     PUCK_HIT_PADDLE = auto()  # hockey: the puck hit a paddle
-    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle; petanque: a ball or the jack hit a stone
-    POWERUP_TAKEN = auto()  # hockey: the puck took a power-up; Pinta: a player took a pick-up
-    PUCK_SERVED = auto()  # hockey: the puck waits for a serve; petanque: a new round waits for its first throw
+    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle
+    POWERUP_TAKEN = auto()  # hockey: the puck took a power-up
+    PUCK_SERVED = auto()  # hockey: the puck waits for a serve
     AI_ATTACK = auto()  # hockey AI: it went for the puck (a Mealy output of its FSM, P5 pp.14-15)
     AI_ALARM = auto()  # hockey AI: a shot sent it back to defend (the same)
-    PAINT_SHOT = auto()  # Pinta: a ball left a player
-    PAINT_SPLAT = auto()  # Pinta: a ball landed and painted the floor
-    PAINT_DRIP = auto()  # Pinta: the drops of a splash landed and painted
-    POWERUP_SHOWN = auto()  # Pinta: a pick-up showed on the floor
-    POWERUP_ENDED = auto()  # Pinta: a picked-up kind of shot ran out
-    CHARGE_FULL = auto()  # Pinta and petanque: a charge reached its furthest
-    BALL_THROWN = auto()  # petanque: a ball left the circle
-    BALL_LANDED = auto()  # petanque: a ball touched the ground
-    BALLS_CLACK = auto()  # petanque: two balls hit each other
-    JACK_HIT = auto()  # petanque: a ball and the jack hit each other
-    BALL_OUT = auto()  # petanque: a ball or the jack left the field
-    THROW_UNDONE = auto()  # petanque: the field went back to before a throw
-    ROUND_VOID = auto()  # petanque: a round ended with no points
 
 
 class Audio(ABC):

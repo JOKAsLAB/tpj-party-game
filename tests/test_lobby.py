@@ -46,8 +46,9 @@ AIM, CHARGE = -1.25, 0.5  # a throw's values that float32 keeps exact, so they c
 UNKNOWN_TYPE: int = 0  # no message starts with it
 # The hockey's, the Pinta's and the petanque's states, and the version: a new format of a state or
 # of a message raises VERSION, so change them here together (4: the petanque's Throw; 5: its hit
-# bits, the same bytes with new values in them).
-STATE_BYTES_AND_VERSION: tuple[int, int, int, int] = (51, 1467, 110, 5)
+# bits, the same bytes with new values in them; 6: the Pinta's and the petanque's event bits cut,
+# the same bytes again).
+STATE_BYTES_AND_VERSION: tuple[int, int, int, int] = (51, 1467, 110, 6)
 
 
 class MessageTest(unittest.TestCase):

@@ -14,7 +14,7 @@ from party.minigames.petanque.simulation import (
     PetanqueSimulation,
     Table,
 )
-from party.minigames.petanque.state import BALLS_PER_SEAT, PetanqueEvent, PetanqueState, Phase
+from party.minigames.petanque.state import BALLS_PER_SEAT, PetanqueState, Phase
 
 SPOT: tuple[float, float] = (CIRCLE_X + 120.0, CIRCLE_Y - 310.0)  # a stone-free spot for the jack
 AHEAD: tuple[float, float] = (CIRCLE_X, CIRCLE_Y - 300.0)  # straight ahead: the simple AI charges without turning
@@ -69,7 +69,6 @@ class UndoTest(unittest.TestCase):
         self.assertEqual(match.state.thrower, 1)  # the point is seat 0's: the other seat throws
         state = match.undo(0)
         self.assertEqual(match.simulation.table(), before)
-        self.assertIn(PetanqueEvent.UNDO, state.events)
         self.assertEqual((state.balls, state.balls_left, state.thrower), ((), (BALLS_PER_SEAT, BALLS_PER_SEAT), 0))
 
     def test_undo_after_the_ai_answered_takes_back_both_throws(self) -> None:
@@ -96,9 +95,8 @@ class UndoTest(unittest.TestCase):
     def test_with_no_throw_of_its_own_this_round_undo_does_nothing(self) -> None:
         match = Undoing()
         before = match.simulation.table()
-        state = match.undo(0)
+        match.undo(0)
         self.assertEqual(match.simulation.table(), before)
-        self.assertNotIn(PetanqueEvent.UNDO, state.events)
 
     def test_undo_is_ignored_while_a_ball_moves(self) -> None:
         match = Undoing()
@@ -129,9 +127,8 @@ class UndoTest(unittest.TestCase):
                 break
             match.step((PlayerIntent(), PlayerIntent()))
         before = match.simulation.table()
-        state = match.undo(0)
+        match.undo(0)
         self.assertEqual(match.simulation.table(), before)
-        self.assertNotIn(PetanqueEvent.UNDO, state.events)
 
     def test_an_undo_seat_that_does_not_exist_is_refused(self) -> None:
         for seat in (-1, 2):

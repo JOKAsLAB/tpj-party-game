@@ -33,7 +33,6 @@ from party.minigames.paint.ai import AIPaths, PaintAI
 from party.minigames.paint.codec import PaintCodec
 from party.minigames.paint.renderer import PALETTES, PaintRenderer
 from party.minigames.paint.simulation import PaintSimulation
-from party.minigames.paint.sounds import PaintSounds
 from party.minigames.paint.state import PaintState
 from party.minigames.petanque.ai import PetanqueAI, ThrowPlanner
 from party.minigames.petanque.mcts import MctsPlanner, MctsTargets
@@ -42,7 +41,6 @@ from party.minigames.petanque.renderer import PetanqueRenderer
 from party.minigames.petanque.room import ThrowSender
 from party.minigames.petanque.search import EASY_DEPTH, MEDIUM_DEPTH, MinimaxPlanner
 from party.minigames.petanque.simulation import PetanqueSimulation
-from party.minigames.petanque.sounds import PetanqueSounds
 from party.minigames.petanque.state import PetanqueState
 from party.net.datagrams import open_port
 from party.net.link import connect, open_listener
@@ -268,8 +266,8 @@ class MinigameRenderers:
 class MinigameSounds:
     """Plays each match with its own minigame's sounds, picked by the id the states carry
     (`MINIGAME`), as MinigameRenderers draws it, so a match screen holds one whatever the minigame.
-    A minigame with none of its own yet plays only the goal and the end, which sound from the game
-    events (ADR 0056)."""
+    A minigame with none of its own (ADR 0062) plays only what sounds from the game events (ADR
+    0056): the petanque, the goal (a round's points) and the end; the Pinta, only the end."""
 
     __slots__ = ("_sounds",)
 
@@ -551,9 +549,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         choice = MinigameChoice(
             AGAINST_AI | {MinigameId.PAINT: paint, MinigameId.PETANQUE: petanque_levels(targets)}, NETWORKED
         )
-        sounds = MinigameSounds(
-            {MinigameId.HOCKEY: HockeySounds(), MinigameId.PAINT: PaintSounds(), MinigameId.PETANQUE: PetanqueSounds()}
-        )
+        sounds = MinigameSounds({MinigameId.HOCKEY: HockeySounds()})
         playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, clearing_targets(targets, choice.against_ai), renderer, Hud(), events, sounds=sounds
         )

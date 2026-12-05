@@ -435,7 +435,7 @@ class AppTest(unittest.TestCase):
         paint_state = paint_against_ai(KeyboardController()).current
         sounds.start(hockey_state)
         sounds.hear([hockey_state])
-        sounds.start(paint_state)  # the Pinta has no sounds of its own yet: nothing to follow
+        sounds.start(paint_state)  # the Pinta has no sounds of its own (ADR 0062): nothing to follow
         sounds.hear([paint_state])
         sounds.hear([])  # a frame with no ticks
         self.assertEqual((hockey.started, hockey.heard), ([hockey_state], [[hockey_state]]))
