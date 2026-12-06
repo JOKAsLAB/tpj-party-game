@@ -262,7 +262,7 @@ O único sítio que muda o estado, como o `change` da p.22:
 ```
 
 - Q = {Menu principal, Escolher minijogo, Escolher modo, Criar sala, Procurar sala, A entrar, Lobby, Jogo, Pausa, Fim, Partida em rede, Menu por cima, Fim em rede, Saída}; Σ = {jogar, escolheu, contra a IA, criar sala, procurar sala, escolheu uma sala, os dois conhecem-se, a partida começou, a sala acabou, sair da sala, voltar, perdeu o foco, a partida acabou, continuar, revanche, menu principal, sair}; q₀ = Menu principal; o F não se aplica.
-- São 14 × 17 = 238 pares (estado, evento): 51 na tabela e 187 laços. Todos têm resultado. Um teste verifica os 187 laços e outro as 51 regras, e assim os 238 estão todos verificados ([`codigo/tests/test_flow.md`](codigo/tests/test_flow.md)).
+- São 14 × 17 = 238 pares (estado, evento): 51 na tabela e 187 laços. Todos têm resultado. Um teste verifica os 187 laços e outro as 51 regras, e assim os 238 estão todos verificados (`tests/test_flow.py`).
 - **Dois caminhos para o lobby, com o mesmo símbolo.** O anfitrião chega lá de «Criar sala», quando um convidado entra; o convidado chega de «A entrar», quando a sala o aceita. Nos dois, o símbolo é «os dois conhecem-se» (`JOINED`), que vem da rede e não de uma tecla, como «a partida acabou» vem da partida ([`codigo/party/core/flow.md`](codigo/party/core/flow.md)).
 
 ### Porquê assim, e o que ficou de fora

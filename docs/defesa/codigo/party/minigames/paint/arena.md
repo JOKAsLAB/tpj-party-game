@@ -163,4 +163,4 @@ Fora dos slides: o gerador com semente do Python (`random.Random`), o espelho pa
 4. **Porque em espelho?** Para os dois lugares terem a mesma arena; senão, uma semente podia ajudar um dos dois.
 5. **E se o gerador não conseguir pôr os blocos?** Ao fim de 200 tentativas para, e a arena fica com menos blocos. Como as tentativas vêm da semente, essa arena é sempre igual: continua fixa.
 
-Testes: [`tests/test_paint_arena.py`](../../../tests/test_paint_arena.md).
+Testes: `tests/test_paint_arena.py`.

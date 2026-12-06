@@ -68,7 +68,7 @@ As medições por tarefa, mais antigas, fizeram-se em mais de um PC, e o README 
 | Sem framebuffer (p.5); memória de vídeo linear (p.6) | **(fora dos slides)** O SDL dá uma superfície com um valor por píxel e um segundo buffer | Desenha-se no buffer de trás e o `flip` mostra-o (Double Buffer, P4 p.23); o chão da Pinta fica numa superfície guardada e só se pintam as casas que mudam |
 | 2K de memória (p.5); memória limitada (p.9) | Com 64 GB, a memória não aperta | Mesmo assim, medimos o Flyweight do chão da Pinta (ADR 0042) e as gotas em arrays (ADR 0040) |
 | Rede (p.7); multiplayer distribuído (p.11) | Numa rede Ethernet, um datagrama UDP com mais de 1472 bytes de dados é partido; num hotspot perdem-se 0 a 2% (ADR 0007) | A Pinta manda só as casas que mudaram (ADR 0048); o estado vai por UDP e o convidado mostra-o com um pequeno atraso, para aguentar as perdas (ADR 0027) |
-| **(fora dos slides)** A placa de som | Pode ser mono, estéreo, ou não existir | O `MixerAudio` copia o som para os canais que a placa dá; sem placa, o serviço nulo deixa o jogo mudo em vez de parar (ADR 0055) |
+| **(fora dos slides)** A placa de som | Pode ser mono, estéreo, ou não existir | O SDL_mixer converte cada som para os canais que a placa dá, ao carregá-lo; sem placa, o serviço nulo deixa o jogo mudo em vez de parar (ADR 0055) |
 | Várias plataformas (p.11) | O SDL corre em Windows, macOS e Linux (P11 p.14) | Testámos no Windows 11 do PC 1; o sistema do PC 2 ainda não ficou registado |
 
 **A IA não pode gastar o frame inteiro.** A petanca simula lançamentos para escolher o melhor, e um lançamento simulado custa ~3,4 ms. O médio simula 79 por jogada: 0,27 s de seguida congelariam o jogo. Por isso a procura é um **gerador**, uma função que pode parar a meio e continuar depois ([`bases.md`](bases.md#geradores-yield-e-yield-from)). Para a cada 60 ticks da simulação ([`search.md`](codigo/party/minigames/petanque/search.md)):
@@ -109,7 +109,7 @@ Em cada tick do jogo, a IA dá-lhe um passo (`THINK_STEPS = 1`) e devolve o cont
 - `return None`: a procura ainda não acabou, e a IA continua a pensar no tick seguinte.
 - É a mesma ideia do *racing the beam*: o trabalho divide-se em pedaços que cabem no tempo que o ecrã dá.
 
-**A 240 Hz, medido (#114).** Segundo o ADR 0050, um passo custava 3,5 a 7 ms: cabia nos 16,67 ms de um frame a 60 Hz, mas não nos 4,17 ms de um frame a 240 Hz. O game loop faz 60 ticks por segundo, por isso, a 240 Hz, um frame em cada quatro corre um tick, e esperava-se que esse frame ficasse dois refreshes no ecrã enquanto a IA pensa. O `measure_vsync` mediu-o com a IA difícil (MCTS), numa janela real do PC 1 ([`measure_vsync.md`](codigo/tools/measure_vsync.md#a-ia-difícil-da-petanca-a-pensar-114)), e a hipótese não se confirmou:
+**A 240 Hz, medido (#114).** Segundo o ADR 0050, um passo custava 3,5 a 7 ms: cabia nos 16,67 ms de um frame a 60 Hz, mas não nos 4,17 ms de um frame a 240 Hz. O game loop faz 60 ticks por segundo, por isso, a 240 Hz, um frame em cada quatro corre um tick, e esperava-se que esse frame ficasse dois refreshes no ecrã enquanto a IA pensa. O `measure_vsync` mediu-o com a IA difícil (MCTS), numa janela real do PC 1 (`tools/measure_vsync.py`), e a hipótese não se confirmou:
 
 - Um passo, cronometrado dentro do frame, levou 2,2 ms de mediana e 6 ms no máximo. Com o resto do frame, cerca de 1 ms, cabe nos 4,17 ms.
 - Com o PC sem outro trabalho, o jogo deu 240 FPS, e nenhum dos 600 frames que pensaram ficou dois refreshes no ecrã (4,16 ms de mediana).

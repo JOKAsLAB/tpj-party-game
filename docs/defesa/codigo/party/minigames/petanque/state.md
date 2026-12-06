@@ -56,7 +56,7 @@ class PetanqueEvent(IntFlag):
 - No hóquei e na Pinta, cada bit diz uma coisa que aconteceu neste tick, mesmo que o momento tenha passado entre dois frames ([`core/state.md`](../../core/state.md)).
 - A petanca tinha sete bits (lançar, cair, sair, desfazer e três choques). Só os sons os liam, e os sons da petanca saíram na Simplificação (#150, ADR 0062). Os bits saíram com eles.
 - **Porque fica `NOTHING`:** o `State` é genérico no tipo de evento (`State[PetanqueEvent]`), e um `IntFlag` sem membros nem sequer aceita o 0: `PetanqueEvent(0)` daria `TypeError`. Com `NOTHING = 0`, um estado sem eventos continua a ser um `PetanqueEvent` válido.
-- O desfazer (#38) e os choques (#44) continuam na simulação ([`simulation.md`](simulation.md)); só deixaram de ter um bit.
+- O desfazer (#38) e os choques, que a física resolve, continuam na simulação ([`simulation.md`](simulation.md)); só deixaram de ter um bit.
 
 ### `JackState` e `BallState`
 
@@ -162,4 +162,4 @@ class JackState:
 2. **Porque é que a pontaria é só uma?** Só lança um de cada vez; o outro espera e não tem mira.
 3. **O que acontece se chegar uma fase 7?** `Phase(7)` dá `ValueError` e o datagrama é recusado.
 
-Testes: [`tests/test_petanque_state.py`](../../../tests/test_petanque_state.md).
+Testes: `tests/test_petanque_state.py`.

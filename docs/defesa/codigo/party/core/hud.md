@@ -76,7 +76,7 @@ def pulse_scale(progress: float) -> float:
 
 - `progress` vai de 0 (o golo) a 1 (o fim do pulso). Em 0, a conta dá `1 + 0,5 × 1 = 1,5`, o tamanho máximo. Em 1, dá `1 + 0,5 × 0 = 1`, o tamanho normal.
 - O `**` é a potência, e `PULSE_EASE_POWER` vale 2: o quadrado faz a descida abrandar perto do fim. A meio do pulso, o número ainda está a 1,125, e não a 1,25. Chama-se *ease-out*, uma curva que chega devagar ao destino. Com 3, o número voltava mais depressa ao tamanho normal e abrandava mais no fim. Não vem dos slides; é uma prática comum de animação de interfaces.
-- É uma função pura, sem pygame, para se testar com números ([`test_hud.md`](../../tests/test_hud.md)).
+- É uma função pura, sem pygame, para se testar com números (`tests/test_hud.py`).
 
 ### `result_text`: a frase do fim
 
@@ -101,7 +101,7 @@ def score_text(points: int, kind: ScoreKind) -> str:
 - `WON_BY[local_seat]` é o `Outcome` da vitória desse lugar. Se for o resultado da partida, este jogador ganhou.
 - **O empate lê-se igual em todo o lado.** Sem o `or outcome is Outcome.DRAW`, um empate em rede dava «PERDESTE» aos dois, porque não é a vitória de nenhum lugar.
 - **`score_text`** escreve um número do marcador: com «%» quando é uma percentagem (a Pinta), sem nada quando são pontos (o hóquei). «37» na Pinta parecia 37 golos.
-- Está numa função à parte, sem pygame, para se testar com os quatro casos sem desenhar nada ([`test_hud.md`](../../tests/test_hud.md)).
+- Está numa função à parte, sem pygame, para se testar com os quatro casos sem desenhar nada (`tests/test_hud.py`).
 
 ### `side_of`: de que lado fica o número de um lugar
 
@@ -197,7 +197,7 @@ _root (0, 0)
 ```
 
 - **Estado e evento (P7 p.4):** o marcador é estado, um valor que continua verdadeiro até mudar outra vez, por isso o HUD lê-o do estado em cada frame. O golo é um evento, um facto que acontece num momento, por isso o HUD ouve-o pelo `goal`, mais abaixo. Ler o golo do estado obrigava o HUD a comparar o marcador com o do frame anterior, que é o trabalho do produtor de eventos ([`events.md`](events.md)).
-- **O relógio (`now`)** é uma função que devolve a hora em nanossegundos. Por omissão é o `time.perf_counter_ns`, o relógio do jogo. Um teste passa um relógio que avança à mão, para ver o pulso num momento exato sem esperar ([`test_hud.md`](../../tests/test_hud.md)). É a mesma ideia do `is_down` e do `post` noutros ficheiros: o que depende do mundo de fora entra por parâmetro.
+- **O relógio (`now`)** é uma função que devolve a hora em nanossegundos. Por omissão é o `time.perf_counter_ns`, o relógio do jogo. Um teste passa um relógio que avança à mão, para ver o pulso num momento exato sem esperar (`tests/test_hud.py`). É a mesma ideia do `is_down` e do `post` noutros ficheiros: o que depende do mundo de fora entra por parâmetro.
 - **A fonte do pulso** tem 1,5 vezes o tamanho da do marcador (`round` arredonda para inteiro, porque a fonte quer píxeis inteiros). O texto desenha-se no tamanho máximo e encolhe-se, em vez de se ampliar um texto pequeno, que ficaria desfocado.
 - **Os três atributos do pulso:** as imagens de cada tamanho (`_pulse`, um tuplo vazio antes do primeiro golo), o lugar de quem marcou (`_pulse_seat`, `None` antes do primeiro golo) e a hora a que o pulso começou (`_pulse_started`).
 - **O lugar deste PC** (`local_seat`) é opcional: contra a IA não se passa, e o HUD fica como era. Um lugar que não existe (2, por exemplo) dá `ValueError` logo ao criar o HUD, em vez de um erro estranho no fim da partida. O número de lugares vem do `WON_BY`, para não haver um 2 solto no código.
@@ -275,7 +275,7 @@ _root (0, 0)
 ```
 
 - Quatro propriedades só de leitura ([bases: property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Dão os nós, e de cada nó lê-se a posição no ecrã (`global_position`), o tamanho e a imagem ([`node.md`](../ui/node.md)).
-- Entraram com a #17, para os testes das posições e do pulso ([`test_hud.md`](../../tests/test_hud.md)). O `glows` serve para o teste ver que, a meio do pulso, o pulso está visível e centrado no número, e o número escondido. O teste da cache, que antes lia o `_numbers` e o `_result` privados, passou a usá-las.
+- Entraram com a #17, para os testes das posições e do pulso (`tests/test_hud.py`). O `glows` serve para o teste ver que, a meio do pulso, o pulso está visível e centrado no número, e o número escondido. O teste da cache, que antes lia o `_numbers` e o `_result` privados, passou a usá-las.
 
 ### `draw`: por cima do frame
 
@@ -330,7 +330,7 @@ _root (0, 0)
 - **A linha do meio** fica a meio da largura, à altura `SCORE_TOP`. O `//` é a divisão inteira: as posições da árvore são píxeis inteiros ([`node.md`](../ui/node.md)).
 - **A posição diz de quem é cada número.** O lado esquerdo começa à esquerda da linha do meio, a 24 px mais a largura do número, por isso o número acaba 24 px antes da linha. O direito começa 24 px depois, desde o construtor. Assim, quem não distingue o vermelho do azul sabe na mesma qual é o seu.
 - **O «TU», em rede, fica centrado por baixo do número deste PC:** o deslocamento é em relação ao lado, que é o pai dele. Na horizontal, centra-se na largura do número; na vertical, começa onde o número acaba. O `side_of` escolheu o lado no construtor: o esquerdo no lugar 0 e o direito no lugar 1. Também aqui é a posição que diz de quem é, e não uma cor. Como o «TU» se centra no número normal e não no pulso, não salta quando o número deste PC pulsa.
-- **Quando o número da esquerda passa de «9» a «10»**, o lado esquerdo recua, e o «TU» desse lado vai com ele, porque é filho do lado: é a vantagem das posições relativas ao pai. Um teste prova-o ([`test_hud.md`](../../tests/test_hud.md)).
+- **Quando o número da esquerda passa de «9» a «10»**, o lado esquerdo recua, e o «TU» desse lado vai com ele, porque é filho do lado: é a vantagem das posições relativas ao pai. Um teste prova-o (`tests/test_hud.py`).
 - **O resultado** fica centrado no ecrã, com o `centred` dos menus ([`panel.md`](../ui/panel.md)).
 - O `if ... is not None` antes do «TU» e do resultado deixa o verificador de tipos saber que, lá dentro, o nó existe.
 
@@ -448,7 +448,7 @@ print(f"draw, pulse on: {timeit.timeit(lambda: hud.draw(surface, state), number=
 
 O `timeit` corre a função muitas vezes e devolve o tempo total; a divisão dá a média de uma chamada, em microssegundos. O relógio do HUD é uma lista com um número, mudada à mão, para o pulso ficar parado a meio enquanto se mede.
 
-A árvore (#17, ADR 0035), medida a 2026-11-28 com `python -m tools.measure_draw`, antes e depois no mesmo portátil (o mais rápido de 5 × 2000 frames, três corridas de cada lado, fora do ecrã): o HUD só com o marcador passou de 2,0 para 2,7 µs, com o «TU» de 2,7 para 3,5 µs e com o resultado de 25 para 86 µs. O resultado é o que mais sobe: antes era uma imagem opaca, colada de uma vez; agora são o fundo e duas linhas de letra grande, cujas bordas suaves se misturam com o fundo em cada frame. São 0,52% de um frame a 60 FPS, só no fim da partida, e não se otimiza ([`measure_draw.md`](../../tools/measure_draw.md)).
+A árvore (#17, ADR 0035), medida a 2026-11-28 com `python -m tools.measure_draw`, antes e depois no mesmo portátil (o mais rápido de 5 × 2000 frames, três corridas de cada lado, fora do ecrã): o HUD só com o marcador passou de 2,0 para 2,7 µs, com o «TU» de 2,7 para 3,5 µs e com o resultado de 25 para 86 µs. O resultado é o que mais sobe: antes era uma imagem opaca, colada de uma vez; agora são o fundo e duas linhas de letra grande, cujas bordas suaves se misturam com o fundo em cada frame. São 0,52% de um frame a 60 FPS, só no fim da partida, e não se otimiza (`tools/measure_draw.py`).
 
 ## Matéria usada
 
@@ -479,7 +479,7 @@ Fora dos slides: desenhar o texto e calcular as posições só quando o que eles
 3. **Como sabe o jogador de quem é cada número?** Pela posição: o da esquerda é de quem joga à esquerda, e o da direita de quem joga à direita. A cor não é precisa, o que conta para quem não distingue cores.
 4. **O que aparece no fim?** A frase de quem ganhou e o resultado, num painel escuro ao centro, por cima do mundo parado. A revanche e o sair são do ecrã de fim, no fluxo do jogo (o DFA do ADR 0024, `flow.md`).
 5. **E o empate, na Pinta?** O `Outcome` ganhou o `DRAW` com a Pinta (ADR 0037), e o `WINNER_TEXT` a frase dele, «EMPATE». Quando o `DRAW` entrou sem frase, o teste `test_every_end_of_a_match_has_words_that_name_the_winning_side` falhou antes de o jogo dar erro. Em rede, o `result_text` tem um caso para o empate: sem ele, um resultado que não é a vitória deste lugar dava «PERDESTE» aos dois.
-6. **Quanto custa?** O frame inteiro, com o hóquei e o HUD, demora 68,9 µs fora do ecrã; antes das balizas e do HUD eram 58,5 µs. É 0,4% de um frame a 60 FPS. O HUD sozinho, já com a árvore, demora 2,7 µs só com o marcador e 86 µs com o resultado ([`measure_draw.md`](../../tools/measure_draw.md)).
+6. **Quanto custa?** O frame inteiro, com o hóquei e o HUD, demora 68,9 µs fora do ecrã; antes das balizas e do HUD eram 58,5 µs. É 0,4% de um frame a 60 FPS. O HUD sozinho, já com a árvore, demora 2,7 µs só com o marcador e 86 µs com o resultado (`tools/measure_draw.py`).
 7. **Porque é que os números são transparentes?** Porque, opacos, tapavam o disco quando ele passava por baixo deles. A 63% de opacidade, o disco vê-se através, e os números ficam com um contraste de 7 para 1 sobre o gelo, acima dos 4,5 para 1 que o WCAG 2.1 pede ao texto normal.
 8. **Em rede, como sabe cada jogador qual é o seu lado?** O «TU» fica por baixo do número de quem joga neste PC: à esquerda no anfitrião, à direita no convidado. É a posição que o diz, e não uma cor. No fim, a frase fala com o jogador («GANHASTE»), em vez de o obrigar a lembrar-se de que lado jogava (ADR 0032).
 9. **Porque é que o HUD não pergunta se está em rede?** Não precisa: recebe o lugar deste PC, ou nada. O ecrã da partida em rede cria dois HUD, um por lugar, e usa o do lado deste PC ([`screens.md`](../screens.md)). O jogo contra a IA cria um sem lugar.

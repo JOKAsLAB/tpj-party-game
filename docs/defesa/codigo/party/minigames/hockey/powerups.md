@@ -105,7 +105,7 @@ class PowerUpSchedule:
     every_seconds: float
 ```
 
-- Os testes da simulação criam um `PowerUpSchedule` próprio (por exemplo, um só sítio no caminho do disco e meio segundo de espera), sem depender do ficheiro do jogo (`test_hockey_simulation.md`).
+- Os testes da simulação criam um `PowerUpSchedule` próprio (por exemplo, um só sítio no caminho do disco e meio segundo de espera), sem depender do ficheiro do jogo (`tests/test_hockey_simulation.py`).
 
 ### `load_powerups`: ler e verificar
 

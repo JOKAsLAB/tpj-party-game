@@ -540,7 +540,7 @@ class HockeySimulation(Minigame[HockeyState, HockeyEvent]):
 - Percorre os contactos do passo (`world.md`). Os que não envolvem o disco ignoram-se. Com o `_stop_at_edge`, um taco já não toca nas paredes. Mesmo assim, o ciclo não conta com isso: um contacto sem o disco salta-se.
 - O `is` compara a identidade: é mesmo este corpo, e não outro com os mesmos valores (`body.md`, `eq=False`).
 - Na pista só há três tipos de corpo: o disco, os tacos (que se mexem) e os corpos estáticos (as paredes e os obstáculos). Por isso o outro corpo de um contacto com o disco é uma parede se for estático, e um taco se não for. Bater num obstáculo conta como bater numa parede: o som é o mesmo.
-- Os eventos são bits (`HockeyEvent` é um `IntFlag`, `state.md`): o `|=` liga o bit sem apagar os outros, e dois choques no mesmo tick dão um só som de cada tipo ([bases: Enum, IntEnum e IntFlag](../../../../bases.md#enum-intenum-e-intflag)). É o evento que sai na transição, a ideia de Mealy (P5), que o som e a rede vão usar.
+- Os eventos são bits (`HockeyEvent` é um `IntFlag`, `state.md`): o `|=` liga o bit sem apagar os outros, e dois choques no mesmo tick dão um só som de cada tipo ([bases: Enum, IntEnum e IntFlag](../../../../bases.md#enum-intenum-e-intflag)). É um evento do tick, como o golo: o placar é estado, o choque é evento (P7 p.4), e o som e a rede leem-no.
 - Num choque com um taco, guarda-se de que lugar é esse taco (`_hitter`): é o dono do próximo power-up. O `enumerate` dá o lugar (0, 1) e o taco ao mesmo tempo.
 - O `GOAL` continua por ligar: chega com as balizas.
 

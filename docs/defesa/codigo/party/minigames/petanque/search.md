@@ -275,7 +275,7 @@ def voids(table: Table) -> bool:
 
 ## Números
 
-Medido a 2026-12-01 com `python -m tools.measure_petanque_ai` ([`measure_petanque_ai.md`](../../../tools/measure_petanque_ai.md)):
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai` (`tools/measure_petanque_ai.py`):
 
 | | Fácil | Médio |
 |---|---|---|

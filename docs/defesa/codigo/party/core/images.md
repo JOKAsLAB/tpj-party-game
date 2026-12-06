@@ -2,7 +2,7 @@
 
 **Em resumo:** este ficheiro lê do disco as imagens do jogo, uma vez, logo depois de a janela abrir: o fundo dos menus e a folha com os frames da faísca do hóquei. Converte-as para o formato da janela, para o desenho ser rápido, e corta a folha em frames. Também diz que frame de uma animação mostrar ao fim de um certo tempo.
 
-O conceito (imagens, transparência, sprite sheets e animação por tempo) está em [`multimedia.md`](../../../multimedia.md#imagens-transparência-e-animação-pygame-101-pp59-ficha). As imagens são feitas pelo script [`tools/make_images.py`](../../tools/make_images.md) e chegam a quem desenha pelo Service Locator ([`services.md`](services.md)). Decisão no ADR 0060.
+O conceito (imagens, transparência, sprite sheets e animação por tempo) está em [`multimedia.md`](../../../multimedia.md#imagens-transparência-e-animação-pygame-101-pp59-ficha). As imagens são feitas pelo script `tools/make_images.py` e chegam a quem desenha pelo Service Locator ([`services.md`](services.md)). Decisão no ADR 0060.
 
 ## O código, bloco a bloco
 

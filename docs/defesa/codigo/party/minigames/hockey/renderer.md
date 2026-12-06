@@ -159,7 +159,7 @@ class HockeyRenderer:
 - Os obstáculos não se mexem, por isso os seus cantos no ecrã calculam-se uma vez, aqui: o contorno do tipo, rodado pelo ângulo e posto na posição do obstáculo (`place`, `outline.md`), com a cor do tipo. Em cada frame só se desenha.
 - As bocas das balizas também não se mexem. Cada uma é um retângulo (`pygame.Rect`) com a cor de quem a defende, feito uma vez: o da esquerda na coluna 0, o da direita encostado à borda direita. O `zip` junta cada cor à sua posição, pela ordem dos lugares.
 - O texto «GOLO» desenha-se uma vez, aqui. O `font.render` cria uma superfície nova em cada chamada, e fazê-lo em cada frame da pausa seria criar objetos num caminho quente, que a regra do `CLAUDE.md` não deixa. A posição, ao centro da arena, também se calcula já.
-- `pygame.font.init()` liga o módulo das fontes, e pode chamar-se várias vezes. Está aqui porque os testes criam o desenho sem o `pygame.init()` (`test_hockey_debug.md`).
+- `pygame.font.init()` liga o módulo das fontes, e pode chamar-se várias vezes. Está aqui porque os testes criam o desenho sem o `pygame.init()` (`tests/test_hockey_debug.py`).
 
 ### `draw`: um frame
 
@@ -203,7 +203,7 @@ class HockeyRenderer:
             surface.blit(self._goal_text, self._goal_text_at)
 ```
 
-- O desenho recebe a superfície onde desenhar, os dois estados e o `alpha`, e não sabe nada do loop. Isto deixa medi-lo numa superfície fora do ecrã (ver `tools/measure_tick.md`).
+- O desenho recebe a superfície onde desenhar, os dois estados e o `alpha`, e não sabe nada do loop. Isto deixa medi-lo numa superfície fora do ecrã (`tools/measure_tick.py`).
 - **A primeira coisa é ver se há toques novos** (`_start_sparks`, abaixo), com os dois estados tal como chegaram, antes de o salto do serviço trocar o `previous`.
 - Primeiro apaga o frame anterior pintando o fundo, depois desenha a linha do meio, as bocas das balizas, os obstáculos, o power-up, o anel do serviço, as faíscas, o disco, os tacos e, na pausa depois de um golo, o «GOLO».
 - O anel desenha-se antes do disco, para ficar por baixo dele: o anel começa colado ao disco e não o deve tapar.
@@ -319,11 +319,11 @@ class HockeyRenderer:
 
 Um frame desenhado (fundo, linha, disco e dois tacos), numa superfície de 800×600 fora do ecrã e sem o `flip`, demora **50 a 52,5 µs** (média de 2000 frames, `python -m tools.measure_tick`, a 2026-11-01; a 2026-10-31 deu 54,7 µs, e a diferença é ruído). Com o tick de 4,4 µs, o jogo inteiro usa menos de 0,4% de um frame a 60 FPS. O resto do tempo do frame passa-se à espera no `clock.tick`.
 
-A 2026-11-11, no PC do Joaquim, com os obstáculos e os power-ups: 58,5 µs antes das balizas e 68,9 µs depois, já com as bocas e o HUD por cima (a medição passou a incluir o HUD, `measure_tick.md`).
+A 2026-11-11, no PC do Joaquim, com os obstáculos e os power-ups: 58,5 µs antes das balizas e 68,9 µs depois, já com as bocas e o HUD por cima (a medição passou a incluir o HUD, `measure_tick`).
 
 Com o anel do serviço (#42), a 2026-12-02, com um script à parte que não ficou no repositório: um frame com o disco à espera do serviço custa 64,1 µs, e o mesmo frame sem o anel 62,0 µs. São cerca de 2 µs, 0,01% do frame.
 
-Com a faísca (#49), a 2026-12-03, com `python -m tools.measure_draw` (três corridas): o hóquei logo a seguir a um toque no taco, com o clarão de 80×80 no ecrã, custa 74,6–79,1 µs, contra 66,6–69,2 µs sem imagens. São +6 a +10 µs, perto do que varia entre corridas; com imagens, o frame do hóquei fica em 0,47% de um frame a 60 Hz e 1,9% a 240 Hz ([`measure_draw.md`](../../../tools/measure_draw.md)).
+Com a faísca (#49), a 2026-12-03, com `python -m tools.measure_draw` (três corridas): o hóquei logo a seguir a um toque no taco, com o clarão de 80×80 no ecrã, custa 74,6–79,1 µs, contra 66,6–69,2 µs sem imagens. São +6 a +10 µs, perto do que varia entre corridas; com imagens, o frame do hóquei fica em 0,47% de um frame a 60 Hz e 1,9% a 240 Hz (`tools/measure_draw.py`).
 
 ## Matéria usada
 

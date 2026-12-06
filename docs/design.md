@@ -111,9 +111,9 @@ uma por tópico da matéria (ADR 0060, que substitui o 0003).
 | Modo de debug | uma tecla mostra hitboxes, normais, a grelha da broad phase, o caminho do A* e os alvos do MCTS | sai da mesma geometria; serve o desenvolvimento e a defesa |
 | Fundo dos menus fora da partida | PNG gravado pelo `tools/make_images.py` e carregado com `convert`; chega pelo Service Locator | PyGame 101 pp.6–7: imagens |
 | Faíscas nos toques do disco do hóquei | uma sprite sheet do mesmo script, carregada com `convert_alpha`; um `Sprite` por toque, num `Group`, com o frame tirado do tempo de jogo | PyGame 101 pp.6–9: sprites e grupos; ficha: transparência e animação |
-| Som | um efeito por ação do hóquei e dos menus, mais o golo e o fim em todos os minijogos; WAV gravados pelo `tools/make_sounds.py`, um sintetizador do tipo sfxr, e lidos no arranque (ADR 0055 e 0062) | PyGame 101 p.14 e ficha: som |
+| Som | um efeito por ação do hóquei e dos menus, mais o fim em todos os minijogos e o golo no hóquei e na petanca (aqui, a ronda com pontos); WAV gravados pelo `tools/make_sounds.py`, um sintetizador do tipo sfxr, e lidos no arranque (ADR 0055 e 0062) | PyGame 101 p.14 e ficha: som |
 | Paleta | poucas cores fixas, incluindo as de tinta desbloqueáveis; a cor de cada jogador em tudo o que é dele (taco, tinta, bolas) | formas e imagens a condizer |
-| Game feel | contorno e sombra; o número de quem marca pulsa no golo; faíscas nos toques do disco. O tremor de ecrã no golo e as bolas que achatam ao cair saíram na Simplificação (#148, ADR 0062) | Definition of Done: feedback visual em todas as ações |
+| Game feel | contorno e sombra; o número de quem marca pulsa no golo; faíscas nos toques do disco. O tremor de ecrã no golo e as bolas que achatam ao cair saíram na Simplificação (#148, ADR 0062) | Definition of Done: feedback visual e sonoro em todas as ações; o sonoro da Pinta e da petanca saiu na Simplificação (ADR 0062) |
 
 A física não conhece imagens: o MCTS simula sem desenhar e o cliente só desenha o estado que recebe.
 As formas, a paleta e o modo de debug entram com o motor; imagens, som e game feel entram depois de

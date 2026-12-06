@@ -504,4 +504,4 @@ class ThrowSource(Protocol):
 7. **Em rede, quem lança a bola do convidado?** O anfitrião, com a mira e a força que chegam por TCP. O `Release` do convidado só larga a carga; o lançamento vem da caixa do lobby, e só na vez dele.
 8. **Porque é que a petanca não tem sons nem eventos?** Só o som lia os eventos dela, e o som não acrescentava matéria: os eventos já se explicam no hóquei. Saíram na Simplificação (#150, ADR 0062); o que o ecrã mostra vem todo do estado de cada tick.
 
-Testes: [`tests/test_petanque_simulation.py`](../../../tests/test_petanque_simulation.md).
+Testes: `tests/test_petanque_simulation.py`.

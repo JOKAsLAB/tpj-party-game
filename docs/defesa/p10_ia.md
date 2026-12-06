@@ -359,7 +359,7 @@ print(minimax(tree, True))                 # 3: em A ele responde 3, em B respon
 
 ### Números
 
-Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](codigo/tools/measure_petanque_ai.md)):
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados (`tools/measure_petanque_ai.py`):
 
 - O fácil ganha 10–0 ao NPC simples, o médio 10–0 ao NPC simples, e o médio 10–0 ao fácil. Com a rede neuronal, que os níveis usam desde a #37, o médio ganha 8–2 ao fácil ([Redes neuronais](#redes-neuronais-a-mira-e-a-força-da-petanca-p14)).
 - O fácil simula 10 lançamentos por jogada e pensa 0,21 s. O médio simula 79 em média (110 no máximo) e pensa 1,73 s (2,57 s no máximo).
@@ -432,7 +432,7 @@ print(wins / 10_000)                       # 0.3342: perto de 2/6 = 0.333, sem f
 
 ### Números
 
-Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](codigo/tools/measure_petanque_ai.md)):
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados (`tools/measure_petanque_ai.py`):
 
 Com a rede neuronal, que os três níveis usam desde a #37; entre parênteses, com a fórmula, quando dá outro resultado:
 
@@ -481,7 +481,7 @@ print(round(weight, 3), round(bias, 3))             # 2.0 1.0
 
 ### Onde está no nosso código
 
-`party/minigames/petanque/net.py`, explicado em [`codigo/party/minigames/petanque/net.md`](codigo/party/minigames/petanque/net.md); o treino em `tools/train_petanque_net.py` ([`train_petanque_net.md`](codigo/tools/train_petanque_net.md)).
+`party/minigames/petanque/net.py`, explicado em [`codigo/party/minigames/petanque/net.md`](codigo/party/minigames/petanque/net.md); o treino em `tools/train_petanque_net.py` (`tools/train_petanque_net.py`).
 
 **Problema:** passar o ponto onde se quer a bola a uma mira e uma força; cada camada soma as entradas, cada uma vezes o seu peso, mais o viés, e todas menos a última passam a soma pelo tanh.
 

@@ -172,7 +172,7 @@ class DatagramSocket(Protocol):
     def close(self) -> None: ...
 ```
 
-- Um `Protocol` diz que métodos um objeto tem de ter, sem obrigar a herdar de nada. O `socket.socket` do Python já os tem, e o `FakeSocket` dos testes também ([explicação](../../tests/doubles.md)).
+- Um `Protocol` diz que métodos um objeto tem de ter, sem obrigar a herdar de nada. O `socket.socket` do Python já os tem, e o `FakeSocket` dos testes também (`tests/doubles.py`).
 - As duas classes abaixo dependem deste contrato e não do socket verdadeiro. É a inversão de dependências, o D do SOLID, que não vem dos slides. Quem cria o socket verdadeiro são as funções `open_announcer` e `open_finder`, no fim do ficheiro.
 - A `/` no fim dos parâmetros quer dizer que se passam pela posição, como o socket verdadeiro os recebe.
 

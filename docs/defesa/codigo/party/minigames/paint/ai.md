@@ -251,4 +251,4 @@ Fora dos slides: comparar o custo de dois caminhos para decidir quem chega prime
 5. **Porque é que o caminho não se calcula em cada tick?** Porque um A\* custa em média 0,4 ms. Duas vezes por segundo chega, porque o chão muda devagar.
 6. **O caminho vai no estado?** Não: é um plano da IA. Vai num objeto à parte, que o desenho lê no modo de debug.
 
-Testes: [`tests/test_paint_ai.py`](../../../tests/test_paint_ai.md).
+Testes: `tests/test_paint_ai.py`.

@@ -328,7 +328,7 @@ Com as gotas (#25), medido lado a lado com a versão da #24, no mesmo PC, em tr�
 | Partida inteira, IA contra IA, com o loop | 69–73 µs | 94–96 µs |
 | Só a simulação, os dois a disparar a cada 20 ticks | 42–43 µs | 65–67 µs |
 
-- O tick fica em 0,6% do frame. Do aumento, 6–7 µs são o estado maior: o `State` confere todos os números do corpo, e as 18 vagas das gotas são mais 72. Até 9 µs são os dois sistemas com 18 gotas no ar ([`measure_drops.md`](../../../tools/measure_drops.md)). O resto é passar as gotas para o estado e pintar onde caem.
+- O tick fica em 0,6% do frame. Do aumento, 6–7 µs são o estado maior: o `State` confere todos os números do corpo, e as 18 vagas das gotas são mais 72. Até 9 µs são os dois sistemas com 18 gotas no ar (`tools/measure_drops.py`). O resto é passar as gotas para o estado e pintar onde caem.
 
 Com os tipos de disparo (#29), lado a lado com a versão da #28, em três corridas: a partida IA contra IA passou de 95–98 para 97–104 µs, e a simulação com os dois a disparar de 66–69 para 72–76 µs. O estado tem mais 3 bytes por tick para conferir e cada disparo faz um clone.
 
@@ -373,4 +373,4 @@ Fora dos slides: a contagem incremental das casas, o corte ao quadrado à volta 
 14. **Porque é que a percentagem conta só o chão livre?** Para 100% continuar a querer dizer «o chão todo»: as casas debaixo dos blocos nunca se pintam. O `_set_score` divide pelas casas livres da arena (`paintable`).
 15. **As bolas batem nos blocos?** Não: estão no ar, e o mundo não procura choques de corpos no ar (ADR 0036). Só os jogadores, que andam no chão, param contra eles. Uma mancha que cai em cima de um bloco não pinta as casas dele.
 
-Testes: [`tests/test_paint_simulation.py`](../../../tests/test_paint_simulation.md).
+Testes: `tests/test_paint_simulation.py`.

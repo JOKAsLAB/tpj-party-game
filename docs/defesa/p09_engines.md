@@ -79,7 +79,7 @@ raiz
 
 - Quando o número da esquerda fica mais largo, o HUD volta a pôr o lado esquerdo no sítio, e o número e o «TU» vão com ele.
 - O pulso do golo é um nó escondido ao lado do número. Durante o pulso, troca-se qual dos dois está visível.
-- **Os testes:** o [`test_node.md`](codigo/tests/test_node.md) prova as posições e a ordem do desenho com árvores de dois ou três nós; o [`test_panel.md`](codigo/tests/test_panel.md), o tamanho e as linhas do painel; o `MenuPanelTest`, no [`test_screens.md`](codigo/tests/test_screens.md), que o marcador segue a escolha; e o `HudPlacesTest`, no [`test_hud.md`](codigo/tests/test_hud.md), onde fica cada peça do HUD.
+- **Os testes:** o `tests/test_node.py` prova as posições e a ordem do desenho com árvores de dois ou três nós; o `tests/test_panel.py`, o tamanho e as linhas do painel; o `MenuPanelTest`, no `tests/test_screens.py`, que o marcador segue a escolha; e o `HudPlacesTest`, no `tests/test_hud.py`, onde fica cada peça do HUD.
 
 ### Porquê assim, e o que ficou de fora
 
@@ -92,7 +92,7 @@ raiz
 
 - **Na janela do jogo, o ecrã quase não mudou.** Comparámos com a `main`, ao píxel, 64 estados em 3 tamanhos de janela. A janela do jogo é fixa em 800×600 (não se redimensiona). Nela, os menus, os painéis, os fins, o «TU» e o resultado ficam iguais. Só os 3 primeiros dos 12 tamanhos do pulso do golo (os primeiros 100 ms) ficam 1 píxel mais acima. Saem pelo topo do ecrã, e a árvore arredonda o deslocamento negativo para baixo (−4,5 dá −5), enquanto o pygame cortava para o zero (−4).
 - **Noutros tamanhos de janela, que o jogo não usa**, o pulso e o «TU» também podem ficar 1 píxel ao lado. Antes, duas metades (o meio do ecrã e a centragem) somavam-se com decimais e davam um píxel inteiro antes do corte do pygame. A árvore arredonda cada metade para baixo. A explicação está no [`panel.md`](codigo/party/ui/panel.md).
-- **O desenho ficou mais caro, e continua barato.** Medido com `python -m tools.measure_draw` ([`measure_draw.md`](codigo/tools/measure_draw.md)), antes e depois da árvore:
+- **O desenho ficou mais caro, e continua barato.** Medido com `python -m tools.measure_draw` (`tools/measure_draw.py`), antes e depois da árvore:
 
 | Desenho | Antes | Depois | Parte de um frame a 60 FPS (16,6 ms), depois |
 |---|---|---|---|
@@ -187,8 +187,8 @@ def fly(drops: Drops, gravity: float, dt: float) -> None:
 - As fórmulas são as do voo em arco da física (ADR 0036), exatas para a gravidade constante.
 - **Sem objetos novos a cada tick:** os arrays fazem-se uma vez, com lugar para 16 gotas (18 até à #29, que precisou de 12 bytes do estado para os tipos de disparo). Uma gota que sai troca com a última (`remove`), e as gotas vivas são sempre as primeiras `count`.
 - **`party/minigames/paint/simulation.py`:** quando uma bola cai, o `_splash` acrescenta 6 gotas; em cada tick, o `_play` chama os dois sistemas. As bolas continuam a ser `Body` da física, uma por objeto: são poucas e chocam com os jogadores ([`simulation.md`](codigo/party/minigames/paint/simulation.md)).
-- **Os testes:** o [`test_paint_drops.md`](codigo/tests/test_paint_drops.md) prova o voo, a aterragem e a troca com a última; o [`test_paint_simulation.md`](codigo/tests/test_paint_simulation.md), os salpicos no jogo.
-- **A comparação:** a ferramenta `tools/measure_drops.py` corre as mesmas gotas de três maneiras: o ECS do jogo, um `pygame.sprite.Sprite` por gota num `Group` (a maneira habitual no pygame), e um objeto Python simples por gota. Confirma que as três caem nos mesmos sítios ([`measure_drops.md`](codigo/tools/measure_drops.md)).
+- **Os testes:** o `tests/test_paint_drops.py` prova o voo, a aterragem e a troca com a última; o `tests/test_paint_simulation.py`, os salpicos no jogo.
+- **A comparação:** a ferramenta `tools/measure_drops.py` corre as mesmas gotas de três maneiras: o ECS do jogo, um `pygame.sprite.Sprite` por gota num `Group` (a maneira habitual no pygame), e um objeto Python simples por gota. Confirma que as três caem nos mesmos sítios (`tools/measure_drops.py`).
 
 ### Porquê assim, e o que ficou de fora
 

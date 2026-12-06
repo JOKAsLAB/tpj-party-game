@@ -180,7 +180,7 @@ O fluxo do jogo é o DFA da P5 ([`p05_fsm.md`](p05_fsm.md#o-fluxo-do-jogo-um-dfa
 
 O SDL, a biblioteca por baixo do pygame, também mete alguns eventos na fila noutras alturas (a janela que aparece, um dispositivo de som ligado). Para as teclas e o foco não se conseguiu trocar a ordem, mas não está provado que nunca aconteça. Por isso a tabela tem também o par (`PAUSED`, `MATCH_ENDED`) → `MATCH_OVER`: se o foco sair antes do fim e abrir a pausa, o fim chega na mesma ao ecrã de fim. A pausa para a partida, por isso um fim ouvido nela foi jogado antes dela. Sem este par, o fim, que só se publica uma vez, perdia-se no laço da pausa, e o «Continuar» voltava a uma partida acabada.
 
-**A ordem num alt-tab com teclas premidas (#48):** o SDL larga cada tecla premida e só depois avisa da perda de foco, e os dois chegam no mesmo frame. O `KEYUP` do Espaço põe um lançamento na fila do teclado. A perda de foco tira o jogo do ecrã da partida (para a pausa, contra a IA, ou para o menu da sala, em rede), e o `exit` desse ecrã chama o `let_go`, que esvazia a fila. Os ticks correm no `update`, depois dos eventos do frame, por isso nenhum chega a ler o lançamento: a bola não sai. Medido com o [`measure_focus_keys`](codigo/tools/measure_focus_keys.md), no Windows 11 com o SDL 2.32, em seis perdas de foco, com teclas simuladas. Se o `KEYUP` chegasse um frame antes, o `update` desse frame podia correr um tick e lançar (ADR 0010). Os testes da app jogam os dois casos com a Pinta ([`test_app.md`](codigo/tests/test_app.md)).
+**A ordem num alt-tab com teclas premidas (#48):** o SDL larga cada tecla premida e só depois avisa da perda de foco, e os dois chegam no mesmo frame. O `KEYUP` do Espaço põe um lançamento na fila do teclado. A perda de foco tira o jogo do ecrã da partida (para a pausa, contra a IA, ou para o menu da sala, em rede), e o `exit` desse ecrã chama o `let_go`, que esvazia a fila. Os ticks correm no `update`, depois dos eventos do frame, por isso nenhum chega a ler o lançamento: a bola não sai. Medido com o `measure_focus_keys`, no Windows 11 com o SDL 2.32, em seis perdas de foco, com teclas simuladas. Se o `KEYUP` chegasse um frame antes, o `update` desse frame podia correr um tick e lançar (ADR 0010). Os testes da app jogam os dois casos com a Pinta (`tests/test_app.py`).
 
 ### Porquê assim, e o que ficou de fora
 
@@ -325,8 +325,8 @@ A p.28 pede um teste focado de cada handler (com marcador 0, tratar `EnemyDestro
 
 ### Onde está no nosso código
 
-- **Focados:** os testes do `MatchEvents` e do `GameEvents` ([`test_events.md`](codigo/tests/test_events.md)) e os do pulso do HUD ([`test_hud.md`](codigo/tests/test_hud.md)).
-- **O frame inteiro:** nos testes da `app.py`, cada frame passa primeiro pelo mesmo `deliver_events` que o `run` chama, com os eventos que o frame anterior publicou, e só depois corre o ecrã. Um dos testes usa a fila verdadeira do pygame, sem janela: publica o fim, carrega no Esc, e confirma que o fim sai primeiro ([`test_app.md`](codigo/tests/test_app.md)). O fim de uma partida contra a IA leva dois frames a mudar o ecrã: o tick que a acaba e o frame que ouve o fim.
+- **Focados:** os testes do `MatchEvents` e do `GameEvents` (`tests/test_events.py`) e os do pulso do HUD (`tests/test_hud.py`).
+- **O frame inteiro:** nos testes da `app.py`, cada frame passa primeiro pelo mesmo `deliver_events` que o `run` chama, com os eventos que o frame anterior publicou, e só depois corre o ecrã. Um dos testes usa a fila verdadeira do pygame, sem janela: publica o fim, carrega no Esc, e confirma que o fim sai primeiro (`tests/test_app.py`). O fim de uma partida contra a IA leva dois frames a mudar o ecrã: o tick que a acaba e o frame que ouve o fim.
 
 ## Tópicos da P7 que não usamos
 

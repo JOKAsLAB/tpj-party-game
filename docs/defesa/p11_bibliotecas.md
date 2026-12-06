@@ -129,7 +129,7 @@ As regras, a física, o game loop, a tabela do fluxo, a rede e a IA são Python 
 - Versões, a 3 dez: Python 3.14.7, pygame-ce 2.5.8, SDL 2.32.10 (o exemplo acima, no PC 1).
 - Um tick, a 3 dez no PC 1, com o game loop, os controladores e a simulação: 139,6 a 143,2 µs no hóquei (0,84 a 0,86% do frame a 60 FPS), 93,1 a 96,0 µs na Pinta, 46,5 a 48,5 µs na petanca. A tabela do README tem o resto.
 - Com o vsync do SDL, num ecrã de 240 Hz: 240 FPS, com 2,6 a 5,4 ms entre frames, contra 118 a 119 FPS sem ele e com o limite de 120 (ADR 0059).
-- Numa placa estéreo, fazer os 24 sons no arranque passa de 74 ms (mono) para 105 ms. Os ~31 ms a mais são a nossa cópia de cada amostra para os dois canais, em Python, antes de o som chegar ao SDL_mixer.
+- Numa placa estéreo, o arranque do áudio fica em 0,4 ms, contra 0,5 ms em mono (PC 1, `measure_sounds`). Quem converte cada WAV para os dois canais é o SDL_mixer, ao carregá-lo; a memória passa de 114 para 227 KiB ([números](multimedia.md#números)).
 
 ### O que dizer na defesa
 

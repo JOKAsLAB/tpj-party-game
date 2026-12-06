@@ -188,7 +188,7 @@ def next_mode(mode: Mode, cues: Iterable[Cue]) -> Mode:
 - **`OUTPUTS` é a função de saída λ de uma máquina de Mealy** (P5 pp.14–15), numa tabela, como o δ (#42, ADR 0056). Numa máquina de Mealy, a saída sai na transição e depende do estado e da entrada: λ(estado, evento). Aqui, a chave é a mesma do `TRANSITIONS`, (modo de onde se parte, evento que dispara a regra), e o valor é o som.
 - **É o exemplo da porta trancada da P5 p.15:** a porta Fechada, com a entrada «tentar abrir», toca o som de trancada. A IA faz o mesmo: em Defender ou Recuperar, com o disco ao alcance, toca o «vou lá» (`AI_ATTACK`, uma serra grave que sobe); em Atacar ou Recuperar, com um remate a chegar, toca o alarme (`AI_ALARM`, a mesma serra a descer).
 - **Quatro das sete regras não tocam nada.** O `.get` dá `None` para elas: o «sem saída» também é uma saída da máquina. O laço Defender → Defender (já está a defender), Atacar → Recuperar (o disco foi-se) e Recuperar → Defender por «em casa» (chegou ao sítio) não têm nada a dizer ao jogador.
-- **Porque isto é Mealy e não Moore:** Recuperar → Defender existe por dois eventos. Por «em casa», silêncio; por «remate», alarme. O estado de chegada é o mesmo, e o som muda com a entrada. Uma saída de Moore, g(estado), dava o mesmo som às duas. O comentário no fim da tabela diz isto, e um teste prova-o (`test_hockey_ai.md`, `MealyOutputTest`).
+- **Porque isto é Mealy e não Moore:** Recuperar → Defender existe por dois eventos. Por «em casa», silêncio; por «remate», alarme. O estado de chegada é o mesmo, e o som muda com a entrada. Uma saída de Moore, g(estado), dava o mesmo som às duas. O comentário no fim da tabela diz isto, e um teste prova-o (`tests/test_hockey_ai.py`, `MealyOutputTest`).
 - **`step` é um passo da máquina inteira:** encontra a regra uma vez e devolve as duas coisas, o próximo modo (δ) e o som (λ), ou `None`. Assim o som nunca desacerta da transição, porque vem da mesma regra encontrada.
 - **`next_mode` ficou como o δ sozinho**, por cima do `step`. Os testes das transições usam-no, e lê-se como a função do slide.
 - **Porque duas tabelas e não uma com pares (próximo, som):** o modelo formal tem δ e λ como duas funções à parte. Com duas tabelas, a das transições lê-se sem o som, e o som pode mudar sem tocar no comportamento.
@@ -761,7 +761,7 @@ def _strike(
 - **O alvo** fica 40 para lá do ponto de toque, na reta que vem do taco. Como o `_stick` leva o taco em linha reta, o taco passa pelo ponto de toque. Vindo de dentro do cone, de trás do disco, é aí que lhe toca pela primeira vez. E 40 para lá ainda está fora da zona de travagem (`EASE_DISTANCE`), por isso o taco chega ao toque com a velocidade toda.
 - No tick seguinte, o taco está mais à frente na mesma reta, e o alvo calculado é o mesmo ponto: a reta mantém-se até ao toque.
 - Com o taco já em cima do ponto de toque (`run` abaixo de 1), a reta não tem direção, e o taco segue pela reta do remate, `(-ux, -uy)`.
-- **O erro da primeira versão desta issue.** O alvo era um ponto 40 para lá do centro do disco, na reta do remate. Um taco um pouco fora dessa reta ia direito a esse ponto e tocava no disco do lado errado. Do ponto de serviço, a IA escolhia o poste de baixo (y = 378) e o disco entrava junto ao de cima (y = 236). Marcava por acaso. Com o stick por eixo, o disco saía para cima com ângulo suficiente para passar o rival parado; com o stick em linha reta, saía para cima com menos ângulo e batia nele. Foi assim que o erro apareceu. O teste do poste livre (`test_hockey_ai.md`) verifica agora para onde empurra o primeiro toque, e falha nos quatro casos com o alvo antigo.
+- **O erro da primeira versão desta issue.** O alvo era um ponto 40 para lá do centro do disco, na reta do remate. Um taco um pouco fora dessa reta ia direito a esse ponto e tocava no disco do lado errado. Do ponto de serviço, a IA escolhia o poste de baixo (y = 378) e o disco entrava junto ao de cima (y = 236). Marcava por acaso. Com o stick por eixo, o disco saía para cima com ângulo suficiente para passar o rival parado; com o stick em linha reta, saía para cima com menos ângulo e batia nele. Foi assim que o erro apareceu. O teste do poste livre (`tests/test_hockey_ai.py`) verifica agora para onde empurra o primeiro toque, e falha nos quatro casos com o alvo antigo.
 
 ### `_lead`: onde o disco vai estar
 
@@ -785,7 +785,7 @@ def _lead(puck: PuckState) -> tuple[float, float]:
 
 ### Issue #58: os casos que a #12 deixou de fora
 
-Medido a 2026-11-30 com `python -m tools.measure_own_goals` (antes: `--rev c1b272a`, a `main` antes desta issue), no mesmo portátil, uma corrida a seguir à outra. A ferramenta tem agora oito cenários: os três da #12 e cinco novos (`codigo/tools/measure_own_goals.md`). Este portátil é mais lento do que o da #12, por isso os custos não se comparam com os de baixo.
+Medido a 2026-11-30 com `python -m tools.measure_own_goals` (antes: `--rev c1b272a`, a `main` antes desta issue), no mesmo portátil, uma corrida a seguir à outra. A ferramenta tem agora oito cenários: os três da #12 e cinco novos (`tools/measure_own_goals.py`). Este portátil é mais lento do que o da #12, por isso os custos não se comparam com os de baixo.
 
 | Cenário (2400 jogadas cada, sementes 0 a 19) | Antes | Depois |
 |---|---|---|
@@ -811,7 +811,7 @@ Medido a 2026-11-30 com `python -m tools.measure_own_goals` (antes: `--rev c1b27
 
 ### Issue #12: os autogolos
 
-- **Autogolos e golos (issue #12)**, medidos com `python -m tools.measure_own_goals` (antes: `--rev 9241f4b`), a 2026-11-13, em jogadas de 3 s no jogo verdadeiro contra um jogador ao acaso, as mesmas para as duas versões: 20 sementes × 60 jogadas × 2 lados, 2400 jogadas por linha (`codigo/tools/measure_own_goals.md`). As sementes são as 0 a 19, as mesmas com que a IA foi afinada.
+- **Autogolos e golos (issue #12)**, medidos com `python -m tools.measure_own_goals` (antes: `--rev 9241f4b`), a 2026-11-13, em jogadas de 3 s no jogo verdadeiro contra um jogador ao acaso, as mesmas para as duas versões: 20 sementes × 60 jogadas × 2 lados, 2400 jogadas por linha (`tools/measure_own_goals.py`). As sementes são as 0 a 19, as mesmas com que a IA foi afinada.
 
 | Medida | Antes | Depois |
 |---|---|---|

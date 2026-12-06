@@ -293,7 +293,7 @@ O `zip` e as listas que o `poll` devolve são objetos novos por tick. Estão med
 
 ## Números
 
-Com `python -m tools.measure_tick` (ver `../../tools/measure_tick.md`), no portátil do Joaquim, sem pygame:
+Com `python -m tools.measure_tick`, no portátil do Joaquim, sem pygame:
 
 - Um tick do hóquei, com o loop, os controladores (teclado e IA), a simulação e o `State`, demora **4,4 µs** (microssegundos, milionésimos de segundo). É 0,03% dos 16,6 ms de um frame a 60 FPS. A 2026-10-31, antes dos controladores, eram 4,0 µs.
 - O pico de memória temporária é de **648 bytes** por tick.

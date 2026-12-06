@@ -271,4 +271,4 @@ Fora dos slides: o contraste da WCAG 2.x (3:1 para gráficos e texto grande), me
 5. **O texto não tapa o jogo?** Fica a 120 px do topo, acima de todos os sítios do bolim, e só aparece nos 3 s de pausa de uma ronda sem pontos, quando não há nada a jogar. Pode tapar uma bola que tenha ido lá para cima; numa ronda sem pontos, onde ela está já não conta.
 6. **Porque é que as palavras têm fundo?** Porque podem cair em cima de uma bola azul ou do bolim, onde o branco só dá 2,8:1 e 1,3:1. Com o fundo escuro dá 18:1 sobre qualquer coisa. Um teste põe as bolas e o bolim debaixo das palavras e confirma que nenhuma das cores deles aparece.
 
-Testes: [`tests/test_petanque_renderer.py`](../../../tests/test_petanque_renderer.md).
+Testes: `tests/test_petanque_renderer.py`.

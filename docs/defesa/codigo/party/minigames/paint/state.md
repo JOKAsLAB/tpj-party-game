@@ -45,7 +45,7 @@ def paint_of(seat: int) -> int:
 - **As bolas no ar:** no máximo 4 por jogador. O `simulation.py` garante-o com o intervalo entre disparos, e um teste prende essa relação.
 - **As gotas no ar:** no máximo 16. É o que cabe: com 16 gotas de 6 bytes, os tipos de disparo e a marca no chão (#29), o estado fica em 1463 bytes; com a semente da arena (#30), em 1467, abaixo dos 1472 de um datagrama (bloco do `PaintState`).
 - **A semente:** `OPEN_SEED` (0) é o chão sem blocos; `MAX_SEED` é o maior número que cabe em 4 bytes (`I`, 2³²−1). Estão aqui, e não no `arena.py`, porque é este ficheiro que a leva pela rede, e o `arena.py` importa-as daqui. A simulação não faz mais do que isto ([`simulation.md`](simulation.md)).
-- **O tiro de sempre e a carga cheia** (#43): `USUAL_SHOT` (0) é o tipo de tiro de quem não apanhou nada, o primeiro do `shots.json`; `FULL_CHARGE` (1) é a carga de um segundo a segurar, o máximo, que leva a bola ao `MAX_RANGE`. Dão nome aos dois números que o campo `PlayerState` já dizia em palavras («0, o normal» e «1, a carga cheia»). Estão aqui porque quem os lê lê o estado: os sons ([`sounds.md`](sounds.md)) ouvem o fim de um tipo de tiro e a carga cheia, e o desenho põe o ponto da carga cheia ([`renderer.md`](renderer.md)).
+- **O tiro de sempre e a carga cheia** (#43): `USUAL_SHOT` (0) é o tipo de tiro de quem não apanhou nada, o primeiro do `shots.json`; `FULL_CHARGE` (1) é a carga de um segundo a segurar, o máximo, que leva a bola ao `MAX_RANGE`. Dão nome aos dois números que o campo `PlayerState` já dizia em palavras («0, o normal» e «1, a carga cheia»). Estão aqui porque quem os usa lê o estado: a simulação começa cada jogador com o tiro de sempre ([`simulation.md`](simulation.md)), e o desenho põe o anel do tipo e o ponto da carga cheia ([`renderer.md`](renderer.md)).
 - `_PLAYER`, `_BALL` e `_DROP` são pedaços do formato `struct` ([bases: Bytes e struct](../../../../bases.md#bytes-e-struct)): `4f` são quatro números de vírgula de 4 bytes; `B3f` é um byte e três números; `B2HB` é um byte, dois inteiros sem sinal de 2 bytes (0 a 65 535) e outro byte.
 
 ### Os eventos e as partes do estado
@@ -288,4 +288,4 @@ Fora dos slides: Template Method (`_body_values` e `_from_body`), `IntFlag`, o c
 9. **Porque baixaram as gotas de 18 para 16?** Para caberem os tipos de disparo (2 jogadores e 8 bolas, 1 byte cada) e a marca no chão (5 bytes). Com 18 gotas, o estado passava 1 byte dos 1472.
 10. **Porque é que o estado leva a semente e não os blocos?** Porque a mesma semente dá a mesma arena em qualquer PC: 4 bytes chegam. Os blocos em casas seriam mais 1200 bytes, e o estado deixava de caber num datagrama (ADR 0046).
 
-Testes: [`tests/test_paint_state.py`](../../../tests/test_paint_state.md).
+Testes: `tests/test_paint_state.py`.

@@ -150,7 +150,7 @@ def land(drops: Drops, paint: Paint) -> int:
 
 ## Números
 
-Medido com `python -m tools.measure_drops` a 2026-11-30 ([`measure_drops.md`](../../../tools/measure_drops.md)): as mesmas gotas como este ECS, como um `Sprite` do pygame cada, e como um objeto Python simples cada.
+Medido com `python -m tools.measure_drops` a 2026-11-30 (`tools/measure_drops.py`): as mesmas gotas como este ECS, como um `Sprite` do pygame cada, e como um objeto Python simples cada.
 
 | Gotas no ar | ECS, arrays | `Sprite` + `Group` | objetos, lista |
 |---|---|---|---|
@@ -188,4 +188,4 @@ Fora dos slides: o módulo `array`, a troca com a última para tirar sem buracos
 6. **Como é que a gota não cai mais longe do que devia?** No passo em que chega ao chão, o `time_to_land` diz quanto falta, e a gota só anda esse tempo. Um teste confirma que cai em x + vx × tempo de voo.
 7. **Porque é que uma gota tem de nascer a subir?** Porque altura 0 e velocidade 0 é o sinal de que caiu. Uma gota nascida sem velocidade para cima era tirada no mesmo tick, sem voar. O `add` recusa-a com um erro.
 
-Testes: [`tests/test_paint_drops.py`](../../../tests/test_paint_drops.md).
+Testes: `tests/test_paint_drops.py`.

@@ -137,7 +137,7 @@ class PaintCodec:
 
 ## Números
 
-Medido a 2026-12-01 com `python -m tools.measure_paint_network` ([`measure_paint_network.md`](../../../tools/measure_paint_network.md)), uma partida de 60 s, IA contra IA, na semente 5:
+Medido a 2026-12-01 com `python -m tools.measure_paint_network` (`tools/measure_paint_network.py`), uma partida de 60 s, IA contra IA, na semente 5:
 
 | | Estado inteiro em cada tick | Só as casas que mudaram |
 |---|---|---|
@@ -173,4 +173,4 @@ Fora dos slides: o keyframe (vem do vídeo, onde cada imagem inteira se repete d
 4. **Porque é que cabe tudo num datagrama?** O estado sem o chão são 267 bytes, e o chão 1200: o keyframe tem 1469 com o número da partida, abaixo dos 1472. As casas soltas têm 3 bytes cada, e com mais de 400 vai o chão inteiro.
 5. **Quanto se poupa?** Cerca de 5 vezes: de 88 kB/s para 18 kB/s numa partida IA contra IA.
 
-Testes: [`tests/test_paint_codec.py`](../../../tests/test_paint_codec.md).
+Testes: `tests/test_paint_codec.py`.

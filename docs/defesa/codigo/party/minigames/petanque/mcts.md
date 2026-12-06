@@ -205,7 +205,7 @@ class MctsTargets:
 
 ## Números
 
-Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](../../../tools/measure_petanque_ai.md)). Com a rede neuronal, que os três níveis usam desde a #37; entre parênteses, com a fórmula, quando dá outro resultado:
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados (`tools/measure_petanque_ai.py`). Com a rede neuronal, que os três níveis usam desde a #37; entre parênteses, com a fórmula, quando dá outro resultado:
 
 | Difícil contra | Resultado |
 |---|---|

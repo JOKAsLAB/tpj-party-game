@@ -50,7 +50,7 @@ class MatchPort(Protocol):
     def receive(self) -> Sequence[bytes]: ...
 ```
 
-- Um `Protocol` diz que métodos um objeto tem de ter, sem dizer de que classe é ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)). Serve a `UdpPort` verdadeira e a `FakePort` dos testes ([`doubles.md`](../../tests/doubles.md)).
+- Um `Protocol` diz que métodos um objeto tem de ter, sem dizer de que classe é ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)). Serve a `UdpPort` verdadeira e a `FakePort` dos testes (`tests/doubles.py`).
 - Só tem os dois métodos que a partida chama. A sala usa uma interface maior, com o `aim` e o `close` ([`session.md`](session.md)). Cada um vê só o que usa: é o «I» do SOLID, a segregação de interfaces (não vem dos slides).
 
 ### `PeerSilence`: o relógio do silêncio
@@ -282,7 +282,7 @@ class GuestMatch[S: State[Any]]:
 
 ## Limites conhecidos
 
-- **Quem as usa.** O `match_in_room` de [`app.md`](../app.md) faz um `HostMatch` ou um `GuestMatch`, conforme o PC criou a sala ou entrou nela, e o `RoomMatchScreen` de [`screens.md`](../screens.md) corre-o e desenha-o (ADR 0032). Os testes deste ficheiro jogam as duas pontas uma contra a outra, sem socket ([`test_remote_match.md`](../../tests/test_remote_match.md)); os de [`test_app.md`](../../tests/test_app.md) jogam dois PCs inteiros, do lobby ao fim.
+- **Quem as usa.** O `match_in_room` de [`app.md`](../app.md) faz um `HostMatch` ou um `GuestMatch`, conforme o PC criou a sala ou entrou nela, e o `RoomMatchScreen` de [`screens.md`](../screens.md) corre-o e desenha-o (ADR 0032). Os testes deste ficheiro jogam as duas pontas uma contra a outra, sem socket (`tests/test_remote_match.py`); os de `tests/test_app.py` jogam dois PCs inteiros, do lobby ao fim.
 - **Um PC parado mais de 3 s** (a janela a ser arrastada no Windows, que para o loop) deixa de mandar, e o outro conta-o como queda. O ensaio da #23 diz se acontece na prática.
 - **O convidado vê o seu taco atrasado:** a ida dos comandos, o tick do anfitrião, a volta do estado e os 3 ticks do buffer (ADR 0026 e 0027). Sem previsão no cliente; o ensaio da #23 diz se se aceita.
 - **Só testado no PC, com uma porta de mentira.** As perdas e as trocas dos testes são regulares (um em três, aos pares); a rede real perde aos bocados. O ensaio da #23 mede-a.

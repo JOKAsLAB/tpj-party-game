@@ -479,7 +479,7 @@ O atraso do taco do convidado são contas com as medianas do RTT do hotspot (8,7
 
 ### Números
 
-Medido a 2026-12-01 com `python -m tools.measure_paint_network`, uma partida de 60 s, IA contra IA ([`codigo/tools/measure_paint_network.md`](codigo/tools/measure_paint_network.md)):
+Medido a 2026-12-01 com `python -m tools.measure_paint_network`, uma partida de 60 s, IA contra IA (`tools/measure_paint_network.py`):
 
 | | O estado inteiro em cada tick | Só as casas que mudaram |
 |---|---|---|
@@ -554,7 +554,7 @@ assert host.current.tick == 10
 assert (guest.previous.tick, guest.current.tick) == (6, 7)
 ```
 
-Dez frames de um tick. As portas de mentira ([`doubles.md`](codigo/tests/doubles.md)) fazem de rede sem perdas: no fim de cada frame, o que um mandou passa para o outro. O anfitrião vai no tick 10. O convidado já recebeu até ao 9 (o 10 só chega no frame seguinte) e desenha entre o 6 e o 7, três ticks atrás, por causa da reserva.
+Dez frames de um tick. As portas de mentira (`tests/doubles.py`) fazem de rede sem perdas: no fim de cada frame, o que um mandou passa para o outro. O anfitrião vai no tick 10. O convidado já recebeu até ao 9 (o 10 só chega no frame seguinte) e desenha entre o 6 e o 7, três ticks atrás, por causa da reserva.
 
 ### Onde está no nosso código
 
