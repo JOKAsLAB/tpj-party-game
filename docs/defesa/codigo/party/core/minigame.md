@@ -291,4 +291,4 @@ Fora dos slides: Template Method (comparado), genéricos (PEP 695), `__slots__`,
 13. **O que impede um minijogo de redefinir o `update`, ou de pôr o marcador a zeros no `_snapshot`?** O `update` e as operações são `@final`, e o Pyright recusa quem os redefinir. O `_snapshot` tem de ser escrito por cada minijogo; no hóquei, o teste `test_the_state_shows_the_score_and_the_end_of_the_match` confirma que o marcador e o resultado da base chegam ao estado.
 14. **O hóquei muda a velocidade dos tacos e a posição no `confine`. Isso não fura o sandbox?** Não. A base guarda o mundo da física e é ela que o avança. Os corpos são dados do hóquei, com a API do ADR 0008; mudar-lhes a velocidade é uma regra do hóquei.
 
-Testes: [`tests/test_minigame.py`](../../tests/test_minigame.md).
+Testes: `tests/test_minigame.py`.

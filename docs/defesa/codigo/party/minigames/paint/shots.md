@@ -147,4 +147,4 @@ Fora dos slides: `copy.copy` e a cópia rasa, `Path.with_name`, a anotação ent
 3. **O que acontece se o ficheiro tiver um erro?** O jogo não arranca: o `load_shots` corre quando o módulo carrega e dá `ValueError` a dizer o que está mal. Os testes estragam o ficheiro de quatro maneiras para o provar. Um sítio de marca fora da arena também para o arranque, com o `check_spots`, que a simulação chama ao carregar.
 4. **Porque é que o rápido pinta menos?** Para haver escolha: chega antes, mas mancha menos. O largo voa o mesmo que o normal e mancha mais. Os números estão no ficheiro e mudam-se sem código.
 
-Testes: [`tests/test_paint_shots.py`](../../../tests/test_paint_shots.md).
+Testes: `tests/test_paint_shots.py`.

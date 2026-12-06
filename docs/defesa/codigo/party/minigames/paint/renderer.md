@@ -95,7 +95,7 @@ def ink_tile(byte: int, palette: PaintPalette = DEFAULT_PALETTE) -> pygame.Surfa
 - Faz a imagem de uma casa de uma tinta: a cor e, se a tinta tem dono, quatro salpicos mais escuros. O chão limpo fica liso.
 - A cor vem da paleta, a de sempre por omissão. A ferramenta `measure_floor` chama-o só com o byte, e continua a medir o mesmo.
 - **É o objeto partilhado do Flyweight** (P4 pp.8–11): faz-se um por tinta, no `__init__`, e todas as casas dessa tinta desenham-se com ele. É a textura da árvore do slide p.10, que todas as árvores partilham.
-- É público porque a ferramenta `measure_floor` o usa para medir a versão sem partilha ([`measure_floor.md`](../../../tools/measure_floor.md)).
+- É público porque a ferramenta `measure_floor` o usa para medir a versão sem partilha (`tools/measure_floor.py`).
 
 ### `__init__`: o chão guardado
 
@@ -223,9 +223,9 @@ def ink_tile(byte: int, palette: PaintPalette = DEFAULT_PALETTE) -> pygame.Surfa
 ```
 
 - **A pontaria** é um risco que sai do jogador na direção do ângulo. Não se interpola, porque um ângulo que passa de π para −π daria uma volta inteira pelo meio.
-- **O anel do tipo de tiro** (#29): quem tem um tipo apanhado, e não o tiro de sempre (`USUAL_SHOT`, [`state.md`](state.md)), leva um anel da cor desse tipo à volta. Quando o tipo acaba, o anel sai: é o par visual do som `POWERUP_ENDED` ([`sounds.md`](sounds.md)).
+- **O anel do tipo de tiro** (#29): quem tem um tipo apanhado, e não o tiro de sempre (`USUAL_SHOT`, [`state.md`](state.md)), leva um anel da cor desse tipo à volta. Quando o tipo acaba, o anel sai.
 - **O alvo:** enquanto carrega, um anel onde a bola cairia se largasse agora (`landing_point`, [`simulation.md`](simulation.md)). É a sombra prevista de que o `design.md` fala: o jogador vê onde vai cair antes de largar. Em debug, aparece sempre.
-- **A carga cheia** (#43, ADR 0057): com a carga em `FULL_CHARGE` (1, um segundo a segurar), um ponto claro enche o meio do anel. Segurar mais já não leva a bola mais longe, e o ponto diz isso. É o par visual do som `CHARGE_FULL` ([`sounds.md`](sounds.md)): os dois saem do mesmo `FULL_CHARGE` do estado, e nenhum sinal do jogo depende só do som (ADR 0055).
+- **A carga cheia** (#43, ADR 0057): com a carga em `FULL_CHARGE` (1, um segundo a segurar), um ponto claro enche o meio do anel. Segurar mais já não leva a bola mais longe, e o ponto diz isso. A Pinta não tem sons próprios (#150, ADR 0062), por isso o ponto é o único aviso.
 - **Porque um ponto e não outra coisa** (com a [UX] e a [ACESSIBILIDADE]): o jogador está a olhar para o anel enquanto aponta, por isso o sinal fica onde o olhar já está. Muda a forma, e não só a cor, e não pisca. Um anel mais grosso notava-se mal; um disco cheio parecia a marca de um pick-up, que também é um disco. Ajuda também quem joga com a carga por toques (`tap_to_charge`): sabe quando voltar a tocar.
 - **Porque claro, e não da cor do jogador:** pelo contraste, que é a razão de uma pessoa com pouca visão o ver. Contraste é a diferença de luz entre duas cores, de 1:1 (iguais) a 21:1 (preto e branco). A regra 1.4.11 das WCAG pede 3:1 para um gráfico de que o jogador precisa. Da cor do jogador, o ponto ficava em 1,6 a 2,0:1 sobre a tinta, e no fim da partida o chão está quase todo pintado. A primeira versão era assim; a revisão independente mediu-o. Claro, fica em 5,6 a 13,2:1 sobre o chão nu e as duas tintas. O anel continua a dizer de quem é o alvo.
 
@@ -285,7 +285,7 @@ def ink_tile(byte: int, palette: PaintPalette = DEFAULT_PALETTE) -> pygame.Surfa
 
 Medido a 2026-11-30, a meio de uma partida IA contra IA, com o chão por mudar, numa superfície fora do ecrã: 89 a 91 µs por frame (o mais rápido de 5 × 2000 frames, em três corridas), 0,5% de um frame a 60 FPS.
 
-Com as gotas (#25), lado a lado com a versão da #24, em três corridas alternadas: de 88–92 para 108–113 µs, 0,7% do frame. São dois círculos por gota, até 36 círculos a mais. Também com `python -m tools.measure_drops` ([`measure_drops.md`](../../../tools/measure_drops.md)).
+Com as gotas (#25), lado a lado com a versão da #24, em três corridas alternadas: de 88–92 para 108–113 µs, 0,7% do frame. São dois círculos por gota, até 36 círculos a mais. Também com `python -m tools.measure_drops` (`tools/measure_drops.py`).
 
 O ponto da carga cheia (#43), medido a 2026-12-02 com um script à parte, três corridas alternadas, o mais rápido de 5 × 2000 frames, com um jogador a meia carga e com a carga cheia: 42,5 a 44,8 µs sem o ponto e 43,7 a 45,1 µs com ele, dentro do ruído. É um círculo a mais, só enquanto a carga está cheia.
 
@@ -300,7 +300,6 @@ O ponto da carga cheia (#43), medido a 2026-12-02 com um script à parte, três 
 | A\*: o caminho da IA à vista | P10 p.13 | `_draw_grid`, com o `AIPaths` |
 | Prototype: o tamanho e a cor vêm do protótipo do tipo | P4 pp.15–17 | as bolas, a marca e o anel |
 | Desenhar com pygame | PyGame 101 | `fill`, `blit`, `draw.circle`, `draw.line`, `font` |
-| Representação multimédia: imagem e som do mesmo facto | ficha da UC | o ponto da carga cheia e o som `CHARGE_FULL` saem do mesmo `FULL_CHARGE` |
 | NDFA: o que os códigos desbloqueiam | P5 pp.11–13 | `PALETTES` e `use_palette`, chamados quando o menu reconhece um código |
 
 Fora dos slides: a cache do chão e do relógio; o contraste da WCAG 1.4.11 nas paletas.
@@ -318,8 +317,8 @@ Fora dos slides: a cache do chão e do relógio; o contraste da WCAG 1.4.11 nas 
 4. **As gotas são um ECS na simulação. E no desenho?** O desenho lê as gotas do estado, como objetos `DropState`, porque é isso que vem pela rede ao outro PC. O ECS fica na simulação, onde as gotas nascem, voam e caem.
 5. **Porque é que os salpicos não se desenham em cada casa?** Porque eram 4 círculos por casa, sempre iguais. O ladrilho faz-se uma vez por tinta e cola-se: medido, desenhar o chão inteiro passa de 5,3 ms para 2,2 ms, e os píxeis de 1875 KiB (um ladrilho por casa) para 4,7 KiB.
 6. **Como é que o desenho sabe onde estão os blocos?** O estado leva a semente. O desenho gera a arena a partir dela, como a simulação, e guarda-a até a semente mudar. O outro PC faz o mesmo, sem nunca receber os blocos.
-7. **Porque é que a carga cheia tem um ponto, se já tem um som?** Porque há quem jogue sem som, e o jogo não tem volume nem mudo. Cada som da Pinta tem um sinal que se vê: a bola, a tinta, a marca no chão, o anel do jogador. A carga cheia era o único sem sinal próprio, porque o anel só parava de andar. O ponto e o som saem do mesmo `FULL_CHARGE` (ADR 0057).
+7. **Porque é que a carga cheia tem um ponto?** Porque a Pinta não tem sons próprios (#150, ADR 0062): tudo o que o jogador precisa de saber tem de se ver. A bola, a tinta, a marca no chão e o anel do jogador já se viam; a carga cheia era a única sem sinal, porque o anel só parava de andar. O ponto sai do `FULL_CHARGE` do estado (ADR 0057).
 8. **Como é que um código troca as cores das casas já pintadas?** O `use_palette` faz os ladrilhos novos, pinta a imagem guardada do chão de liso e diz que o chão mostrado está liso. No frame seguinte, o `_paint_floor` vê todas as casas pintadas como mudadas e cola-lhes os ladrilhos novos. É o mesmo caminho de uma revanche.
 9. **Porque é que a paleta não vai no estado?** Porque é só desenho. O estado diz de quem é cada casa, num byte; a cor desse byte é escolha de cada PC. Assim, o formato do estado e da rede não mudou com os códigos (ADR 0061).
 
-Testes: [`tests/test_paint_renderer.py`](../../../tests/test_paint_renderer.md).
+Testes: `tests/test_paint_renderer.py`.

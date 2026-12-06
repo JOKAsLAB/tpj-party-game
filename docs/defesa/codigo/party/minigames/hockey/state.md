@@ -46,8 +46,8 @@ class HockeyEvent(IntFlag):
 ```
 
 - Cada evento é um bit (1, 2, 4, 8, 16), e todos cabem nos 16 bits do cabeçalho.
-- Servem o som e o game feel no PC que não simula. Ele não vê a colisão acontecer, só recebe posições; o evento diz-lhe "houve choque, toca o som". É uma saída de Mealy (P5 pp.14–15): sai na transição, e não do estado em que se está. O sprite da IA, que depende só do estado, é Moore.
-- Em bits, dois choques no mesmo tick dão um só bit ligado, e portanto um só som, que é o que se quer. Também se juntam vários ticks com `|`, o que vai fazer falta no M2: a simulação corre a 60 ticks por segundo e o estado vai a 30, por isso o anfitrião junta com `|` os eventos desde o último estado enviado. Sem isso, os eventos dos ticks que não se mandam nunca chegavam ao outro PC (ADR 0008).
+- Servem o som e o game feel no PC que não simula. Ele não vê a colisão acontecer, só recebe posições; o evento diz-lhe "houve choque, toca o som". É a diferença entre estado e evento da P7 (p.4): a posição é estado, e dura; o choque é evento, e acontece num tick. Não é uma saída de Mealy: não sai de uma máquina de estados com transições. A única saída de Mealy do jogo é a `OUTPUTS` da IA ([`ai.md`](ai.md); #151, ADR 0062).
+- Em bits, dois choques no mesmo tick dão um só bit ligado, e portanto um só som, que é o que se quer. O anfitrião manda o estado de cada tick (ADR 0027), e o convidado dá ao som cada estado por onde o desenho passou, uma vez ([`remote_state.md`](../../net/remote_state.md)). Um estado perdido por UDP leva o seu bit com ele; por isso o serviço, que tem de se ouvir sempre, lê-se do disco parado, e não do bit (ADR 0056).
 - Não há "golo da esquerda" e "golo da direita": quem marcou vê-se pelo marcador.
 - `POWERUP_TAKEN` (ADR 0018): o disco apanhou um power-up neste tick. O outro PC vê o power-up desaparecer, mas é o evento que lhe diz para tocar o som.
 - `SERVE` (ADR 0022): neste tick, o disco e os tacos foram postos no sítio do serviço, de um salto. O desenho lê-o para não os fazer deslizar até lá (`renderer.md`), e o som do M4 e o outro PC ficam a saber do serviço pelo mesmo bit. É um evento, e não um campo, porque só é verdade num tick.
@@ -188,7 +188,7 @@ class HockeyState(State[HockeyEvent]):
 
 | Tópico | Slides | No código |
 |---|---|---|
-| Saídas de Mealy e de Moore | P5 pp.14–15 | `HockeyEvent`: o som sai na transição |
+| Estado e evento | P7 p.4 | `HockeyEvent`: o que aconteceu neste tick, ao lado das posições |
 | Protocolo binário | P8 p.20 | `BODY` |
 | MTU, cabeçalhos IP e UDP | P8 pp.6–7, p.12 | 51 bytes de estado, 80 no datagrama IP com o byte da partida |
 | Type Object, o objeto com tipo | P4 pp.30–31 | `PowerUpState.kind` |
@@ -200,7 +200,7 @@ Fora dos slides: `IntFlag`, a precisão do `float32`, as contas de banda.
 
 1. **Quantos bytes tem um estado do hóquei, e cabe num pacote?** 51 bytes de estado (10 de cabeçalho e 41 de corpo). O datagrama leva à frente o byte do número da partida e ainda os cabeçalhos UDP (8, P8 p.12) e IP (20, p.6): 80 bytes ao todo. O MTU da Ethernet é 1500 (p.7), por isso nunca se fragmenta.
 2. **Porque `float32` e não `float64`?** Metade do tamanho, e a precisão chega: o erro é de décimas de milésima de píxel. O PC que recebe só desenha, ou, com previsão, corrige o seu taco a cada estado, por isso o erro não se acumula.
-3. **Para que servem os eventos, se o outro PC já recebe as posições?** Para o som e os efeitos. Com as posições só, ele teria de adivinhar que houve um choque. É uma saída de Mealy (P5 pp.14–15).
+3. **Para que servem os eventos, se o outro PC já recebe as posições?** Para o som e os efeitos. Com as posições só, ele teria de adivinhar que houve um choque. A posição é estado; o choque é evento (P7 p.4).
 4. **Porque bits e não uma lista de eventos?** Tamanho fixo, sem limite a gerir, e dois choques no mesmo tick dão um som só. Juntam-se vários ticks com um `|`.
 5. **E se o pacote com o golo se perder?** Perde-se o som desse golo, mas o marcador vem no cabeçalho de todos os estados, por isso o golo conta na mesma. O mesmo vale para o fim da partida, que vai no resultado.
 6. **Porque é que o disco leva a velocidade e os tacos não?** A IA precisa da velocidade do disco para prever onde ele vai. A dos tacos ninguém lê por agora; entra quando fizer falta.

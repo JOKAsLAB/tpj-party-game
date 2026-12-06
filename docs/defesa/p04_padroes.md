@@ -2,7 +2,7 @@
 
 **Em resumo:** este ficheiro explica as receitas de organização de código da aula 4, os «padrões», e onde o jogo usa cada uma. Cada receita resolve um problema que se repete, como pôr o jogo a andar ao mesmo ritmo em PCs diferentes, ou fazer o som saber que houve um golo. Para cada uma, diz a ideia, mostra o código do jogo e explica o que ficou de fora e porquê.
 
-Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018, e os sons, ADR 0055), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041), o Flyweight (a tinta do chão da Pinta, ADR 0042), o Prototype (os tipos de disparo da Pinta, ADR 0043) e o Service Locator (o áudio, ADR 0034, com o provider verdadeiro no ADR 0055, e as imagens, ADR 0060), com o Singleton, que não se usa, e porquê.
+Os padrões da P4 (Game Programming Patterns, de Robert Nystrom) tal como estão no party game. Cada secção entra quando o código entra; por agora há o Command (interfaces e controladores do M1, ADR 0008 e ADR 0010), o Game Loop, o Update Method e o Double Buffer (game loop do M1, ADR 0009), a Event Queue (fila do teclado, ADR 0010), o Observer (eventos de jogo, ADR 0033), o Type Object (obstáculos e power-ups do hóquei, ADR 0017 e ADR 0018), o Bytecode (efeitos dos power-ups, ADR 0018), o Subclass Sandbox (base dos minijogos, ADR 0021), o Component (o jogador da Pinta, ADR 0041), o Flyweight (a tinta do chão da Pinta, ADR 0042), o Prototype (os tipos de disparo da Pinta, ADR 0043) e o Service Locator (o áudio, ADR 0034, com o provider verdadeiro no ADR 0055, e as imagens, ADR 0060), com o Singleton, que não se usa, e porquê.
 
 ## Command (pp.3–7)
 
@@ -145,7 +145,6 @@ print(field)                                   # [1, 2, 3]
         while history[-1].thrower != seat:
             history.pop()
         self.set_table(history.pop())
-        self._emit(PetanqueEvent.UNDO)
 ```
 
 - **A pilha** é o `_history`: antes de cada lançamento da ronda, a simulação guarda a `Table` (a mesa parada: bolim, bolas, quem lança, bolas que faltam). É a mesma mesa que a procura da IA usa (P10).
@@ -246,9 +245,9 @@ As três exigências: o `event.get()` não bloqueia; o `clock.tick(frame_cap)` c
 
 ### Números
 
-Um tick do hóquei, já com o teclado e a IA, demora 4,4 µs: 0,03% dos 16,6 ms de um frame a 60 FPS (`python -m tools.measure_tick`, ver [`codigo/tools/measure_tick.md`](codigo/tools/measure_tick.md)). Antes dos controladores eram 4,0 µs.
+Um tick do hóquei, já com o teclado e a IA, demora 4,4 µs: 0,03% dos 16,6 ms de um frame a 60 FPS (`python -m tools.measure_tick`, ver `tools/measure_tick.py`). Antes dos controladores eram 4,0 µs.
 
-Os outros dois minijogos medem-se com `python -m tools.measure_minigames`, em partidas inteiras IA contra IA, porque o custo da petanca muda com a fase da vez. A 2026-12-02, no mesmo portátil: um tick da Pinta custa 87,8 a 89,0 µs (0,53% do frame) e um da petanca 44,9 a 46,2 µs (0,27%); desenhar um frame, com o HUD, 122 a 127 µs e 71,3 a 71,8 µs ([`codigo/tools/measure_minigames.md`](codigo/tools/measure_minigames.md)).
+Os outros dois minijogos medem-se com `python -m tools.measure_minigames`, em partidas inteiras IA contra IA, porque o custo da petanca muda com a fase da vez. A 2026-12-02, no mesmo portátil: um tick da Pinta custa 87,8 a 89,0 µs (0,53% do frame) e um da petanca 44,9 a 46,2 µs (0,27%); desenhar um frame, com o HUD, 122 a 127 µs e 71,3 a 71,8 µs (`tools/measure_minigames.py`).
 
 ### Perguntas que o júri pode fazer
 
@@ -332,7 +331,7 @@ O desenho usa os dois para interpolar: desenha `previous + (current − previous
 ### Porquê assim, e a diferença para o slide
 
 - No slide, os dois buffers reutilizam-se e trocam. Aqui, cada tick faz um `State` novo, porque o estado também vai para a rede e para a IA, e um objeto imutável pode ser lido por todos sem cuidados. O custo está medido: 648 bytes temporários por tick, sem fuga.
-- A interpolação deixa o movimento suave a qualquer ritmo de desenho, com a simulação a 60: a 240 FPS num ecrã de 240 Hz, cada frame mostra o disco num ponto novo. Sem ela, o disco parava em alguns frames e saltava noutros. O preço é ver o jogo até um tick atrás (cerca de 17 ms). A interpolação não resolve tudo: o ecrã também tem de receber os frames a ritmo certo. A 120 FPS sem vsync, num ecrã de 240 Hz, os frames chegavam com intervalos de 7,4 a 9,9 ms e ficavam no ecrã 2 ou 3 refreshes. Por isso o `flip` espera pelo fim do refresh (o **vsync**, que não vem nos slides): um frame por refresh, a ritmo certo ([ADR 0059](../decisoes/adr_0059_vsync.md), medido com o [`measure_vsync`](codigo/tools/measure_vsync.md)). Em rede, o PC que não é anfitrião interpola da mesma maneira os estados que recebe, 3 ticks atrás do mais recente, para um estado perdido não se notar (ADR 0027, [explicação](codigo/party/net/remote_state.md)).
+- A interpolação deixa o movimento suave a qualquer ritmo de desenho, com a simulação a 60: a 240 FPS num ecrã de 240 Hz, cada frame mostra o disco num ponto novo. Sem ela, o disco parava em alguns frames e saltava noutros. O preço é ver o jogo até um tick atrás (cerca de 17 ms). A interpolação não resolve tudo: o ecrã também tem de receber os frames a ritmo certo. A 120 FPS sem vsync, num ecrã de 240 Hz, os frames chegavam com intervalos de 7,4 a 9,9 ms e ficavam no ecrã 2 ou 3 refreshes. Por isso o `flip` espera pelo fim do refresh (o **vsync**, que não vem nos slides): um frame por refresh, a ritmo certo ([ADR 0059](../decisoes/adr_0059_vsync.md), medido com o `measure_vsync`). Em rede, o PC que não é anfitrião interpola da mesma maneira os estados que recebe, 3 ticks atrás do mais recente, para um estado perdido não se notar (ADR 0027, [explicação](codigo/party/net/remote_state.md)).
 - Num frame com vários ticks, o golo de um tick do meio não está no `current`. Por isso o loop entrega os estados de todos os ticks do frame (`frame_states`), e o som percorre-os todos.
 
 ### Números
@@ -587,27 +586,7 @@ assert pack[0].breed is pack[1].breed   # o mesmo tipo, partilhado
 - **A forma descobre-se do contorno**: convexo dá `Polygon`, côncavo dá `Compound` (P6 pp.10–12). Quem escreve o ficheiro não precisa de saber.
 - **Validação ao carregar**: um erro no ficheiro dá `ValueError` com a mensagem certa, não um choque estranho a meio do jogo.
 - **Os power-ups** também são Type Object (`PowerUpType`, em `powerups.json`), com uma diferença: o power-up no gelo aponta para o seu tipo por um número, e não pelo objeto, porque vai no estado pela rede, num byte (ADR 0018). O efeito de cada tipo é Bytecode (tópico seguinte).
-- **Os sons** são Type Object também (#41, ADR 0055). Cada som é um `SoundShape`, lido do `party/core/sounds.json`: a onda, o tom do início e do fim, o ataque, a sustentação, o decaimento, o volume e o grupo. O sintetizador (`party/core/synth.py`) faz as amostras a partir desses números, no arranque. Um som novo são umas linhas de JSON e um nome no `Sound`, sem código novo. Explicação em [`codigo/party/core/synth.md`](codigo/party/core/synth.md).
-
-**Problema:** um som novo não deve pedir código de síntese novo; cada som é só uma lista de valores (a onda, o tom, os tempos e o volume), lida de um ficheiro, e o sintetizador faz o resto.
-
-```python
-@dataclass(frozen=True, slots=True)
-class SoundShape:
-    """Type Object (P4 pp.30-31): one sound as numbers, which the synthesizer turns into samples.
-    Adding a sound is a few lines of JSON and a name in `Sound`, not new code."""
-
-    wave: Wave
-    start_hz: float  # the pitch at the start; it slides in a straight line to end_hz
-    end_hz: float
-    attack: float  # seconds rising from silence to full volume
-    sustain: float  # seconds at full volume
-    decay: float  # seconds falling back to silence
-    volume: float  # share of PEAK, from 0 to 1
-    group: Group
-```
-
-- Aqui não há objeto com tipo à parte: cada `Sound` aponta para o seu `SoundShape` num dicionário (`SOUND_SHAPES`), e o que se toca são as amostras feitas a partir dele. A validação é a mesma dos obstáculos: um erro no ficheiro dá `ValueError` ao carregar.
+- **Os sons já não são Type Object no jogo.** Eram (#41, ADR 0055): cada som era uma forma lida de um JSON, e um sintetizador fazia as amostras no arranque. Na Simplificação, o sintetizador saiu do jogo para o `tools/make_sounds.py`, que grava os WAV (#154, ADR 0062), e o jogo só os lê. O Type Object fica coberto pelos obstáculos e pelos power-ups.
 
 ### O que dizer na defesa
 
@@ -883,7 +862,7 @@ class Painter:
 - **`Launcher`**, o disparo: a carga, o intervalo entre disparos e o tipo de disparo que o jogador tem (o protótipo, que começa no `usual` que o `Painter` lhe passa e muda por algum tempo quando o jogador apanha outro). Diz com que carga se dispara; a bola é a simulação que a faz, porque vai para o mundo da física.
 - Os três não se conhecem. O `Launcher` não sabe onde o jogador está, e o `Movement` não sabe que há disparos.
 - O `update` do `Painter` é o da p.33: passa a intenção a cada componente, por ordem. A simulação chama-o uma vez por tick (Update Method, secção acima).
-- **Os testes:** o [`test_paint_player.md`](codigo/tests/test_paint_player.md) testa cada componente sozinho, sem a Pinta à volta. Os testes da simulação passaram sem mudar uma linha das regras: o jogador portou-se igual.
+- **Os testes:** o `tests/test_paint_player.py` testa cada componente sozinho, sem a Pinta à volta. Os testes da simulação passaram sem mudar uma linha das regras: o jogador portou-se igual.
 
 ### Porquê assim, e o que ficou de fora
 
@@ -958,7 +937,7 @@ INKS: tuple[Ink, ...] = (Ink(NO_PAINT, None), *(Ink(paint_of(seat), seat) for se
 - **A grelha guarda referências de 1 byte.** O chão continua a ser 1200 bytes, e cada byte é o índice do seu `Ink` na tabela. Em C seria um ponteiro de 8 bytes; um índice de 1 byte é uma referência mais pequena, e é o que vai pela rede.
 - **A simulação conta pelo dono:** quando uma mancha tapa uma casa, o `_splat` pergunta à tinta de antes a quem contava (`INKS[before].owner`) e tira-lhe uma casa ([`simulation.md`](codigo/party/minigames/paint/simulation.md)).
 - **`party/minigames/paint/renderer.py`:** cada tinta tem um ladrilho, uma imagem de 20 × 20 píxeis com a cor e uns salpicos mais escuros, desenhado por código uma vez (`ink_tile`). Todas as casas dessa tinta desenham-se com o mesmo ladrilho. É a textura partilhada da árvore da p.10 ([`renderer.md`](codigo/party/minigames/paint/renderer.md)).
-- **A medição:** a ferramenta `tools/measure_floor.py` compara a memória e o tempo de desenho com e sem partilha ([`measure_floor.md`](codigo/tools/measure_floor.md)).
+- **A medição:** a ferramenta `tools/measure_floor.py` compara a memória e o tempo de desenho com e sem partilha (`tools/measure_floor.py`).
 
 ### Porquê assim, e o que ficou de fora
 
@@ -1180,7 +1159,7 @@ class ServiceLocator:
     not forbid a second locator, and what it hands out is an interface, whose provider can be
     swapped while the game runs. The game's locator is still global state, with the cost P9 p.5
     puts on Singletons (a hidden dependency, tests that must put it back), so it holds only the
-    audio and the images, which the menus, the HUD and the renderers all draw from (ADR 0060). It
+    audio and the images, which the menus and the renderers draw from (ADR 0060). It
     starts with the null services, so code that provides nothing, as the tests, runs silent and
     draws with no pictures."""
 
@@ -1222,30 +1201,37 @@ def play_goal(_event: pygame.event.Event) -> None:
     services.get_audio().play(Sound.GOAL)
 ```
 
-- `party/core/mixer_audio.py`: o provider verdadeiro, `MixerAudio`, com o mixer do pygame (#41). Faz todos os sons no arranque, em três tons, e o `play` só começa um. A interface toca num canal só dela. Explicação em [`codigo/party/core/mixer_audio.md`](codigo/party/core/mixer_audio.md).
-- `party/app.py`: o `run` dá o provider ao locator logo ao arrancar, com o `start_audio`, e repõe o nulo ao sair. Num PC sem mixer, o `start_audio` devolve `None`, e o locator fica no nulo: o jogo corre mudo em vez de parar (ADR 0055).
+- `party/core/mixer_audio.py`: o provider verdadeiro, `MixerAudio`, com o mixer do pygame (#41). Lê os WAV no arranque, e o `play` só começa um (#154). A interface toca num canal só dela. Explicação em [`codigo/party/core/mixer_audio.md`](codigo/party/core/mixer_audio.md).
+- `party/app.py`: o `run` dá o provider ao locator logo ao arrancar, com o `start_audio`, e repõe o nulo ao sair. Num PC sem mixer, ou com um WAV em falta ou estragado, o `start_audio` devolve `None`, e o locator fica no nulo: o jogo corre mudo em vez de parar (ADR 0055).
 
-**Problema:** num PC sem mixer o arranque do som falha, e o jogo não deve parar por isso; sem mixer, o `start_audio` devolve `None`, o locator fica no serviço nulo e o jogo corre mudo.
+**Problema:** num PC sem mixer, ou sem os ficheiros dos sons, o arranque do som falha, e o jogo não deve parar por isso; o `start_audio` devolve `None`, o locator fica no serviço nulo e o jogo corre mudo.
 
 ```python
-def start_audio() -> Audio | None:
+def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
     """The real audio service, after pygame.init; None, which leaves the null service, when this PC
-    has no mixer to give: the game then runs silent instead of stopping (ADR 0055)."""
+    has no mixer to give or a sound file is missing or broken: the game then runs silent instead
+    of stopping (ADR 0055). A file that failed gets a warning in the terminal, with how to make the
+    sounds again; a PC with no mixer, none."""
+    if pygame.mixer.get_init() is None:
+        return None
     try:
-        return MixerAudio(SOUND_SHAPES)
-    except pygame.error:
+        return MixerAudio(directory)
+    except (FileNotFoundError, pygame.error) as error:
+        print(f"{SOUNDS_NOT_LOADED} ({error})", file=sys.stderr)
         return None
 ```
 
+- Sem mixer não há aviso: é um PC sem placa de som, e o jogo foi feito para correr assim. Um ficheiro em falta já é um erro de instalação, e o terminal diz como refazer os sons.
+
 - `party/screens.py`: os menus pedem os seus sons pelo mesmo caminho, com o `interface_sound`, que é só `services.get_audio().play(sound)`. Os ecrãs não sabem se toca o `MixerAudio`, o nulo ou o que anota ([`codigo/party/screens.md`](codigo/party/screens.md)).
 - **Os handlers não mudaram** quando o provider verdadeiro entrou. O golo pedia o seu som desde a #16; só passou a ouvir-se.
-- **Nos testes:** um provider que anota os sons (`RecordingAudio`) prova que o golo pede o som do golo; à saída, cada teste repõe o nulo, e um teste confirma que a suite corre com ele ([`codigo/tests/test_services.md`](codigo/tests/test_services.md)).
+- **Nos testes:** um provider que anota os sons (`RecordingAudio`) prova que o golo pede o som do golo; à saída, cada teste repõe o nulo, e um teste confirma que a suite corre com ele (`tests/test_services.py`).
 
 ### Porquê assim, e o que ficou de fora
 
-- **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som é pedido da transição da FSM da IA, dos sons do hóquei (#42) e da Pinta (#43) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala ficou entregue, porque só quatro ecrãs a usam e abre e fecha com eles (ADR 0028).
+- **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som é pedido da transição da FSM da IA, dos sons do hóquei (#42) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala ficou entregue, porque só quatro ecrãs a usam e abre e fecha com eles (ADR 0028).
 - **Ficou de fora a rede no locator**, que a issue #16 também pedia: a rede das salas não vive o jogo todo (ADR 0028). Como o locator é estado global, fica só com o áudio e as imagens (ADR 0060).
-- **O locator começa no nulo.** Por isso, os testes não fazem nada para correrem sem placa de som, e um PC sem som recua para o nulo (o `start_audio`). O custo: se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo sem aviso (Nystrom aponta-o no mesmo capítulo). Por isso, um teste corre o `run` até à janela e vê que o locator já tem o `MixerAudio`, e que o nulo volta no fim; outros dois provam que o `start_audio` dá o `MixerAudio` com mixer e nada sem ele ([`codigo/tests/test_app.md`](codigo/tests/test_app.md)).
+- **O locator começa no nulo.** Por isso, os testes não fazem nada para correrem sem placa de som, e um PC sem som recua para o nulo (o `start_audio`). O custo: se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo sem aviso (Nystrom aponta-o no mesmo capítulo). Por isso, um teste corre o `run` até à janela e vê que o locator já tem o `MixerAudio`, e que o nulo volta no fim; outros quatro provam que o `start_audio` dá o `MixerAudio` com mixer, e nada sem mixer ou com um WAV em falta ou estragado (`tests/test_app.py`).
 - **Ficou de fora o middleware da P9 p.6**, a outra alternativa ao Singleton nos slides: os atores inscrevem-se num middleware e leem dele o que é partilhado, sem nada global. Para o som, era um segundo mecanismo de inscrição ao lado do `GameEvents`, e os atores teriam de guardar o que subscrevem. O locator faz o mesmo com uma linha, pelo preço de um ponto global (P9 ainda não dada; sai explicada no `p09_engines.md`).
 - **O provider pede-se a cada som**, e não uma vez. Uma troca a meio do jogo, como uma opção para desligar o som, ouve-se logo no som seguinte.
 - **A forma é a do slide**: uma classe `ServiceLocator` e um objeto `services` ao nível do módulo, com `provide_audio` e `get_audio` no lugar do `set_monsters` e do `get_monsters`.

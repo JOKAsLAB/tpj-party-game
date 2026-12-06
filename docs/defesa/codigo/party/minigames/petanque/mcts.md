@@ -148,23 +148,64 @@ DRAW: float = 0.5
 **Problema:** depois de pensar, a IA tem de escolher um só lançamento; este bloco devolve o da raiz que foi mais experimentado, ou o primeiro dos operadores se a raiz não ficou com nenhum filho.
 
 ```python
+    if targets is not None:
+        targets.clear()
     root = yield from grow(look, table, iterations, chance)
     if not root.children:
         return throws(table, look.inverse)[0]
-    throw, _ = max(root.children, key=lambda pair: pair[1].visits)
+    throw, picked = max(root.children, key=lambda pair: pair[1].visits)
+    if targets is not None:
+        targets.show(root, picked, look.inverse)
     return throw
 ```
 
 - Escolhe o filho da raiz **mais experimentado**, e não o de melhor média. Uma média alta com 2 tentativas pode ser sorte; o UCB1 já mandou mais tentativas para onde valia a pena. Se a raiz não ficou com nenhum filho (por exemplo, se todos os lançamentos experimentados deixaram o bolim fora), devolve o primeiro dos operadores, com o `inverse` da procura.
+- **`targets`** (#141) é opcional. Se vier, esvazia-se quando a procura começa (enquanto a IA pensa, o F3 não mostra nada velho) e enche-se com os filhos da raiz quando ela escolhe (`MctsTargets.show`, abaixo). Sem ele, a procura faz o mesmo de antes: os testes e o MINIMAX não o passam.
+
+### `MctsTargets`: o que o modo de debug mostra (#141)
+
+**Problema:** no modo de debug (F3), o jogador quer ver onde o MCTS pensou atirar e quanto experimentou cada sítio. Mas a procura é da IA, não da simulação, por isso não pode ir no estado.
+
+```python
+class MctsTargets:
+    __slots__ = ("points", "visits", "chosen")
+
+    def __init__(self) -> None:
+        self.points: list[tuple[float, float]] = []
+        self.visits: list[int] = []
+        self.chosen: int = NO_CHOICE
+```
+
+- Três listas paralelas: para cada filho da raiz, o ponto onde o lançamento quer parar e as visitas que teve; e `chosen`, a posição do que se jogou. `NO_CHOICE` (−1) quer dizer que ainda não há escolha.
+- **A procura escreve e o renderer só lê**, como as `AIPaths` da Pinta (ADR 0047). O `app.py` cria um só objeto e dá-o aos dois: ao `MctsPlanner` do difícil e ao `PetanqueRenderer` ([`renderer.md`](renderer.md)).
+- Não vai no estado, porque não é do jogo: o outro PC não precisa dele, e o estado tem um tamanho fixo (ADR 0008).
+
+**Problema:** passar a raiz da árvore a pontos que se desenham.
+
+```python
+    def show(self, root: Node, picked: Node, inverse: Inverse) -> None:
+        aimed = dict(zip(throws(root.table, inverse), target_points(root.table)))
+        self.clear()
+        for throw, child in root.children:
+            if child is picked:
+                self.chosen = len(self.points)
+            self.points.append(aimed[throw])
+            self.visits.append(child.visits)
+```
+
+- **`aimed`** liga cada lançamento ao ponto de onde saiu: o `throws` e o `target_points` dão a mesma ordem ([`search.md`](search.md)), e o `zip` emparelha-os.
+- **O escolhido pelo nó, não pelo lançamento:** dois filhos podem ter o mesmo lançamento (dois alvos que dão as mesmas teclas). Comparar com `is` diz qual dos dois se jogou.
+- Só se percorrem os filhos da raiz: são 9 ou 10, uma vez por jogada. Não pesa na procura.
 
 ### `MctsPlanner`: o MCTS dentro da IA
 
 - É um planeador da `PetanqueAI` ([`ai.md`](ai.md)), como o `MinimaxPlanner`. Herda do `SearchPlanner` ([`search.md`](search.md)) o `LookAhead`, o custo e a mesa a partir do estado.
 - Tem o seu gerador de números ao calhas, com a semente fixa, criado uma vez por partida.
+- Guarda o `targets` que recebe no construtor e passa-o a cada `mcts` (#141).
 
 ## Números
 
-Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados ([`measure_petanque_ai.md`](../../../tools/measure_petanque_ai.md)). Com a rede neuronal, que os três níveis usam desde a #37; entre parênteses, com a fórmula, quando dá outro resultado:
+Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados (`tools/measure_petanque_ai.py`). Com a rede neuronal, que os três níveis usam desde a #37; entre parênteses, com a fórmula, quando dá outro resultado:
 
 | Difícil contra | Resultado |
 |---|---|
@@ -203,3 +244,4 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por c
 3. **Porque escolhe o mais experimentado e não o de melhor média?** Porque uma média com poucas tentativas pode ser sorte. O número de tentativas já resume onde a procura confia.
 4. **Porque é que o difícil perde para o médio?** Os rollouts ao calhas estimam a mesa para jogadores que falham. O médio avalia como se todos acertassem, que é o que as IAs fazem. Entre IAs que acertam, ganha quem lança a última bola.
 5. **A IA é ao calhas?** Os sorteios vêm de um gerador com semente: a mesma partida repete-se, e os testes também.
+6. **O que mostra o F3 na petanca, e de onde vem?** Os pontos que o MCTS experimentou na raiz, com as visitas de cada um, e o que jogou. Vêm de um `MctsTargets` que a procura enche e o renderer lê; não vão no estado, porque a procura é da IA e o outro PC não precisa dela.

@@ -221,4 +221,4 @@ Medido a 30 nov (`tests/test_petanque_ai.py` e uma corrida à parte):
 5. **O que faz se o bolim estiver fora do alcance da mira?** Aponta ao limite e lança na mesma; um teste prova que não fica a rodar para sempre.
 6. **Como é que a IA pensa sem parar o jogo?** O planeador é um gerador: em cada tick, a IA dá-lhe um passo e volta. O jogo continua a correr e a desenhar.
 
-Testes: [`tests/test_petanque_ai.py`](../../../tests/test_petanque_ai.md).
+Testes: `tests/test_petanque_ai.py`.

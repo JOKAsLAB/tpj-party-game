@@ -146,7 +146,7 @@ class Node:
 ```
 
 - Começa no deslocamento do próprio nó e soma o de cada pai, a subir, até à raiz.
-- Exemplo: a raiz está em (10, 20), o filho a (5, −2) dela e o neto a (1, 1) do filho. O neto está em (10 + 5 + 1, 20 − 2 + 1) = (16, 19). É um dos testes ([`test_node.md`](../../tests/test_node.md)).
+- Exemplo: a raiz está em (10, 20), o filho a (5, −2) dela e o neto a (1, 1) do filho. O neto está em (10 + 5 + 1, 20 − 2 + 1) = (16, 19). É um dos testes (`tests/test_node.py`).
 - O desenho não usa este método: soma os deslocamentos enquanto desce, no `draw`, e assim cada nó é visitado uma vez. Usá-lo no desenho faria cada nó subir até à raiz, e a conta repetia-se.
 
 ### `draw` e `_draw_self`: percorrer a árvore
@@ -254,4 +254,4 @@ Fora dos slides: as posições relativas ao pai (são dos engines, como o `Node2
 5. **Porque é que um `Node` simples não desenha nada?** Porque serve para agrupar. A linha do meio do HUD é um nó vazio: só existe para os dois lados do marcador terem um pai comum, posto no centro do ecrã.
 6. **Porque usam píxeis inteiros?** Para um filho ficar sempre à mesma distância, em píxeis, do pai. O pygame deita fora a parte decimal ao desenhar, e com meio píxel guardado num nó, o filho caía no píxel do pai ou no seguinte, conforme o sítio do pai: o texto tremia em relação ao fundo. Arredonda-se uma vez, ao centrar ([`panel.md`](panel.md)).
 7. **Porque é que só a interface usa a árvore, e o disco não?** Porque o disco e os tacos não têm pai: a posição deles vem da física, em cada tick. Pô-los numa árvore era copiar as posições para os nós em cada frame, sem hierarquia que o justificasse (ADR 0035).
-8. **Desenhar nó a nó não é mais lento do que colar uma imagem já feita?** É, e mediu-se: o menu principal passou de 70 para 90 µs e o HUD com o resultado de 25 para 86 µs, 0,5% de um frame a 60 FPS no pior caso ([`measure_draw.md`](../../tools/measure_draw.md)). Guardar cada ramo numa imagem era otimizar sem medição que o pedisse, e foi a opção que ficou de lado.
+8. **Desenhar nó a nó não é mais lento do que colar uma imagem já feita?** É, e mediu-se: o menu principal passou de 70 para 90 µs e o HUD com o resultado de 25 para 86 µs, 0,5% de um frame a 60 FPS no pior caso (`tools/measure_draw.py`). Guardar cada ramo numa imagem era otimizar sem medição que o pedisse, e foi a opção que ficou de lado.

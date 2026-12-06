@@ -58,7 +58,7 @@ CELL_SIZE: float = 64.0  # world units: a little over a paddle across; measured 
 - `time_of_impact` é a deteção contínua (`collision.md`): diz em que instante do passo um círculo rápido vai tocar noutro corpo. `Circle` entra porque só os círculos a usam.
 - `CONTINUOUS_TRAVEL`: um círculo que, em relação a outro corpo, anda mais de meio raio num passo é procurado com a deteção contínua. Abaixo disso, a fase discreta chega: o círculo entra pouco no outro corpo e sai pelo lado certo.
 - `GRAVITY` é a **gravidade**, a aceleração que puxa para o chão tudo o que está no ar. Na Terra, *g* é 9,8 m/s², ou 980 cm/s². No jogo, uma unidade do mundo é um píxel; com 980, um píxel porta-se como um centímetro. Uma bola atirada a 45° a 626 por segundo cai a 400 píxeis, meia arena, depois de 0,9 s no ar. É um valor de partida: a Pinta e a petanca afinam-no ao jogar (o mundo recebe-o no construtor, abaixo).
-- `CELL_SIZE` é o lado de cada célula da grelha, em unidades do mundo. 64 é pouco mais do que um taco (60 de diâmetro) e cerca de cinco gotas. Escolheu-se medindo vários tamanhos (`measure_broadphase.md`).
+- `CELL_SIZE` é o lado de cada célula da grelha, em unidades do mundo. 64 é pouco mais do que um taco (60 de diâmetro) e cerca de cinco gotas. Escolheu-se medindo vários tamanhos (`tools/measure_broadphase.py`).
 
 ### `Contact`: dois corpos a tocar
 
@@ -131,7 +131,7 @@ class PhysicsWorld:
 - `landings` é como a lista de contactos: a mesma lista em todos os passos, esvaziada no início de cada um. Lê-se depois do `step`.
 - A física só diz "aterrou". O que isso faz é regra do minijogo: na Pinta, a bola rebenta e pinta o chão; na petanca, continua a rolar com o atrito. Assim o mundo serve os dois sem saber de nenhum (ADR 0036).
 - Onde a bola vai cair, o mundo não diz. A Pinta e a petanca precisam de o saber antes do lançamento, para desenhar o anel do alvo, quando a bola ainda não está no mundo. Por isso, cada uma faz a conta a partir da mira e da carga, com o seu `landing_point` ([Pinta](../minigames/paint/simulation.md), [petanca](../minigames/petanque/simulation.md)).
-- Havia aqui um `landing(body)`, que previa a queda de um corpo já no ar. Só os testes o chamavam, e saiu na #129, porque o `CLAUDE.md` do projeto não deixa código morto. O teste do voo faz a mesma conta sozinho ([`test_physics_flight.md`](../../tests/test_physics_flight.md)).
+- Havia aqui um `landing(body)`, que previa a queda de um corpo já no ar. Só os testes o chamavam, e saiu na #129, porque o `CLAUDE.md` do projeto não deixa código morto. O teste do voo faz a mesma conta sozinho (`tests/test_physics_flight.py`).
 
 ### `add` e `remove`
 
@@ -443,7 +443,7 @@ Medido com `python -m tools.measure_tick` a 2026-11-02, no PC do António (Pytho
 
 Os 4,4 µs do README foram medidos noutro PC; comparam-se só números do mesmo PC.
 
-Com a broad phase (ADR 0044), medido a 2026-11-30, três corridas antes e três depois, alternadas, no mesmo PC (mais carregado do que na medição do voo em arco): o tick do hóquei passou de 157–165 para 261–266 µs, de 1,0% para 1,6% do frame. O tempo vai para encher a grelha duas vezes por passo com as paredes e os obstáculos, que cobrem muitas células. A memória temporária ficou nos 664 bytes. Com 1000 bolas, o passo desce de 784 para 9,1 ms. Tabelas completas na secção da broad phase de [`p06_fisica.md`](../../../p06_fisica.md) e em [`measure_broadphase.md`](../../tools/measure_broadphase.md).
+Com a broad phase (ADR 0044), medido a 2026-11-30, três corridas antes e três depois, alternadas, no mesmo PC (mais carregado do que na medição do voo em arco): o tick do hóquei passou de 157–165 para 261–266 µs, de 1,0% para 1,6% do frame. O tempo vai para encher a grelha duas vezes por passo com as paredes e os obstáculos, que cobrem muitas células. A memória temporária ficou nos 664 bytes. Com 1000 bolas, o passo desce de 784 para 9,1 ms. Tabelas completas na secção da broad phase de [`p06_fisica.md`](../../../p06_fisica.md) e em `tools/measure_broadphase.py`.
 
 Com o voo em arco (ADR 0036), medido a 2026-11-30 num PC diferente do da tabela, três corridas antes e três depois, as seis nesse PC: o tick do hóquei passou de 83,6–84,0 para 86,7–87,1 µs, o mais rápido de 5 × 10 000. São mais 3 µs, das perguntas "está no ar?" a cada corpo e a cada par, e o tick continua a ser 0,5% do frame. A memória temporária ficou nos 664 bytes. Não se otimiza.
 
@@ -480,7 +480,7 @@ Fora dos slides: alargar a caixa pelo caminho do passo para a deteção contínu
 5. **Onde se decide se dois corpos se tocam?** Na narrow phase, em `collision.py`. O mundo só percorre os pares, chama o `collide` e responde aos choques.
 6. **Porque é que não há impulso quando já se estão a afastar?** Porque o choque já foi resolvido. Outro impulso puxava-os um para o outro e ficavam a vibrar ou colados.
 7. **Para que serve separar as posições, se o impulso já muda as velocidades?** As velocidades só afastam os corpos nos passos seguintes; neste passo continuam um dentro do outro. A separação pela profundidade desfaz isso já.
-8. **O que acontece com 1000 corpos?** Testar todos os pares eram quase meio milhão de testes por passo. Com a grelha, só os pares que partilham uma célula: com bolas espalhadas, umas centenas (`measure_broadphase.md`).
+8. **O que acontece com 1000 corpos?** Testar todos os pares eram quase meio milhão de testes por passo. Com a grelha, só os pares que partilham uma célula: com bolas espalhadas, umas centenas (`tools/measure_broadphase.py`).
 9. **Como evitam que o disco atravesse uma parede fina?** Com deteção contínua: um círculo que anda mais de meio raio num passo, em relação a outro corpo, só anda até ao time of impact. Há um teste com uma bola a 100 por passo contra uma parede de 0,5: sem isto atravessava, com isto ressalta.
 10. **O que acontece ao resto do passo, depois do choque?** Perde-se para esse círculo, que fica encostado até ao passo seguinte. No máximo é 1/60 s e não se nota; os motores grandes dividem o passo em pedaços para o aproveitar.
 11. **Porque não usam o Euler semi-implícito também na altura?** Porque o Euler perde g·dt²/2 de altura em cada passo, e a bola chegava ao chão um tick antes do previsto (5 píxeis ao lado, a 300 por segundo). Com a gravidade constante, a fórmula z + v·t − g·t²/2 é exata, e aplicada passo a passo dá a parábola certa em cada tick.

@@ -94,7 +94,7 @@ A petanca usa as três leis com mais cuidado do que o hóquei, porque o jogo é 
 
 - A bola cai a `reach` do círculo. Todas voam 0,78 s, por isso a velocidade ao longo do chão é `reach` ÷ 0,78; ao cair, fica 35% dela (`LANDING_KEEP`). Se cair mesmo em cima de outra bola ou do bolim, o impulso vem antes desse corte, à velocidade do voo: é o tiro (ADR 0045).
 - Rola mais v²/2f, com f = 300. Uma carga cheia cai a 440 e para a 505,7; meia carga cai a 250 e para a 271,2.
-- A física anda em passos de 1/60 s, por isso a bola real para até meio passo antes da conta. Os testes medem essa diferença (`test_petanque_simulation.md`).
+- A física anda em passos de 1/60 s, por isso a bola real para até meio passo antes da conta. Os testes medem essa diferença (`tests/test_petanque_simulation.py`).
 - A IA usa a conta ao contrário: resolve d = r + a·r² em r com a fórmula resolvente, para saber que carga faz a bola parar onde quer ([`ai.md`](codigo/party/minigames/petanque/ai.md)).
 
 **Os impulsos, com massas diferentes.** O bolim pesa 0,3 e uma bola 1. No choque, os dois levam o mesmo impulso (3.ª lei), mas o bolim muda de velocidade 1 ÷ 0,3 ≈ 3,3 vezes mais (2.ª lei). Por isso, num choque de frente, o bolim sai a cerca de 1,23 vezes a velocidade da bola (1,6 × 1 ÷ 1,3), e a bola segue com cerca de 63% da sua (1 − 1,6 × 0,3 ÷ 1,3): o bolim vai para longe e a bola continua a rolar. A restituição 0,6 faz as bolas de metal afastarem-se a 60% da velocidade com que se aproximaram.
@@ -571,7 +571,7 @@ for dx, dy in ((1, 0), (-1, 0)):
 
 ### Números
 
-Medido com `python -m tools.measure_gjk` a 2026-12-01, 20 000 pares ao calhas com a semente 34, o mais rápido de 5 ([`codigo/tools/measure_gjk.md`](codigo/tools/measure_gjk.md)):
+Medido com `python -m tools.measure_gjk` a 2026-12-01, 20 000 pares ao calhas com a semente 34, o mais rápido de 5 (`tools/measure_gjk.py`):
 
 | Teste | Antes | GJK | Dão o mesmo |
 |---|---|---|---|
@@ -743,4 +743,4 @@ print(round(t, 3), round(vx * t, 1), round(v * v / (2 * g), 1))
 1. **Porque não usam Euler na altura, como no resto?** Porque perde g·dt²/2 por passo e a bola cai um tick antes do previsto. Com gravidade constante há fórmula exata.
 2. **Como calculam o ponto de queda?** Tempo no ar pela fórmula resolvente, (v + √(v² + 2·g·z)) ÷ g, vezes a velocidade de lado, que no ar não muda.
 3. **Uma bola no ar choca com o quê?** Com nada; choca ao aterrar, se cair em cima de outra.
-4. **Como provam que cai onde a sombra dizia?** Um teste com cinco lançamentos compara a previsão com o sítio onde a bola aterra, com 9 casas decimais ([`test_physics_flight.md`](codigo/tests/test_physics_flight.md)).
+4. **Como provam que cai onde a sombra dizia?** Um teste com cinco lançamentos compara a previsão com o sítio onde a bola aterra, com 9 casas decimais (`tests/test_physics_flight.py`).

@@ -42,7 +42,7 @@ A tabela segue os quatro tipos da p.10. O SDL faz três deles, os gráficos, o i
 |---|---|---|
 | Gráficos | DirectX, OpenGL, Vulkan | O SDL, pelo pygame-ce: a janela, o vsync (esperar pelo ecrã antes de mostrar a imagem seguinte; ver «A janela», abaixo), as superfícies onde se desenha e o texto. Não chamamos nenhuma API gráfica diretamente. |
 | Input | SDL, GLFW | O SDL: a fila de eventos com as teclas e o foco da janela. Os nossos eventos de jogo (o golo, o fim) entram na mesma fila. |
-| Som | OpenAL, FMOD | O SDL_mixer, pelo `pygame.mixer`. Os sons não vêm de ficheiros: faz-os o nosso sintetizador (`party/core/synth.py`, ADR 0055). |
+| Som | OpenAL, FMOD | O SDL_mixer, pelo `pygame.mixer`, que lê os nossos WAV e os toca (ADR 0055 e 0062). |
 | Física | Box2D, Bullet | Nossa, em `party/physics/` (P6). O pygame tem colisões (`colliderect`, máscaras), e não as usamos. |
 
 **A janela.** O SDL abre a janela e diz se o ecrã dá vsync. O resto do jogo só recebe a superfície onde desenhar ([`app.md`](codigo/party/app.md)):
@@ -88,19 +88,20 @@ A tabela segue os quatro tipos da p.10. O SDL faz três deles, os gráficos, o i
 - `clock.tick` mede o tempo e trava o ritmo dos frames (P7 p.6).
 - O `update_screen` (o game loop em passo fixo, ADR 0009) e o `draw` (o scene graph, ADR 0035) são nossos.
 
-**O som.** O SDL_mixer abre a placa de som com o formato que o sintetizador faz ([`mixer_audio.md`](codigo/party/core/mixer_audio.md)):
+**O som.** O SDL_mixer abre a placa de som no formato em que os nossos WAV estão gravados ([`mixer_audio.md`](codigo/party/core/mixer_audio.md)):
 
-**Problema:** as amostras do sintetizador só tocam bem se a placa de som abrir no formato delas; pede-se esse formato antes de o `pygame.init` abrir o mixer.
+**Problema:** carregar os WAV sem os converter pede que a placa de som abra no formato deles; pede-se esse formato antes de o `pygame.init` abrir o mixer.
 
 ```python
 def ask_for_mixer() -> None:
-    """Ask for the mixer the synthesizer's samples fit. It must run before pygame.init, which opens
-    the mixer; the sound device may still give another format, which MixerAudio checks."""
+    """Ask for the mixer the files are written in, so loading them converts nothing. It must run
+    before pygame.init, which opens the mixer; a sound device that gives another format gets each
+    file converted to it as it loads."""
     pygame.mixer.pre_init(MIXER_RATE, MIXER_SIZE, MONO, MIXER_BUFFER)
 ```
 
 - 22 050 amostras por segundo, de 16 bits, num canal (mono), em blocos de 512.
-- A placa pode dar outro formato, por exemplo estéreo. O `MixerAudio` verifica e copia cada amostra para os canais que a placa deu.
+- A placa pode dar outro formato, por exemplo estéreo. Aí, o SDL_mixer converte cada ficheiro ao carregá-lo, uma vez, no arranque.
 
 Fora da janela e do ciclo (`party/app.py`) e do som (`party/core/mixer_audio.py`), o pygame entra em mais dez ficheiros, só para desenhar, ler o teclado ou usar a fila de eventos:
 
@@ -128,7 +129,7 @@ As regras, a física, o game loop, a tabela do fluxo, a rede e a IA são Python 
 - Versões, a 3 dez: Python 3.14.7, pygame-ce 2.5.8, SDL 2.32.10 (o exemplo acima, no PC 1).
 - Um tick, a 3 dez no PC 1, com o game loop, os controladores e a simulação: 139,6 a 143,2 µs no hóquei (0,84 a 0,86% do frame a 60 FPS), 93,1 a 96,0 µs na Pinta, 46,5 a 48,5 µs na petanca. A tabela do README tem o resto.
 - Com o vsync do SDL, num ecrã de 240 Hz: 240 FPS, com 2,6 a 5,4 ms entre frames, contra 118 a 119 FPS sem ele e com o limite de 120 (ADR 0059).
-- Numa placa estéreo, fazer os 24 sons no arranque passa de 74 ms (mono) para 105 ms. Os ~31 ms a mais são a nossa cópia de cada amostra para os dois canais, em Python, antes de o som chegar ao SDL_mixer.
+- Numa placa estéreo, o arranque do áudio fica em 0,4 ms, contra 0,5 ms em mono (PC 1, `measure_sounds`). Quem converte cada WAV para os dois canais é o SDL_mixer, ao carregá-lo; a memória passa de 114 para 227 KiB ([números](multimedia.md#números)).
 
 ### O que dizer na defesa
 

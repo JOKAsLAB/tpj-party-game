@@ -134,4 +134,4 @@ Fora dos slides: o `heapq`, a distância octil, não cortar cantos, saltar as en
 4. **O que é o «não cortar cantos»?** Um passo na diagonal só se as duas casas ao lado estiverem livres. Senão, o caminho passava entre dois blocos que se tocam num canto, onde o jogador não cabe.
 5. **Como sabem que o caminho é o mais curto?** Um teste compara, em 40 grelhas ao calhas com um quarto das casas bloqueadas, o custo de cada caminho com o de uma procura sem heurística (Dijkstra). São iguais.
 
-Testes: [`tests/test_paint_pathfinding.py`](../../../tests/test_paint_pathfinding.md).
+Testes: `tests/test_paint_pathfinding.py`.

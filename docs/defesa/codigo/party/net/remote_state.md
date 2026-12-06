@@ -20,7 +20,7 @@ from collections import deque
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from party.core.loop import MAX_FRAME_NS, TICK_NS
+from party.core.loop import MAX_FRAME_NS, TICK_NS, TICK_RATE
 from party.core.state import NO_TICK, State
 from party.net.match import MATCH_HEADER, match_header
 
@@ -114,12 +114,15 @@ class RemoteStates[S: State[Any]]:
     datagrams (P8 p.11); each state carries its tick, so the buffer keeps them in tick order, each
     once. The match reads the room's port once per frame and only queues each datagram; `advance`
     takes them in the tick (Event Queue, P4 pp.34-35). It all runs in the game loop's thread (ADR
-    0031), so nothing needs a lock. A new match needs a new object and a new match number."""
+    0031), so nothing needs a lock. A new match needs a new object and a new match number. The
+    counters are what the guest's debug view shows (`PlayoutCounts`); the holds of the first
+    second count apart too, since a slow start holds there until a check mends the delay."""
 
     __slots__ = (
         "_codec", "_header", "_inbox", "_buffer", "_passed", "_started", "_playout", "_handed",
         "_rate", "_waits_left", "_standing", "_starving", "_samples", "_least", "_most", "_seen",
-        "_resume", "other_match", "dropped", "late", "holds", "waits", "skips",
+        "_resume", "_since_start", "_opening_hold", "other_match", "dropped", "late", "holds", "waits", "skips",
+        "opening_holds", "opening_held_ticks",
     )
 
     def __init__(self, state_type: type[S], match_number: int, codec: StateCodec[S] | None = None) -> None:
@@ -141,14 +144,19 @@ class RemoteStates[S: State[Any]]:
         self._most: int = 0  # and the most
         self._seen: int = NO_TICK  # the newest tick of a state that came, kept or late
         self._resume: S | None = None  # in this tick, the newest late state, if it is newer than all kept
+        self._since_start: int = 0  # ticks since the first states, up to OPENING_TICKS; a later start over leaves it
+        self._opening_hold: bool = False  # the last hold began in the first OPENING_TICKS ticks
         self.other_match: int = 0  # datagrams from another match, normal for a moment around a rematch
         self.dropped: int = 0  # datagrams thrown away because something in them was invalid
         self.late: int = 0  # states that came after their tick was drawn, or twice
         self.holds: int = 0  # times the picture stopped on the newest state, with no newer one
         self.waits: int = 0  # times the drawn moment waited, because the states came later than before
         self.skips: int = 0  # times it skipped: the states came earlier, or one of the PCs stood still
+        self.opening_holds: int = 0  # holds that began in the first OPENING_TICKS ticks after the first states
+        self.opening_held_ticks: int = 0  # ticks the picture stood on those holds, each to its end
 ```
 
+- **Os contadores do primeiro segundo** (`_since_start`, `_opening_hold`, `opening_holds`, `opening_held_ticks`, #146) e o `PlayoutCounts` só servem o painel do F3 do convidado, que sai com a #152 (ADR 0062). Por isso não se explicam aqui.
 - `RemoteStates[S: State[Any]]` é uma classe genérica, como o `GameLoop` ([explicação](../core/loop.md), [bases: Genéricos](../../../bases.md#genéricos)). `S` é o tipo de estado do minijogo, por exemplo `HockeyState`. A mesma classe serve os três minijogos, e o verificador de tipos sabe que o `frame` do hóquei devolve estados do hóquei.
 - `state_type` é a própria classe do estado, e não um estado. Sem `codec`, o convidado faz com ela um `PackCodec`, que chama, por exemplo, `HockeyState.unpack` e lê o estado inteiro.
 - `codec` é o leitor do minijogo cujo estado não viaja inteiro, como o `PaintCodec` da Pinta (ADR 0048). O que fica em uso, um ou outro, guarda-se em `_codec`.
@@ -251,7 +259,7 @@ class RemoteStates[S: State[Any]]:
 - Além de desligar o `_standing`, põe `_rate` a 1. Assim, o primeiro tick do frame seguinte já anda um tick. E num frame sem tick, a 120 frames por segundo, o `alpha` volta logo a mexer no desenho.
 - Um tick é um `advance`. Um frame é um `begin_frame` e os `advance` que vêm a seguir. Um `advance` sem `begin_frame` antes é mais um tick do mesmo frame.
 - **Porquê um método à parte, e a alternativa.** O `advance` podia receber um booleano, `advance(first_in_frame)`, que o `GuestMatch` punha a verdadeiro no primeiro tick de cada frame. Era **control coupling** (acoplamento de controlo, P3 p.9): quem chama passa uma flag que decide o que o outro faz por dentro. E num frame sem ticks não havia `advance` para levar a flag, por isso o `alpha` ficava parado até ao primeiro frame com tick. Ficou de lado.
-- **O preço do `begin_frame`** é a ordem das chamadas: tem de vir antes dos ticks de cada frame, e esquecê-lo deixa o desenho parado depois do primeiro recomeço, só aos saltos de novos recomeços. Chama-se a isto acoplamento temporal, e não está na lista da P3 p.9: o contrato está na ordem das chamadas, e a assinatura não o mostra. Fica contido num sítio só, o `GuestMatch.advance`, e os testes de integração falham se a chamada sair de lá ou mudar de lugar ([`test_remote_match.md`](../../tests/test_remote_match.md)).
+- **O preço do `begin_frame`** é a ordem das chamadas: tem de vir antes dos ticks de cada frame, e esquecê-lo deixa o desenho parado depois do primeiro recomeço, só aos saltos de novos recomeços. Chama-se a isto acoplamento temporal, e não está na lista da P3 p.9: o contrato está na ordem das chamadas, e a assinatura não o mostra. Fica contido num sítio só, o `GuestMatch.advance`, e os testes de integração falham se a chamada sair de lá ou mudar de lugar (`tests/test_remote_match.py`).
 - **Uma paragem longa não pesa num tick.** O limite foi medido com uma pausa, quando ainda se previa pausa em rede. Em pausa, ninguém chamava o `advance`, e a fila juntava 60 datagramas por segundo. O primeiro `advance` a seguir lia-os todos: medido, 11,4 ms depois de 60 s de pausa, mais de meio frame. Agora tira os mais velhos sem os ler e lê só os 36 mais novos (`MAX_READ_PER_TICK`), e custa 0,2 ms. Não se perde nada: com tantos na fila, o mais novo está muito à frente do momento desenhado, e o convidado recomeça a partir dele, que é dos que se leem. Os velhos seriam saltados na mesma. São 36, o dobro do limite do salto, porque um salto já acontece com 17 estados de uma vez, e a folga cobre repetidos e lixo na fila.
 - **Hoje, sem pausa em rede (ADR 0031)**, a fila só passa dos 36 depois de uma janela presa no convidado. A porta lê no máximo 30 datagramas por frame ([explicação](datagrams.md)), mas o desenho corre a 120 frames por segundo sem vsync, ou ao ritmo do ecrã com ele (240 num ecrã de 240 Hz; ADR 0059), e um frame mais curto do que um tick pode não correr nenhum `advance`: dois frames seguidos podem meter 60 na fila antes do tick seguinte. Os dois limites somam-se: o da porta protege o frame, este protege o tick.
 - **O recomeço depois de uma janela presa no convidado não é um só.** Enquanto a janela esteve presa, os estados juntaram-se no buffer do sistema, e a porta entrega-os aos 30 por frame, os mais velhos primeiro. O mais novo que este `advance` vê ainda é antigo. No frame seguinte chegam 30 mais recentes, o mais novo fica outra vez muito à frente, e o convidado recomeça outra vez. Recomeça assim uma vez por frame, até o buffer esvaziar e chegar o mais recente. Ficou assim, e o ensaio da #23 diz se faz falta mais.
@@ -477,7 +485,7 @@ Com 3 perdidos seguidos, no tick 23 o desenho chegava ao 20, o mais recente, e a
 - **Esperas e saltos notam-se um pouco.** Uma espera para a imagem 1 ou 2 ticks, e um salto adianta-a 1 ou 2. Só acontecem quando a rede muda de ritmo ou os relógios se afastam, e no máximo um a cada meio segundo.
 - **Se a rede ficar de repente 3 a 21 ticks mais lenta**, e assim continuar, todos os estados chegam atrasados, e a imagem para até a verificação esperar: 0,50 a 1,28 s depois de voltarem a chegar estados, conforme a fase da janela e o tamanho do atraso, porque a primeira janela ainda tem amostras de antes. No início da partida, logo a seguir aos primeiros estados, a janela começa no recomeço: contada como acima, depois de voltarem a chegar estados, a paragem é de 0,55 a 0,85 s, e de 0,55 a 1,15 s com o buraco sem estados (no `_start_over`). A partir de 22 ticks, o buraco sem estados é igual ao de um anfitrião parado, e o convidado recomeça logo. Um `CHECK_SAMPLES` mais pequeno encurta esta paragem, mas acerta a reserva com menos amostras.
 - **Zona morta do anfitrião parado.** Depende de como ele volta. Se a janela dele ficou presa, o loop volta com uma rajada dos ticks em atraso, até 15. Parado 3 a 16 ticks, a imagem do convidado para e segue logo que ele volta, porque a rajada apanha o atraso. Parado 17 a 21, a rajada não chega: os estados seguintes chegam todos tarde, e a imagem fica parada mais 0,50 a 1,05 s depois de ele voltar, até a verificação esperar. Se fez pausa, não há rajada, porque o loop não corre o tempo em pausa: é o caso da rede que ficou mais lenta, e parado 3 a 21 ticks a imagem fica parada mais 0,50 a 1,28 s. Os 22 ticks são 0,37 s: uma pausa mais curta tinha de abrir e fechar o menu nesse tempo. A partir de 22, nos dois casos, o convidado recomeça logo (teste `test_the_host_starts_it_over_after_standing_still_22_ticks`). Os números saem de simulações com todas as fases da janela. Ficou assim (decisão de 2026-11-13), e o ensaio da #23 diz se esta zona pede mais. Em rede não há pausa (ADR 0031), por isso o caso da pausa só volta se a #23 pedir uma pausa para os dois; aí, ao sair dela, o convidado pode começar um `RemoteStates` novo, e a pausa deixa de cair aqui.
-- **Quem chama tem de dizer onde começa cada frame** (o acoplamento temporal do `begin_frame`). Se o `begin_frame` não for chamado, o desenho fica parado depois do primeiro recomeço, que é o dos primeiros estados, e só anda aos saltos, com um recomeço a cada ~16 ticks, quando o estado mais novo fica mais de 18 ticks à frente. Só o `GuestMatch` o chama. O teste `test_after_its_first_states_the_guest_moves_on_in_the_next_frame_without_a_newer_one` falha sem a chamada. Com ela dentro do ciclo dos ticks, falham os dois testes novos; depois dos ticks ou só nos frames com ticks, falha o do `alpha` ([explicação](../../tests/test_remote_match.md)). Um `advance_frame(ticks)` tirava esta obrigação, mas reescrevia o `advance` e todos os testes que o chamam.
+- **Quem chama tem de dizer onde começa cada frame** (o acoplamento temporal do `begin_frame`). Se o `begin_frame` não for chamado, o desenho fica parado depois do primeiro recomeço, que é o dos primeiros estados, e só anda aos saltos, com um recomeço a cada ~16 ticks, quando o estado mais novo fica mais de 18 ticks à frente. Só o `GuestMatch` o chama. O teste `test_after_its_first_states_the_guest_moves_on_in_the_next_frame_without_a_newer_one` falha sem a chamada. Com ela dentro do ciclo dos ticks, falham os dois testes novos; depois dos ticks ou só nos frames com ticks, falha o do `alpha` (`tests/test_remote_match.py`). Um `advance_frame(ticks)` tirava esta obrigação, mas reescrevia o `advance` e todos os testes que o chamam.
 - **Depois de um recomeço, a imagem salta.** Nada esconde o que o PC parado não mostrou. Quando foi o anfitrião que parou, há mais um pormenor: durante os 3 ticks seguintes, o disco desenha-se na reta entre o último estado antes da paragem e o estado do recomeço, porque os estados do meio chegaram atrasados e foram fora. Se o disco bateu numa parede nesse intervalo, o desenho corta a curva.
 - **Em pausa.** Em rede não há pausa desde o ADR 0031: o Esc abre um menu por cima da partida, que continua. Se a #23 pedir uma pausa para os dois, vale isto: o anfitrião deixa de mandar estados, e a imagem do convidado para no último. Quando o jogo volta, os estados voltam um por tick, sem rajada. Se a pausa durou 22 ticks ou mais, o convidado recomeça a partir do primeiro; mais curta, cai na zona morta acima. Se for o convidado a parar, ninguém lê a porta, e os datagramas esperam no buffer do sistema operativo.
 - **Medido só no PC.** O `GuestMatch` lê a porta, chama o `receive` por cada datagrama, o `begin_frame` uma vez por frame, o `advance` em cada tick e o `frame` no fim do frame ([explicação](remote_match.md)), e o `RoomMatchScreen` desenha-o ([`screens.md`](../screens.md)). Os números deste ficheiro medem-se outra vez no ensaio da #23, em dois PCs.

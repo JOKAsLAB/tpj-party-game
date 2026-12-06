@@ -45,20 +45,19 @@ def paint_of(seat: int) -> int:
 - **As bolas no ar:** no máximo 4 por jogador. O `simulation.py` garante-o com o intervalo entre disparos, e um teste prende essa relação.
 - **As gotas no ar:** no máximo 16. É o que cabe: com 16 gotas de 6 bytes, os tipos de disparo e a marca no chão (#29), o estado fica em 1463 bytes; com a semente da arena (#30), em 1467, abaixo dos 1472 de um datagrama (bloco do `PaintState`).
 - **A semente:** `OPEN_SEED` (0) é o chão sem blocos; `MAX_SEED` é o maior número que cabe em 4 bytes (`I`, 2³²−1). Estão aqui, e não no `arena.py`, porque é este ficheiro que a leva pela rede, e o `arena.py` importa-as daqui. A simulação não faz mais do que isto ([`simulation.md`](simulation.md)).
-- **O tiro de sempre e a carga cheia** (#43): `USUAL_SHOT` (0) é o tipo de tiro de quem não apanhou nada, o primeiro do `shots.json`; `FULL_CHARGE` (1) é a carga de um segundo a segurar, o máximo, que leva a bola ao `MAX_RANGE`. Dão nome aos dois números que o campo `PlayerState` já dizia em palavras («0, o normal» e «1, a carga cheia»). Estão aqui porque quem os lê lê o estado: os sons ([`sounds.md`](sounds.md)) ouvem o fim de um tipo de tiro e a carga cheia, e o desenho põe o ponto da carga cheia ([`renderer.md`](renderer.md)).
+- **O tiro de sempre e a carga cheia** (#43): `USUAL_SHOT` (0) é o tipo de tiro de quem não apanhou nada, o primeiro do `shots.json`; `FULL_CHARGE` (1) é a carga de um segundo a segurar, o máximo, que leva a bola ao `MAX_RANGE`. Dão nome aos dois números que o campo `PlayerState` já dizia em palavras («0, o normal» e «1, a carga cheia»). Estão aqui porque quem os usa lê o estado: a simulação começa cada jogador com o tiro de sempre ([`simulation.md`](simulation.md)), e o desenho põe o anel do tipo e o ponto da carga cheia ([`renderer.md`](renderer.md)).
 - `_PLAYER`, `_BALL` e `_DROP` são pedaços do formato `struct` ([bases: Bytes e struct](../../../../bases.md#bytes-e-struct)): `4f` são quatro números de vírgula de 4 bytes; `B3f` é um byte e três números; `B2HB` é um byte, dois inteiros sem sinal de 2 bytes (0 a 65 535) e outro byte.
 
 ### Os eventos e as partes do estado
 
-**Problema:** o som e o desenho precisam de saber o que aconteceu neste tick, e o estado precisa de peças com nome.
+**Problema:** a simulação precisa de saber se o chão mudou neste tick, e o estado precisa de peças com nome.
 
 ```python
 class PaintEvent(IntFlag):
-    """What happened this tick, one bit each: several splats in one tick make one sound."""
+    """What happened this tick, one bit each: on a tick with either, the floor is copied anew."""
 
-    SHOT = 1  # a ball left a player
-    SPLAT = 2  # a ball landed and painted the floor
-    DRIP = 4  # a drop of a splash landed and painted the floor
+    SPLAT = 1  # a ball landed and painted the floor
+    DRIP = 2  # a drop of a splash landed and painted the floor
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +99,7 @@ class DropState:
 EMPTY_DROP: DropState = DropState(0, 0, 0, 0)  # fills the slots of the drops that are not in the air
 ```
 
-- **`PaintEvent`** são interruptores, um bit cada, como no hóquei ([bases: Enum](../../../../bases.md#enum-intenum-e-intflag)): `SHOT` quando sai uma bola, `SPLAT` quando uma cai e pinta, `DRIP` quando uma gota cai e pinta.
+- **`PaintEvent`** são interruptores, um bit cada, como no hóquei ([bases: Enum](../../../../bases.md#enum-intenum-e-intflag)): `SPLAT` quando uma bola cai e pinta, `DRIP` quando uma gota cai e pinta. Quem os lê é o `_snapshot` da simulação: só num tick com um deles copia os bytes do chão ([`simulation.md`](simulation.md)). O bit `SHOT` e os sons da Pinta saíram na Simplificação (#150, ADR 0062), porque só o som os lia.
 - **`shot` e `kind`** (#29): o tipo de disparo do jogador e o de cada bola, o número do protótipo no `shots.json` ([`shots.md`](shots.md)). Têm 0, o de sempre, por omissão, para os estados escritos antes deles continuarem a valer. No jogador e na bola, esse 0 escreve-se `USUAL_SHOT` (#43).
 - **`PlayerState`:** o centro do jogador, a pontaria em radianos (0 é para a direita; cresce no sentido dos ponteiros do relógio, porque no ecrã o y cresce para baixo) e a carga, de 0 (um toque) a `FULL_CHARGE` (1, carga cheia).
 - **`BallState`:** de quem é a bola, onde está a sombra (x, y) e a que altura voa (z). O x e o y são a sombra, como no `Body` (ADR 0036).
@@ -144,7 +143,7 @@ class PaintState(State[PaintEvent]):
     seed: int = OPEN_SEED
 
     MINIGAME = MinigameId.PAINT
-    EVENT_BITS = PaintEvent.SHOT | PaintEvent.SPLAT | PaintEvent.DRIP
+    EVENT_BITS = PaintEvent.SPLAT | PaintEvent.DRIP
     # two players, the ticks left, the count of balls and every ball's slot, the same for the drops, then the floor
     BODY = struct.Struct(f"!{_PLAYER * PLAYERS}IB{_BALL * MAX_BALLS}B{_DROP * MAX_DROPS}{_PICKUP}{_SEED}{CELLS}s")
     SCORE_KIND = ScoreKind.PERCENT
@@ -289,4 +288,4 @@ Fora dos slides: Template Method (`_body_values` e `_from_body`), `IntFlag`, o c
 9. **Porque baixaram as gotas de 18 para 16?** Para caberem os tipos de disparo (2 jogadores e 8 bolas, 1 byte cada) e a marca no chão (5 bytes). Com 18 gotas, o estado passava 1 byte dos 1472.
 10. **Porque é que o estado leva a semente e não os blocos?** Porque a mesma semente dá a mesma arena em qualquer PC: 4 bytes chegam. Os blocos em casas seriam mais 1200 bytes, e o estado deixava de caber num datagrama (ADR 0046).
 
-Testes: [`tests/test_paint_state.py`](../../../tests/test_paint_state.md).
+Testes: `tests/test_paint_state.py`.

@@ -101,8 +101,8 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         super().__init__(PaintEvent(0))
         self._arena: Arena = generate_arena(seed)
         self._painters: tuple[Painter, Painter] = (
-            Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
-            Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[0]),
+            Painter(*START[0], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[USUAL_SHOT]),
+            Painter(*START[1], ARENA_WIDTH, ARENA_HEIGHT, SHOTS.prototypes[USUAL_SHOT]),
         )
         self._flying: dict[Body, Shot] = {}  # each ball in the air and its shot, a clone, oldest first
         self._drops: Drops = Drops(MAX_DROPS)  # the state has a slot for each
@@ -121,6 +121,7 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
 ```
 
 - É a segunda subclasse do `Minigame` (Subclass Sandbox, P4 pp.28–29; [`minigame.md`](../../core/minigame.md)), depois do hóquei.
+- **Os dois começam com o tiro de sempre** (#137): `SHOTS.prototypes[USUAL_SHOT]`, o mesmo nome que o estado usa para o tiro de quem não apanhou nada ([`state.md`](state.md)). Antes estava escrito `[0]`, um número mágico que dizia o mesmo sem o nome.
 - **A semente (`seed`) dá a arena** (#30, PCG, P10; [`arena.md`](arena.md)). Cada bloco entra no mundo da física como um corpo parado (`_block_body`, a seguir): os jogadores param contra ele, como contra as barras do hóquei, e as bolas e as gotas, que estão no ar, passam por cima. Por omissão a semente é `OPEN_SEED` (0), o chão sem blocos, que é o dos testes; o jogo sorteia outra.
 - **`super().__init__(PaintEvent(0))`:** sem `points_to_win`. Nenhum marcador acaba a partida; acaba o relógio, com o `_end_match` (ADR 0037).
 - **`_flying`:** um dicionário (`dict`, uma tabela de chave para valor, como uma lista telefónica) de cada bola no ar para o seu disparo, o clone do protótipo que a fez (#29), que diz de quem é e como pinta. O `Body` compara-se por identidade (`eq=False`), por isso pode ser chave. Um dicionário guarda a ordem de entrada, por isso as bolas saem no estado da mais velha para a mais nova.
@@ -188,7 +189,6 @@ class PaintSimulation(Minigame[PaintState, PaintEvent]):
         )
         self._flying[ball] = shot
         self._add_body(ball)
-        self._emit(PaintEvent.SHOT)
 ```
 
 - **A conta da balística (ficha):** no ar, nada trava a bola de lado (1.ª lei de Newton, P6 p.2), por isso anda a velocidade constante. Distância = velocidade × tempo, logo velocidade = alcance ÷ tempo de voo.
@@ -328,7 +328,7 @@ Com as gotas (#25), medido lado a lado com a versão da #24, no mesmo PC, em tr�
 | Partida inteira, IA contra IA, com o loop | 69–73 µs | 94–96 µs |
 | Só a simulação, os dois a disparar a cada 20 ticks | 42–43 µs | 65–67 µs |
 
-- O tick fica em 0,6% do frame. Do aumento, 6–7 µs são o estado maior: o `State` confere todos os números do corpo, e as 18 vagas das gotas são mais 72. Até 9 µs são os dois sistemas com 18 gotas no ar ([`measure_drops.md`](../../../tools/measure_drops.md)). O resto é passar as gotas para o estado e pintar onde caem.
+- O tick fica em 0,6% do frame. Do aumento, 6–7 µs são o estado maior: o `State` confere todos os números do corpo, e as 18 vagas das gotas são mais 72. Até 9 µs são os dois sistemas com 18 gotas no ar (`tools/measure_drops.py`). O resto é passar as gotas para o estado e pintar onde caem.
 
 Com os tipos de disparo (#29), lado a lado com a versão da #28, em três corridas: a partida IA contra IA passou de 95–98 para 97–104 µs, e a simulação com os dois a disparar de 66–69 para 72–76 µs. O estado tem mais 3 bytes por tick para conferir e cada disparo faz um clone.
 
@@ -373,4 +373,4 @@ Fora dos slides: a contagem incremental das casas, o corte ao quadrado à volta 
 14. **Porque é que a percentagem conta só o chão livre?** Para 100% continuar a querer dizer «o chão todo»: as casas debaixo dos blocos nunca se pintam. O `_set_score` divide pelas casas livres da arena (`paintable`).
 15. **As bolas batem nos blocos?** Não: estão no ar, e o mundo não procura choques de corpos no ar (ADR 0036). Só os jogadores, que andam no chão, param contra eles. Uma mancha que cai em cima de um bloco não pinta as casas dele.
 
-Testes: [`tests/test_paint_simulation.py`](../../../tests/test_paint_simulation.md).
+Testes: `tests/test_paint_simulation.py`.

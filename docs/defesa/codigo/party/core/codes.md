@@ -25,7 +25,7 @@ OTHER_KEY: str = "?"  # the symbol of every key that is not a letter: Esc, the a
 ALPHABET: frozenset[str] = frozenset(string.ascii_lowercase) | {OTHER_KEY}  # Σ (P5 p.7)
 ```
 
-- Não há `import pygame`. As teclas chegam já traduzidas para letras pelo ecrã, por isso a máquina testa-se sem janela ([`test_codes.md`](../../tests/test_codes.md)).
+- Não há `import pygame`. As teclas chegam já traduzidas para letras pelo ecrã, por isso a máquina testa-se sem janela (`tests/test_codes.py`).
 - `string.ascii_lowercase` é o texto `"abcdefghijklmnopqrstuvwxyz"`. O `frozenset` dele é o conjunto das 26 letras ([bases: variáveis e type hints, os conjuntos](../../../bases.md#variáveis-e-type-hints)).
 - **Σ, o alfabeto de entrada** (P5 p.7): as 26 letras e mais um símbolo, `?`, que vale por **qualquer outra tecla** (Enter, setas, Esc, números). São 27 símbolos.
 - Porquê um símbolo só para o resto: a máquina só quer saber se a tecla é a letra certa. Uma seta a meio de «coral» tem de partir o código, e para isso basta um símbolo que nenhum código usa.

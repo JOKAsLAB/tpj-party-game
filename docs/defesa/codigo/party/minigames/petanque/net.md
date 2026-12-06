@@ -21,7 +21,7 @@ INPUTS: int = 2  # where the ball should stop, from the circle: x and y over REA
 OUTPUTS: int = 2  # the aim, off STRAIGHT over AIM_LIMIT, and the charge, from 0..1 to -1..1
 ```
 
-- **`net.json`** guarda os pesos treinados. O jogo só os lê; quem os escreve é a ferramenta de treino ([`train_petanque_net.md`](../../../tools/train_petanque_net.md)).
+- **`net.json`** guarda os pesos treinados. O jogo só os lê; quem os escreve é a ferramenta de treino (`tools/train_petanque_net.py`).
 - **`REACH`:** o mais longe que uma bola para, 505 unidades. As entradas dividem-se por isto, para ficarem entre −1 e 1.
 - **Duas entradas e duas saídas:** o ponto (x e y, a partir do círculo) e o lançamento (a mira e a força).
 

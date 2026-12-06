@@ -158,7 +158,7 @@ def gjk_point(body: Body, polygon: Polygon, x: float, y: float) -> tuple[float, 
 
 ## Números
 
-Medido com `python -m tools.measure_gjk` a 2026-12-01, 20 000 pares ao calhas, o mais rápido de 5 ([`measure_gjk.md`](../../tools/measure_gjk.md)):
+Medido com `python -m tools.measure_gjk` a 2026-12-01, 20 000 pares ao calhas, o mais rápido de 5 (`tools/measure_gjk.py`):
 
 | Teste | Antes | GJK | Concordam |
 |---|---|---|---|
@@ -199,4 +199,4 @@ Fora dos slides: a diferença de Minkowski como forma, o subalgoritmo de Johnson
 5. **Qual é melhor, GJK ou SAT?** Depende. O SAT dá a normal e a profundidade e, com polígonos pequenos, é mais rápido. O GJK dá a distância mesmo afastados e serve qualquer forma convexa com função de suporte. Medimos: em Python, com polígonos de 3 a 7 cantos, o SAT ganha (4,5 contra 9,5 µs).
 6. **Como sabem que está certo?** Os testes comparam-no com o teste antigo e com o SAT em 1000 casos ao calhas cada, com semente; a medição em 20 000.
 
-Testes: [`tests/test_physics_gjk.py`](../../tests/test_physics_gjk.md).
+Testes: `tests/test_physics_gjk.py`.

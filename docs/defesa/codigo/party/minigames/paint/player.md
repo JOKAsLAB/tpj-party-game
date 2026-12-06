@@ -202,4 +202,4 @@ Fora dos slides: `math.remainder`, a velocidade cortada à borda, a importação
 4. **Ficou mais lento?** Não se nota: medido lado a lado, o tick ficou dentro do ruído.
 5. **Onde está o Prototype no jogador?** No `Launcher`: guarda o protótipo do disparo e, em cada disparo, devolve um clone dele, como o `Spawner` da P4 p.17. Apanhar uma marca troca o protótipo durante 6 s.
 
-Testes: [`tests/test_paint_player.py`](../../../tests/test_paint_player.md).
+Testes: `tests/test_paint_player.py`.

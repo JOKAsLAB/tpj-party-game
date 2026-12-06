@@ -23,7 +23,7 @@ from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulat
 from party.core.state import State
 from party.net.match import match_header
 from party.net.remote_commands import CommandSender, NetworkController
-from party.net.remote_state import RemoteStates, StateCodec, StateSender
+from party.net.remote_state import PlayoutCounts, RemoteStates, StateCodec, StateSender
 
 # This long with nothing from the other PC, and the connection fell: both PCs send 60 datagrams
 # per second, so 3 s is 180 lost in a row (ADR 0031).
@@ -32,7 +32,7 @@ HOST_SEAT: int = 0  # the host's keyboard plays seat 0, the left paddle
 GUEST_SEAT: int = 1  # the guest's player, through the network, seat 1, the right paddle
 ```
 
-- As importações dizem de onde vem cada peça: o loop de passo fixo ([`loop.md`](../core/loop.md)), os dois lados dos comandos ([`remote_commands.md`](remote_commands.md)), os dois lados do estado e o `StateCodec`, que diz como cada estado vira bytes ([`remote_state.md`](remote_state.md)), e o número da partida ([`match.md`](match.md)).
+- As importações dizem de onde vem cada peça: o loop de passo fixo ([`loop.md`](../core/loop.md)), os dois lados dos comandos ([`remote_commands.md`](remote_commands.md)), os dois lados do estado e o `StateCodec`, que diz como cada estado vira bytes ([`remote_state.md`](remote_state.md)), e o número da partida ([`match.md`](match.md)). O `PlayoutCounts` (#146) é o tipo da propriedade `counters`, que dá ao painel do F3 do convidado os contadores do desenho; o painel sai com a #152 (ADR 0062), e por isso não se explica aqui.
 - `PEER_SILENCE_NS` é o prazo, em nanossegundos, como todo o tempo do loop ([`loop.md`](../core/loop.md)). Os dois PCs mandam um datagrama por tick, 60 por segundo. Em 3 s, perder 180 seguidos por azar não acontece numa rede que funcione; o mais certo é o outro PC ter saído.
 - `HOST_SEAT` e `GUEST_SEAT` dão nome aos dois lugares: o anfitrião joga no 0, à esquerda, e o convidado no 1, à direita. O `HostMatch` monta o loop por essa ordem, e o ecrã da partida em rede usa os mesmos nomes para pôr o «TU» do HUD no lado certo ([`screens.md`](../screens.md)). Com os nomes num só sítio, os dois não se podem desencontrar.
 - **O prazo é uma escolha nossa.** A P8 Expanded p.43 diz que o silêncio pode ser perda, congestão, um processo que caiu ou um caminho cortado, e que um timeout é uma decisão de política. Mais curto, um soluço do Wi-Fi acabava a partida; mais longo, o jogador ficava mais tempo a olhar para um jogo parado.
@@ -50,7 +50,7 @@ class MatchPort(Protocol):
     def receive(self) -> Sequence[bytes]: ...
 ```
 
-- Um `Protocol` diz que métodos um objeto tem de ter, sem dizer de que classe é ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)). Serve a `UdpPort` verdadeira e a `FakePort` dos testes ([`doubles.md`](../../tests/doubles.md)).
+- Um `Protocol` diz que métodos um objeto tem de ter, sem dizer de que classe é ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)). Serve a `UdpPort` verdadeira e a `FakePort` dos testes (`tests/doubles.py`).
 - Só tem os dois métodos que a partida chama. A sala usa uma interface maior, com o `aim` e o `close` ([`session.md`](session.md)). Cada um vê só o que usa: é o «I» do SOLID, a segregação de interfaces (não vem dos slides).
 
 ### `PeerSilence`: o relógio do silêncio
@@ -282,7 +282,7 @@ class GuestMatch[S: State[Any]]:
 
 ## Limites conhecidos
 
-- **Quem as usa.** O `match_in_room` de [`app.md`](../app.md) faz um `HostMatch` ou um `GuestMatch`, conforme o PC criou a sala ou entrou nela, e o `RoomMatchScreen` de [`screens.md`](../screens.md) corre-o e desenha-o (ADR 0032). Os testes deste ficheiro jogam as duas pontas uma contra a outra, sem socket ([`test_remote_match.md`](../../tests/test_remote_match.md)); os de [`test_app.md`](../../tests/test_app.md) jogam dois PCs inteiros, do lobby ao fim.
+- **Quem as usa.** O `match_in_room` de [`app.md`](../app.md) faz um `HostMatch` ou um `GuestMatch`, conforme o PC criou a sala ou entrou nela, e o `RoomMatchScreen` de [`screens.md`](../screens.md) corre-o e desenha-o (ADR 0032). Os testes deste ficheiro jogam as duas pontas uma contra a outra, sem socket (`tests/test_remote_match.py`); os de `tests/test_app.py` jogam dois PCs inteiros, do lobby ao fim.
 - **Um PC parado mais de 3 s** (a janela a ser arrastada no Windows, que para o loop) deixa de mandar, e o outro conta-o como queda. O ensaio da #23 diz se acontece na prática.
 - **O convidado vê o seu taco atrasado:** a ida dos comandos, o tick do anfitrião, a volta do estado e os 3 ticks do buffer (ADR 0026 e 0027). Sem previsão no cliente; o ensaio da #23 diz se se aceita.
 - **Só testado no PC, com uma porta de mentira.** As perdas e as trocas dos testes são regulares (um em três, aos pares); a rede real perde aos bocados. O ensaio da #23 mede-a.

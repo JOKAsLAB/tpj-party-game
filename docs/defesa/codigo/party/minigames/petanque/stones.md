@@ -92,4 +92,4 @@ STONES: tuple[Stone, ...] = load_stones(STONES_FILE.read_text(encoding="utf-8"))
 2. **O que acontece se alguém puser uma pedra em cima do bolim?** A simulação recusa-a ao arrancar, com um `ValueError`: uma pedra tem de ficar a 48 (dois diâmetros de bola) do círculo e de cada sítio do bolim. A distância mede-se com o próprio GJK.
 3. **Uma bola no ar bate numa pedra?** Não: passa por cima. Só os corpos no chão entram na grelha da física (ADR 0036).
 
-Testes: [`tests/test_petanque_stones.py`](../../../tests/test_petanque_stones.md).
+Testes: `tests/test_petanque_stones.py`.

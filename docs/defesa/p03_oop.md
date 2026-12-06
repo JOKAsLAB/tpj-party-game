@@ -133,26 +133,27 @@ class PhysicsWorld:
 - O som e a janela não têm nada a ver um com o outro. Estão juntos porque acontecem à mesma altura: é a coesão temporal da p.7.
 - Ficou de propósito. A `app.py` é o único sítio que conhece tudo e monta o jogo, e por isso o resto pode ter coesão alta (README, [Pacotes](../../README.md#pacotes-dependências-e-subsistemas)).
 
-#### Lógica: as quatro ondas do sintetizador
+#### Lógica: as instruções da máquina virtual dos power-ups
 
-**Problema:** dar o valor de uma onda sonora num ponto do ciclo, para quatro formas de onda.
+**Problema:** executar uma instrução de cada vez do programa de um power-up, entre várias operações parecidas: pôr um número na pilha, fazer uma conta, ler o jogo ou mudá-lo.
 
 ```python
-def _wave(wave: Wave, phase: float, held: float) -> float:
-    """The wave's value, from -1 to 1, at `phase` of its cycle (0 to 1)."""
-    match wave:
-        case Wave.SQUARE:
-            return 1.0 if phase < 0.5 else -1.0
-        case Wave.SAW:
-            return 2.0 * phase - 1.0
-        case Wave.SINE:
-            return math.sin(2.0 * math.pi * phase)
-        case Wave.NOISE:
-            return held
+def run(code: Sequence[float], target: PowerUpTarget) -> None:
+    ...
+        match op:
+            case Op.PUSH:
+                stack.append(code[position])
+                position += 1
+            case Op.MUL:
+                right, left = stack.pop(), stack.pop()
+                stack.append(left * right)
+            case Op.PUCK_VX:
+                stack.append(target.puck_vx())
+            ...
 ```
 
-- Quatro tarefas parecidas numa função, e quem chama escolhe qual corre, com o argumento `wave` ([`synth.md`](codigo/party/core/synth.md); o `match` em [`bases.md`](bases.md#match-escolher-pelo-valor)). É a coesão lógica da p.7.
-- O slide põe-na perto do fundo. Aqui ficou, porque cada caso é uma linha e a escolha vem dos dados: cada som diz a sua onda no `sounds.json` (Type Object, [P4 pp.30–31](p04_padroes.md#type-object-pp3031)). A alternativa era uma classe por onda, com um método cada: quatro classes para quatro linhas.
+- Várias tarefas parecidas numa função, e quem a usa escolhe qual corre: cada instrução do programa diz a sua operação, com o `op` ([`bytecode.md`](codigo/party/minigames/hockey/bytecode.md); o `match` em [`bases.md`](bases.md#match-escolher-pelo-valor)). É a coesão lógica da p.7.
+- O slide põe-na perto do fundo. Aqui ficou, porque cada caso tem uma ou duas linhas e a escolha vem dos dados: cada power-up traz o seu programa no `powerups.json` (Bytecode, [P4 p.27](p04_padroes.md#bytecode-p27)). A alternativa era uma classe por instrução, com um método cada: mais classes do que linhas de código que fazem alguma coisa.
 
 #### Coincidental: nenhuma
 
@@ -161,7 +162,7 @@ def _wave(wave: Wave, phase: float, held: float) -> float:
 
 ### Porquê assim, e o que ficou de fora
 
-- A maior parte do código tem coesão funcional ou informacional: cada `sounds.py` só decide que sons faz um estado, cada `renderer.py` só desenha um minijogo. A tabela do README diz a coesão de cada subsistema.
+- A maior parte do código tem coesão funcional ou informacional: o `sounds.py` do hóquei só decide que sons faz um estado, cada `renderer.py` só desenha um minijogo. A tabela do README diz a coesão de cada subsistema.
 - A temporal e a procedimental estão juntas num sítio, a `run`. É o sítio que arranca, corre e fecha o jogo, e só faz isso.
 - **(fora dos slides)** Outras listas têm mais dois tipos entre a funcional e a procedimental: a sequencial (a saída de um passo é a entrada do seguinte) e a comunicacional (os passos usam os mesmos dados). A P3 não os dá.
 
@@ -172,7 +173,7 @@ def _wave(wave: Wave, phase: float, held: float) -> float:
 ### Perguntas que o júri pode fazer
 
 1. **A `app.py` tem coesão baixa?** Tem coesão temporal, que o slide põe abaixo da funcional. É o preço de um só sítio que monta o jogo: cria os objetos e entrega-os a quem precisa. Graças a isso, os outros módulos não sabem de onde vêm as peças que recebem.
-2. **Porque é que o `_wave` não é uma classe por onda?** Porque cada onda é uma linha. Quatro classes para quatro linhas era mais código para ler, sem ganho. Se uma onda precisasse de estado próprio, aí valia a pena uma classe por onda.
+2. **Porque é que as instruções da VM não são uma classe cada uma?** Porque cada instrução tem uma ou duas linhas. Uma classe por instrução era mais código para ler, sem ganho. Se uma instrução precisasse de estado próprio, aí valia a pena.
 3. **Qual é a diferença entre a funcional e a informacional?** A funcional é uma tarefa só, como um método que faz uma conta. A informacional é um conjunto de dados com as operações sobre eles, como uma classe. O `landing_point` é o primeiro caso, o `PhysicsWorld` o segundo.
 
 ## Acoplamento (pp.8–9)
@@ -274,21 +275,23 @@ def play_goal(_event: pygame.event.Event) -> None:
     services.get_audio().play(Sound.GOAL)
 ```
 
-- O `services` é um objeto global, criado na última linha do `services.py` ([`services.md`](codigo/party/core/services.md)). Os handlers, os ecrãs, o HUD, os renderers, os `sounds.py` e a IA do hóquei pedem-lhe o áudio e as imagens. Todos partilham o mesmo objeto: é acoplamento common.
+- O `services` é um objeto global, criado na última linha do `services.py` ([`services.md`](codigo/party/core/services.md)). Os handlers, os ecrãs, o renderer, os sons e a IA do hóquei pedem-lhe o áudio e as imagens. Todos partilham o mesmo objeto: é acoplamento common.
 - É o acoplamento mais apertado que temos, e foi aceite de propósito (ADR 0034). A alternativa era passar o áudio pelo construtor de objetos que não o usam, só para o entregarem a outros. Está explicado na [P4, Service Locator](p04_padroes.md#service-locator-pp3637).
 
-#### External: os sons vêm de um ficheiro
+#### External: os sons vêm de ficheiros
 
-**Problema:** ler os números de cada som de um ficheiro de dados, e não do código.
+**Problema:** tocar sons que vivem em ficheiros WAV, fora do código, num formato que o código não escolhe.
 
 ```python
-SOUNDS_FILE: Path = Path(__file__).with_name("sounds.json")
+SOUNDS_DIR: Path = Path(__file__).resolve().parent.parent / "assets" / "sounds"
 ...
-SOUND_SHAPES: dict[Sound, SoundShape] = load_shapes(SOUNDS_FILE.read_text(encoding="utf-8"))
+        self._sounds: dict[Sound, pygame.mixer.Sound] = {
+            sound: pygame.mixer.Sound(directory / sound_file(sound)) for sound in Sound
+        }
 ```
 
-- O sintetizador depende do `sounds.json`. Se o ficheiro faltar ou tiver um erro, o jogo não arranca: o `load_shapes` lança um erro ao carregar, em vez de deixar um silêncio a meio de uma partida.
-- Há mais acoplamento external: os power-ups do hóquei (`powerups.json`), as imagens em PNG e as sockets da rede. As imagens têm uma saída: se faltarem, o jogo desenha por código (ADR 0060).
+- O `MixerAudio` depende de um WAV por som, em `party/assets/sounds/`, com o nome do som ([`mixer_audio.md`](codigo/party/core/mixer_audio.md)). Se um faltar ou estiver estragado, o jogo arranca na mesma, mudo, e o terminal diz como refazer os sons (o `start_audio`, na `app.py`).
+- Há mais acoplamento external: os obstáculos e os power-ups do hóquei (`obstacles.json`, `powerups.json`), as imagens em PNG e as sockets da rede. As imagens têm a mesma saída: se faltarem, o jogo desenha por código (ADR 0060).
 
 #### Message: os eventos de jogo
 

@@ -22,7 +22,7 @@ from enum import Enum, auto
 from typing import Protocol
 ```
 
-- Não há `import pygame`. O fluxo decide para onde se vai e não desenha nada, por isso testa-se sem janela ([`test_flow.md`](../../tests/test_flow.md)). O que precisa do pygame, os ecrãs, está em `party/screens.py`.
+- Não há `import pygame`. O fluxo decide para onde se vai e não desenha nada, por isso testa-se sem janela (`tests/test_flow.py`). O que precisa do pygame, os ecrãs, está em `party/screens.py`.
 - `Enum` e `auto` dão nomes a um conjunto fechado de valores ([bases: Enum, IntEnum e IntFlag](../../../bases.md#enum-intenum-e-intflag)). O `auto()` dá a cada nome um número diferente, que nunca usamos: só importa o nome.
 - `Protocol` é um contrato sem herança ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)). `Mapping` é o tipo de qualquer dicionário que só se lê.
 
@@ -296,7 +296,7 @@ class Flow[S: Lifecycle]:
 
 - O `current` é o estado atual, o `screen` é o objeto desse estado e o `finished` diz se o jogo chegou ao EXIT. São propriedades: leem-se como atributos, mas ninguém de fora as pode mudar ([bases: property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)).
 - O ciclo da janela, na `app.py`, usa o `screen` para entregar as teclas, o tempo e o desenho ao ecrã aberto, e o `finished` para saber quando parar.
-- O `screens` dá os objetos de todos os estados. O tipo `Mapping` só deixa ler, por isso quem o recebe não troca ecrãs. Usa-o um teste da `app.py` que percorre as opções de todos os menus e confirma que nenhuma fica sem regra ([`test_app.md`](../../tests/test_app.md)).
+- O `screens` dá os objetos de todos os estados. O tipo `Mapping` só deixa ler, por isso quem o recebe não troca ecrãs. Usa-o um teste da `app.py` que percorre as opções de todos os menus e confirma que nenhuma fica sem regra (`tests/test_app.py`).
 
 ### Ler um símbolo e mudar de estado
 

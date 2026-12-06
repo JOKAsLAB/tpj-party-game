@@ -284,7 +284,7 @@ Linha a linha:
 - **Caixas em arrays, e não um objeto por caixa.** Para as gotas da Pinta entrarem sem virar objetos (P9, data oriented design), e para não criar objetos em cada passo.
 - **Uma célula dona por par, e não um conjunto de pares vistos.** O conjunto criava um tuplo por par e por célula em cada passo; a célula dona não cria nada.
 - **Pares ordenados.** Para o resultado ser igual ao de testar todos os pares, choque a choque (ADR 0044).
-- **O tamanho da célula** está no `world.py` (`CELL_SIZE`, 64) e mediu-se com `tools/measure_broadphase.py` (ver `measure_broadphase.md`).
+- **O tamanho da célula** está no `world.py` (`CELL_SIZE`, 64) e mediu-se com `tools/measure_broadphase.py` (números em [`p06_fisica.md`](../../../p06_fisica.md#números-1)).
 
 ## Matéria usada
 
@@ -309,6 +309,6 @@ Fora dos slides: a célula dona de cada par, a ordenação dos pares pelo númer
 2. **Porque é que a broad phase pode dar pares que não se tocam?** Porque as caixas são maiores do que as formas: os cantos da caixa de um círculo estão vazios. Não faz mal, a narrow phase confirma. O contrário, perder um par, era um erro, e por isso há a margem de arredondamento.
 3. **Como evitam testar o mesmo par em duas células?** Cada par só conta na célula onde está o canto de cima à esquerda da zona em que as caixas se sobrepõem.
 4. **Qual é a complexidade?** Encher a grelha é O(n) se cada caixa cobrir poucas células. Os pares dependem de quantas caixas há por célula: com peças pequenas e espalhadas, são poucas, e o total fica perto de O(n). No pior caso, tudo na mesma célula, volta a O(n²).
-5. **Como escolheram o tamanho da célula?** Medindo. Células muito pequenas põem cada caixa em muitas células; muito grandes juntam caixas que estão longe. Os números estão em `measure_broadphase.md`.
+5. **Como escolheram o tamanho da célula?** Medindo. Células muito pequenas põem cada caixa em muitas células; muito grandes juntam caixas que estão longe. Os números estão em [`p06_fisica.md`](../../../p06_fisica.md#números-1).
 6. **Porque é que a grelha não conhece corpos?** Para servir também as gotas da Pinta, que vivem em arrays e não são `Body`. Quem tem corpos usa o `add_shape`; quem tem arrays usa o `add`.
 7. **O que acontece a uma peça fora da arena?** Entra na célula dela como as outras. As células são contadas a partir de (0, 0) para os dois lados, também com números negativos.

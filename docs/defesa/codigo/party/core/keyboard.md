@@ -196,8 +196,8 @@ class KeyboardController:
   - **O jogo está num menu.** O `KEYUP` chega ao menu, que não o passa ao teclado.
 - Por isso o controlador esquece as teclas premidas e manda um `Neutral`, que repõe a intenção neutra.
 - Há um `KEYUP` que chega mesmo ao teclado: o que o SDL inventa na perda de foco. Quando a janela perde o foco, o SDL dá como largadas todas as teclas que tinha em baixo e manda um `KEYUP` de cada uma, antes do aviso da perda de foco e no mesmo frame. Esse `KEYUP` chega ainda ao ecrã da partida, e o do Espaço põe um `Release` na fila.
-- O que estava na fila sai, porque o `Neutral` desfazia-o no mesmo tick: um `Charge` seguido de `Neutral` não carrega, e um `Release` seguido de `Neutral` não lança. Os testes da app provam-no com a Pinta, contra a IA e em rede: com o `KEYUP` do Espaço e a perda de foco no mesmo lote, não sai nenhuma bola; com o `KEYUP` um frame antes, sai ([`test_app.md`](../../tests/test_app.md)).
-- Medido com o [`measure_focus_keys`](../../tools/measure_focus_keys.md) (#48), no Windows 11 com o SDL 2.32, em seis perdas de foco, com teclas simuladas: cada tecla premida recebeu o seu `KEYUP` no frame da perda de foco, antes dela, e nunca num frame anterior. Segurar o Espaço durante um alt-tab não lança.
+- O que estava na fila sai, porque o `Neutral` desfazia-o no mesmo tick: um `Charge` seguido de `Neutral` não carrega, e um `Release` seguido de `Neutral` não lança. Os testes da app provam-no com a Pinta, contra a IA e em rede: com o `KEYUP` do Espaço e a perda de foco no mesmo lote, não sai nenhuma bola; com o `KEYUP` um frame antes, sai (`tests/test_app.py`).
+- Medido com o `measure_focus_keys` (#48), no Windows 11 com o SDL 2.32, em seis perdas de foco, com teclas simuladas: cada tecla premida recebeu o seu `KEYUP` no frame da perda de foco, antes dela, e nunca num frame anterior. Segurar o Espaço durante um alt-tab não lança.
 - Os últimos eixos enviados voltam a 0, porque é o que a intenção vai ter depois do `Neutral`. Assim, uma tecla premida depois do `let_go` volta a mandar o seu `Move`.
 - `_charging` volta a `False` pela mesma razão: o `Neutral` apaga a carga. Sem isto, no modo dos toques, o primeiro toque depois de uma pausa mandava um `Release` de uma carga que já não existia, e o jogador perdia esse toque.
 
@@ -285,7 +285,7 @@ class KeyboardController:
 
 ## Números
 
-O tick do hóquei com o teclado e a IA mede 4,4 µs, contra 4,0 µs antes deles, e a memória temporária ficou nos 648 bytes (ver `codigo/tools/measure_tick.md`). Com os eixos em inteiros, mediu-se de novo: 4,3 a 4,4 µs. Dentro do `cProfile`, o `poll` do teclado custa 1,2 µs por tick; fora do profiler é muito menos.
+O tick do hóquei com o teclado e a IA mede 4,4 µs, contra 4,0 µs antes deles, e a memória temporária ficou nos 648 bytes (`tools/measure_tick.py`). Com os eixos em inteiros, mediu-se de novo: 4,3 a 4,4 µs. Dentro do `cProfile`, o `poll` do teclado custa 1,2 µs por tick; fora do profiler é muito menos.
 
 ## Matéria usada
 

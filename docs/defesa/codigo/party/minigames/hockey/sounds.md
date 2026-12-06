@@ -60,7 +60,7 @@ class HockeySounds:
 - `HockeyEvent(0)` é «nenhum bit ligado».
 - O `__slots__` diz que o objeto só tem estes dois atributos ([bases: Classes e objetos](../../../../bases.md#classes-e-objetos)).
 - **Porque não guarda o estado inteiro:** chegam os bits e um booleano. Guardar o estado prendia um objeto que o loop já deitou fora.
-- **Porque pede o áudio ao locator e não o recebe no construtor:** como os outros que tocam sons (os menus, o golo, a IA). Os testes correm com o serviço nulo, mudo, sem fazer nada; os que querem ouvir dão um áudio que regista o que tocou (`RecordingAudio`, [`test_hockey_sounds.md`](../../../tests/test_hockey_sounds.md)).
+- **Porque pede o áudio ao locator e não o recebe no construtor:** como os outros que tocam sons (os menus, o golo, a IA). Os testes correm com o serviço nulo, mudo, sem fazer nada; os que querem ouvir dão um áudio que regista o que tocou (`RecordingAudio`, `tests/test_hockey_sounds.py`).
 
 ### `start`: uma partida nova
 
@@ -105,7 +105,7 @@ class HockeySounds:
 - O `|=` junta as subidas de todos os estados do frame em `started`: «ou» bit a bit. Assim, um toque em qualquer tick do frame conta.
 - **O serviço** é a mesma ideia com um booleano: o disco está à espera agora (`waiting`) e não estava no estado anterior (`not last_waiting`).
 - No fim do ciclo, o último estado do frame passa a ser o «anterior» do frame seguinte.
-- **Cada som toca no máximo uma vez por frame.** O `started` é um conjunto de bits: dois toques no taco em dois ticks do mesmo frame dão um só bit ligado, e um só som. Os dois ticks estão a 16,7 ms um do outro, mas os dois `play` sairiam no mesmo frame, no mesmo instante, e em dois dos três tons ([`mixer_audio.md`](../../../core/mixer_audio.md)): um choque soaria a um acorde, e não a dois toques.
+- **Cada som toca no máximo uma vez por frame.** O `started` é um conjunto de bits: dois toques no taco em dois ticks do mesmo frame dão um só bit ligado, e um só som. Os dois ticks estão a 16,7 ms um do outro, mas os dois `play` sairiam no mesmo frame, no mesmo instante ([`mixer_audio.md`](../../core/mixer_audio.md)): o mesmo som somado a si próprio soaria mais alto, e não a dois toques.
 - **Dois tipos no mesmo tick tocam os dois:** um disco que bate no taco e na parede ao mesmo tempo liga os dois bits.
 - **O áudio pede-se uma vez por frame**, ao locator, e cada som pede-se com `play`, que começa o som e volta logo (`services.md`). Com o serviço nulo, não acontece nada.
 - **Porque a subida e não o bit:** um taco que leva o disco encostado liga o `PUCK_HIT_PADDLE` em todos os ticks do contacto, 60 por segundo. Tocar em cada um era um zumbido. Com a subida, soa uma vez por contacto, como um toque a sério.
@@ -147,4 +147,4 @@ Fora dos slides: a subida de um sinal (*rising edge*), as operações bit a bit 
 5. **Porque não tocar o serviço pelo bit `SERVE`?** Porque o bit só vem no tick do salto. O convidado recebe os estados por UDP e pode perder esse. O disco parado no ponto de serviço vê-se em toda a espera, por isso o primeiro estado que chega toca o som.
 6. **Para que serve o `start`?** Na revanche, o «anterior» guardado era o fim da partida velha. O `start` faz do primeiro estado da partida nova o anterior, para a comparação começar do zero.
 7. **Porque é que o golo não está aqui?** Já soa pelos eventos de jogo, a partir do placar (ADR 0033). Tocá-lo aqui também era ouvi-lo duas vezes.
-8. **Como se testa sem colunas?** O teste dá ao locator um áudio que só regista os sons que lhe pedem (`RecordingAudio`), dá estados feitos à mão ao `hear` e confere a lista ([`test_hockey_sounds.md`](../../../tests/test_hockey_sounds.md)).
+8. **Como se testa sem colunas?** O teste dá ao locator um áudio que só regista os sons que lhe pedem (`RecordingAudio`), dá estados feitos à mão ao `hear` e confere a lista (`tests/test_hockey_sounds.py`).

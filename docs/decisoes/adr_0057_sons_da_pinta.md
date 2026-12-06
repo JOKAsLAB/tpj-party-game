@@ -11,3 +11,5 @@ Decisão: (B), (D) e (F). A (A) calava o segundo de dois disparos em ticks segui
 Consequências: 17 sons em vez de 11 (+16 ms no arranque em mono, +21 ms em estéreo). Os frequentes ficam abaixo dos raros medidos pela energia das amostras, e não pelo `volume`, que é o pico; os picos acertaram-se assim depois da revisão independente. Um bit de um tick perdido por UDP não soa no convidado. A IA nunca chega à carga cheia. Continua sem volume nem mudo nas opções.
 
 Fontes: P4 pp.36–37 (Service Locator); PyGame 101 p.14; ADR 0008, 0027, 0055, 0056.
+
+Atualização (2026-12-05, #150, ADR 0062): os sons da Pinta saíram, com o `SHOT`; o ponto da carga cheia ficou.
