@@ -490,7 +490,7 @@ Os códigos (#40, ADR 0061; a matéria em [`p05_fsm.md`](../../p05_fsm.md#os-có
 - **O aviso faz-se uma vez**, quando o código entra: é um `MenuPanel` de uma linha sem escolha (`choices=0`), com o fundo escuro dos painéis, para se ler sobre a imagem do fundo. Desenhá-lo em cada frame não escreve texto nenhum.
 - **Onde aparece:** o `draw` desenha o menu como sempre e, por baixo, o aviso, a `LINE_GAP` píxeis do fundo do painel. O painel do menu já foi posto no sítio pelo `super().draw`, por isso o `offset` e o `size` dele dizem onde acaba.
 - **O `enter` põe tudo a zero** (P5 p.19): o autómato volta a {q₀} e o aviso desaparece. Letras escritas noutra visita não contam, e o aviso não fica para sempre.
-- **O som:** um tom que sobe de 660 para 1760 Hz, mais longo do que o do Enter, para se distinguir dele ([`synth.md`](core/synth.md)).
+- **O som:** um tom que sobe de 660 para 1760 Hz, mais longo do que o do Enter, para se distinguir dele. É um dos WAV que o `MixerAudio` lê ([`mixer_audio.md`](core/mixer_audio.md)).
 
 ### O painel sem menu: `PanelScreen`
 
@@ -1296,11 +1296,13 @@ class RoomMatchScreen[S: State[Any]](Screen):
     moves here (ADR 0024), and the HUD says which player is this PC's. As against the AI, the goals
     and the end go out as game events (ADR 0033), and the HUD hears the goals from `enter` to
     `exit`; the minigame's `sounds` hear the states of each frame, the menu over it included.
-    `make_hud` makes the HUD of each side; a test gives one that notes what it hears."""
+    `make_hud` makes the HUD of each side; a test gives one that notes what it hears. While
+    `debug_on` says F3 is on, the guest's screen shows its playout counters over the HUD; the menu
+    and the end draw this screen under them, so the counters read there too."""
 
     __slots__ = (
         "_session", "_keyboard", "_make_match", "_renderer", "_events", "_match_events", "_huds", "_is_down",
-        "_sounds", "_match", "_lobby", "_number", "_hud",
+        "_sounds", "_debug_on", "_counts", "_match", "_lobby", "_number", "_hud",
     )
 
     def __init__(
@@ -1313,6 +1315,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
         is_down: Callable[[int], bool] = is_key_down,
         make_hud: Callable[[int], Hud] = Hud,
         sounds: MatchSounds[S] = SILENT,
+        debug_on: Callable[[], bool] = debug_off,
     ) -> None:
         self._session: RoomSession = session
         self._keyboard: KeyboardController = keyboard
@@ -1323,6 +1326,8 @@ class RoomMatchScreen[S: State[Any]](Screen):
         self._huds: tuple[Hud, Hud] = (make_hud(HOST_SEAT), make_hud(GUEST_SEAT))  # one per side this PC may play
         self._is_down: Callable[[int], bool] = is_down
         self._sounds: MatchSounds[S] = sounds
+        self._debug_on: Callable[[], bool] = debug_on
+        self._counts: PlayoutCountsPanel = PlayoutCountsPanel()
         self._match: RoomMatch[S] | None = None
         self._lobby: Lobby | None = None  # the lobby that started the match above: one per room
         self._number: int | None = None  # the number of the match above
@@ -1337,6 +1342,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
 - **A função que cria a partida** recebe a sala, o número da partida e o teclado, e devolve um `HostMatch` ou um `GuestMatch`, conforme este PC seja o anfitrião. O ecrã não sabe qual recebe. Os testes dão-lhe uma função que cria uma partida de mentira.
 - **Dois HUD feitos uma vez**, um para cada lugar. O anfitrião joga no lugar 0, à esquerda; o convidado no lugar 1, à direita. O ecrã escolhe um quando a partida começa, e o «TU» fica por baixo do número certo ([`hud.md`](core/hud.md)).
 - `_match`, `_lobby` e `_number` são a partida que este ecrã tem, o lobby que a começou e o número dela. Comparar o lobby e o número com os da sala diz se começou outra.
+- **`debug_on` e `_counts`** (#146): a pergunta pelo F3, que a `app.py` liga ao `debug` do desenho ([`app.md`](app.md)), e o painel dos contadores do convidado (`PlayoutCountsPanel`). O painel sai com a #152 (ADR 0062), e por isso não se explica aqui. Por defeito, `debug_off`, que diz sempre que não: os testes que não olham para o painel não precisam de o dar.
 
 **Problema:** o ecrã tem de ver se o lobby começou uma partida que ele ainda não tem, seja a primeira, seja a revanche, e de a criar.
 
@@ -1452,6 +1458,9 @@ class RoomMatchScreen[S: State[Any]](Screen):
         match = self._room_match()
         self._renderer.draw(surface, match.previous, match.current, match.alpha)
         self._hud.draw(surface, match.current)
+        counters = match.counters
+        if counters is not None and self._debug_on():
+            self._counts.draw(surface, counters)
 
     def _room_match(self) -> RoomMatch[S]:
         if self._match is None:
@@ -1467,7 +1476,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
 - **Uma sala que caiu não publica mais nada.** O silêncio e o fim da sala saem antes do `watch`. Se a sala acabou, o fluxo vai para o lobby, e um fim da partida que chegasse nesse frame não tinha para onde ir.
 - **Os sons ouvem depois do produtor**, com todos os estados do frame, como contra a IA. Com o menu da sala aberto, este `update` continua a correr, e os toques continuam a ouvir-se: a partida não parou.
 - **O menu e o fim chamam este `update`.** Assim, com o menu aberto ou no fim, a sala continua a ser lida e a partida continua a correr, sem código repetido.
-- O `draw` desenha o minijogo e, por cima, o HUD do lado deste PC. O `_room_match` existe para o verificador de tipos: sem partida, o fluxo nunca chega aqui, e se chegasse o erro dizia porquê.
+- O `draw` desenha o minijogo e, por cima, o HUD do lado deste PC. No convidado, com o F3 ligado, junta os contadores do desenho por cima de tudo; o anfitrião não os tem (`counters` é `None`). Saem com a #152. O `_room_match` existe para o verificador de tipos: sem partida, o fluxo nunca chega aqui, e se chegasse o erro dizia porquê.
 
 ### O menu por cima da partida em rede: `RoomMenuScreen`
 

@@ -13,3 +13,5 @@ Decisão: (c), com o pormenor em `design.md`, secção "Aspeto".
 - Sprite sheets desenhadas por um script que grava o PNG; som feito num gerador do tipo sfxr.
 
 Consequências: o que se vê é a hitbox e acompanha o JSON do Type Object e a semente. Evita-se o que a (a) trazia (hitboxes desencontradas, estilos que não combinam, imagens a refazer a cada mudança) e o buraco da (b) na matéria (sprites, transparência, animação). A física não conhece imagens. As formas, a paleta e o modo de debug entram com o motor; imagens, som e game feel entram depois de os três minijogos jogarem. Tudo o que for gerado por IA fica no `uso_de_ia.md` de quem o gerou e nos créditos do README.
+
+Atualização: as imagens seguem o ADR 0060; sem avatares, tremor nem bolas que achatam desde a Simplificação (#148, #149, ADR 0062).

@@ -69,7 +69,7 @@ def hockey_against_ai(keyboard: KeyboardController) -> GameLoop[HockeyState]:
 - Com o fluxo, quem a chama é o ecrã do jogo, quando o jogador escolhe «Contra a IA» ou «Revanche». O ecrã recebe-a como a função que cria uma partida (bloco seguinte).
 - Até aqui, os dois lugares eram ocupados por um `IdleController`, que nunca dava comandos. Saiu, porque já não o usava ninguém.
 
-### `paint_against_ai`, `petanque_against_ai`, `AIOption`, `AGAINST_AI` e `NETWORKED`: os minijogos que há
+### `paint_against_ai`, `petanque_against_ai`, `AIOption`, `petanque_levels`, `AGAINST_AI`, `NETWORKED` e `clearing_targets`: os minijogos que há
 
 **Problema:** o menu tem de saber que minijogos existem, como se monta a partida de cada um contra a IA (na petanca, em dois níveis), e quais já se jogam numa sala.
 
@@ -102,24 +102,44 @@ class AIOption:
 AGAINST_AI_LABEL: str = "Contra a IA"
 EASY_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, EASY_DEPTH, inverse=NET_INVERSE)
 MEDIUM_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, MEDIUM_DEPTH, inverse=NET_INVERSE)
-HARD_PLANNER: Callable[[], ThrowPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)
+HARD_PLANNER: partial[MctsPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)  # a partial: the debug view adds its targets
+
+
+def petanque_levels(targets: MctsTargets | None = None) -> tuple[AIOption, ...]:
+    """The petanque's levels in the mode menu, the easiest first. The hard AI writes its last search
+    into `targets`, for the debug view."""
+    hard: Callable[[], ThrowPlanner] = partial(HARD_PLANNER, targets=targets)
+    return (
+        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=EASY_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=MEDIUM_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=hard)),
+    )
+
+
 # In the menu's order. Each minigame's first option is the one the smoke test plays (SMOKE_RUNS).
 AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
     MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
     MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
-    MinigameId.PETANQUE: (
-        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=EASY_PLANNER)),
-        AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=MEDIUM_PLANNER)),
-        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=HARD_PLANNER)),
-    ),
+    MinigameId.PETANQUE: petanque_levels(),
 }
 NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT, MinigameId.PETANQUE})
+
+
+def clearing_targets[**P, M](targets: MctsTargets, make: Callable[P, M]) -> Callable[P, M]:
+    """`make`, which first empties `targets`: every match starts with no search in the debug view,
+    whatever its level or room, and a rematch shows none before the hard AI's first search."""
+    def make_clear(*args: P.args, **kwargs: P.kwargs) -> M:
+        targets.clear()
+        return make(*args, **kwargs)
+    return make_clear
 ```
 
 - **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)). A arena sai de uma semente sorteada com `random.randint`, de 1 a 2³²−1: nunca a 0, que é o chão sem blocos (#30; [`arena.md`](minigames/paint/arena.md)). Cada partida, e cada revanche, tem outra arena. O `paths` é onde a IA escreve o caminho que planeia (#31); sem ele, a IA guarda-o só para si.
 - **`petanque_against_ai`** faz o mesmo para a petanca, com a IA que procura. O `planner` é uma função que cria o planeador do nível: o MINIMAX com 1 ou 2 lançamentos de profundidade ([`search.md`](minigames/petanque/search.md)) ou o MCTS ([`mcts.md`](minigames/petanque/mcts.md)). Contra a IA, o teclado pode desfazer o seu último lançamento com U (`undo_seat=0`, #38). Recebe-se a função, e não o planeador feito, porque cada partida, e cada revanche, precisa de um planeador novo, com a sua semente e a sua memória de quem começou a ronda. O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
 - **`AIOption`** é uma opção do menu dos modos contra a IA: as palavras e a função que monta a partida. O hóquei e a Pinta têm uma; a petanca tem uma por nível (#35). Uma dataclass congelada não se muda depois de criada ([bases: Dataclasses](../../bases.md#dataclasses)).
 - **`partial(petanque_against_ai, planner=…)`** faz uma função nova que só recebe o teclado, com o planeador já escolhido. Assim os três níveis têm a forma de um `MatchMaker`, como as outras partidas. `EASY_PLANNER`, `MEDIUM_PLANNER` e `HARD_PLANNER` são, da mesma maneira, funções que criam o planeador de cada nível. Os três apontam com a rede neuronal (`inverse=NET_INVERSE`, [`net.md`](minigames/petanque/net.md), #37): a procura escolhe onde pôr a bola, e a rede diz com que mira e força.
+- **`petanque_levels`** monta os três níveis da petanca. O `targets` é um quadro onde o MCTS do difícil escreve a sua última procura: os alvos que experimentou e quantas vezes visitou cada um ([`mcts.md`](minigames/petanque/mcts.md), `MctsTargets`). O renderer da petanca lê o mesmo quadro e desenha-o com o F3 (#141, [`renderer.md`](minigames/petanque/renderer.md)). O `HARD_PLANNER` é um `partial`, e não um `Callable` qualquer, porque aqui se lhe junta mais um argumento, o `targets`. No `AGAINST_AI`, os níveis vêm sem quadro (`None`): a IA procura na mesma, só não escreve. O `run` troca as opções da petanca por outras com o quadro que o renderer lê, como já fazia com as da Pinta e o caminho da IA.
+- **`clearing_targets`** embrulha uma função que monta partidas: antes de cada uma, limpa o quadro. Assim uma partida nova, ou uma revanche, não mostra no F3 a procura da partida anterior. É um *decorator* escrito à mão: devolve uma função nova, `make_clear`, que faz uma coisa antes e depois chama a original (fora dos slides). O `[**P, M]` diz ao verificador de tipos que a função nova recebe os mesmos argumentos (`P`) e devolve o mesmo (`M`) que a original, seja ela qual for (PEP 695 e PEP 612; fora dos slides).
 - **`AGAINST_AI`** liga cada minijogo às suas opções. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro. A primeira opção de cada minijogo é a que o smoke test joga, por isso o fácil vem antes do médio.
 - **`NETWORKED`** são os minijogos que já se jogam numa sala: o hóquei, a Pinta (#32) e a petanca (#39). São os três. Um `frozenset` é um conjunto que não se muda.
 - `MatchMaker` é só um nome para o tipo "função que recebe o teclado e devolve uma partida", para não o repetir.
@@ -172,8 +192,8 @@ class MinigameRenderers:
 class MinigameSounds:
     """Plays each match with its own minigame's sounds, picked by the id the states carry
     (`MINIGAME`), as MinigameRenderers draws it, so a match screen holds one whatever the minigame.
-    A minigame with none of its own yet plays only the goal and the end, which sound from the game
-    events (ADR 0056)."""
+    A minigame with none of its own (ADR 0062) plays only what sounds from the game events (ADR
+    0056): the petanque, the goal (a round's points) and the end; the Pinta, only the end."""
 
     __slots__ = ("_sounds",)
 
@@ -194,7 +214,7 @@ class MinigameSounds:
 ```
 
 - **É o `MinigameRenderers` dos sons.** Escolhe pelo id que cada estado traz, e os ecrãs continuam a ter um só objeto com `start` e `hear`, o contrato `MatchSounds` ([`screens.md`](screens.md)).
-- **Um minijogo sem sons próprios não está no dicionário.** O `get` devolve `None`, e não soa nada além do golo e do fim, que vêm dos eventos de jogo. O desenho usa `[...]`, que rebenta com um id que falta, porque todo o minijogo tem desenho. Desde a #44, os três minijogos têm sons próprios; o `get` fica para um minijogo novo poder entrar no menu antes de ter sons.
+- **Um minijogo sem sons próprios não está no dicionário.** O `get` devolve `None`, e não soa nada além do golo e do fim, que vêm dos eventos de jogo. O desenho usa `[...]`, que rebenta com um id que falta, porque todo o minijogo tem desenho. Só o hóquei tem sons próprios: os da Pinta e da petanca saíram na Simplificação (#150, ADR 0062), e as duas ficam com o golo e o fim, que vêm dos eventos. A Pinta não publica golos, por isso só soa no fim.
 - **Um frame sem ticks** dá uma lista vazia, e não há estado de onde ler o id. Sai logo.
 - O dicionário copia-se (`dict(sounds)`) para quem o deu não o mudar por fora.
 
@@ -422,22 +442,28 @@ def subscribe_sounds(events: GameEvents) -> None:
 
 ### `start_audio`: o som verdadeiro, ou o silêncio
 
-**Problema:** o jogo tem de arrancar com o som verdadeiro quando o PC o tem, e jogar em silêncio quando não o tem, em vez de rebentar.
+**Problema:** o jogo tem de arrancar com o som verdadeiro quando o PC o tem, e jogar em silêncio quando não o tem ou quando falta um ficheiro de som, em vez de rebentar.
 
 ```python
-def start_audio() -> Audio | None:
+def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
     """The real audio service, after pygame.init; None, which leaves the null service, when this PC
-    has no mixer to give: the game then runs silent instead of stopping (ADR 0055)."""
+    has no mixer to give or a sound file is missing or broken: the game then runs silent instead
+    of stopping (ADR 0055). A file that failed gets a warning in the terminal, with how to make the
+    sounds again; a PC with no mixer, none."""
+    if pygame.mixer.get_init() is None:
+        return None
     try:
-        return MixerAudio(SOUND_SHAPES)
-    except pygame.error:
+        return MixerAudio(directory)
+    except (FileNotFoundError, pygame.error) as error:
+        print(f"{SOUNDS_NOT_LOADED} ({error})", file=sys.stderr)
         return None
 ```
 
-- **Cria o provider verdadeiro** com as receitas do `sounds.json` ([`mixer_audio.md`](core/mixer_audio.md), [`synth.md`](core/synth.md)). É aqui que os 15 sons se fazem, uma vez: cerca de 20 ms numa placa mono, 30 ms numa estéreo.
-- **Num PC sem placa de som**, ou com uma que não dê 16 bits, o `MixerAudio` levanta `pygame.error`. O `start_audio` apanha-o e devolve `None`, e o `provide_audio(None)` deixa o `NullAudio`. O jogo joga igual, calado.
-- **Só apanha o `pygame.error`.** Um erro de outro tipo (um `ValueError` do sintetizador, por exemplo) é um bug nosso, e deve rebentar à vista, não ficar escondido num silêncio. Um `sounds.json` estragado nem chega aqui: rebenta ao importar o `synth.py`.
-- **O custo do nulo é o silêncio sem aviso** (Nystrom, capítulo «Service Locator»). Por isso, o `StartAudioTest` prova os dois caminhos: com o mixer aberto dá um `MixerAudio`; sem mixer, dá `None`. E o `RunAudioTest` corre o `run` até à janela, para provar que o locator já tem o `MixerAudio` e que o `finally` repõe o nulo ([`test_app.md`](../tests/test_app.md)).
+- **Cria o provider verdadeiro**, que lê os doze WAV de `party/assets/sounds/` ([`mixer_audio.md`](core/mixer_audio.md)). Leva menos de 1 ms; quando o jogo sintetizava os sons no arranque, levava cerca de 45 ms (PR #161).
+- **Num PC sem placa de som**, o mixer não abriu, e o `get_init()` dá `None`. O `start_audio` devolve `None` sem aviso, porque não há nada a corrigir: o `provide_audio(None)` deixa o `NullAudio`, e o jogo joga igual, calado.
+- **Com um ficheiro em falta ou estragado**, o `MixerAudio` levanta `FileNotFoundError` ou `pygame.error`. Aqui há algo a corrigir, por isso escreve um aviso no terminal (`SOUNDS_NOT_LOADED`), com o erro e o comando que refaz os sons (`python -m tools.make_sounds`). É a mesma forma do `start_images`, logo abaixo. O `print(..., file=sys.stderr)` escreve no canal de erros, e não no da saída normal.
+- **Só apanha esses dois erros.** Um erro de outro tipo é um bug nosso, e deve rebentar à vista, não ficar escondido num silêncio.
+- **O custo do nulo é o silêncio sem aviso** (Nystrom, capítulo «Service Locator»). Por isso, há testes para os três caminhos (com mixer e ficheiros, sem mixer, com um ficheiro em falta) e um que corre o `run` até à janela, para provar que o locator já tem o `MixerAudio` e que o `finally` repõe o nulo.
 
 ### `start_images`: as imagens, ou o desenho por código
 
@@ -583,21 +609,25 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         # F3 switches their debug drawing, whatever screen is on
         paths = AIPaths()  # the Pinta AI's plan, which its renderer draws in debug
         paint_renderer = PaintRenderer(paths)
+        targets = MctsTargets()  # the petanque's hard AI's last search, which its renderer draws in debug
         renderer = MinigameRenderers({
             MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: paint_renderer,
-            MinigameId.PETANQUE: PetanqueRenderer(),
+            MinigameId.PETANQUE: PetanqueRenderer(targets=targets),
         })
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         paint = (AIOption(AGAINST_AI_LABEL, partial(paint_against_ai, paths=paths)),)  # its path in F3
-        choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: paint}, NETWORKED)
-        sounds = MinigameSounds(
-            {MinigameId.HOCKEY: HockeySounds(), MinigameId.PAINT: PaintSounds(), MinigameId.PETANQUE: PetanqueSounds()}
+        choice = MinigameChoice(
+            AGAINST_AI | {MinigameId.PAINT: paint, MinigameId.PETANQUE: petanque_levels(targets)}, NETWORKED
         )
+        sounds = MinigameSounds({MinigameId.HOCKEY: HockeySounds()})
         playing: PlayingScreen[Any] = PlayingScreen(
-            keyboard, choice.against_ai, renderer, Hud(), events, sounds=sounds
+            keyboard, clearing_targets(targets, choice.against_ai), renderer, Hud(), events, sounds=sounds
         )
-        room: RoomMatchScreen[Any] = RoomMatchScreen(session, keyboard, room_match, renderer, events, sounds=sounds)
+        room: RoomMatchScreen[Any] = RoomMatchScreen(
+            session, keyboard, clearing_targets(targets, room_match), renderer, events, sounds=sounds,
+            debug_on=lambda: renderer.debug,  # F3 shows the guest's playout counters too
+        )
         flow = build_flow(
             playing, room, lambda: open_announcer(choice.chosen), open_finder, open_listener, session, events,
             choice, paint_codes(paint_renderer),
@@ -614,16 +644,18 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
 - **A sala:** o `RoomSession` nasce vazio, antes da janela, e dura o jogo todo. Recebe o minijogo, os números e duas funções que abrem a rede: o `open_port` abre a porta UDP da sala ([`datagrams.md`](net/datagrams.md)) e o `connect` liga o convidado ao anfitrião por TCP ([`link.md`](net/link.md)). Nenhuma delas corre aqui: correm quando o jogador cria uma sala ou escolhe uma ([`session.md`](net/session.md)). Não precisa do pygame, por isso fica antes do `pygame.init()`.
 - O `try … finally` garante o `pygame.quit()` mesmo que alguma coisa rebente a meio: a janela fecha sempre ([bases: Erros](../../bases.md#erros-raise-try-e-with)). Também garante a saída da sala (bloco seguinte).
 - **O caminho da IA da Pinta** (#31): um `AIPaths` criado aqui vai para o desenho da Pinta e, pelo `partial`, para cada partida da Pinta contra a IA. O `|` junta dois dicionários: o `AGAINST_AI` com a Pinta trocada pela versão que leva o `paths`. Assim, o F3 desenha o caminho que a IA da partida aberta planeia, sem nenhum objeto global ([`ai.md`](minigames/paint/ai.md)).
+- **A procura do MCTS da petanca** (#141) segue o mesmo caminho: um `MctsTargets` criado aqui vai para o desenho da petanca e, pelo `petanque_levels(targets)`, para o planeador do nível difícil. As duas partidas, contra a IA e em rede, montam-se pelo `clearing_targets`, que limpa o quadro antes de cada uma: o F3 nunca mostra a procura de uma partida que já acabou.
+- **O `debug_on` da partida em rede** (#146) é uma função que diz se o F3 está ligado, lida do mesmo `renderer`. Com ele ligado, o ecrã da partida em rede mostra também os contadores do convidado ([`screens.md`](screens.md)).
 - **O desenho da Pinta numa variável sua** (#40): o `paint_renderer` vai para o `MinigameRenderers` e para o `paint_codes`, que dá ao menu principal os códigos que lhe trocam a paleta. É o mesmo objeto nos dois sítios, por isso um código escrito no menu muda a Pinta que se joga a seguir.
 - **A montagem:** o ecrã do jogo recebe o teclado, com as teclas por omissão (WASD, Q e E, Espaço), a função que cria a partida do minijogo escolhido (`choice.against_ai`), o desenho de cada minijogo e o HUD. O ecrã da partida em rede recebe a sala, o mesmo teclado, a função que cria a partida em rede e o mesmo desenho; os seus dois HUD cria-os ele, um por lado ([`screens.md`](screens.md)). O `build_flow` faz os outros ecrãs à volta destes dois. Tudo chega pronto aos objetos (injeção de dependências, ver [`loop.md`](core/loop.md)).
 - **Um só teclado para as duas partidas.** Este PC tem um jogador e um teclado, e só uma partida está aberta de cada vez. Partilhar o objeto também quer dizer que as teclas (`KeyBindings`) são as mesmas contra a IA e em rede.
 - **Um só `GameEvents` para o jogo todo.** Os dois ecrãs da partida publicam nele e o `build_flow` inscreve nele o handler do fim. Sem argumentos, publica na fila do pygame (`pygame.event.post`), que o ciclo esvazia no início de cada frame ([`events.md`](core/events.md)). Não é um Singleton (P4 pp.18–19): é um objeto criado aqui e entregue a quem precisa, e cada teste cria o seu.
 - **O mixer pede-se antes do `pygame.init()`.** O `pygame.init()` abre o mixer, e o `ask_for_mixer` diz-lhe antes o formato das nossas amostras: 22 050 por segundo, 16 bits, mono, blocos de 512 ([`mixer_audio.md`](core/mixer_audio.md)). Depois do `init`, já não se podia mudar sem fechar e reabrir.
 - **O provider do áudio dá-se logo a seguir**, antes da janela e do primeiro frame: `services.provide_audio(start_audio())`. Com placa de som, o `MixerAudio`; sem ela, `None`, que deixa o nulo (bloco do `start_audio`). Está dentro do `try`, para o `finally` repor o nulo e fechar o pygame, aconteça o que acontecer.
-- **As imagens dão-se logo depois da janela** (#49, ADR 0060): `services.provide_images(start_images())`. O `load_images`, que o `start_images` chama, lê os PNG e converte-os para o formato de píxeis da janela, com `convert` e `convert_alpha`, e por isso só pode correr depois do `open_window` (PyGame 101 p.7; [`images.md`](core/images.md)). A partir daqui, os menus têm o fundo, o HUD os avatares e o hóquei as faíscas. Se faltar um PNG ou estiver estragado, o `start_images` avisa no terminal e devolve `None`, e o jogo desenha por código (bloco do `start_images`).
+- **As imagens dão-se logo depois da janela** (#49, ADR 0060): `services.provide_images(start_images())`. O `load_images`, que o `start_images` chama, lê os PNG e converte-os para o formato de píxeis da janela, com `convert` e `convert_alpha`, e por isso só pode correr depois do `open_window` (PyGame 101 p.7; [`images.md`](core/images.md)). A partir daqui, os menus têm o fundo e o hóquei as faíscas. Se faltar um PNG ou estiver estragado, o `start_images` avisa no terminal e devolve `None`, e o jogo desenha por código (bloco do `start_images`).
 - **No fim, o `finally` repõe o nulo também nas imagens:** `services.provide_images(None)`. As surfaces convertidas pertencem a uma janela que o `pygame.quit()` vai fechar, e nenhuma deve ficar no locator para um desenho seguinte.
 - **Os sons:** o `subscribe_sounds` inscreve no mesmo `GameEvents` os handlers do golo e do fim; os ecrãs tocam os da interface pelo mesmo locator ([`screens.md`](screens.md), `interface_sound`). O áudio não chega por parâmetro como a sala: é pedido de muito longe, dos menus, dos eventos e da IA do hóquei ([`services.md`](core/services.md)).
-- **Os sons de cada minijogo (#42 a #44):** um `MinigameSounds`, com o `HockeySounds` do hóquei, o `PaintSounds` da Pinta e o `PetanqueSounds` da petanca, e o mesmo objeto para os dois ecrãs da partida, como o `renderer`. Este chega por parâmetro, porque só os dois ecrãs da partida o usam e lhe passam os estados. Dentro dele, o som toca-se pelo locator, como os outros ([hóquei](minigames/hockey/sounds.md), [Pinta](minigames/paint/sounds.md), [petanca](minigames/petanque/sounds.md)). Esta linha não tem teste: os testes montam os ecrãs pelo `_assemble`, sem sons (dívida registada).
+- **Os sons de cada minijogo (#42):** um `MinigameSounds`, só com o `HockeySounds` do hóquei, e o mesmo objeto para os dois ecrãs da partida, como o `renderer`. A Pinta e a petanca não têm sons próprios (#150, ADR 0062). Este chega por parâmetro, porque só os dois ecrãs da partida o usam e lhe passam os estados. Dentro dele, o som toca-se pelo locator, como os outros ([`sounds.md`](minigames/hockey/sounds.md)). Esta linha não tem teste: os testes montam os ecrãs pelo `_assemble`, sem sons (dívida registada).
 - **A rede das salas:** o `open_finder` abre a procura tal como está. O anfitrião precisa de saber que minijogo anuncia, e o `lambda` faz uma função sem argumentos que abre o anúncio do hóquei. Um `lambda` é uma função de uma linha, sem nome. Nenhuma das duas corre aqui: correm quando o jogador entra no ecrã da sala ([`rooms.md`](net/rooms.md)).
 - Os desenhos ficam numa variável, `renderer`, porque o `switch_debug` liga o debug neles, seja qual for o ecrã aberto. É o mesmo objeto que os dois ecrãs de partida usam para desenhar, e por isso o F3 também serve em rede, só neste PC. A sala é do minijogo escolhido no menu (#32): o «Criar sala» passa-o à sessão (`session.choose`), o anúncio leva-o (`open_announcer(choice.chosen)`), e o ecrã da partida em rede monta a partida dele (`room_match`).
 - **As teclas do smoke test:** o `pygame.event.post` põe eventos na fila do pygame como se o jogador tivesse carregado. Para o hóquei, o smoke test passa três Enter (Jogar, Hóquei, Contra a IA); para a Pinta, Enter, seta para baixo, Enter e Enter ([`__main__.md`](__main__.md)). O primeiro frame já entra na partida. Sem `keys`, o jogo abre no menu e espera pelo jogador.
@@ -718,20 +750,21 @@ Fora dos slides: não bloquear à espera de input e controlar o ritmo, que vêm 
 17. **Onde se tratam os eventos de jogo no ciclo?** No `deliver_events`, no mesmo `for` dos eventos da janela: o `events.dispatch` fica com os nossos e deixa passar os outros. A fila esvazia-se uma vez, no início do frame, como a P7 p.13 recomenda. Os testes chamam a mesma função, por isso tirar o `dispatch` faz falhar a suite.
 18. **Porque é que o handler do fim está na `app.py` e não no ecrã da partida?** Porque muda de ecrã, e só a tabela do fluxo escolhe o ecrã seguinte. O handler só traduz o evento para o símbolo `MATCH_ENDED`; a tabela diz para onde se vai, conforme o ecrã aberto.
 19. **E se o fim chegar com um ecrã que não tem regra para ele?** O fluxo fica onde está: o DFA é completo, e um par que falta é um laço no mesmo estado (P5 p.8). Por isso, todos os ecrãs onde o fim pode chegar têm regra: a partida contra a IA, a pausa por cima dela (se o foco sair antes de o fim ser entregue), a partida em rede e o menu por cima dela. Sem a regra da pausa, o fim, que só se publica uma vez, perdia-se.
-20. **Porque é que os sons pedem o áudio a um locator, se a `app.py` monta tudo e podia entregá-lo?** Para estes dois handlers, podia. Mas os sons do M4 vão ser pedidos da transição da FSM da IA e dos menus, que estão longe da `app.py`. Entregar o áudio pelo construtor obrigava a passá-lo por objetos que não o usam. O locator dá-o a quem o pede, e a `app.py` só escolhe o provider (ADR 0034).
-21. **O golo ouve-se hoje?** Não. Os handlers já pedem o som do golo e do fim, mas o locator ainda tem o `NullAudio`, porque os sons só existem no M4. Os testes provam que os pedidos chegam ao provider; quando o provider verdadeiro entrar, estes handlers não mudam.
+20. **Porque é que os sons pedem o áudio a um locator, se a `app.py` monta tudo e podia entregá-lo?** Para estes dois handlers, podia. Mas os outros sons pedem-se da transição da FSM da IA do hóquei e dos menus, que estão longe da `app.py`. Entregar o áudio pelo construtor obrigava a passá-lo por objetos que não o usam. O locator dá-o a quem o pede, e a `app.py` só escolhe o provider (ADR 0034).
+21. **Os handlers mudaram quando o som verdadeiro entrou?** Não. Antes do M4, o locator só tinha o `NullAudio`, e os testes provavam que os pedidos chegavam ao provider. Quando o `MixerAudio` entrou, e depois quando passou a ler WAV em vez de sintetizar, estes handlers ficaram iguais: é o que o Service Locator promete.
 22. **Porque não há um estado do fluxo para cada minijogo?** Porque o DFA só se lembra do estado em que está (P5 p.7), e o minijogo é uma escolha do jogador, não um passo do fluxo. Com um estado por minijogo, a tabela duplicava a cada minijogo novo. O escolhido fica no `MinigameChoice`, fora do DFA, e o menu dos modos e o ecrã do jogo leem-no.
 23. **Como é que o mesmo ecrã do jogo desenha os três minijogos?** Recebe um `MinigameRenderers`, que olha para o id que cada estado traz (`MINIGAME`) e chama o desenho desse minijogo. O ecrã continua a só conhecer um objeto com `draw`.
 24. **Como é que o convidado sabe que a sala é da Pinta?** Pelo lobby: o anfitrião escolheu a Pinta no menu, e o «Criar sala» guardou-a na sessão; o `Welcome` leva-a ao convidado. O `room_match` monta a partida do minijogo do lobby, e não do que o convidado tinha escolhido.
 25. **E a arena da Pinta em rede?** A semente vem no `Start` do lobby, a mesma para os dois. Cada PC monta a simulação com ela, por isso o estado do tick 0 e a arena são iguais nos dois, antes de chegar o primeiro estado.
-26. **O que acontece num PC sem placa de som?** O `MixerAudio` levanta `pygame.error`, o `start_audio` devolve `None`, e o locator fica com o `NullAudio`. O jogo joga igual, em silêncio. Os testes provam os dois caminhos.
-27. **Porque é que o `start_audio` só apanha o `pygame.error`?** Porque é o erro de um PC sem som, que não é culpa nossa. Um erro de outro tipo é um bug nosso, e esconder um bug num silêncio era pior do que rebentar.
-28. **Como é que o mesmo ecrã toca os sons do hóquei, os da Pinta e os da petanca?** O ecrã tem um `MinigameSounds`, que escolhe pelo id do estado, como o desenho. O hóquei tem o `HockeySounds`, a Pinta o `PaintSounds` e a petanca o `PetanqueSounds`. O golo e o fim não estão em nenhum deles: vêm dos eventos de jogo, iguais nos três.
-29. **Porque é que os sons do minijogo chegam por parâmetro, e o áudio pelo locator?** O objeto dos sons só serve aos dois ecrãs da partida, que lhe dão os estados: passa-se a quem o usa, como o desenho. O áudio pede-se de muitos sítios longe uns dos outros (menus, eventos, IA, sons do minijogo), e é aí que o Service Locator compensa (P4 pp.36–37).
-30. **Porque ligaram o vsync, e o que acontece num PC que não o tem?** Porque, num ecrã de 240 Hz, os frames a 120 FPS chegavam com intervalos de 7,4 a 9,9 ms e ficavam no ecrã 2 ou 3 refreshes: o disco andava aos solavancos. Com vsync, chega um frame por refresh, e no máximo 0,6% perdem um (ADR 0059). Num PC que o recusa, ou sem placa gráfica para o SDL, a janela abre sem vsync e com o limite de 120, como antes.
-31. **Porque não o `Clock.tick_busy_loop`, que a documentação do pygame-ce dá como mais exato?** Porque acerta a espera a gastar o processador enquanto espera, como a própria documentação avisa. E, mesmo exato, um limite de 120 continua sem saber quando o ecrã refresca: os frames ficavam fora do ritmo do ecrã na mesma. O vsync resolve as duas coisas, porque quem espera é o `flip`, preso ao refresh (ADR 0059).
-32. **Porque é que o áudio se dá antes da janela e as imagens depois?** O áudio só precisa do mixer, que o `pygame.init()` já abriu. As imagens convertem-se para o formato de píxeis da janela, com `convert` e `convert_alpha`, e sem janela não há formato: o pygame dá erro (PyGame 101 p.7). O `RunImagesTest` confirma que, no `open_window`, o locator ainda tem o nulo, e no primeiro `flip` já tem as imagens.
-33. **E se alguém apagar um PNG da pasta do jogo?** O `load_images` dá `FileNotFoundError`, o `start_images` apanha-o, escreve no terminal que ficheiro faltou e o comando que refaz as imagens, e devolve `None`. O locator fica com o serviço nulo e o jogo desenha tudo por código, como antes das imagens. Com um PNG estragado é igual, com um `pygame.error`. O `StartImagesTest` prova os três caminhos numa cópia das imagens.
-34. **Porque é que o som falha calado e as imagens avisam?** Um PC sem placa de som é uma coisa normal, e o jogo calado explica-se sozinho. Uma imagem em falta é uma cópia do jogo estragada, que se conserta com um comando: o aviso diz qual.
-35. **Como é que um código escrito no menu chega à Pinta?** O `run` faz um só `PaintRenderer` e dá-o a dois sítios: ao `MinigameRenderers`, que desenha as partidas, e ao `paint_codes`, que faz uma função por código para o menu principal. Quando o menu chama uma, o mesmo renderer passa a usar a paleta nova (ADR 0061).
-36. **Um código muda alguma coisa no outro PC?** Não. Só muda o renderer deste PC; o estado da Pinta, que vai pela rede, não tem cores, só o byte de quem pintou cada casa.
+26. **O que acontece num PC sem placa de som?** O mixer não abre, o `start_audio` vê-o pelo `pygame.mixer.get_init()` e devolve `None`, e o locator fica com o `NullAudio`. O jogo joga igual, em silêncio. Os testes provam os três caminhos: com som, sem mixer e com um ficheiro em falta.
+27. **Porque é que o `start_audio` só apanha o `FileNotFoundError` e o `pygame.error`?** Porque são os erros de um ficheiro de som em falta ou estragado, que se corrige refazendo os sons. Um erro de outro tipo é um bug nosso, e esconder um bug num silêncio era pior do que rebentar.
+28. **Como é que o mesmo ecrã toca os sons de cada minijogo?** O ecrã tem um `MinigameSounds`, que escolhe pelo id do estado, como o desenho. Só o hóquei tem sons próprios, o `HockeySounds`; a Pinta e a petanca não estão no dicionário, e o `get` devolve `None`. O golo e o fim não estão em nenhum deles: vêm dos eventos de jogo, iguais nos três.
+29. **Porque é que a Pinta e a petanca não têm sons próprios?** Tiveram, e saíram na Simplificação (#150, ADR 0062). Tocar um som quando o estado diz que algo aconteceu já se mostra no hóquei; repeti-lo em mais dois minijogos não acrescentava matéria e era mais código a defender.
+30. **Porque é que os sons do minijogo chegam por parâmetro, e o áudio pelo locator?** O objeto dos sons só serve aos dois ecrãs da partida, que lhe dão os estados: passa-se a quem o usa, como o desenho. O áudio pede-se de muitos sítios longe uns dos outros (menus, eventos, IA, sons do minijogo), e é aí que o Service Locator compensa (P4 pp.36–37).
+31. **Porque ligaram o vsync, e o que acontece num PC que não o tem?** Porque, num ecrã de 240 Hz, os frames a 120 FPS chegavam com intervalos de 7,4 a 9,9 ms e ficavam no ecrã 2 ou 3 refreshes: o disco andava aos solavancos. Com vsync, chega um frame por refresh, e no máximo 0,6% perdem um (ADR 0059). Num PC que o recusa, ou sem placa gráfica para o SDL, a janela abre sem vsync e com o limite de 120, como antes.
+32. **Porque não o `Clock.tick_busy_loop`, que a documentação do pygame-ce dá como mais exato?** Porque acerta a espera a gastar o processador enquanto espera, como a própria documentação avisa. E, mesmo exato, um limite de 120 continua sem saber quando o ecrã refresca: os frames ficavam fora do ritmo do ecrã na mesma. O vsync resolve as duas coisas, porque quem espera é o `flip`, preso ao refresh (ADR 0059).
+33. **Porque é que o áudio se dá antes da janela e as imagens depois?** O áudio só precisa do mixer, que o `pygame.init()` já abriu. As imagens convertem-se para o formato de píxeis da janela, com `convert` e `convert_alpha`, e sem janela não há formato: o pygame dá erro (PyGame 101 p.7). O `RunImagesTest` confirma que, no `open_window`, o locator ainda tem o nulo, e no primeiro `flip` já tem as imagens.
+34. **E se alguém apagar um PNG da pasta do jogo?** O `load_images` dá `FileNotFoundError`, o `start_images` apanha-o, escreve no terminal que ficheiro faltou e o comando que refaz as imagens, e devolve `None`. O locator fica com o serviço nulo e o jogo desenha tudo por código, como antes das imagens. Com um PNG estragado é igual, com um `pygame.error`. O `StartImagesTest` prova os três caminhos numa cópia das imagens.
+35. **Porque é que um PC sem placa de som não dá aviso, e um ficheiro em falta dá?** Um PC sem placa de som é uma coisa normal, e o jogo calado explica-se sozinho. Um WAV ou um PNG em falta é uma cópia do jogo estragada, que se conserta com um comando: o aviso diz qual (`python -m tools.make_sounds` ou `python -m tools.make_images`).
+36. **Como é que um código escrito no menu chega à Pinta?** O `run` faz um só `PaintRenderer` e dá-o a dois sítios: ao `MinigameRenderers`, que desenha as partidas, e ao `paint_codes`, que faz uma função por código para o menu principal. Quando o menu chama uma, o mesmo renderer passa a usar a paleta nova (ADR 0061).
+37. **Um código muda alguma coisa no outro PC?** Não. Só muda o renderer deste PC; o estado da Pinta, que vai pela rede, não tem cores, só o byte de quem pintou cada casa.

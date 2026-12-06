@@ -11,3 +11,5 @@ Decisão: (B). A (A) trazia binários de uma ferramenta de fora para o git e par
 Consequências: 20 a 30 ms a mais no arranque (mono ou estéreo), para os 5 sons de hoje (`tools/measure_sounds.py`), e mais com os do #42 a #44, que também usam as ondas seno e ruído. Sem ficheiros de terceiros: os créditos do README dizem que os sons são feitos pelo código do projeto. Um PC sem mixer, ou que dê um formato que não 16 bits, recua para o `NullAudio` e joga em silêncio. O que tem som também se vê: nenhum sinal do jogo depende só do áudio (#42, o serviço do hóquei).
 
 Fontes: PyGame 101 p.14; P4 pp.30–31 e 36–37; ADR 0003 e 0034; issues #41 a #44.
+
+Atualização (2026-12-05, #154, ADR 0062): o sintetizador saiu do jogo para o `tools/make_sounds.py`, que grava 12 WAV; o `MixerAudio` lê-os no arranque, sem variar o tom. Arranque do áudio 44,2 → 0,5 ms em mono; um WAV em falta ou estragado também deixa o `NullAudio`, com um aviso.

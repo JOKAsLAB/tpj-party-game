@@ -25,8 +25,9 @@ if TYPE_CHECKING:
 
 
 class Sound(Enum):
-    """The sounds the game asks for, one per fact that has one. The menus and each minigame add
-    theirs as they get them (M4)."""
+    """The sounds the game asks for, one per fact that has one: the menus', the goal and the end,
+    and the hockey's. The petanque plays only the goal and the end, the Pinta only the end (ADR
+    0062)."""
 
     GOAL = auto()
     MATCH_OVER = auto()
@@ -35,36 +36,22 @@ class Sound(Enum):
     MENU_BACK = auto()  # Esc: back, out of a room, or the pause opened
     CODE_ACCEPTED = auto()  # a code typed on the main menu unlocked something (#40)
     PUCK_HIT_PADDLE = auto()  # hockey: the puck hit a paddle
-    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle; petanque: a ball or the jack hit a stone
-    POWERUP_TAKEN = auto()  # hockey: the puck took a power-up; Pinta: a player took a pick-up
-    PUCK_SERVED = auto()  # hockey: the puck waits for a serve; petanque: a new round waits for its first throw
+    PUCK_HIT_WALL = auto()  # hockey: the puck hit a wall or an obstacle
+    POWERUP_TAKEN = auto()  # hockey: the puck took a power-up
+    PUCK_SERVED = auto()  # hockey: the puck waits for a serve
     AI_ATTACK = auto()  # hockey AI: it went for the puck (a Mealy output of its FSM, P5 pp.14-15)
     AI_ALARM = auto()  # hockey AI: a shot sent it back to defend (the same)
-    PAINT_SHOT = auto()  # Pinta: a ball left a player
-    PAINT_SPLAT = auto()  # Pinta: a ball landed and painted the floor
-    PAINT_DRIP = auto()  # Pinta: the drops of a splash landed and painted
-    POWERUP_SHOWN = auto()  # Pinta: a pick-up showed on the floor
-    POWERUP_ENDED = auto()  # Pinta: a picked-up kind of shot ran out
-    CHARGE_FULL = auto()  # Pinta and petanque: a charge reached its furthest
-    BALL_THROWN = auto()  # petanque: a ball left the circle
-    BALL_LANDED = auto()  # petanque: a ball touched the ground
-    BALLS_CLACK = auto()  # petanque: two balls hit each other
-    JACK_HIT = auto()  # petanque: a ball and the jack hit each other
-    BALL_OUT = auto()  # petanque: a ball or the jack left the field
-    THROW_UNDONE = auto()  # petanque: the field went back to before a throw
-    ROUND_VOID = auto()  # petanque: a round ended with no points
 ```
 
 - `ABC` e `abstractmethod` servem para escrever as interfaces (blocos seguintes). `Enum` e `auto` servem para os nomes dos sons e das faíscas.
-- **O `Surface` só para o verificador de tipos.** A interface das imagens devolve `Surface`, a classe de imagem do pygame (PyGame 101 p.5). Mas a IA pede o áudio a este módulo, e a regra do projeto é que as regras e a IA não importam o pygame. O `TYPE_CHECKING` é `False` quando o jogo corre e `True` só para o Pyright: o `import` dentro do `if` nunca corre. Funciona porque o Python 3.14 só lê uma anotação (`-> Surface | None`) quando alguém lha pede (PEP 649); antes, o `def` rebentava com `NameError`. Quem a pedir com o jogo a correr ainda leva esse erro: o `inspect.signature(NullImages.avatar)` dá `NameError: name 'Surface' is not defined`, porque o `Surface` nunca foi importado (verificado no Python 3.14). Pedida com `annotation_format=annotationlib.Format.FORWARDREF`, a anotação vem como nome, sem se avaliar. Nada no jogo nem nos testes pede anotações. Fora dos slides.
+- **O `Surface` só para o verificador de tipos.** A interface das imagens devolve `Surface`, a classe de imagem do pygame (PyGame 101 p.5). Mas a IA pede o áudio a este módulo, e a regra do projeto é que as regras e a IA não importam o pygame. O `TYPE_CHECKING` é `False` quando o jogo corre e `True` só para o Pyright: o `import` dentro do `if` nunca corre. Funciona porque o Python 3.14 só lê uma anotação (`-> Surface | None`) quando alguém lha pede (PEP 649); antes, o `def` rebentava com `NameError`. Quem a pedir com o jogo a correr ainda leva esse erro: o `inspect.signature(NullImages.menu_background)` dá `NameError: name 'Surface' is not defined`, porque o `Surface` nunca foi importado (verificado no Python 3.14). Pedida com `annotation_format=annotationlib.Format.FORWARDREF`, a anotação vem como nome, sem se avaliar. Nada no jogo nem nos testes pede anotações. Fora dos slides.
 - **`Sound` é uma enumeração:** uma lista fechada de nomes ([bases: Enum, IntEnum e IntFlag](../../../bases.md#enum-intenum-e-intflag)). `Sound.GOAL` com uma gralha (`Sound.GOAL_`) dá erro logo, ao correr, e o editor sublinha-a antes disso. Uma string com uma gralha tocava silêncio sem aviso.
 - O `auto()` dá a cada nome um valor qualquer, diferente dos outros. O valor não interessa a ninguém, só o nome, por isso não se escreve à mão.
-- **Vinte e cinco sons:** o golo e o fim da partida, os dois eventos de jogo (ADR 0033), e os quatro da interface (#41 e #40). O `MENU_MOVE` é a escolha a mexer, num menu ou na lista das salas. O `MENU_CONFIRM` é uma opção escolhida ou um «sim» no lobby. O `MENU_BACK` é o Esc: recuar, sair de uma sala ou abrir a pausa. O `CODE_ACCEPTED` é um código secreto escrito no menu principal (ADR 0061; [`screens.md`](../screens.md)).
+- **Doze sons:** o golo e o fim da partida, os dois eventos de jogo (ADR 0033), e os quatro da interface (#41 e #40). O `MENU_MOVE` é a escolha a mexer, num menu ou na lista das salas. O `MENU_CONFIRM` é uma opção escolhida ou um «sim» no lobby. O `MENU_BACK` é o Esc: recuar, sair de uma sala ou abrir a pausa. O `CODE_ACCEPTED` é um código secreto escrito no menu principal (ADR 0061; [`screens.md`](../screens.md)).
 - **Os seis do hóquei (#42, ADR 0056):** o disco bate num taco (`PUCK_HIT_PADDLE`), numa parede ou num obstáculo (`PUCK_HIT_WALL`), apanha um power-up (`POWERUP_TAKEN`), e espera pelo serviço (`PUCK_SERVED`). Os dois da IA são as saídas da sua máquina de estados, na transição: vai buscar o disco (`AI_ATTACK`) ou um remate manda-a defender (`AI_ALARM`). É o Mealy da P5 pp.14–15 ([`ai.md`](../minigames/hockey/ai.md)). Os toques e o serviço toca-os o `HockeySounds` ([`sounds.md`](../minigames/hockey/sounds.md)).
-- **Os seis da Pinta (#43, ADR 0057):** uma bola sai de um jogador (`PAINT_SHOT`), cai e pinta (`PAINT_SPLAT`), as gotas do salpico caem e pintam (`PAINT_DRIP`), aparece um pick-up no chão (`POWERUP_SHOWN`), o tipo de tiro apanhado acaba (`POWERUP_ENDED`) e a carga chega ao máximo (`CHARGE_FULL`). Apanhar um pick-up toca o `POWERUP_TAKEN` do hóquei: é o mesmo facto, e o mesmo som diz o mesmo nos dois minijogos. Toca-os o `PaintSounds` ([`sounds.md`](../minigames/paint/sounds.md)).
-- **Os sete da petanca (#44, ADR 0058):** a bola sai do círculo (`BALL_THROWN`), cai (`BALL_LANDED`), bate noutra (`BALLS_CLACK`) ou no bolim (`JACK_HIT`), sai do campo (`BALL_OUT`), um lançamento desfaz-se (`THROW_UNDONE`) e uma ronda acaba sem pontos (`ROUND_VOID`). Três vêm dos outros minijogos, porque dizem o mesmo facto: bater numa pedra é a parede do hóquei (`PUCK_HIT_WALL`), a ronda nova é o serviço (`PUCK_SERVED`) e a carga cheia é a da Pinta (`CHARGE_FULL`). Toca-os o `PetanqueSounds` ([`sounds.md`](../minigames/petanque/sounds.md)).
+- **A Pinta e a petanca não têm sons seus.** A petanca toca só o golo e o fim, e a Pinta só o fim, pelos handlers da `app.py`. Os sons próprios delas saíram na Simplificação (#150, ADR 0062): tocar um som quando um facto acontece já se mostra no hóquei, e repeti-lo não acrescentava matéria.
 - Três sons chegam para os menus todos, porque o jogador só faz três coisas num menu: mexe, escolhe e recua. Um som por ecrã cansava e não dizia mais nada. O quarto, o do código, não é uma dessas três: é um facto novo, que só acontece no menu principal.
-- O `Sound` diz *que* som se quer, não *como* soa. Como soa cada nome está no `sounds.json`, e quem o faz é o provider ([`synth.md`](synth.md), [`mixer_audio.md`](mixer_audio.md)).
+- O `Sound` diz *que* som se quer, não *como* soa. Cada nome tem um ficheiro WAV seu, em `party/assets/sounds/`, e quem o lê e toca é o provider ([`mixer_audio.md`](mixer_audio.md)).
 
 ### `Audio`: a interface do serviço
 
@@ -84,18 +71,18 @@ class Audio(ABC):
 
 - **Uma interface é uma lista de operações sem o código delas.** Como a tomada da parede: o aparelho só conhece a forma da ficha, não sabe que central faz a eletricidade. Na P4 p.36: "a service class defines an abstract interface to a set of operations".
 - Em Python, faz-se com uma classe abstrata: `Audio(ABC)` não se pode criar, e o `@abstractmethod` obriga cada filha a ter um `play` ([bases: Herança e classes abstratas](../../../bases.md#herança-e-classes-abstratas)). Uma filha que se esqueça do `play` dá erro quando se cria, e não quando tenta tocar a meio de uma partida.
-- **Uma só operação, `play`.** Chega para tudo o que o jogo pede. O volume, o grupo da mistura e o tom de cada som são do provider e do `sounds.json`, não de quem toca: quem pede o som do golo não tem de saber a que volume ele soa (ADR 0055).
+- **Uma só operação, `play`.** Chega para tudo o que o jogo pede. O volume e o canal de cada som são do provider, não de quem toca: quem pede o som do golo não tem de saber a que volume ele soa (ADR 0055).
 - **O `play` não espera.** O som começa e o frame continua, porque um frame tem 8 a 17 ms e um som dura mais. O mixer do pygame, que o `MixerAudio` usa, toca em paralelo.
 - O `__slots__ = ()` diz que a classe não guarda nada por objeto ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)). Tem de estar na base para as filhas com `__slots__` pouparem mesmo a memória.
 
 ### `NullAudio`: o serviço que não faz nada
 
-**Problema:** quando não há som (nos testes, e num PC sem placa de som), alguém tem de responder ao pedido. Se o locator devolvesse `None`, todos os que tocam sons tinham de perguntar «há áudio?» antes de tocar, e um que se esquecesse rebentava o jogo.
+**Problema:** quando não há som (nos testes, num PC sem placa de som, ou com um ficheiro de som em falta ou estragado), alguém tem de responder ao pedido. Se o locator devolvesse `None`, todos os que tocam sons tinham de perguntar «há áudio?» antes de tocar, e um que se esquecesse rebentava o jogo.
 
 ```python
 class NullAudio(Audio):
-    """The null service: a provider that does nothing, for when there is no real one (the tests, and
-    a PC with no mixer to give). Asking for the audio thus never gives None, and no caller checks
+    """The null service: a provider that does nothing, for when there is no real one (the tests, a
+    PC with no mixer to give, and a sound file missing or broken). Asking for the audio thus never gives None, and no caller checks
     for it. From the Service Locator chapter of the book P4 follows (Nystrom), not from the slides."""
 
     __slots__ = ()
@@ -112,7 +99,7 @@ class NullAudio(Audio):
 
 ### `Spark`, `Images` e `NullImages`: o serviço das imagens
 
-**Problema:** os menus, o HUD e o hóquei desenham imagens lidas de ficheiros, que só se podem carregar depois de a janela abrir. Os testes e as ferramentas de medição não abrem janela, e o desenho tem de correr na mesma (ADR 0060).
+**Problema:** os menus e o hóquei desenham imagens lidas de ficheiros, que só se podem carregar depois de a janela abrir. Os testes e as ferramentas de medição não abrem janela, e o desenho tem de correr na mesma (ADR 0060).
 
 ```python
 class Spark(Enum):
@@ -134,10 +121,6 @@ class Images(ABC):
         """What the menus outside a match go over, as big as the window."""
 
     @abstractmethod
-    def avatar(self, seat: int) -> Surface | None:
-        """The mark of the player in `seat`, with alpha per pixel: transparent around its shape."""
-
-    @abstractmethod
     def spark_frames(self, spark: Spark) -> tuple[Surface, ...]:
         """The frames of `spark`'s animation, in the order they show."""
 
@@ -151,16 +134,13 @@ class NullImages(Images):
     def menu_background(self) -> Surface | None:
         return None
 
-    def avatar(self, seat: int) -> Surface | None:
-        return None
-
     def spark_frames(self, spark: Spark) -> tuple[Surface, ...]:
         return ()
 ```
 
 - **`Spark`** dá nome aos dois toques que mostram uma faísca, como o `Sound` dá nome aos sons. O do taco é a ação do jogador e tem a faísca maior, a 1,25 da folha (80 px); o da parede, a folha tal como está (64 px). Os tamanhos e o porquê estão no [`images.md`](images.md).
-- **`Images` é a interface**, com três operações: o fundo dos menus, o avatar de um lugar e os frames de uma faísca. É a mesma forma do `Audio`: quem desenha só conhece estas três perguntas, nunca a classe que leu os ficheiros.
-- **«Não há» também é uma resposta.** O fundo e o avatar podem ser `None`, e a faísca pode não ter frames (`()`). Quem pergunta desenha então o que desenhava antes das imagens: a cor lisa nos menus, nenhum avatar, nenhuma faísca. Diferente do áudio, onde o nulo engole o pedido: uma imagem que não existe não se pode «desenhar em silêncio», por isso quem desenha decide o que fica no lugar dela.
+- **`Images` é a interface**, com duas operações: o fundo dos menus e os frames de uma faísca. É a mesma forma do `Audio`: quem desenha só conhece estas duas perguntas, nunca a classe que leu os ficheiros.
+- **«Não há» também é uma resposta.** O fundo pode ser `None`, e a faísca pode não ter frames (`()`). Quem pergunta desenha então o que desenhava antes das imagens: a cor lisa nos menus, nenhuma faísca. Diferente do áudio, onde o nulo engole o pedido: uma imagem que não existe não se pode «desenhar em silêncio», por isso quem desenha decide o que fica no lugar dela.
 - **`NullImages` é o serviço nulo das imagens**, o Null Object do capítulo de Nystrom, como o `NullAudio`. É o que o locator dá por defeito, e por isso os mais de mil testes, que não abrem janela, desenham como antes da #49.
 - Uma faísca é um tuplo de frames, por ordem: é a animação de uma sprite sheet já cortada ([`images.md`](images.md), `slice_sheet`).
 
@@ -175,7 +155,7 @@ class ServiceLocator:
     not forbid a second locator, and what it hands out is an interface, whose provider can be
     swapped while the game runs. The game's locator is still global state, with the cost P9 p.5
     puts on Singletons (a hidden dependency, tests that must put it back), so it holds only the
-    audio and the images, which the menus, the HUD and the renderers all draw from (ADR 0060). It
+    audio and the images, which the menus and the renderers draw from (ADR 0060). It
     starts with the null services, so code that provides nothing, as the tests, runs silent and
     draws with no pictures."""
 
@@ -209,7 +189,7 @@ class ServiceLocator:
 - O tipo do `_audio` é `Audio`, a interface, e não uma classe concreta. O locator não sabe que providers existem.
 - **As imagens têm o mesmo par**, `provide_images` e `get_images`, e começam também com o nulo. Um par por serviço, e não um `provide(nome, serviço)` genérico: com dois serviços, o genérico perdia os tipos (o `get` devolvia «um serviço qualquer») e não poupava nada.
 - **Não é um Singleton (P4 pp.18–19).** O Singleton junta duas coisas: só pode haver um objeto, e há um acesso global a ele. Aqui só há a segunda. A classe deixa criar quantos locators se quiser: os testes do locator criam o seu e nunca tocam no do jogo ([`test_services.md`](../../tests/test_services.md)). E o que o locator entrega é uma interface, cujo provider se troca com o jogo a correr. O Singleton do slide entrega sempre o mesmo objeto da mesma classe.
-- **Mas o locator do jogo continua a ser estado global, com o custo que a P9 p.5 aponta ao Singleton.** A dependência fica escondida: um handler que toca sons não diz na assinatura que precisa do áudio. E os testes que dão um provider ao `services` têm de o repor à saída. O que o locator tira é a ligação à classe concreta, e dá um sítio para trocar o provider (`provide_audio`). O próprio Nystrom chama-lhe um primo mais flexível do Singleton e manda usá-lo pouco. Por isso, só lá estão o áudio e as imagens, que muitos pedem de muito longe: as imagens, os menus, o HUD e o renderer do hóquei, sem nenhum construtor mudar (ADR 0060). A sala de rede não está: abre e fecha com o seu ecrã, e a `app.py` entrega-a a quem precisa (ADR 0028).
+- **Mas o locator do jogo continua a ser estado global, com o custo que a P9 p.5 aponta ao Singleton.** A dependência fica escondida: um handler que toca sons não diz na assinatura que precisa do áudio. E os testes que dão um provider ao `services` têm de o repor à saída. O que o locator tira é a ligação à classe concreta, e dá um sítio para trocar o provider (`provide_audio`). O próprio Nystrom chama-lhe um primo mais flexível do Singleton e manda usá-lo pouco. Por isso, só lá estão o áudio e as imagens, que muitos pedem de muito longe: as imagens, os menus e o renderer do hóquei, sem nenhum construtor mudar (ADR 0060). A sala de rede não está: abre e fecha com o seu ecrã, e a `app.py` entrega-a a quem precisa (ADR 0028).
 
 ### `services`: o locator do jogo
 
@@ -221,12 +201,12 @@ services: ServiceLocator = ServiceLocator()  # the game's: whoever plays a sound
 
 - É o «ponto de acesso global» da P4 p.36: um objeto criado uma vez, quando o módulo é importado. Quem precisa escreve `from party.core.services import services`. O Python só corre um módulo na primeira importação, por isso todos recebem o mesmo objeto ([bases: Módulos e imports](../../../bases.md#módulos-e-imports)).
 - É a mesma forma da P4 p.37, onde o slide cria `services = ServiceLocator()` ao nível do módulo.
-- **O `run` dá-lhe o provider verdadeiro**, o `MixerAudio`, antes do primeiro frame, e repõe o nulo ao fechar ([`app.md`](../app.md), `start_audio`). Pedem-lhe o áudio os handlers do golo e do fim, na `app.py` (`subscribe_sounds`), os ecrãs, nas teclas dos menus ([`screens.md`](../screens.md), `interface_sound`), os sons do hóquei ([`sounds.md`](../minigames/hockey/sounds.md)) e a IA do hóquei, nas transições ([`ai.md`](../minigames/hockey/ai.md)). Os sons não vêm de ficheiros: o `MixerAudio` fá-los no arranque, com o sintetizador do `synth.py` (ADR 0055).
-- **As imagens chegam logo depois de a janela abrir**: o `run` dá ao locator o `LoadedImages` que o `load_images` devolve, porque o `convert` precisa do formato da janela, e repõe o nulo ao fechar ([`images.md`](images.md), [`app.md`](../app.md)). Pedem-lhas os menus, em cada frame ([`screens.md`](../screens.md), `draw_menu_background`), o HUD, uma vez, ao ser criado ([`hud.md`](hud.md)), e o renderer do hóquei, em cada toque ([`renderer.md`](../minigames/hockey/renderer.md)).
+- **O `run` dá-lhe o provider verdadeiro**, o `MixerAudio`, antes do primeiro frame, e repõe o nulo ao fechar ([`app.md`](../app.md), `start_audio`). Pedem-lhe o áudio os handlers do golo e do fim, na `app.py` (`subscribe_sounds`), os ecrãs, nas teclas dos menus ([`screens.md`](../screens.md), `interface_sound`), os sons do hóquei ([`sounds.md`](../minigames/hockey/sounds.md)) e a IA do hóquei, nas transições ([`ai.md`](../minigames/hockey/ai.md)). O `MixerAudio` lê os sons de ficheiros WAV, no arranque. Os ficheiros fá-los um script fora do jogo, o `tools/make_sounds.py`, como o `tools/make_images.py` faz os PNG (ADR 0055 e 0062).
+- **As imagens chegam logo depois de a janela abrir**: o `run` dá ao locator o `LoadedImages` que o `load_images` devolve, porque o `convert` precisa do formato da janela, e repõe o nulo ao fechar ([`images.md`](images.md), [`app.md`](../app.md)). Pedem-lhas os menus, em cada frame ([`screens.md`](../screens.md), `draw_menu_background`), e o renderer do hóquei, em cada toque ([`renderer.md`](../minigames/hockey/renderer.md)).
 
 ## Números
 
-Pedir o áudio é ler um atributo, e o `NullAudio.play` não faz nada. Os pedidos são um por tecla de menu e dois por golo, no máximo, e não por frame. No hóquei, os sons pedem o áudio uma vez por frame e tocam cerca de 76 sons por minuto numa partida IA contra IA ([`multimedia.md`](../../../multimedia.md#números)). Não se mediu à parte, porque não há nada que medir. O custo de fazer os sons no arranque está em [`measure_sounds.md`](../../tools/measure_sounds.md).
+Pedir o áudio é ler um atributo, e o `NullAudio.play` não faz nada. Os pedidos são um por tecla de menu e dois por golo, no máximo, e não por frame. No hóquei, os sons pedem o áudio uma vez por frame e tocam cerca de 76 sons por minuto numa partida IA contra IA ([`multimedia.md`](../../../multimedia.md#números)). Não se mediu à parte, porque não há nada que medir. Ler os doze WAV no arranque leva menos de 1 ms; quando o jogo os sintetizava, eram cerca de 45 ms (PR #161).
 
 ## Matéria usada
 
@@ -260,5 +240,5 @@ Fora dos slides: o serviço nulo (*Null Object*) e o nome `provide`, do capítul
 8. **Isto não é usado em threads?** Não. Só o loop do jogo toca sons. As threads do lobby só metem mensagens numa fila ([`link.md`](../net/link.md)).
 9. **Qual é o custo do serviço nulo?** Se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo e nada avisa. Por isso, o `RunAudioTest` corre o `run` até à janela e confirma que o locator já tem o `MixerAudio`, e que no fim volta ao nulo ([`test_app.md`](../../tests/test_app.md)).
 10. **Cada som novo obriga a mexer neste ficheiro?** Sim: o `Sound` vive aqui, e o M4 junta-lhe os nomes. É o O do SOLID (aberto a extensão, fechado a modificação) a ceder, de propósito: uma lista fechada de nomes apanha as gralhas, que um nome em texto livre deixava passar. Se a lista crescer muito, passa para um ficheiro seu.
-11. **Porque é que as imagens também vão para o locator, se ele é estado global?** Porque as pedem o menu, o HUD e o renderer do hóquei, criados em sítios diferentes da `app.py`. Pelo construtor, cada um mudava de assinatura e os testes de todos também (ADR 0060). O custo é o mesmo do áudio, já aceite no ADR 0028: uma dependência escondida, e os testes que dão imagens repõem o nulo à saída.
+11. **Porque é que as imagens também vão para o locator, se ele é estado global?** Porque as pedem os menus e o renderer do hóquei, criados em sítios diferentes da `app.py`. Pelo construtor, cada um mudava de assinatura e os testes de todos também (ADR 0060). O custo é o mesmo do áudio, já aceite no ADR 0028: uma dependência escondida, e os testes que dão imagens repõem o nulo à saída.
 12. **Porque é que este módulo não importa o pygame, se fala de `Surface`?** Porque a IA importa este módulo para tocar sons, e a IA não pode depender do pygame (regras do projeto). O `Surface` só existe para o verificador de tipos (`TYPE_CHECKING`), e o Python 3.14 só avalia as anotações quando alguém as pede (PEP 649).

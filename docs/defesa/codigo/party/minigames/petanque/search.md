@@ -86,9 +86,21 @@ def formula_inverse(x: float, y: float) -> tuple[float, float]:
 - **A carga em ticks inteiros:** arredonda-se a ticks, pelo menos 1.
 - **Porquê:** com mira e carga em passos inteiros, a bola do jogo para onde a bola simulada parou, a menos de 0,001 unidades (teste).
 
-### `throws`: os operadores
+### `throws` e `target_points`: os operadores
 
-**Problema:** a procura precisa de uma lista pequena de lançamentos que valha a pena experimentar.
+**Problema:** a procura precisa de uma lista pequena de lançamentos que valha a pena experimentar, e o modo de debug precisa de saber para onde aponta cada um.
+
+```python
+def throws(table: Table, inverse: Inverse = formula_inverse) -> tuple[Throw, ...]:
+    return tuple(throw_toward(table.aim, x, y, inverse) for x, y in target_points(table))
+
+
+def target_points(table: Table) -> tuple[tuple[float, float], ...]:
+```
+
+- **Duas funções** (#141): o `target_points` diz os pontos onde cada lançamento quer parar; o `throws` passa cada ponto pelo `throw_toward`, que dá a mira e a força. Antes eram uma só. Separaram-se para o F3 da petanca desenhar os pontos que o MCTS experimentou ([`mcts.md`](mcts.md), `MctsTargets`), sem copiar a conta dos alvos.
+
+**Problema:** os alvos à volta do bolim.
 
 ```python
     along_x, along_y = dx / length, dy / length

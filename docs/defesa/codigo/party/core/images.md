@@ -1,6 +1,6 @@
 # `party/core/images.py`
 
-**Em resumo:** este ficheiro lê do disco as imagens do jogo, uma vez, logo depois de a janela abrir: o fundo dos menus, um avatar por jogador e a folha com os frames da faísca do hóquei. Converte-as para o formato da janela, para o desenho ser rápido, e corta a folha em frames. Também diz que frame de uma animação mostrar ao fim de um certo tempo.
+**Em resumo:** este ficheiro lê do disco as imagens do jogo, uma vez, logo depois de a janela abrir: o fundo dos menus e a folha com os frames da faísca do hóquei. Converte-as para o formato da janela, para o desenho ser rápido, e corta a folha em frames. Também diz que frame de uma animação mostrar ao fim de um certo tempo.
 
 O conceito (imagens, transparência, sprite sheets e animação por tempo) está em [`multimedia.md`](../../../multimedia.md#imagens-transparência-e-animação-pygame-101-pp59-ficha). As imagens são feitas pelo script [`tools/make_images.py`](../../tools/make_images.md) e chegam a quem desenha pelo Service Locator ([`services.md`](services.md)). Decisão no ADR 0060.
 
@@ -19,7 +19,6 @@ from party.core.services import Images, Spark
 
 IMAGES_DIR: Path = Path(__file__).resolve().parent.parent / "assets" / "images"
 MENU_BACKGROUND_FILE: str = "menu_background.png"
-AVATAR_FILES: tuple[str, str] = ("avatar_0.png", "avatar_1.png")  # one per seat, in seat order
 SPARK_SHEET_FILE: str = "spark_sheet.png"
 SPARK_FRAME_SIZE: int = 64  # pixels: each frame of the sheet is a square this wide, side by side
 SPARK_FRAME_COUNT: int = 6
@@ -76,27 +75,20 @@ def frame_at(seconds: float, frame_seconds: float, count: int) -> int | None:
 
 ```python
 class LoadedImages(Images):
-    __slots__ = ("_menu_background", "_avatars", "_sparks")
+    __slots__ = ("_menu_background", "_sparks")
 
-    def __init__(
-        self, menu_background: pygame.Surface, avatars: tuple[pygame.Surface, pygame.Surface],
-        sparks: dict[Spark, tuple[pygame.Surface, ...]],
-    ) -> None:
+    def __init__(self, menu_background: pygame.Surface, sparks: dict[Spark, tuple[pygame.Surface, ...]]) -> None:
         self._menu_background: pygame.Surface = menu_background
-        self._avatars: tuple[pygame.Surface, pygame.Surface] = avatars
         self._sparks: dict[Spark, tuple[pygame.Surface, ...]] = sparks
 
     def menu_background(self) -> pygame.Surface | None:
         return self._menu_background
 
-    def avatar(self, seat: int) -> pygame.Surface | None:
-        return self._avatars[seat]
-
     def spark_frames(self, spark: Spark) -> tuple[pygame.Surface, ...]:
         return self._sparks[spark]
 ```
 
-- Herda de `Images`, a interface do serviço em `services.py`, e implementa os seus três métodos ([bases: Herança e classes abstratas](../../../bases.md#herança-e-classes-abstratas)). É o provider do Service Locator (P4 pp.36–37), como o `MixerAudio` é o do áudio.
+- Herda de `Images`, a interface do serviço em `services.py`, e implementa os seus dois métodos ([bases: Herança e classes abstratas](../../../bases.md#herança-e-classes-abstratas)). É o provider do Service Locator (P4 pp.36–37), como o `MixerAudio` é o do áudio.
 - Só guarda e devolve. Recebe as imagens já lidas, e por isso um teste pode dar-lhe surfaces feitas em memória, sem ficheiros nem janela (`test_services`).
 - `__slots__` fixa os campos do objeto e poupa o dicionário de cada um ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
 - Os métodos dizem que podem devolver `None`, porque é o que a interface promete: o serviço nulo não tem imagens. Este devolve sempre uma.
@@ -125,18 +117,16 @@ def _scaled(frames: tuple[pygame.Surface, ...], scale: float) -> tuple[pygame.Su
 ```python
 def load_images(directory: Path = IMAGES_DIR) -> LoadedImages:
     menu_background = pygame.image.load(directory / MENU_BACKGROUND_FILE).convert()
-    first, second = (pygame.image.load(directory / name).convert_alpha() for name in AVATAR_FILES)
     sheet = pygame.image.load(directory / SPARK_SHEET_FILE).convert_alpha()
     frames = slice_sheet(sheet, SPARK_FRAME_SIZE)
     sparks = {spark: _scaled(frames, scale) for spark, scale in SPARK_SCALES.items()}
-    return LoadedImages(menu_background, (first, second), sparks)
+    return LoadedImages(menu_background, sparks)
 ```
 
 - `pygame.image.load` lê um PNG para uma surface (PyGame 101 p.7). O `/` junta pastas e nomes num caminho.
 - **`convert()` no fundo.** Converte a imagem para o formato de píxeis da janela, uma vez; os `blit` seguintes só copiam (PyGame 101 p.7). O fundo tapa a janela toda e não tem nada transparente, por isso não precisa de alfa.
-- **`convert_alpha()` nos avatares e na folha.** Converte também, mas guarda o alfa de cada píxel: as formas são transparentes à volta e têm bordas meio transparentes (ficha da UC: transparência; fora dos slides).
+- **`convert_alpha()` na folha.** Converte também, mas guarda o alfa de cada píxel: as faíscas são transparentes à volta e têm bordas meio transparentes (ficha da UC: transparência; fora dos slides).
 - **Só depois do `set_mode`.** As duas conversões precisam do formato da janela. Sem janela, o pygame dá erro, e um teste confirma-o. Por isso o `run` chama isto logo depois de abrir a janela ([`app.md`](../app.md)).
-- `first, second = (...)` desempacota os dois avatares de um gerador, pela ordem dos lugares.
 - A folha corta-se em frames (`slice_sheet`), e cada faísca fica com os frames ao seu tamanho. O dicionário faz-se com uma compreensão: uma entrada por faísca ([bases: Funções](../../../bases.md#funções)).
 - O `directory` tem um valor por defeito, a pasta do jogo. Os testes podem dar-lhe outra.
 - Se faltar um ficheiro, o `pygame.image.load` dá um `FileNotFoundError` com o caminho; se estiver estragado, um `pygame.error`. O `load_images` não os apanha: quem decide o que fazer é o `start_images` da `app.py`, que escreve um aviso no terminal e deixa o serviço nulo, e o jogo desenha por código, como antes das imagens ([`app.md`](../app.md)).
@@ -147,7 +137,7 @@ def load_images(directory: Path = IMAGES_DIR) -> LoadedImages:
 |---|---|---|
 | Surface e `blit` | PyGame 101 p.5 | cada imagem é uma surface; os frames são subsurfaces |
 | Carregar uma imagem e `convert` | PyGame 101 p.7 | `load_images`: o fundo com `convert` |
-| Transparência, alfa por píxel | ficha da UC | `convert_alpha` nos avatares e na folha |
+| Transparência, alfa por píxel | ficha da UC | `convert_alpha` na folha da faísca |
 | Animação por frames, sprite sheet | ficha da UC | `slice_sheet`, `frame_at`, `SPARK_FRAME_SECONDS` |
 | Service Locator: o provider | P4 pp.36–37 | `LoadedImages` |
 | Flyweight: partilhar o que é igual | P4 pp.8–11 | cada faísca de taco usa as mesmas surfaces |
@@ -158,7 +148,7 @@ Fora dos slides: o `subsurface`, o `convert_alpha`, o `smoothscale` e a animaç�
 
 1. **Porque é que o `load_images` tem de correr depois de abrir a janela?** Porque o `convert` e o `convert_alpha` convertem para o formato de píxeis da janela, e antes dela não há formato. Sem janela, o pygame dá erro.
 2. **O que ganham com o `convert`?** Um PNG vem no formato do ficheiro. Sem converter, cada `blit` convertia píxel a píxel, em cada frame. Convertido uma vez, o `blit` só copia.
-3. **Porque é que o fundo usa `convert` e os avatares `convert_alpha`?** O fundo tapa a janela toda e não tem nada transparente. Os avatares são formas com transparência à volta e bordas suaves, e o `convert_alpha` guarda o alfa de cada píxel.
+3. **Porque é que o fundo usa `convert` e a folha `convert_alpha`?** O fundo tapa a janela toda e não tem nada transparente. As faíscas são riscos com transparência à volta e bordas suaves, e o `convert_alpha` guarda o alfa de cada píxel.
 4. **Cortar a folha copia os píxeis?** Não. O `subsurface` é uma janela sobre os píxeis da folha. Um teste pinta a folha e vê a cor mudar no frame.
 5. **Porque é que o `frame_at` recebe segundos, e não o número do frame desenhado?** Para a animação durar o mesmo em qualquer ecrã. A 240 Hz desenham-se quatro vezes mais frames do que a 60 Hz, e com um contador a faísca acabava quatro vezes mais depressa.
 6. **Porque ampliam a faísca do taco ao carregar, e não ao desenhar?** O `smoothscale` calcula cada píxel novo a partir de vários da origem, e custa tempo. Feito uma vez, o jogo só cola imagens prontas.

@@ -145,7 +145,6 @@ print(field)                                   # [1, 2, 3]
         while history[-1].thrower != seat:
             history.pop()
         self.set_table(history.pop())
-        self._emit(PetanqueEvent.UNDO)
 ```
 
 - **A pilha** é o `_history`: antes de cada lançamento da ronda, a simulação guarda a `Table` (a mesa parada: bolim, bolas, quem lança, bolas que faltam). É a mesma mesa que a procura da IA usa (P10).
@@ -587,27 +586,7 @@ assert pack[0].breed is pack[1].breed   # o mesmo tipo, partilhado
 - **A forma descobre-se do contorno**: convexo dá `Polygon`, côncavo dá `Compound` (P6 pp.10–12). Quem escreve o ficheiro não precisa de saber.
 - **Validação ao carregar**: um erro no ficheiro dá `ValueError` com a mensagem certa, não um choque estranho a meio do jogo.
 - **Os power-ups** também são Type Object (`PowerUpType`, em `powerups.json`), com uma diferença: o power-up no gelo aponta para o seu tipo por um número, e não pelo objeto, porque vai no estado pela rede, num byte (ADR 0018). O efeito de cada tipo é Bytecode (tópico seguinte).
-- **Os sons** são Type Object também (#41, ADR 0055). Cada som é um `SoundShape`, lido do `party/core/sounds.json`: a onda, o tom do início e do fim, o ataque, a sustentação, o decaimento, o volume e o grupo. O sintetizador (`party/core/synth.py`) faz as amostras a partir desses números, no arranque. Um som novo são umas linhas de JSON e um nome no `Sound`, sem código novo. Explicação em [`codigo/party/core/synth.md`](codigo/party/core/synth.md).
-
-**Problema:** um som novo não deve pedir código de síntese novo; cada som é só uma lista de valores (a onda, o tom, os tempos e o volume), lida de um ficheiro, e o sintetizador faz o resto.
-
-```python
-@dataclass(frozen=True, slots=True)
-class SoundShape:
-    """Type Object (P4 pp.30-31): one sound as numbers, which the synthesizer turns into samples.
-    Adding a sound is a few lines of JSON and a name in `Sound`, not new code."""
-
-    wave: Wave
-    start_hz: float  # the pitch at the start; it slides in a straight line to end_hz
-    end_hz: float
-    attack: float  # seconds rising from silence to full volume
-    sustain: float  # seconds at full volume
-    decay: float  # seconds falling back to silence
-    volume: float  # share of PEAK, from 0 to 1
-    group: Group
-```
-
-- Aqui não há objeto com tipo à parte: cada `Sound` aponta para o seu `SoundShape` num dicionário (`SOUND_SHAPES`), e o que se toca são as amostras feitas a partir dele. A validação é a mesma dos obstáculos: um erro no ficheiro dá `ValueError` ao carregar.
+- **Os sons já não são Type Object no jogo.** Eram (#41, ADR 0055): cada som era uma forma lida de um JSON, e um sintetizador fazia as amostras no arranque. Na Simplificação, o sintetizador saiu do jogo para o `tools/make_sounds.py`, que grava os WAV (#154, ADR 0062), e o jogo só os lê. O Type Object fica coberto pelos obstáculos e pelos power-ups.
 
 ### O que dizer na defesa
 
@@ -1180,7 +1159,7 @@ class ServiceLocator:
     not forbid a second locator, and what it hands out is an interface, whose provider can be
     swapped while the game runs. The game's locator is still global state, with the cost P9 p.5
     puts on Singletons (a hidden dependency, tests that must put it back), so it holds only the
-    audio and the images, which the menus, the HUD and the renderers all draw from (ADR 0060). It
+    audio and the images, which the menus and the renderers draw from (ADR 0060). It
     starts with the null services, so code that provides nothing, as the tests, runs silent and
     draws with no pictures."""
 
@@ -1222,20 +1201,27 @@ def play_goal(_event: pygame.event.Event) -> None:
     services.get_audio().play(Sound.GOAL)
 ```
 
-- `party/core/mixer_audio.py`: o provider verdadeiro, `MixerAudio`, com o mixer do pygame (#41). Faz todos os sons no arranque, em três tons, e o `play` só começa um. A interface toca num canal só dela. Explicação em [`codigo/party/core/mixer_audio.md`](codigo/party/core/mixer_audio.md).
-- `party/app.py`: o `run` dá o provider ao locator logo ao arrancar, com o `start_audio`, e repõe o nulo ao sair. Num PC sem mixer, o `start_audio` devolve `None`, e o locator fica no nulo: o jogo corre mudo em vez de parar (ADR 0055).
+- `party/core/mixer_audio.py`: o provider verdadeiro, `MixerAudio`, com o mixer do pygame (#41). Lê os WAV no arranque, e o `play` só começa um (#154). A interface toca num canal só dela. Explicação em [`codigo/party/core/mixer_audio.md`](codigo/party/core/mixer_audio.md).
+- `party/app.py`: o `run` dá o provider ao locator logo ao arrancar, com o `start_audio`, e repõe o nulo ao sair. Num PC sem mixer, ou com um WAV em falta ou estragado, o `start_audio` devolve `None`, e o locator fica no nulo: o jogo corre mudo em vez de parar (ADR 0055).
 
-**Problema:** num PC sem mixer o arranque do som falha, e o jogo não deve parar por isso; sem mixer, o `start_audio` devolve `None`, o locator fica no serviço nulo e o jogo corre mudo.
+**Problema:** num PC sem mixer, ou sem os ficheiros dos sons, o arranque do som falha, e o jogo não deve parar por isso; o `start_audio` devolve `None`, o locator fica no serviço nulo e o jogo corre mudo.
 
 ```python
-def start_audio() -> Audio | None:
+def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
     """The real audio service, after pygame.init; None, which leaves the null service, when this PC
-    has no mixer to give: the game then runs silent instead of stopping (ADR 0055)."""
+    has no mixer to give or a sound file is missing or broken: the game then runs silent instead
+    of stopping (ADR 0055). A file that failed gets a warning in the terminal, with how to make the
+    sounds again; a PC with no mixer, none."""
+    if pygame.mixer.get_init() is None:
+        return None
     try:
-        return MixerAudio(SOUND_SHAPES)
-    except pygame.error:
+        return MixerAudio(directory)
+    except (FileNotFoundError, pygame.error) as error:
+        print(f"{SOUNDS_NOT_LOADED} ({error})", file=sys.stderr)
         return None
 ```
+
+- Sem mixer não há aviso: é um PC sem placa de som, e o jogo foi feito para correr assim. Um ficheiro em falta já é um erro de instalação, e o terminal diz como refazer os sons.
 
 - `party/screens.py`: os menus pedem os seus sons pelo mesmo caminho, com o `interface_sound`, que é só `services.get_audio().play(sound)`. Os ecrãs não sabem se toca o `MixerAudio`, o nulo ou o que anota ([`codigo/party/screens.md`](codigo/party/screens.md)).
 - **Os handlers não mudaram** quando o provider verdadeiro entrou. O golo pedia o seu som desde a #16; só passou a ouvir-se.
@@ -1243,7 +1229,7 @@ def start_audio() -> Audio | None:
 
 ### Porquê assim, e o que ficou de fora
 
-- **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som é pedido da transição da FSM da IA, dos sons do hóquei (#42) e da Pinta (#43) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala ficou entregue, porque só quatro ecrãs a usam e abre e fecha com eles (ADR 0028).
+- **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som é pedido da transição da FSM da IA, dos sons do hóquei (#42) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala ficou entregue, porque só quatro ecrãs a usam e abre e fecha com eles (ADR 0028).
 - **Ficou de fora a rede no locator**, que a issue #16 também pedia: a rede das salas não vive o jogo todo (ADR 0028). Como o locator é estado global, fica só com o áudio e as imagens (ADR 0060).
 - **O locator começa no nulo.** Por isso, os testes não fazem nada para correrem sem placa de som, e um PC sem som recua para o nulo (o `start_audio`). O custo: se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo sem aviso (Nystrom aponta-o no mesmo capítulo). Por isso, um teste corre o `run` até à janela e vê que o locator já tem o `MixerAudio`, e que o nulo volta no fim; outros dois provam que o `start_audio` dá o `MixerAudio` com mixer e nada sem ele ([`codigo/tests/test_app.md`](codigo/tests/test_app.md)).
 - **Ficou de fora o middleware da P9 p.6**, a outra alternativa ao Singleton nos slides: os atores inscrevem-se num middleware e leem dele o que é partilhado, sem nada global. Para o som, era um segundo mecanismo de inscrição ao lado do `GameEvents`, e os atores teriam de guardar o que subscrevem. O locator faz o mesmo com uma linha, pelo preço de um ponto global (P9 ainda não dada; sai explicada no `p09_engines.md`).

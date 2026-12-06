@@ -11,3 +11,5 @@ Decisão: (B), (D), (F) e (I). Com a (A), duas bolas encostadas soavam em cada t
 Consequências: 7 sons novos, 24 ao todo. O arranque em estéreo passa os 100 ms (105 ms). Os bits de choque ocupam 3 dos 8 bits do byte de eventos; como um jogo antigo recusa um estado com eles, a versão do protocolo passa de 4 a 5. O `_hits` só corre nos ticks com contactos, senão a procura da IA ficava 3,6% mais lenta. Um bit de um tick perdido por UDP continua a não soar no convidado. O volume não segue a força do choque. Passar a vez não tem som. Continua sem volume nem mudo.
 
 Fontes: P4 pp.36–37 (Service Locator); P6 (contactos da física); PyGame 101 p.14; ADR 0008, 0027, 0055, 0056, 0057.
+
+Atualização (2026-12-05, #150, ADR 0062): os sons da petanca saíram, com os bits de evento e o `_hits`; a versão da sala passou a 6. O ponto da carga cheia e o «SEM PONTOS» ficaram.

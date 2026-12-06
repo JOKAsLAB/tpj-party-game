@@ -40,7 +40,7 @@ inteiro; depois, o mundo para 1 s e serve quem sofreu. Um disco parado 3 s volta
 | P4 p.27, Bytecode | cada power-up é um programa pequeno em dados, corrido por uma VM de pilha |
 | P4 pp.30–31, Type Object | tipos de obstáculo e de power-up definidos em JSON |
 | P5 e P10, FSM e NPC | IA com Defender, Atacar e Recuperar; prevê a trajetória do disco simulando a física para a frente |
-| P5 pp.14–15, Moore/Mealy | o comportamento da IA (guardar a linha, rematar, voltar ao sítio) depende só do estado (Moore); o alvo do taco e o comando dependem também do disco e dos tacos (Mealy). O som na transição é uma saída de Mealy, numa tabela por (modo, evento): Recuperar → Defender soa com um remate e cala-se com «em casa» (ADR 0019 e 0056) |
+| P5 pp.14–15, Moore/Mealy | o comportamento da IA (guardar a linha, rematar, voltar ao sítio) depende só do estado (Moore): o alvo do taco e o comando saem do modo, mesmo lendo o disco e os tacos. O som na transição é a única saída de Mealy do jogo, numa tabela por (modo, evento): Recuperar → Defender soa com um remate e cala-se com «em casa» (ADR 0019, 0056 e 0062) |
 
 É o primeiro minijogo: obriga a montar o motor, e a matéria (P4 a P6) é a das próximas aulas.
 
@@ -95,7 +95,7 @@ apresenta-o como extensão.
 | Base dos minijogos | P4 Subclass Sandbox | `Minigame` com operações dadas (`_add_body`, `_remove_body`, `_step_physics`, `_landings`, `_emit`, `_award_point`, `_set_score`, `_end_match`); cada minijogo escreve as regras de um tick no `_play`; a base guarda o marcador e acaba a partida por pontos ou quando o minijogo apita o fim (a Pinta, aos 60 s, com vitória do maior marcador ou empate); o desenho lê o estado e o som sai dos eventos (ADR 0021, 0037 e 0038) |
 | Entidades | P4 Component, P9 actor | o jogador da Pinta feito de componentes (ADR 0021); o ECS fica só para as gotas da Pinta |
 | Eventos | P7, P4 Observer e Event Queue | o golo e o fim da partida são eventos próprios do pygame (`custom_type`): o `MatchEvents` compara o estado de cada frame com o anterior e publica-os na fila, e o loop entrega-os no início do frame seguinte, pela ordem da fila, a quem se inscreveu no `GameEvents` (o HUD ouve o golo; o fluxo ouve o fim e muda de ecrã; o som ouve os dois) (ADR 0033); a thread do lobby mete as mensagens TCP numa fila que o loop esvazia uma vez por frame (ADR 0029); a porta UDP da partida lê-se no loop, uma vez por frame, sem thread (ADR 0031) |
-| Serviços | P4 Service Locator e Singleton, P9 p.5 | o áudio por locator, com o `NullAudio` por defeito, que é o que os testes ouvem; o golo e o fim pedem lá o seu som (ADR 0034). A rede não passa pelo locator: abre e fecha com o seu ecrã, e a `app.py` entrega-a (ADR 0028). Nenhum Singleton, e o `docs/defesa/p04_padroes.md` explica porquê |
+| Serviços | P4 Service Locator e Singleton, P9 p.5 | o áudio e as imagens por locator, com o `NullAudio` e o `NullImages` por defeito, que é o que os testes usam; o golo e o fim pedem lá o seu som (ADR 0034), os menus o fundo e o hóquei a faísca (ADR 0060). A rede não passa pelo locator: abre e fecha com o seu ecrã, e a `app.py` entrega-a (ADR 0028). Nenhum Singleton, e o `docs/defesa/p04_padroes.md` explica porquê |
 | UI | P9 p.16, scene graph | os menus, os painéis, o fim e o HUD como árvores de nós com posições relativas ao pai, em píxeis inteiros; cada ecrã monta a sua uma vez e desenha-a em cada frame, da raiz para baixo (ADR 0035) |
 | Códigos no menu | P5, NDFA | vários códigos de teclas com prefixos comuns, reconhecidos por um NDFA simulado com um conjunto de estados; desbloqueiam cores de tinta |
 
@@ -109,11 +109,11 @@ uma por tópico da matéria (ADR 0060, que substitui o 0003).
 |---|---|---|
 | Disco, tacos, barras, peça em L, bolas, bolim, pedras, obstáculos, grelha do chão pintado | desenhados por código a partir das formas da física | o que se vê é a hitbox; acompanha o JSON do Type Object e a semente |
 | Modo de debug | uma tecla mostra hitboxes, normais, a grelha da broad phase, o caminho do A* e os alvos do MCTS | sai da mesma geometria; serve o desenvolvimento e a defesa |
-| Fundo dos menus fora da partida; um avatar por lugar, ao lado do número de cada jogador no HUD | PNG gravados pelo `tools/make_images.py`; o fundo carregado com `convert`, os avatares com `convert_alpha`; chegam pelo Service Locator | PyGame 101 pp.6–7: imagens; ficha: transparência |
-| Faíscas nos toques do disco do hóquei | uma sprite sheet do mesmo script; um `Sprite` por toque, num `Group`, com o frame tirado do tempo de jogo | PyGame 101 pp.6–9: sprites e grupos; ficha: animação |
-| Som | um efeito por ação, feito num gerador do tipo sfxr | PyGame 101 p.14 e ficha: som; Definition of Done |
+| Fundo dos menus fora da partida | PNG gravado pelo `tools/make_images.py` e carregado com `convert`; chega pelo Service Locator | PyGame 101 pp.6–7: imagens |
+| Faíscas nos toques do disco do hóquei | uma sprite sheet do mesmo script, carregada com `convert_alpha`; um `Sprite` por toque, num `Group`, com o frame tirado do tempo de jogo | PyGame 101 pp.6–9: sprites e grupos; ficha: transparência e animação |
+| Som | um efeito por ação do hóquei e dos menus, mais o golo e o fim em todos os minijogos; WAV gravados pelo `tools/make_sounds.py`, um sintetizador do tipo sfxr, e lidos no arranque (ADR 0055 e 0062) | PyGame 101 p.14 e ficha: som |
 | Paleta | poucas cores fixas, incluindo as de tinta desbloqueáveis; a cor de cada jogador em tudo o que é dele (taco, tinta, bolas) | formas e imagens a condizer |
-| Game feel | contorno e sombra em tudo; tremor de ecrã no golo, partículas nos choques, flash no impacto, bolas que achatam ao cair | Definition of Done: feedback visual e sonoro em todas as ações |
+| Game feel | contorno e sombra; o número de quem marca pulsa no golo; faíscas nos toques do disco. O tremor de ecrã no golo e as bolas que achatam ao cair saíram na Simplificação (#148, ADR 0062) | Definition of Done: feedback visual em todas as ações |
 
 A física não conhece imagens: o MCTS simula sem desenhar e o cliente só desenha o estado que recebe.
 As formas, a paleta e o modo de debug entram com o motor; imagens, som e game feel entram depois de

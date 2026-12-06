@@ -452,7 +452,7 @@ class HockeySimulation(Minigame[HockeyState, HockeyEvent]):
 - **A rede para o disco:** a velocidade fica a zero, e o disco fica onde está, do lado de fora da linha. É assim que o estado mostra a pausa.
 - **O ponto vai para o outro lugar, seja quem for que tocou por último.** `PLAYERS - 1 - conceded` dá o outro lugar: 2 − 1 − 0 = 1 e 2 − 1 − 1 = 0. Um autogolo conta para o adversário, como no hóquei a sério. O `_hitter` não entra aqui.
 - O `_award_point` é a operação da base (Subclass Sandbox, `minigame.md`): soma o ponto e, se chegou aos 5, acaba a partida. O hóquei não guarda o marcador.
-- O evento `GOAL` liga um bit no estado do tick, para o som (M4) e para quem quiser reagir: é a saída na transição, de Mealy, como os choques do `_puck_hits`.
+- O evento `GOAL` liga um bit no estado do tick, para o som e para quem quiser reagir, como os choques do `_puck_hits`: o placar é estado, o golo é evento (P7 p.4).
 - **No golo da vitória não há pausa nem serviço.** O `_award_point` mudou o resultado, e a partir do tick seguinte a base deixa de chamar o `_play`: o mundo fica parado com o disco na baliza, e o HUD diz quem ganhou (`hud.md`). Por isso, a pausa só se marca se a partida continuar (`Outcome.PLAYING`). Como a base já não chama o `_play`, este `if` não muda nada no ecrã: deixa o estado interno da simulação coerente, sem uma pausa marcada que nunca corre.
 - A pausa marca-se em ticks: `_ticks(GOAL_PAUSE, dt)` dá 60.
 - Devolve se houve golo, para o `_play` acabar o tick logo aí. Nesse tick, o power-up e o disco parado não contam.
@@ -667,7 +667,7 @@ class _Effects:
 | Type Object (em `obstacles.md` e `powerups.md`) | P4 pp.30–31 | um corpo por obstáculo; o power-up no gelo aponta para o seu tipo |
 | Bytecode (em `bytecode.md`) | P4 p.27 | `_update_powerup` corre o programa do tipo; `_Effects` é a porta para o jogo |
 | 2.ª lei de Newton, massas | P6 p.2 | `PADDLE_MASS` 10 vezes `PUCK_MASS` |
-| Mealy: o evento sai na transição | P5 | `_puck_hits` liga os bits do choque, o `_score_goal` o do golo e o `_serve` o do serviço |
+| Estado e evento | P7 p.4 | `_puck_hits` liga os bits do choque, o `_score_goal` o do golo e o `_serve` o do serviço |
 | Deteção discreta | P6 p.17 | o golo vê-se pela posição no fim do passo (`goal_holding_puck`), sem time of impact |
 | Flyweight (a ideia) | P4 pp.8–11 | uma só `PADDLE_SHAPE` para os dois tacos e o desenho |
 
@@ -678,7 +678,7 @@ Fora dos slides: o clamp, o corte da velocidade para parar na borda (`_stop_at_e
 - "O hóquei é uma subclasse do `Minigame`: escreve as regras no `_play` e só chega ao mundo da física, aos eventos e ao marcador pelas operações da base. É o Subclass Sandbox da P4."
 - "O hóquei monta os corpos e deixa a física trabalhar: os tacos mudam a velocidade (Update Method), a física move e resolve os choques, e o hóquei só lê os contactos para os eventos."
 - "As paredes são retângulos estáticos, com massa inversa 0, por isso o disco ressalta nelas com o mesmo impulso dos tacos. O taco pesa 10 vezes o disco, e o disco sai a 691 por segundo de um taco a 400."
-- "Os choques viram bits de evento no estado do tick, para o som e a rede; é a saída na transição, de Mealy."
+- "Os choques viram bits de evento no estado do tick, para o som e a rede: as posições são estado, os choques são eventos (P7 p.4)."
 - "Um golo é o disco inteiro para lá da linha, visto depois do passo da física. Atrás da boca não há nada para atravessar, por isso não é preciso deteção contínua. O ponto vai para o outro lugar pelo `_award_point` da base, o mundo para 1 s e serve quem sofreu, para quem está a perder atacar primeiro."
 - "Os tacos não saem da sua metade e os obstáculos estão na linha do meio, por isso um disco pode parar onde ninguém lhe chega. Ao fim de 3 s parado, volta a ser servido a quem o tem do seu lado, e a partida acaba sempre."
 

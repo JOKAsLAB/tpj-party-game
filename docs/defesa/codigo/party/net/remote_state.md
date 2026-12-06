@@ -20,7 +20,7 @@ from collections import deque
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from party.core.loop import MAX_FRAME_NS, TICK_NS
+from party.core.loop import MAX_FRAME_NS, TICK_NS, TICK_RATE
 from party.core.state import NO_TICK, State
 from party.net.match import MATCH_HEADER, match_header
 
@@ -114,12 +114,15 @@ class RemoteStates[S: State[Any]]:
     datagrams (P8 p.11); each state carries its tick, so the buffer keeps them in tick order, each
     once. The match reads the room's port once per frame and only queues each datagram; `advance`
     takes them in the tick (Event Queue, P4 pp.34-35). It all runs in the game loop's thread (ADR
-    0031), so nothing needs a lock. A new match needs a new object and a new match number."""
+    0031), so nothing needs a lock. A new match needs a new object and a new match number. The
+    counters are what the guest's debug view shows (`PlayoutCounts`); the holds of the first
+    second count apart too, since a slow start holds there until a check mends the delay."""
 
     __slots__ = (
         "_codec", "_header", "_inbox", "_buffer", "_passed", "_started", "_playout", "_handed",
         "_rate", "_waits_left", "_standing", "_starving", "_samples", "_least", "_most", "_seen",
-        "_resume", "other_match", "dropped", "late", "holds", "waits", "skips",
+        "_resume", "_since_start", "_opening_hold", "other_match", "dropped", "late", "holds", "waits", "skips",
+        "opening_holds", "opening_held_ticks",
     )
 
     def __init__(self, state_type: type[S], match_number: int, codec: StateCodec[S] | None = None) -> None:
@@ -141,14 +144,19 @@ class RemoteStates[S: State[Any]]:
         self._most: int = 0  # and the most
         self._seen: int = NO_TICK  # the newest tick of a state that came, kept or late
         self._resume: S | None = None  # in this tick, the newest late state, if it is newer than all kept
+        self._since_start: int = 0  # ticks since the first states, up to OPENING_TICKS; a later start over leaves it
+        self._opening_hold: bool = False  # the last hold began in the first OPENING_TICKS ticks
         self.other_match: int = 0  # datagrams from another match, normal for a moment around a rematch
         self.dropped: int = 0  # datagrams thrown away because something in them was invalid
         self.late: int = 0  # states that came after their tick was drawn, or twice
         self.holds: int = 0  # times the picture stopped on the newest state, with no newer one
         self.waits: int = 0  # times the drawn moment waited, because the states came later than before
         self.skips: int = 0  # times it skipped: the states came earlier, or one of the PCs stood still
+        self.opening_holds: int = 0  # holds that began in the first OPENING_TICKS ticks after the first states
+        self.opening_held_ticks: int = 0  # ticks the picture stood on those holds, each to its end
 ```
 
+- **Os contadores do primeiro segundo** (`_since_start`, `_opening_hold`, `opening_holds`, `opening_held_ticks`, #146) e o `PlayoutCounts` só servem o painel do F3 do convidado, que sai com a #152 (ADR 0062). Por isso não se explicam aqui.
 - `RemoteStates[S: State[Any]]` é uma classe genérica, como o `GameLoop` ([explicação](../core/loop.md), [bases: Genéricos](../../../bases.md#genéricos)). `S` é o tipo de estado do minijogo, por exemplo `HockeyState`. A mesma classe serve os três minijogos, e o verificador de tipos sabe que o `frame` do hóquei devolve estados do hóquei.
 - `state_type` é a própria classe do estado, e não um estado. Sem `codec`, o convidado faz com ela um `PackCodec`, que chama, por exemplo, `HockeyState.unpack` e lê o estado inteiro.
 - `codec` é o leitor do minijogo cujo estado não viaja inteiro, como o `PaintCodec` da Pinta (ADR 0048). O que fica em uso, um ou outro, guarda-se em `_codec`.

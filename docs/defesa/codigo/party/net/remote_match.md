@@ -23,7 +23,7 @@ from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop, Simulat
 from party.core.state import State
 from party.net.match import match_header
 from party.net.remote_commands import CommandSender, NetworkController
-from party.net.remote_state import RemoteStates, StateCodec, StateSender
+from party.net.remote_state import PlayoutCounts, RemoteStates, StateCodec, StateSender
 
 # This long with nothing from the other PC, and the connection fell: both PCs send 60 datagrams
 # per second, so 3 s is 180 lost in a row (ADR 0031).
@@ -32,7 +32,7 @@ HOST_SEAT: int = 0  # the host's keyboard plays seat 0, the left paddle
 GUEST_SEAT: int = 1  # the guest's player, through the network, seat 1, the right paddle
 ```
 
-- As importações dizem de onde vem cada peça: o loop de passo fixo ([`loop.md`](../core/loop.md)), os dois lados dos comandos ([`remote_commands.md`](remote_commands.md)), os dois lados do estado e o `StateCodec`, que diz como cada estado vira bytes ([`remote_state.md`](remote_state.md)), e o número da partida ([`match.md`](match.md)).
+- As importações dizem de onde vem cada peça: o loop de passo fixo ([`loop.md`](../core/loop.md)), os dois lados dos comandos ([`remote_commands.md`](remote_commands.md)), os dois lados do estado e o `StateCodec`, que diz como cada estado vira bytes ([`remote_state.md`](remote_state.md)), e o número da partida ([`match.md`](match.md)). O `PlayoutCounts` (#146) é o tipo da propriedade `counters`, que dá ao painel do F3 do convidado os contadores do desenho; o painel sai com a #152 (ADR 0062), e por isso não se explica aqui.
 - `PEER_SILENCE_NS` é o prazo, em nanossegundos, como todo o tempo do loop ([`loop.md`](../core/loop.md)). Os dois PCs mandam um datagrama por tick, 60 por segundo. Em 3 s, perder 180 seguidos por azar não acontece numa rede que funcione; o mais certo é o outro PC ter saído.
 - `HOST_SEAT` e `GUEST_SEAT` dão nome aos dois lugares: o anfitrião joga no 0, à esquerda, e o convidado no 1, à direita. O `HostMatch` monta o loop por essa ordem, e o ecrã da partida em rede usa os mesmos nomes para pôr o «TU» do HUD no lado certo ([`screens.md`](../screens.md)). Com os nomes num só sítio, os dois não se podem desencontrar.
 - **O prazo é uma escolha nossa.** A P8 Expanded p.43 diz que o silêncio pode ser perda, congestão, um processo que caiu ou um caminho cortado, e que um timeout é uma decisão de política. Mais curto, um soluço do Wi-Fi acabava a partida; mais longo, o jogador ficava mais tempo a olhar para um jogo parado.

@@ -273,12 +273,13 @@ class HockeyAI:
     """Controller (Command, P4 pp.3-7) for a hockey seat the computer plays, an NPC (P10 pp.4-5)
     run by a finite state machine (P5). It reads only the HockeyState, the same the screen shows
     (ADR 0008), and gives the same commands as the keyboard. Each mode stands for one behaviour,
-    its Moore output (P5 pp.14-15), which depends on the mode alone: Defend waits where the puck
-    will cross the guard line, Attack shoots at the free post, Recover goes back to the guard spot.
-    The spot a behaviour aims at, and the commands that take the paddle there, depend on the
-    snapshot too: those are Mealy outputs. The commands go out only when they change. Some
-    transitions also sound (OUTPUTS): the Mealy output of the textbook, on the transition and not
-    on the mode, played through the Service Locator (P4 pp.36-37; #42, ADR 0056)."""
+    its Moore output (P5 pp.14-15), which belongs to the mode and lasts while it does: Defend waits
+    where the puck will cross the guard line, Attack shoots at the free post, Recover goes back to
+    the guard spot. The spot a behaviour aims at, and the commands that take the paddle there, also
+    read the snapshot, but not the cue: they are that Moore output, worked out from the world's data.
+    The commands go out only when they change. Some transitions also sound (OUTPUTS): the Mealy
+    output, a response to a mode and cue pair, played through the Service Locator (P4 pp.36-37;
+    #42, ADR 0056)."""
 ```
 
 **Problema:** o mesmo controlador tem de servir o lugar da esquerda e o da direita, e de guardar o que já calculou, para não repetir em todos os ticks as contas de um remate que não mudou.
@@ -364,7 +365,7 @@ class HockeyAI:
 - **O som da transição:** o `step` dá o próximo modo e o som dessa transição. Se houver som, a IA pede-o ao Service Locator, como os menus e o golo pedem os seus (`services.md`). A IA não sabe quem toca: no jogo, o `MixerAudio`; nos testes, o serviço nulo, ou um que regista os sons, para os testes do Mealy.
 - A IA só joga contra uma pessoa, no mesmo PC, por isso o som da IA não precisa de ir pela rede.
 - Se o modo mudou, ou se o disco bateu em algo, apanhou um power-up ou foi servido neste tick, o que se calcula uma vez por remate volta a calcular-se: a previsão da defesa e o poste do ataque.
-- A **saída de Moore** (P5 pp.14–15) é o comportamento: só o modo decide qual das regras calcula o alvo (guardar a linha, rematar, voltar a casa). O alvo e o comando são **saídas de Mealy**: dependem do modo e da entrada (o disco e os tacos). O comando sai quando o stick muda de valor, mesmo sem o modo mudar. Não é como o som da porta trancada da P5 p.15, que sai numa transição de estado: aqui, o que decide é a mudança da própria saída. O som da porta trancada, esse, é o `OUTPUTS`, acima.
+- A **saída de Moore** (P5 pp.14–15) é o comportamento: só o modo decide qual das regras calcula o alvo (guardar a linha, rematar, voltar a casa), e a saída dura enquanto o modo durar. O alvo e o comando fazem parte dessa saída: leem o disco e os tacos, que são os dados do mundo, mas não o evento (`Cue`), que é a entrada da máquina. Por isso continuam a ser Moore: o mesmo modo dá sempre a mesma regra, seja qual for o evento que lá o levou. O comando sai quando o stick muda de valor, mesmo sem o modo mudar. A única saída de **Mealy** é o som da transição, o `OUTPUTS`, acima: responde ao par (modo, evento), como o som da porta trancada da P5 p.15.
 - O `Move` só sai quando o stick muda, porque a intenção do jogador guarda o último (ADR 0010).
 
 ### `_cues`: os eventos deste tick, por prioridade
@@ -409,7 +410,8 @@ class HockeyAI:
 ```python
     def _aim(self, state: HockeyState) -> tuple[float, float]:
         """The spot the paddle goes to. The mode alone picks the behaviour that works it out, the
-        Moore output (P5 pp.14-15); the spot also depends on the snapshot, so it is a Mealy output."""
+        Moore output (P5 pp.14-15). The spot also reads the snapshot, but not the cue, the FSM's
+        input: it stays the mode's output, not a response to a mode and cue pair (Mealy)."""
         match self._mode:
             case Mode.DEFEND:
                 return self._guard(state)
@@ -420,7 +422,7 @@ class HockeyAI:
 ```
 
 - O `match` escolhe pelo modo, e só pelo modo, que regra corre ([bases: match](../../../../bases.md#match-escolher-pelo-valor)): Defender guarda a linha, Atacar remata, Recuperar volta a casa. Essa escolha é a saída de **Moore**, saída = g(estado) (P5 pp.14–15).
-- O ponto que sai depende também do disco e dos tacos. Por isso o alvo é uma saída de **Mealy**, saída = g(estado, entrada). Chamar Moore ao alvo, como se fazia antes, era um erro: o alvo do Defender muda com o disco, sem o modo mudar.
+- O ponto que sai lê também o disco e os tacos, mas continua a ser a saída de **Moore**. A entrada da máquina, a que entra no δ e numa saída de Mealy, saída = λ(estado, entrada), é o evento (`Cue`): «remate», «em casa». O disco e os tacos são os dados com que a regra do modo faz as contas, não uma entrada da máquina. O alvo do Defender muda com o disco sem o modo mudar, mas nunca muda com o evento que fez entrar em Defender: chegar por «remate» ou por «em casa» dá a mesma regra (#159).
 
 ### `_guard`: defender, ou ultrapassar um remate que já passou
 
@@ -841,7 +843,7 @@ Medido a 2026-11-30 com `python -m tools.measure_own_goals` (antes: `--rev c1b27
 | Estado, evento, transição | P5 pp.2–3 | `Mode`, `Cue`, `TRANSITIONS` |
 | Modelo formal: Q, Σ, δ, q₀ | P5 p.7 | `Mode`, `Cue`, `next_mode`, `DEFEND` |
 | Tabela completa, laços no mesmo estado | P5 p.8 | (DEFEND, remate) → DEFEND |
-| Moore e Mealy | P5 pp.14–15 | o comportamento de cada modo (Moore); o alvo e o comando, que dependem também do disco e dos tacos (Mealy); o som na transição, a função λ em `OUTPUTS` (Mealy, como a porta trancada) |
+| Moore e Mealy | P5 pp.14–15 | o comportamento de cada modo, com o alvo e o comando que a regra do modo calcula a partir do disco e dos tacos (Moore); o som na transição, a função λ em `OUTPUTS`, a única saída de Mealy (como a porta trancada) |
 | Service Locator | P4 pp.36–37 | o `poll` pede o áudio ao `services` para tocar o som da transição |
 | Dicionário de transições | P5 p.17 | `TRANSITIONS` e `.get` |
 | Um tick: o evento escolhe, o estado atualiza | P5 p.23 | `poll` |
@@ -857,7 +859,7 @@ Fora dos slides: o controlador proporcional, em linha reta; a previsão correndo
 ## O que dizer na defesa
 
 - "A IA do hóquei é uma FSM (P5) com três estados, Defender, Atacar e Recuperar, e a função de transição é uma tabela (estado, evento) → próximo estado, como o dicionário da P5 p.17. Os eventos leem-se do estado do jogo por prioridade, uma decisão por tick."
-- "Moore e Mealy (P5 pp.14–15): o comportamento de cada modo depende só do estado, é Moore. O alvo e o comando dependem também do disco e dos tacos, são Mealy."
+- "Moore e Mealy (P5 pp.14–15): o comportamento de cada modo depende só do estado, é Moore. O alvo e o comando fazem parte dele: leem o disco e os tacos, mas não o evento, que é a entrada da máquina. A única saída de Mealy é o som da transição."
 - "O som da IA é a função de saída λ de Mealy, numa tabela com a mesma chave (modo, evento) que a das transições. De Recuperar para Defender, chegar a casa é silêncio e um remate toca o alarme: o mesmo estado de chegada com saídas diferentes."
 - "A atacar, a IA remata para o poste cuja linha de tiro passa mais longe do taco do jogador, e dá a volta ao disco quando ele está no caminho, pelo lado onde o taco cabe. Remata a partir do ponto de toque, porque o disco sai na linha entre os centros. Antes ia direta para trás do disco, através dele, e marcava autogolos: 374 em 2400 jogadas com o disco parado atrás da linha de guarda. Agora são 0, medidos com uma ferramenta guardada no repositório."
 - "Para defender, a IA prevê onde o disco vai cruzar a sua linha correndo a física do próprio jogo para a frente, com ressaltos e atrito, uma vez por remate. Em 200 000 ticks contra um jogador ao acaso, a IA marca 156 golos e o jogador nenhum."
@@ -867,7 +869,7 @@ Fora dos slides: o controlador proporcional, em linha reta; a previsão correndo
 1. **Quais são os estados e os eventos da FSM?** Estados: Defender, Atacar, Recuperar. Eventos: remate à baliza, disco a ir-se embora, disco ao alcance, em casa.
 2. **E se acontecerem dois eventos ao mesmo tempo?** Há uma prioridade (P5 p.26): o remate ganha a tudo. Usa-se o primeiro evento, por prioridade, que tem regra no estado atual.
 3. **Porquê o laço (Defender, remate) → Defender?** Para o remate ganhar ao "disco ao alcance". Sem ele, a escolha descia para o evento seguinte e a IA atacava com um remate a chegar. A P5 p.8 diz que uma tabela completa tem laços destes.
-4. **Onde está Moore e onde está Mealy?** Moore: o comportamento que cada modo escolhe (guardar a linha, rematar, voltar a casa), que só depende do modo. Mealy: o alvo, que depende também do disco e dos tacos, e o comando, que depende do alvo e da posição do taco e só sai quando muda.
+4. **Onde está Moore e onde está Mealy?** Moore: o comportamento que cada modo escolhe (guardar a linha, rematar, voltar a casa), que só depende do modo, com o alvo e o comando que a regra do modo calcula. Mealy: só o som da transição (`OUTPUTS`), que depende do modo de onde se parte e do evento. O alvo muda com o disco, mas isso não o faz Mealy. Numa saída de Mealy, λ(estado, entrada), a entrada é a da máquina: o evento (`Cue`), o mesmo que entra no δ. O disco e os tacos são os dados com que a regra do modo faz as contas. O alvo nunca depende do evento que levou ao modo: entrar em Defender por «remate» ou por «em casa» dá a mesma regra. Chegámos a chamar Mealy ao alvo, e corrigimos (#159).
 5. **Como prevê o disco?** Corre a física do jogo num mundo à parte, com o disco sozinho na mesma pista, até ele cruzar a linha de guarda. Os ressaltos nas barras e no L e o atrito entram sem contas à parte.
 6. **Isso não é caro?** 3,7 a 4,8 ms por previsão, mas só uma por remate, porque entre choques o caminho não muda. Tivemos um erro que a repetia em todos os ticks, apanhado pela medição e agora coberto por um teste.
 7. **A IA faz batota?** Só lê o `HockeyState`, o mesmo que o ecrã mostra. Mas lê números exatos e prevê na perfeição. Para a tornar mais humana, dava-se-lhe tempo de reação e erro na previsão; no hóquei não há níveis de dificuldade, porque a dificuldade, como matéria, está na petanca (ADR 0025).
