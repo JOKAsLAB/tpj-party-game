@@ -27,10 +27,8 @@ Cada paragem tem sempre as mesmas partes:
 | [5. Hóquei](05_hoquei.md) | 4 min | a pista, os obstáculos, os power-ups e a IA |
 | [6. Pinta a arena](06_pinta.md) | 3 min | a arena gerada, o A\*, as bolas de tinta e as gotas |
 | [7. Petanca](07_petanca.md) | 4 min | as pedras, a procura (MINIMAX e MCTS), a rede neuronal e o desfazer |
-| 8. Rede | 3 min | salas, lobby, o que vai por TCP e por UDP |
-| 9. Física | 2 min | corpos, broad phase, colisões, GJK |
-
-As paragens 8 e 9 estão a ser escritas.
+| [8. Rede](08_rede.md) | 3 min | salas, lobby, o que vai por TCP e por UDP |
+| [9. Física](09_fisica.md) | 2 min | corpos, broad phase, SAT, GJK e o L |
 
 O docente vai interromper com perguntas, e isso é bom: quer dizer que a visita está a correr. Se o tempo fugir, encurtam-se as paragens 5 a 9. A paragem 3 nunca se corta, porque é ela que explica como as outras encaixam.
 
@@ -96,6 +94,8 @@ A lista cresce à medida que as paragens ficam prontas. Cada uma liga para a sua
 - Hóquei: [onde está o mapa e como se muda](05_hoquei.md#p5-mapa-pergunta), [uma pista maior](05_hoquei.md#p5-pista), [como funcionam os power-ups](05_hoquei.md#p5-powerups), [como funciona a IA](05_hoquei.md#p5-ia-pergunta).
 - Pinta a arena: [onde está o mapa e como se muda](06_pinta.md#p6-mapa), [o que é a semente](06_pinta.md#p6-semente), [como funciona o A\*](06_pinta.md#p6-astar-pergunta), [como voa a bola em arco](06_pinta.md#p6-arco), [porque é que as gotas estão em arrays](06_pinta.md#p6-gotas-pergunta).
 - Petanca: [onde está o campo e como se muda](07_petanca.md#p7-mapa), [como funciona o MINIMAX](07_petanca.md#p7-minimax-pergunta), [porque é que o difícil perde ao médio](07_petanca.md#p7-dificil), [o que é o MCTS](07_petanca.md#p7-mcts-pergunta), [como funciona a rede neuronal](07_petanca.md#p7-rede-pergunta).
+- Rede: [o que vai por TCP e por UDP](08_rede.md#p8-tcp-udp), [como se encontra a sala sem IP](08_rede.md#p8-salas-pergunta), [quem corre o jogo](08_rede.md#p8-autoridade), [o que acontece quando se perde um datagrama](08_rede.md#p8-perda), [porque é que o lançamento da petanca vai por TCP](08_rede.md#p8-petanca).
+- Física: [onde está a física e o que faz num passo](09_fisica.md#p9-fisica-pergunta), [o que é a broad phase](09_fisica.md#p9-grelha-pergunta), [o que é o SAT e onde se usa](09_fisica.md#p9-sat-pergunta), [o que é o GJK](09_fisica.md#p9-gjk-pergunta), [como se choca com o L](09_fisica.md#p9-l-pergunta).
 
 ## Para saber mais
 
