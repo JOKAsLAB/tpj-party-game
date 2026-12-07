@@ -304,7 +304,7 @@ Não. Os anúncios têm `TTL = 1` e não passam do primeiro router, e o jogo nã
 
 <details><summary>Resposta</summary>
 
-De duas formas. Os testes montam dois jogos inteiros, cada um com uma rede de mentira, e passam os datagramas de um para o outro em cada frame: jogam do lobby à revanche, saem a meio e cortam a rede durante 3 s, sem nenhum socket (`tests/test_app.py`). E dá para abrir o jogo duas vezes no mesmo PC: uma janela cria a sala, a outra procura-a, como na secção «Experimenta». Num só PC, os datagramas não se perdem nem se atrasam. O ensaio em dois PCs reais, pelo roteiro da issue #23, mede o que um só PC não mostra: a ida e volta e as perdas do Wi-Fi.
+De duas formas. Os testes montam dois jogos inteiros, cada um com uma rede de mentira, e passam os datagramas de um para o outro em cada frame: jogam do lobby à revanche, saem a meio e cortam a rede durante 3 s, sem nenhum socket (`tests/test_app.py`). E dá para abrir o jogo duas vezes no mesmo PC: uma janela cria a sala, a outra procura-a, como na secção «Experimenta». Num só PC, os datagramas não se perdem nem se atrasam. Por isso jogámos também em dois PCs reais, a 7 dez, no hotspot de um telemóvel (issue #23): a sala apareceu sem escrever IPs, e os três minijogos jogaram-se com partida inteira, revanche e saída. É esse ensaio que mede o que um só PC não mostra: a ida e volta e as perdas do Wi-Fi.
 
 </details>
 
