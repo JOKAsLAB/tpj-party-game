@@ -23,14 +23,14 @@ Cada paragem tem sempre as mesmas partes:
 | [1. Jogar](01_jogar.md) | 6 min | os três minijogos, os controlos, o F3 e os códigos do menu |
 | [2. As pastas](02_pastas.md) | 2 min | como o projeto está arrumado e porquê |
 | [3. Um tick](03_tick.md) | 4 min | uma tecla seguida até ao ecrã: o fio que liga tudo |
-| 4. Ecrãs e som | 2 min | os menus como máquina de estados, o HUD, os sons e as imagens |
-| 5. Hóquei | 4 min | a pista, os obstáculos, os power-ups e a IA |
+| [4. Ecrãs e som](04_ecras.md) | 2 min | os menus como máquina de estados, o HUD, os sons e as imagens |
+| [5. Hóquei](05_hoquei.md) | 4 min | a pista, os obstáculos, os power-ups e a IA |
 | 6. Pinta a arena | 3 min | a arena gerada, o A\*, as bolas de tinta e as gotas |
 | 7. Petanca | 4 min | as pedras, a procura (MINIMAX e MCTS) e a rede neuronal |
 | 8. Rede | 3 min | salas, lobby, o que vai por TCP e por UDP |
 | 9. Física | 2 min | corpos, broad phase, colisões, GJK |
 
-As paragens 4 a 9 estão a ser escritas.
+As paragens 6 a 9 estão a ser escritas.
 
 O docente vai interromper com perguntas, e isso é bom: quer dizer que a visita está a correr. Se o tempo fugir, encurtam-se as paragens 5 a 9. A paragem 3 nunca se corta, porque é ela que explica como as outras encaixam.
 
@@ -92,6 +92,8 @@ A lista cresce à medida que as paragens ficam prontas. Cada uma liga para a sua
 - Jogar: [como se corre o jogo](01_jogar.md#como-se-corre), [onde se mudam as teclas](01_jogar.md#p1-teclas), [o que faz o F3](01_jogar.md#p1-f3), [o que são os códigos do menu](01_jogar.md#p1-codigos).
 - Pastas: [como está arrumado o projeto](02_pastas.md#p2-arrumacao), [porque é que as regras não usam o pygame](02_pastas.md#p2-sem-pygame), [para que servem os JSON](02_pastas.md#p2-json), [como se correm os testes](02_pastas.md#p2-testes).
 - Tick: [o que acontece quando se carrega numa tecla](03_tick.md#p3-tecla), [o que é o passo fixo](03_tick.md#p3-passo-fixo), [como se põe o jogo mais rápido ou mais lento](03_tick.md#p3-tick-rate), [porque é que o estado não muda](03_tick.md#p3-imutavel).
+- Ecrãs e som: [onde está o fluxo dos menus](04_ecras.md#p4-fluxo), [porque é uma máquina de estados](04_ecras.md#p4-tuplo), [como funcionam os códigos](04_ecras.md#p4-codigos), [o que é o Service Locator](04_ecras.md#p4-locator).
+- Hóquei: [onde está o mapa e como se muda](05_hoquei.md#p5-mapa-pergunta), [uma pista maior](05_hoquei.md#p5-pista), [como funcionam os power-ups](05_hoquei.md#p5-powerups), [como funciona a IA](05_hoquei.md#p5-ia-pergunta).
 
 ## Para saber mais
 
