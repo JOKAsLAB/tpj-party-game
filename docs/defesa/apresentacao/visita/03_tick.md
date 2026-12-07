@@ -424,7 +424,7 @@ Abstrair é ficar só com o que coisas diferentes têm em comum (P3 p.11). O tec
 
 <details><summary>Resposta</summary>
 
-É esconder como um objeto está feito e deixar mexer só pelo que ele oferece (P3 p.10). Os minijogos não mexem no marcador: pedem um ponto à base com o `_award_point` (`party/core/minigame.py`, linha 94), e é a base que decide se a partida acabou. Em Python, o privado é uma convenção: o `_` à frente do nome quer dizer «não mexer de fora», mas não o impede. Os `@property` dão leitura sem escrita. O que garante mesmo é o estado imutável: uma dataclass com `frozen=True` (`party/core/state.py`, linha 53) dá erro a quem tentar mudar um campo.
+É esconder como um objeto está feito e deixar mexer só pelo que ele oferece (P3 p.10). Os minijogos não mexem no marcador: o hóquei e a petanca pedem um ponto à base com o `_award_point` (`party/core/minigame.py`, linha 94), e a Pinta dá-lhe a área com o `_set_score` (linha 107) e, quando o tempo acaba, pede o fim com o `_end_match` (linha 117). Em todos, é a base que decide quem ganhou. Em Python, o privado é uma convenção: o `_` à frente do nome quer dizer «não mexer de fora», mas não o impede. Os `@property` dão leitura sem escrita. O que garante mesmo é o estado imutável: uma dataclass com `frozen=True` (o `State`, `party/core/state.py`, linhas 63 e 64) dá erro a quem tentar mudar um campo.
 
 </details>
 

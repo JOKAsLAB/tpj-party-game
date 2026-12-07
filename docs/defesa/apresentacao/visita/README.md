@@ -113,7 +113,7 @@ O primeiro jogo digital foi uma máquina eletromecânica de demonstração, em 1
 
 <details><summary>Resposta</summary>
 
-No PC, a placa VGA dá o Mode 13h: 320 × 200 píxeis, com 256 cores (P2 p.6). Os jogos em rede começam nas BBS, passam às redes locais com o IPX, anterior ao TCP/IP, e chegam à Internet com o Windows 95, que já traz o TCP/IP (p.7).
+No PC, a placa VGA dá o Mode 13h: 320 × 200 píxeis, com 256 cores (P2 p.6). Os jogos em rede começam nas BBS, passam às redes locais com o IPX, antes de o TCP/IP chegar aos PCs, e chegam à Internet com o Windows 95, que já traz o TCP/IP (p.7).
 
 </details>
 
@@ -121,7 +121,7 @@ No PC, a placa VGA dá o Mode 13h: 320 × 200 píxeis, com 256 cores (P2 p.6). O
 
 <details><summary>Resposta</summary>
 
-No telemóvel voltam os limites antigos: CPU e memória curtas, ecrã pequeno e bateria (P2 p.9). Para o futuro, a P2 aponta, entre outros, a AR e a VR, o 5G e os jogos na nuvem (p.10).
+No telemóvel voltam os limites antigos: CPU e memória curtas, ecrã de baixa resolução e bateria (P2 p.9). Para o futuro, a P2 aponta, entre outros, a AR e a VR, o 5G e os jogos na nuvem (p.10).
 
 </details>
 
@@ -137,7 +137,7 @@ A P2 p.11 dá quatro: aproveitar todo o hardware, fazer para várias plataformas
 
 <details><summary>Resposta</summary>
 
-A P8 p.21 acaba com quatro temas, que só nomeia; as explicações não vêm nos slides. Numa **digital fountain**, quem envia gera pedaços codificados sem fim, e quem recebe reconstrói o ficheiro com quaisquer pedaços que cheguem, desde que bastantes, sem pedir reenvios. Uma **tabela de hash distribuída** reparte chaves e valores pelos PCs, e qualquer PC encontra quem guarda uma chave sem servidor central. Nos **predictive state updates**, os dois lados preveem o movimento da mesma maneira, e quem envia só manda quando a previsão se afasta do que aconteceu. No **P2P**, os jogadores falam diretamente, sem servidor.
+A P8 p.21 acaba com quatro temas, uma linha cada; as explicações não vêm nos slides. Numa **digital fountain**, quem envia gera pedaços codificados sem fim, e quem recebe reconstrói o ficheiro com quaisquer pedaços que cheguem, desde que bastantes, sem pedir reenvios. Uma **tabela de hash distribuída** reparte chaves e valores pelos PCs, e qualquer PC encontra quem guarda uma chave sem servidor central. Nos **predictive state updates**, os dois lados preveem o movimento da mesma maneira, e quem envia só manda quando a previsão se afasta do que aconteceu. No **P2P**, os jogadores falam diretamente, sem servidor.
 
 </details>
 
@@ -169,7 +169,7 @@ A P10 p.5 divide os NPC em inimigos e companheiros: o inimigo joga contra o joga
 
 <details><summary>Resposta</summary>
 
-Três (P10 p.6): gerar ambientes, criar assets e estimar a dificuldade. Usamos o primeiro: a arena da Pinta gera-se a partir de uma semente (paragem 6). A dificuldade não se estima, porque o espelho faz a arena igual para os dois. As imagens e os sons não se geram no jogo: são ficheiros feitos antes, por scripts.
+Três (P10 p.6): gerar ambientes, criar assets e estimar a dificuldade. Usamos o primeiro: a arena da Pinta gera-se a partir de uma semente (paragem 6). A dificuldade não se estima, porque o espelho faz a arena igual para os dois. O segundo também, mas fora do jogo: as imagens e os sons são gerados antes, por scripts em `tools/` (ADR 0055 e 0060), e o jogo só carrega os ficheiros.
 
 </details>
 

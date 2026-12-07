@@ -355,6 +355,6 @@ Pelos testes, em `tests/`. Confirmam que o momento linear se conserva com qualqu
 
 <details><summary>Resposta</summary>
 
-O pygame testa colisões com retângulos: o `collidepoint` vê se um ponto está dentro de um, o `colliderect` se dois se sobrepõem, o `spritecollide` que sprites de um grupo tocam num sprite. Um `Rect` é uma AABB, uma caixa alinhada com os eixos. Não os usamos por três razões: as colisões são a matéria da P6 e tinham de ser nossas; as nossas formas são círculos e polígonos, que um retângulo não descreve; e a física corre sem pygame, para se testar sozinha e para a IA a poder correr à frente.
+O pygame testa colisões sobretudo com retângulos (PyGame 101 p.12): o `collidepoint` vê se um ponto está dentro de um, o `colliderect` se dois se sobrepõem, o `spritecollide` que sprites de um grupo tocam num sprite. Um `Rect` é uma AABB, uma caixa alinhada com os eixos. Também tem testes com círculos e com máscaras de píxeis (`collide_circle`, `collide_mask`), mas todos só respondem sim ou não, ou dão um ponto. Não os usamos por três razões. As colisões são a matéria da P6, e no exercício da aula 5 o docente pediu-as sem as do pygame. A resposta física precisa do que esses testes não dão: a normal e a profundidade, para o impulso, e o tempo do impacto, para a deteção contínua (`collision.py`). E a física corre sem pygame, para se testar sozinha e para a IA a poder correr à frente.
 
 </details>

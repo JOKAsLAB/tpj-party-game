@@ -261,7 +261,7 @@ A palavra serve para três coisas (P9 p.2): motores de aplicações, como o Reac
 
 <details><summary>Resposta</summary>
 
-Uma biblioteca de base faz uma só parte do trabalho de um engine. A P11 p.10 dá quatro tipos: gráficos (DirectX, OpenGL, Vulkan), input (SDL, GLFW), som (OpenAL, FMOD) e física (Box2D, Bullet). O SDL é uma biblioteca multimédia escrita em C: dá a janela, o teclado, o desenho 2D e o som. O pygame-ce embrulha o SDL para Python. Dele usamos os gráficos, o input e o som. A física é nossa, porque é a matéria da P6. Porquê o pygame-ce e não o pygame: pergunta 11.
+Uma biblioteca de base faz uma só parte do trabalho de um engine. A P11 p.10 dá quatro tipos: gráficos (DirectX, OpenGL, Vulkan), input (SDL, GLFW), som (OpenAL, FMOD) e física (Box2D, Bullet). O SDL é uma biblioteca multimédia escrita em C: dá a janela, o teclado, o desenho 2D e o som (P11 p.14). O pygame-ce embrulha o SDL para Python. Dele usamos os gráficos, o input e o som. A física é nossa, porque é a matéria da P6. Porquê o pygame-ce e não o pygame: pergunta 11.
 
 </details>
 
@@ -269,7 +269,7 @@ Uma biblioteca de base faz uma só parte do trabalho de um engine. A P11 p.10 d�
 
 <details><summary>Resposta</summary>
 
-São as partes de um engine, cada uma com uma tarefa. A P9 dá o desenho (p.10), a física (p.11), o som (p.12), o scripting (p.13), a IA (p.14), a rede (p.15) e o scene graph (p.16). No nosso: o desenho nos `renderer.py` e no `hud.py`; a física em `party/physics/`; o som no `mixer_audio.py`, pedido pelo Service Locator; a IA nos `ai.py` de cada minijogo; a rede em `party/net/`; o scene graph em `party/ui/`, uma árvore de nós que dá os menus e o marcador. O scripting são os power-ups do hóquei: pequenos programas no `powerups.json`, corridos pelo bytecode (paragem 5). O README tem a tabela completa, na secção «Pacotes, dependências e subsistemas».
+São as partes de um engine, cada uma com uma tarefa. A P9 dá o desenho (p.10), a física (p.11), o som (p.12), o scripting (p.13), a IA (p.14), a rede (p.15) e o scene graph (p.16). No nosso: o desenho nos `renderer.py` e no `hud.py`; a física em `party/physics/`; o som no `mixer_audio.py`, pedido pelo Service Locator; a IA nos `ai.py` de cada minijogo, com o A\* da Pinta em `pathfinding.py` e, na petanca, o MINIMAX em `search.py`, o MCTS em `mcts.py` e a rede neuronal em `net.py`; a rede em `party/net/`; o scene graph em `party/ui/`, uma árvore de nós que dá os menus e o marcador. O scripting são os power-ups do hóquei: pequenos programas no `powerups.json`, corridos pelo bytecode (paragem 5). O README tem a tabela completa, na secção «Pacotes, dependências e subsistemas».
 
 </details>
 
@@ -285,7 +285,7 @@ Três (P9 p.4): atores feitos de componentes, Singletons que todos leem, e middl
 
 <details><summary>Resposta</summary>
 
-É quanto cada peça faz uma só coisa (P3 pp.5–7). A P3 dá seis tipos, do mais desejável ao menos: funcional, informacional, procedimental, temporal, lógica e coincidental. O `landing_point` da Pinta, que só calcula onde a bola cai, é funcional. O `PhysicsWorld`, que junta os corpos e as operações sobre eles, é informacional. A `run`, no `app.py`, que arranca, corre e fecha o jogo, é temporal e procedimental: junta coisas que acontecem à mesma altura. Coincidental, não há.
+É quanto cada peça faz uma só coisa (P3 pp.5–7). A P3 dá seis tipos, do mais desejável ao menos: funcional, informacional, procedimental, temporal, lógica e coincidental. O `landing_point` da Pinta, que só calcula onde a bola cai, é funcional. O `PhysicsWorld`, que junta os corpos e as operações sobre eles, é informacional. A `run`, no `app.py`, que arranca, corre e fecha o jogo, tem duas. É procedimental, porque os passos têm uma ordem obrigatória: o mixer pede-se antes do `pygame.init` (linhas 537 e 538), e as imagens só depois da janela, porque o `convert` precisa do formato dela (linha 542). E é temporal, porque junta o que tem de acontecer à mesma altura: o arranque e a limpeza no `finally` (linha 588). Coincidental, não há.
 
 </details>
 
@@ -293,7 +293,7 @@ Três (P9 p.4): atores feitos de componentes, Singletons que todos leem, e middl
 
 <details><summary>Resposta</summary>
 
-É quanto uma peça depende de outra (P3 pp.8–9). O nosso é sobretudo de dados: entram comandos no minijogo e sai um estado imutável. Há dois pontos fracos, que ficaram de propósito. O Service Locator é acoplamento common, um objeto global, só para o som e as imagens (ADR 0034). Os renderers são stamp: recebem o estado inteiro e usam só uma parte, o preço de um só contrato para o desenho, a IA, o som e a rede (ADR 0008).
+É quanto uma peça depende de outra (P3 pp.8–9). O nosso é sobretudo de dados: entram comandos no minijogo e sai um estado imutável. Há dois pontos fracos, que ficaram de propósito. O Service Locator é acoplamento common, um objeto global, só para o som e as imagens (ADR 0034 e 0060). Os renderers são stamp: recebem o estado inteiro e usam só uma parte, o preço de um só contrato para o desenho, a IA, o som e a rede (ADR 0008).
 
 </details>
 

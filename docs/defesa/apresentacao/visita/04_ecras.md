@@ -319,7 +319,7 @@ Corre uma vez de cada vez que o fluxo chega a esse ecrã (P5 p.19). Cada ecrã p
 
 <details><summary>Resposta</summary>
 
-Uma imagem é uma grelha de píxeis, cada um com três números de 0 a 255: vermelho, verde e azul. No pygame, uma imagem é uma `Surface`, e a janela também (PyGame 101 pp.5–9). Desenhar uma imagem é copiar os píxeis de uma surface para outra, numa posição: é o `blit`. Ao carregar, o `convert` põe a imagem no formato da janela, para o `blit` não ter de converter em cada frame (`images.py`, linhas 71 e 72: `convert` no fundo, que é opaco, e `convert_alpha` na folha da faísca).
+Uma imagem é uma grelha de píxeis, cada um com três números de 0 a 255: vermelho, verde e azul. No pygame, uma imagem é uma `Surface`, e a janela também (PyGame 101 p.5). Desenhar uma imagem é copiar os píxeis de uma surface para outra, numa posição: é o `blit`. Ao carregar, o `convert`, que o slide usa na p.7 sem o explicar, põe a imagem no formato da janela, para o `blit` não ter de converter em cada frame (`images.py`, linhas 71 e 72: `convert` no fundo, que é opaco, e `convert_alpha` na folha da faísca).
 
 </details>
 

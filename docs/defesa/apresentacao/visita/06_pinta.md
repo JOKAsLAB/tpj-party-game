@@ -363,7 +363,7 @@ No Component, cada componente é um objeto com dados e código, e a entidade con
 
 <details><summary>Resposta</summary>
 
-Os três partilham dados entre muitos objetos, mas para fins diferentes. O Type Object (P4 pp.30–31) põe os tipos em dados, sem classes novas: cada obstáculo do hóquei aponta para o seu tipo, lido do `obstacles.json`. O Prototype (P4 pp.15–17) faz objetos novos copiando um exemplar: cada tipo de disparo da Pinta faz-se uma vez, e cada bola leva uma cópia (`clone`, `shots.py`, linha 38), que é sua e muda o lugar de quem atirou. O Flyweight (P4 pp.8–11) poupa memória com milhares de objetos iguais: cada casa do chão guarda só um byte, o índice da sua tinta, e a tinta, com a cor e o dono, existe uma só vez (`Ink`, `state.py`, linha 38).
+Os três partilham dados entre muitos objetos, mas para fins diferentes. O Type Object (P4 pp.30–31) põe os tipos em dados, sem classes novas: cada obstáculo do hóquei aponta para o seu tipo, lido do `obstacles.json`. O Prototype (P4 pp.15–17) faz objetos novos copiando um exemplar: cada tipo de disparo da Pinta faz-se uma vez, e cada bola leva uma cópia (`clone`, `shots.py`, linha 38), que é sua e muda o lugar de quem atirou. O Flyweight (P4 pp.8–11) poupa memória com milhares de objetos iguais: cada casa do chão guarda só um byte, o índice da sua tinta, e a tinta (`Ink`, `state.py`, linha 38: o byte e o dono) existe uma só vez. A cor nem está na tinta: vem da paleta do renderer, e é por isso que os códigos do menu a mudam sem tocar no estado.
 
 </details>
 
@@ -371,7 +371,7 @@ Os três partilham dados entre muitos objetos, mas para fins diferentes. O Type 
 
 <details><summary>Resposta</summary>
 
-A gravidade é uma aceleração constante para baixo, por isso a altura desenha uma parábola. O x e o y andam com o Euler semi-implícito, como o resto da física. Na altura, o Euler perde g·dt²/2 em cada passo: medido, uma bola lançada a 300 para cima e 300 de lado caía um tick antes, 5 unidades antes do sítio que a sombra mostrava. Com a fórmula exata, z + vz·t − g·t²/2 (`_fly`, `physics/world.py`, linha 91), a bola cai onde a sombra diz (ADR 0036).
+A gravidade é uma aceleração constante para baixo, por isso a altura desenha uma parábola. O x e o y andam com o Euler semi-implícito, como o resto da física. Na altura, o Euler perde g·dt²/2 em cada passo: medido, uma bola lançada a 300 para cima e 300 de lado caía um tick antes, 5 unidades antes do sítio previsto. Com a fórmula exata, z + vz·t − g·t²/2 (`_fly`, `physics/world.py`, linha 91), a bola cai no sítio previsto (ADR 0036).
 
 </details>
 

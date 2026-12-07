@@ -342,6 +342,6 @@ Se ficar mais lento do que 5 unidades por segundo durante 3 s, é servido outra 
 
 <details><summary>Resposta</summary>
 
-É o mesmo 5-tuplo do fluxo dos ecrãs (P5 p.7; paragem 4), aplicado à IA. **Q**, os estados, são os três modos: defender, atacar e recuperar (`Mode`, `hockey/ai.py`, linha 61). **Σ**, as entradas, são os acontecimentos (`Cue`, linha 68): vem aí um remate, o disco foi-se, o disco está ao alcance, cheguei a casa. **δ** é a tabela `TRANSITIONS`, com 7 regras (linha 78). **q0** é defender (linha 184). O **F**, os estados de aceitação, não se aplica: a IA não reconhece palavras, corre enquanto durar a partida.
+É o mesmo 5-tuplo do fluxo dos ecrãs (P5 p.7; paragem 4), aplicado à IA. **Q**, os estados, são os três modos: defender, atacar e recuperar (`Mode`, `hockey/ai.py`, linha 61). **Σ**, as entradas, são os acontecimentos (`Cue`, linha 69): vem aí um remate, o disco foi-se, o disco está ao alcance, cheguei a casa. **δ** é a tabela `TRANSITIONS`, com 7 regras (linha 78). **q0** é defender (linha 184). O **F**, os estados de aceitação, não se aplica: a IA não reconhece palavras, corre enquanto durar a partida. O 5-tuplo não diz tudo: a IA também toca um som em certas transições, por isso é uma máquina de Mealy, que junta a saída **λ**. É a tabela `OUTPUTS` (linha 89), que dá um som a um par de estado e acontecimento (P5 pp.14–15).
 
 </details>
