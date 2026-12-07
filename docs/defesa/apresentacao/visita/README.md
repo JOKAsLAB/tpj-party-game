@@ -25,12 +25,12 @@ Cada paragem tem sempre as mesmas partes:
 | [3. Um tick](03_tick.md) | 4 min | uma tecla seguida até ao ecrã: o fio que liga tudo |
 | [4. Ecrãs e som](04_ecras.md) | 2 min | os menus como máquina de estados, o HUD, os sons e as imagens |
 | [5. Hóquei](05_hoquei.md) | 4 min | a pista, os obstáculos, os power-ups e a IA |
-| 6. Pinta a arena | 3 min | a arena gerada, o A\*, as bolas de tinta e as gotas |
-| 7. Petanca | 4 min | as pedras, a procura (MINIMAX e MCTS) e a rede neuronal |
+| [6. Pinta a arena](06_pinta.md) | 3 min | a arena gerada, o A\*, as bolas de tinta e as gotas |
+| [7. Petanca](07_petanca.md) | 4 min | as pedras, a procura (MINIMAX e MCTS), a rede neuronal e o desfazer |
 | 8. Rede | 3 min | salas, lobby, o que vai por TCP e por UDP |
 | 9. Física | 2 min | corpos, broad phase, colisões, GJK |
 
-As paragens 6 a 9 estão a ser escritas.
+As paragens 8 e 9 estão a ser escritas.
 
 O docente vai interromper com perguntas, e isso é bom: quer dizer que a visita está a correr. Se o tempo fugir, encurtam-se as paragens 5 a 9. A paragem 3 nunca se corta, porque é ela que explica como as outras encaixam.
 
@@ -94,6 +94,8 @@ A lista cresce à medida que as paragens ficam prontas. Cada uma liga para a sua
 - Tick: [o que acontece quando se carrega numa tecla](03_tick.md#p3-tecla), [o que é o passo fixo](03_tick.md#p3-passo-fixo), [como se põe o jogo mais rápido ou mais lento](03_tick.md#p3-tick-rate), [porque é que o estado não muda](03_tick.md#p3-imutavel).
 - Ecrãs e som: [onde está o fluxo dos menus](04_ecras.md#p4-fluxo), [porque é uma máquina de estados](04_ecras.md#p4-tuplo), [como funcionam os códigos](04_ecras.md#p4-codigos), [o que é o Service Locator](04_ecras.md#p4-locator).
 - Hóquei: [onde está o mapa e como se muda](05_hoquei.md#p5-mapa-pergunta), [uma pista maior](05_hoquei.md#p5-pista), [como funcionam os power-ups](05_hoquei.md#p5-powerups), [como funciona a IA](05_hoquei.md#p5-ia-pergunta).
+- Pinta a arena: [onde está o mapa e como se muda](06_pinta.md#p6-mapa), [o que é a semente](06_pinta.md#p6-semente), [como funciona o A\*](06_pinta.md#p6-astar-pergunta), [como voa a bola em arco](06_pinta.md#p6-arco), [porque é que as gotas estão em arrays](06_pinta.md#p6-gotas-pergunta).
+- Petanca: [onde está o campo e como se muda](07_petanca.md#p7-mapa), [como funciona o MINIMAX](07_petanca.md#p7-minimax-pergunta), [porque é que o difícil perde ao médio](07_petanca.md#p7-dificil), [o que é o MCTS](07_petanca.md#p7-mcts-pergunta), [como funciona a rede neuronal](07_petanca.md#p7-rede-pergunta).
 
 ## Para saber mais
 
