@@ -63,7 +63,7 @@ Os ficheiros próprios são onde está a matéria que só esse minijogo usa: o b
 
 **Dizer:** «O pygame só aparece no desenho, no teclado, no som e nas imagens: os `renderer.py`, o `keyboard.py`, o `app.py`, o `screens.py`. As regras, a física, a IA e a rede são Python puro, sem pygame. Isto deixa testar as regras sem abrir uma janela, e deixa a IA correr a física para prever onde o disco vai, sem desenhar nada. A procura da petanca simula centenas de lançamentos por jogada: com o desenho misturado nas regras, isso não era possível.»
 
-**Perceber:** a procura mostra 13 ficheiros com o pygame: o arranque, o `app.py`, o `screens.py`, os três renderers, o debug do hóquei, o teclado, os eventos, o HUD, as imagens, o som e a árvore da interface. Nenhum `simulation.py`, `state.py`, `ai.py`, nenhum ficheiro da física nem da rede.
+**Perceber:** a procura mostra 14 ficheiros. Treze usam o pygame: o arranque, o `app.py`, o `screens.py`, os três renderers, o debug do hóquei, o teclado, os eventos, o HUD, as imagens, o som e a árvore da interface. O 14.º, o `services.py`, só o nomeia: na docstring e para o verificador de tipos, dentro de um `if TYPE_CHECKING`, que não corre a jogar. Nenhum `simulation.py`, `state.py`, `ai.py`, nenhum ficheiro da física nem da rede.
 
 <a id="p2-json"></a>
 ## Os dados em JSON
@@ -78,7 +78,7 @@ Os ficheiros próprios são onde está a matéria que só esse minijogo usa: o b
 
 **Abrir:** `party/assets/`.
 
-**Dizer:** «Há duas imagens, o fundo do menu e a folha da faísca que aparece quando o disco bate, e doze sons. Foram gerados por scripts nossos, em `tools/make_images.py` e `tools/make_sounds.py`, por isso não há licenças de terceiros. Se faltar um ficheiro, o jogo não para: sem as imagens desenha tudo por código, e sem os sons fica em silêncio, com um aviso no terminal.»
+**Dizer:** «Há duas imagens, o fundo do menu e a folha da faísca que aparece quando o disco bate, e doze sons. Foram gerados por scripts nossos, em `tools/make_images.py` e `tools/make_sounds.py`, por isso não há licenças de terceiros. Para mudar uma imagem ou um som, troca-se o ficheiro em `party/assets/`, com o mesmo nome, ou muda-se o script e corre-se outra vez (`python -m tools.make_images`, `python -m tools.make_sounds`). Se faltar um ficheiro, o jogo não para: sem as imagens desenha tudo por código, e sem os sons fica em silêncio, com um aviso no terminal.»
 
 **Perceber:** o jogo pede o som e as imagens a um **Service Locator** (P4 pp.36–37, em `party/core/services.py`). Se carregar os ficheiros falhar, o locator fica com um serviço «nulo», que não faz nada, e o resto do jogo nem dá pela diferença. A paragem 4 mostra isto no código.
 
@@ -87,7 +87,7 @@ Os ficheiros próprios são onde está a matéria que só esse minijogo usa: o b
 
 **Abrir:** a pasta `tests/`, por exemplo `tests/test_loop.py`.
 
-**Dizer:** «Há um ficheiro de testes por módulo, 68 ao todo, com 1335 testes. Correm com `python -m unittest discover -s tests -t .` em menos de um minuto. Testam as regras, a física, a IA e a rede sem janela, porque essas partes não usam o pygame. Há também um teste rápido de fumo, o smoke test, que entra em cada minijogo pelo menu e joga 5 segundos sem janela: `python -m party --smoke 5`.»
+**Dizer:** «Há um ficheiro de testes por módulo, 64 ao todo, com 1335 testes. Correm com `python -m unittest discover -s tests -t .` em menos de um minuto. Para testar um módulo novo, cria-se um `tests/test_<módulo>.py`, e o `discover` encontra-o sozinho, pelo nome. Testam as regras, a física, a IA e a rede sem janela, porque essas partes não usam o pygame. Há também um teste rápido de fumo, o smoke test, que entra em cada minijogo pelo menu e joga 5 segundos sem janela: `python -m party --smoke 5`.»
 
 **Perceber:** um **teste** é uma função que chama o código com um caso conhecido e confirma o resultado: «um disco parado 3 s é servido de novo», por exemplo. O **smoke test** só confirma que o jogo arranca e corre sem rebentar, e que o ciclo mantém o tempo. Os testes e as ferramentas ficam no repositório e correm, mas não se explicam na defesa (ADR 0062).
 
@@ -100,6 +100,7 @@ Os ficheiros próprios são onde está a matéria que só esse minijogo usa: o b
 
 ## Perguntas
 
+<a id="p2-arrumacao-pergunta"></a>
 **★ 1. Como está arrumado o projeto?**
 
 <details><summary>Resposta</summary>
@@ -108,6 +109,7 @@ Em três partes: o jogo em `party/`, os testes e as ferramentas em `tests/` e `t
 
 </details>
 
+<a id="p2-sem-pygame-pergunta"></a>
 **★ 2. Porque é que as regras não usam o pygame?**
 
 <details><summary>Resposta</summary>
@@ -116,6 +118,7 @@ Para as regras se poderem correr sem janela. Isso dá três coisas: os testes co
 
 </details>
 
+<a id="p2-json-pergunta"></a>
 **★ 3. Para que servem os ficheiros JSON?**
 
 <details><summary>Resposta</summary>
@@ -124,14 +127,16 @@ Guardam os tipos de coisas como dados: os obstáculos e os power-ups do hóquei,
 
 </details>
 
+<a id="p2-testes-pergunta"></a>
 **★ 4. Como se correm os testes, e o que testam?**
 
 <details><summary>Resposta</summary>
 
-`.venv\Scripts\python -m unittest discover -s tests -t .`, na pasta do repositório. São 1335 testes em 68 ficheiros, um por módulo, com o `unittest` que vem com o Python. Testam as regras, a física, a IA, a rede e o fluxo dos ecrãs. O smoke test (`python -m party --smoke 5`) é diferente: joga 5 segundos de cada minijogo sem janela e confirma que o ciclo manteve o tempo.
+`.venv\Scripts\python -m unittest discover -s tests -t .`, na pasta do repositório. São 1335 testes em 64 ficheiros, um por módulo, com o `unittest` que vem com o Python. Testam as regras, a física, a IA, a rede e o fluxo dos ecrãs. O smoke test (`python -m party --smoke 5`) é diferente: joga 5 segundos de cada minijogo sem janela e confirma que o ciclo manteve o tempo.
 
 </details>
 
+<a id="p2-quarto-minijogo"></a>
 **★ 5. Se eu quiser um quarto minijogo, o que crio e onde o ligo?**
 
 <details><summary>Resposta</summary>
@@ -241,5 +246,61 @@ Porque tem um objeto por ecrã: menu principal, escolher minijogo, escolher modo
 <details><summary>Resposta</summary>
 
 No `CLAUDE.md`, na raiz: a stack, as regras de código (type hints, nada de números soltos, regras sem pygame e com testes), como se trabalha com issues e PR, e como se explica o código para a defesa. O `docs/ROADMAP.md` tem os marcos e a ordem de trabalho.
+
+</details>
+
+**19. O que é um engine? O vosso motor é um, e porque não usaram o Godot?**
+
+<details><summary>Resposta</summary>
+
+A palavra serve para três coisas (P9 p.2): motores de aplicações, como o React Native; motores de desenho, que só desenham, como o Falcor; e frameworks completos, como o Unreal, o Unity e o Godot. A P9 p.3 junta-lhe a ideia de uma plataforma onde uma equipa inteira contribui para o mesmo produto. O nosso motor não é nenhum dos três: é o código que os três minijogos partilham (o ciclo, as teclas, a física, os eventos, a rede), sem editor, escrito sobre o pygame-ce. Não usámos um engine porque ele traz esse código já feito, e a matéria da cadeira (o Game Loop, a física, a rede, as máquinas de estados) tinha de estar em código nosso, para se poder mostrar e explicar.
+
+</details>
+
+**20. O que é o SDL, e que bibliotecas de base há?**
+
+<details><summary>Resposta</summary>
+
+Uma biblioteca de base faz uma só parte do trabalho de um engine. A P11 p.10 dá quatro tipos: gráficos (DirectX, OpenGL, Vulkan), input (SDL, GLFW), som (OpenAL, FMOD) e física (Box2D, Bullet). O SDL é uma biblioteca multimédia escrita em C: dá a janela, o teclado, o desenho 2D e o som. O pygame-ce embrulha o SDL para Python. Dele usamos os gráficos, o input e o som. A física é nossa, porque é a matéria da P6. Porquê o pygame-ce e não o pygame: pergunta 11.
+
+</details>
+
+**21. Que subsistemas tem um engine, e onde estão no vosso código?**
+
+<details><summary>Resposta</summary>
+
+São as partes de um engine, cada uma com uma tarefa. A P9 dá o desenho (p.10), a física (p.11), o som (p.12), o scripting (p.13), a IA (p.14), a rede (p.15) e o scene graph (p.16). No nosso: o desenho nos `renderer.py` e no `hud.py`; a física em `party/physics/`; o som no `mixer_audio.py`, pedido pelo Service Locator; a IA nos `ai.py` de cada minijogo; a rede em `party/net/`; o scene graph em `party/ui/`, uma árvore de nós que dá os menus e o marcador. O scripting são os power-ups do hóquei: pequenos programas no `powerups.json`, corridos pelo bytecode (paragem 5). O README tem a tabela completa, na secção «Pacotes, dependências e subsistemas».
+
+</details>
+
+**22. Que formas dá a P9 para ligar as partes, e quais usam?**
+
+<details><summary>Resposta</summary>
+
+Três (P9 p.4): atores feitos de componentes, Singletons que todos leem, e middleware a que as partes se inscrevem. O ator com componentes é o jogador da Pinta (`Movement`, `Aim` e `Launcher`, paragem 6). Singletons não há, por regra do projeto: o Service Locator é o único ponto global. O middleware são os eventos de jogo, o `GameEvents`, onde o fluxo, o HUD e o som se inscrevem (paragem 3, secção 9).
+
+</details>
+
+**23. O que é a coesão, que tipos há, e onde estão no vosso código?**
+
+<details><summary>Resposta</summary>
+
+É quanto cada peça faz uma só coisa (P3 pp.5–7). A P3 dá seis tipos, do mais desejável ao menos: funcional, informacional, procedimental, temporal, lógica e coincidental. O `landing_point` da Pinta, que só calcula onde a bola cai, é funcional. O `PhysicsWorld`, que junta os corpos e as operações sobre eles, é informacional. A `run`, no `app.py`, que arranca, corre e fecha o jogo, é temporal e procedimental: junta coisas que acontecem à mesma altura. Coincidental, não há.
+
+</details>
+
+**24. O que é o acoplamento, e quais são os vossos pontos fracos?**
+
+<details><summary>Resposta</summary>
+
+É quanto uma peça depende de outra (P3 pp.8–9). O nosso é sobretudo de dados: entram comandos no minijogo e sai um estado imutável. Há dois pontos fracos, que ficaram de propósito. O Service Locator é acoplamento common, um objeto global, só para o som e as imagens (ADR 0034). Os renderers são stamp: recebem o estado inteiro e usam só uma parte, o preço de um só contrato para o desenho, a IA, o som e a rede (ADR 0008).
+
+</details>
+
+**25. O que é a herança, e quando escolheram composição?**
+
+<details><summary>Resposta</summary>
+
+Uma classe filha fica com o que a mãe tem e acrescenta o seu (P3 p.12). Os três minijogos herdam da `Minigame`. A cadeia mais funda é a dos ecrãs das salas: `Screen` → `PanelScreen` → `RoomScreen` → `HostRoomScreen`. Usa-se herança quando a filha é um caso da mãe: o hóquei é um minijogo. Usa-se composição quando as partes variam umas sem as outras: o jogador da Pinta junta mover, apontar e disparar, em três componentes (ADR 0041).
 
 </details>

@@ -80,7 +80,7 @@ def key_down(self, key: int) -> FlowEvent | None:
     return None
 ```
 
-**Dizer:** «Cada ecrã decide o que uma tecla quer dizer nele. No ecrã do jogo, o Esc quer dizer "voltar", que aqui é a pausa; qualquer outra tecla vai para o teclado. No teclado, o `press` só marca a tecla como premida, ou, se for o Espaço ou o U, põe o pedido numa fila. Nada mexe ainda: o teclado espera pelo próximo tick.»
+**Dizer:** «Cada ecrã decide o que uma tecla quer dizer nele. No ecrã do jogo, o Esc quer dizer "voltar", que aqui é a pausa; qualquer outra tecla vai para o teclado. No teclado, o `press` só marca a tecla como premida, ou, se for o Espaço ou o U, põe o pedido numa fila. Nada mexe ainda: o teclado espera pelo próximo tick. Que teclas vão para a fila decide-se no `press`, pelas teclas de carregar e de desfazer da `KeyBindings`: para trocar a tecla, muda-se lá, como na paragem 1; para uma tecla nova pedir um comando, junta-se um `if` no `press`.»
 
 **Perceber:** as teclas chegam a qualquer altura, entre ticks. Se cada tecla mexesse logo no jogo, o resultado dependia de quando calhou carregar. Por isso o teclado guarda o que aconteceu e só o entrega no tick seguinte, pela ordem em que chegou: é a **Event Queue** (P4 pp.34–35). Um toque no Espaço mais curto do que um frame dá na mesma um «começar a carregar» e um «largar», pela ordem certa.
 
@@ -140,7 +140,7 @@ def _run_tick(self) -> None:
         intent.clear_edges()
 ```
 
-**Dizer:** «Isto é um tick inteiro, em doze linhas. Para cada jogador há um controlador e uma intenção. Pede-se ao controlador os comandos deste tick, e cada comando escreve na intenção. Depois a simulação do minijogo avança um tick com as intenções e devolve o estado novo. O estado anterior passa a `previous` e o novo a `current`: o desenho vai usar os dois. O ciclo não sabe se o controlador é o teclado, a IA ou a rede, nem se o minijogo é o hóquei ou a Pinta. Só sabe que um dá comandos e o outro tem um `update`. É por isso que os três minijogos e os três tipos de jogador usam este mesmo ciclo.»
+**Dizer:** «Isto é um tick inteiro, em doze linhas. Para cada jogador há um controlador e uma intenção. Pede-se ao controlador os comandos deste tick, e cada comando escreve na intenção. Depois a simulação do minijogo avança um tick com as intenções e devolve o estado novo. O estado anterior passa a `previous` e o novo a `current`: o desenho vai usar os dois. Para mudar quem joga, muda-se a lista de controladores que o `app.py` dá ao `GameLoop` (linha 104, no hóquei); este código fica igual. O ciclo não sabe se o controlador é o teclado, a IA ou a rede, nem se o minijogo é o hóquei ou a Pinta. Só sabe que um dá comandos e o outro tem um `update`. É por isso que os três minijogos e os três tipos de jogador usam este mesmo ciclo.»
 
 **Perceber:**
 
@@ -248,18 +248,24 @@ def lerp(start: float, end: float, alpha: float) -> float:
 
 **Abrir:** `party/screens.py`, linhas 788 a 796.
 
-**Dizer:** «Depois dos ticks de cada frame, o ecrã do jogo compara o estado novo com o anterior. Se o marcador subiu, houve golo, e o golo vai para a fila de eventos do pygame; no frame seguinte, quem se inscreveu ouve-o: o HUD faz o número pulsar e o som toca. É o **Observer** com uma **Event Queue**, da P4, e os eventos da P7. A IA é um controlador como o teclado: no `poll`, lê o estado e devolve comandos (`party/minigames/hockey/ai.py`, linha 204). Em rede, o anfitrião manda o estado ao convidado, que o desenha sem correr as regras.»
+**Dizer:** «Depois dos ticks de cada frame, o ecrã do jogo compara o estado novo com o anterior. Se o marcador subiu, houve golo, e o golo vai para a fila de eventos do pygame; no frame seguinte, quem se inscreveu ouve-o: o HUD faz o número pulsar e o som toca. É o **Observer** com uma **Event Queue**, da P4, e os eventos da P7. A IA é um controlador como o teclado: no `poll`, lê o estado e devolve comandos (`party/minigames/hockey/ai.py`, linha 204). Em rede, o anfitrião manda o estado ao convidado, que o desenha sem correr as regras. Para outra coisa reagir ao golo, inscreve-se uma função com `events.subscribe(GOAL_SCORED, função)`, como o som faz no `app.py`, linha 451. O ecrã do jogo não muda, porque quem publica o golo não conhece quem o ouve.»
+
+**Perceber:**
+
+- Quem quer ouvir **inscreve-se** com o `subscribe` (`party/core/events.py`, linha 39): dá o tipo de evento e uma função. Quando o evento sai da fila, o `GameEvents` chama cada função inscrita. Quem publica o golo não sabe quantas há, nem quais. É o **Observer** (P4 pp.12–14).
+- O golo não se trata na hora: vai para a fila de eventos do pygame e só é entregue no frame seguinte. A fila é a **Event Queue** (P4 pp.34–35).
+- Inscrever a mesma função duas vezes dá erro, de propósito: senão, a reação corria duas vezes, e o som do golo tocava a dobrar (P7 Expanded p.25).
 
 ## Experimenta
 
 1. **Um taco mais rápido.** Em `party/minigames/hockey/simulation.py`, linha 30: `PADDLE_SPEED: float = 600.0`. O teu taco e o da IA andam 50% mais depressa, porque os dois usam a mesma regra.
 2. **Desenhar a 60 frames por segundo.** Em `party/app.py`, linha 76: `MAX_FPS: int = 60`. Sem vsync, o jogo desenha menos vezes; as regras continuam a 60 ticks, por isso a partida dura o mesmo. Com vsync ligado, esta linha não conta, porque quem manda é o monitor.
-3. **30 ticks por segundo.** Em `party/core/loop.py`, linha 11: `TICK_RATE: int = 30`. O jogo corre, e o tempo da Pinta continua a ser 60 segundos, porque se conta em `MATCH_SECONDS * TICK_RATE` ticks. Mas cerca de vinte testes deixam de passar, entre eles os que confirmam que a IA do hóquei marca golos: a física e a IA foram afinadas a 60 ticks por segundo, e com passos duas vezes maiores o disco anda o dobro em cada tick. Com 120, o mesmo. É a prova de que mudar o `TICK_RATE` não é uma mudança de afinação: muda a precisão da simulação.
+3. **30 ticks por segundo.** Em `party/core/loop.py`, linha 11: `TICK_RATE: int = 30`. O jogo corre, e o tempo da Pinta continua a ser 60 segundos, porque se conta em `MATCH_SECONDS * TICK_RATE` ticks. Mas cerca de vinte testes deixam de passar, entre eles os que confirmam que a IA do hóquei marca golos: a física e a IA foram afinadas a 60 ticks por segundo, e com passos duas vezes maiores o disco anda o dobro em cada tick. Com 120, falham uns 25, pela mesma razão. É a prova de que mudar o `TICK_RATE` não é uma mudança de afinação: muda a precisão da simulação.
 
 ## Perguntas
 
-**★ 1. O que acontece desde que carrego numa tecla até o taco mexer?**
 <a id="p3-tecla"></a>
+**★ 1. O que acontece desde que carrego numa tecla até o taco mexer?**
 
 <details><summary>Resposta</summary>
 
@@ -267,6 +273,7 @@ O pygame põe a tecla na sua fila. O ciclo principal (`app.py`, linha 577) tira-
 
 </details>
 
+<a id="p3-passo-fixo-pergunta"></a>
 **★ 2. O que é o passo fixo, e porque é que o jogo não avança simplesmente um bocado por frame?**
 
 <details><summary>Resposta</summary>
@@ -284,6 +291,7 @@ Depende do que se quer dizer com isso. Para os objetos andarem mais depressa, so
 
 </details>
 
+<a id="p3-imutavel-pergunta"></a>
 **★ 4. Porque é que o estado não muda depois de feito?**
 
 <details><summary>Resposta</summary>
@@ -304,7 +312,7 @@ Um tick é um passo das regras, sempre de 1/60 s. Um frame é uma imagem no ecr�
 
 <details><summary>Resposta</summary>
 
-O `alpha` diz onde está o tempo real entre o último tick e o próximo, de 0 a 1 (`loop.py`, linha 41). O renderer desenha cada objeto entre a posição do estado anterior e a do atual, com `lerp` (`interpolation.py`). Sem isto, a 120 frames por segundo, o taco ficava parado dois frames seguidos e depois saltava, e o movimento parecia aos soluços.
+O `alpha` diz onde está o tempo real entre o último tick e o próximo, de 0 a 1 (`loop.py`, linha 41). O renderer desenha cada objeto entre a posição do estado anterior e a do atual, com `lerp` (`interpolation.py`). Sem isto, a 120 frames por segundo, o taco ficava parado dois frames seguidos e depois saltava, e o movimento parecia aos soluços. O preço: o desenho mostra o jogo até um tick atrás, cerca de 17 ms, porque só desenha entre dois estados que já existem.
 
 </details>
 
@@ -384,7 +392,7 @@ Exatamente pelo mesmo sítio que o teclado. A IA é um controlador: o ciclo cham
 
 <details><summary>Resposta</summary>
 
-Não. O `pygame.event.get()` devolve o que estiver na fila, mesmo que não haja nada, e segue. É por isso que o disco continua a andar sem ninguém tocar no teclado. Quem trava o ciclo é o `clock.tick`, para não desenhar mais de 120 frames por segundo.
+Não. O `pygame.event.get()` devolve o que estiver na fila, mesmo que não haja nada, e segue. É por isso que o disco continua a andar sem ninguém tocar no teclado. Quem o trava é o desenho: sem vsync, o `clock.tick` não deixa passar de 120 frames por segundo; com vsync, o `flip` espera pelo monitor (`app.py`, linhas 76 a 99).
 
 </details>
 
@@ -401,5 +409,29 @@ Alguns pedidos valem só um tick, como «larguei o Espaço» ou «desfaz». Depo
 <details><summary>Resposta</summary>
 
 Porque então só funcionava com o teclado. Com os comandos, as regras do hóquei são as mesmas contra a IA, em rede e nos testes, onde não há teclado nenhum. O hóquei nem importa o pygame.
+
+</details>
+
+**19. O que é o `Controller`, e porque dizem que é uma abstração?**
+
+<details><summary>Resposta</summary>
+
+Abstrair é ficar só com o que coisas diferentes têm em comum (P3 p.11). O teclado, as IAs e a rede só têm em comum dar os comandos de um tick. O `Controller` (`party/core/controller.py`, linha 9) é isso: um contrato com um só método, `poll`, que devolve a lista de comandos. É um `Protocol` do Python, que serve qualquer classe com esse método, sem herdar de nada: o `KeyboardController` e a `HockeyAI` não herdam do `Controller`. Por isso a rede entrou mais tarde como mais um controlador, sem mudar o ciclo.
+
+</details>
+
+**20. O que é o encapsulamento, e como se faz em Python, que não tem privado?**
+
+<details><summary>Resposta</summary>
+
+É esconder como um objeto está feito e deixar mexer só pelo que ele oferece (P3 p.10). Os minijogos não mexem no marcador: pedem um ponto à base com o `_award_point` (`party/core/minigame.py`, linha 94), e é a base que decide se a partida acabou. Em Python, o privado é uma convenção: o `_` à frente do nome quer dizer «não mexer de fora», mas não o impede. Os `@property` dão leitura sem escrita. O que garante mesmo é o estado imutável: uma dataclass com `frozen=True` (`party/core/state.py`, linha 53) dá erro a quem tentar mudar um campo.
+
+</details>
+
+**21. O jogo tem replay de eventos?**
+
+<details><summary>Resposta</summary>
+
+Não. Replay é voltar a jogar uma partida a partir dos eventos gravados. O slide avisa que isso exige o tempo controlado, o acaso controlado e o mesmo estado inicial (P7 Expanded p.28). O passo fixo dá o tempo controlado, e a arena da Pinta sai de uma semente. Mas o jogo não grava os eventos nem os volta a jogar: o F3 mostra o estado de agora, não repete o passado.
 
 </details>

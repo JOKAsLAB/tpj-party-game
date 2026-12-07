@@ -57,6 +57,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 
 ## Como estudar para a defesa
 
+- Começa pela [visita guiada](apresentacao/visita/README.md): o percurso da defesa, paragem a paragem, com o que abrir, o que dizer, mudanças para treinar e perguntas com resposta. Os ficheiros por aula e por ficheiro de código servem para aprofundar.
 - Cada tópico acaba com **"O que dizer na defesa"**: lê-o em voz alta até o conseguires dizer sem olhar.
 - Cada ficheiro acaba com **perguntas que o docente pode fazer**: tapa a resposta e responde primeiro.
 - Nas simulações da defesa, cada um explica sobretudo o que o outro escreveu.
@@ -65,6 +66,7 @@ A IA e a rede entram pela mesma porta do teclado: são **controladores** e dão 
 
 - **Por aula** (`p04_padroes.md`, `p08_rede.md`…): um ficheiro por aula, criado quando entra o primeiro código dessa aula. Para cada tópico: o conceito de raiz com a página do slide, onde está no código, porquê assim e a alternativa, números, "O que dizer na defesa" e perguntas com resposta. Uma caixa marcada nas listas abaixo quer dizer que o tópico já está explicado.
 - **Por ficheiro de código** (`codigo/`): um `.md` para cada `.py`, no mesmo caminho, explicado bloco a bloco, quase linha a linha.
+- **Visita guiada** (`apresentacao/visita/`): um ficheiro por paragem da defesa, do jogo às pastas e ao código.
 - Os dois lados apontam um para o outro, e tudo se atualiza no mesmo PR que muda o código.
 
 Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-11-02), por lotes:

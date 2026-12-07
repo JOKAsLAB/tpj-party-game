@@ -307,3 +307,11 @@ Não. Os anúncios têm `TTL = 1` e não passam do primeiro router, e o jogo nã
 De duas formas. Os testes montam dois jogos inteiros, cada um com uma rede de mentira, e passam os datagramas de um para o outro em cada frame: jogam do lobby à revanche, saem a meio e cortam a rede durante 3 s, sem nenhum socket (`tests/test_app.py`). E dá para abrir o jogo duas vezes no mesmo PC: uma janela cria a sala, a outra procura-a, como na secção «Experimenta». Num só PC, os datagramas não se perdem nem se atrasam. O ensaio em dois PCs reais, pelo roteiro da issue #23, mede o que um só PC não mostra: a ida e volta e as perdas do Wi-Fi.
 
 </details>
+
+**17. O que se faz quando os eventos chegam em rajada?**
+
+<details><summary>Resposta</summary>
+
+Os eventos podem chegar mais depressa do que o jogo os trata. A P7 Expanded p.23 pede uma decisão conforme o que querem dizer: das posições do rato basta a última; os resultados do jogo nunca se perdem; e o trabalho por frame tem limite. No jogo não há rato nem rajadas: um frame publica no máximo um golo por lugar e um fim. Na rede há limites: a partida lê até 30 datagramas por frame (`MAX_READ_PER_FRAME`, `net/datagrams.py`, linha 15), a procura de salas até 32 anúncios (`rooms.py`, linha 22), e se a fila do lobby passar de 16 mensagens a ligação acaba (`MAX_QUEUED`, `net/link.py`, linha 22).
+
+</details>

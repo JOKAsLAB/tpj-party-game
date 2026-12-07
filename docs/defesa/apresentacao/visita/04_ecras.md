@@ -96,7 +96,7 @@ def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
 - O início fica sempre no conjunto, porque um código pode começar em qualquer tecla. Por isso uma letra errada não obriga a recomeçar: o ramo que falhou morre e os outros continuam.
 - O `build_transitions` (linhas 24 a 39) escreve a tabela a partir das palavras. No `read`, o `frozenset().union(...)` junta os conjuntos de chegada de todos os estados ativos. Um `frozenset` é um conjunto que não muda depois de criado.
 - Uma tecla que não é letra (Esc, setas, Enter) vale o símbolo `?` (linha 9), que não aparece em código nenhum.
-- `app.py`, linhas 428 a 432, liga cada código à paleta com o mesmo nome. Nenhum código pode ter W nem S, porque essas letras também mudam a opção do menu.
+- `app.py`, linhas 428 a 432, liga cada código à paleta com o mesmo nome. Um código não deve ter W nem S: nada o impede, mas, ao escrevê-lo no menu principal, essas letras também mudavam a opção escolhida.
 
 ## 4. O marcador
 
@@ -163,7 +163,7 @@ def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
 - Não é um **Singleton** (P4 pp.18-19): a classe deixa criar outro locator, e o que ele entrega é uma interface, cujo fornecedor se troca com o jogo a correr. Continua a ser estado global, por isso guarda só o som e as imagens (ADR 0060).
 - Quem toca o quê: os menus tocam pelo `interface_sound`; o golo e o fim, pelos eventos do jogo (`app.py`, linhas 435 a 452); os toques do disco, o serviço e o power-up do hóquei saem de `hockey/sounds.py`, que lê os estados como o desenho; a IA do hóquei toca quando muda de modo (paragem 5).
 - O ficheiro de cada som tem o nome do som em minúsculas: `Sound.GOAL` toca `goal.wav` (`mixer_audio.py`, linha 24). Os sons e as imagens foram gerados por `tools/make_sounds.py` e `tools/make_images.py`.
-- A faísca dos toques é uma folha de sprites: seis imagens lado a lado num só PNG, cortadas ao carregar (`images.py`, linha 22). Cada imagem dura 25 ms, contados em tempo e não em frames, por isso a faísca dura o mesmo num ecrã de 60 Hz ou de 240 Hz (linha 30).
+- A faísca dos toques é uma folha de sprites: seis imagens lado a lado num só PNG, cortadas ao carregar (`images.py`, linha 22). Cada imagem dura 25 ms, contados em tempo e não em frames, por isso a faísca dura o mesmo num ecrã de 60 Hz ou de 240 Hz (`SPARK_FRAME_SECONDS`, linha 15; a conta é feita no `frame_at`, linha 30).
 
 ## Experimenta
 
@@ -312,5 +312,21 @@ São constantes no topo dos ficheiros que os mostram. Os dos menus e das salas e
 <details><summary>Resposta</summary>
 
 Corre uma vez de cada vez que o fluxo chega a esse ecrã (P5 p.19). Cada ecrã põe-se pronto: o menu volta à primeira opção, o menu principal esquece as letras escritas, o ecrã do jogo inscreve o HUD no golo e começa a ouvir os sons. O `exit` desfaz o que o `enter` fez, como tirar o HUD da lista do golo. Assim, nenhum ecrã fica a ouvir eventos depois de sair.
+
+</details>
+
+**17. O que é uma `Surface`, e o que faz o `blit`?**
+
+<details><summary>Resposta</summary>
+
+Uma imagem é uma grelha de píxeis, cada um com três números de 0 a 255: vermelho, verde e azul. No pygame, uma imagem é uma `Surface`, e a janela também (PyGame 101 pp.5–9). Desenhar uma imagem é copiar os píxeis de uma surface para outra, numa posição: é o `blit`. Ao carregar, o `convert` põe a imagem no formato da janela, para o `blit` não ter de converter em cada frame (`images.py`, linhas 71 e 72: `convert` no fundo, que é opaco, e `convert_alpha` na folha da faísca).
+
+</details>
+
+**18. O que é o alfa, e onde o usam?**
+
+<details><summary>Resposta</summary>
+
+Um quarto número por píxel diz quanto ele tapa: 0 é invisível, 255 tapa tudo, e no meio as cores misturam-se (ficha da UC; os slides não o explicam). Os números do marcador usam o alfa da surface inteira, a 160 (`SCORE_ALPHA`, `hud.py`, linha 18), para o disco se ver quando passa por baixo. A faísca usa o alfa por píxel, e as bordas ficam meio transparentes. A colorkey, uma cor que nunca se desenha, ficou de fora: com ela, cada píxel ou tapa ou não tapa, e as bordas ficavam em escada.
 
 </details>

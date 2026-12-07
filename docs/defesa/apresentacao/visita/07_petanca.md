@@ -30,7 +30,7 @@ JACK_SPOTS: tuple[tuple[float, float], ...] = (
 **Perceber:**
 
 - **As regras** (ADR 0045): o campo tem 800 × 600, e todos lançam do círculo, em baixo ao meio (`CIRCLE_X` e `CIRCLE_Y`, linhas 26 e 27). Cada jogador tem 3 bolas por ronda (`BALLS_PER_SEAT`, `state.py`, linha 11). Lança quem não tem o ponto, até o ganhar ou ficar sem bolas (`next_thrower`, linha 101): a vez não alterna. Quando acabam as bolas, quem tem a bola mais perto do bolim marca um ponto por cada bola sua mais perto do que a melhor do outro (`score_round`, linha 79). Ganha quem chega a 5 (`POINTS_TO_WIN`, linha 44). Um bolim atirado para fora do campo anula a ronda.
-- **A física:** a bola voa em arco, como na Pinta, sempre 0,78 s; quando cai, fica com 35% da velocidade (`LANDING_KEEP`, linha 39) e rola, travada pelo chão (`GROUND_FRICTION`, linha 34). Os choques entre bolas e com o bolim são impulsos (P6 p.2). O bolim é mais leve do que uma bola, por isso uma bola que lhe bate manda-o para longe.
+- **A física:** a bola voa em arco, como na Pinta, sempre 0,78 s; quando cai, fica com 35% da velocidade (`LANDING_KEEP`, linha 39) e rola, travada pelo chão (`GROUND_FRICTION`, linha 34). Os choques entre bolas e com o bolim resolvem-se com impulsos, uma fórmula que não vem nos slides; a P6 p.2 dá as leis de Newton, de onde ela sai. O bolim é mais leve do que uma bola, por isso uma bola que lhe bate manda-o para longe.
 - No ar, a bola passa por cima das pedras; só bate nelas a rolar. Uma pedra devolve 40% da velocidade (`STONE_RESTITUTION`, `stones.py`, linha 11).
 - **GJK** (P6 p.16; ADR 0049): um teste que diz se duas formas convexas se tocam e a que distância estão. Só precisa de uma coisa de cada forma, o ponto mais afastado numa direção. A física usa-o para a bola contra a pedra, e o `_place_stones` (linha 263) usa-o também para medir a folga de cada pedra ao círculo e aos sítios do bolim: 48 unidades, o lugar de duas bolas.
 - **Convexa** quer dizer sem cantos para dentro. O `Polygon` (`physics/body.py`, linha 52) recusa um contorno que não o seja (linha 61). O L do hóquei é côncavo e parte-se em duas peças; as pedras não precisam.
@@ -138,7 +138,8 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
 
 **Perceber:**
 
-- **Perceptrão multicamada** (P10 p.14): os neurónios estão em camadas, e cada camada recebe tudo o que a anterior dá. Aqui: 2 entradas, 12 escondidos, 12 escondidos, 2 saídas.
+- **O que vem dos slides:** a P10 p.14 só define o que é uma rede neuronal. As camadas, a `tanh`, a retropropagação e a descida do gradiente, nos pontos de baixo, não vêm nos slides; diz-se isso se o docente perguntar.
+- **Perceptrão multicamada:** os neurónios estão em camadas, e cada camada recebe tudo o que a anterior dá. Aqui: 2 entradas, 12 escondidos, 12 escondidos, 2 saídas.
 - **As contas:** em cada camada, cada neurónio faz a soma das entradas vezes os pesos, mais o viés (linha 84). Nas camadas escondidas, a soma passa pela `tanh`, que a mete entre −1 e 1 e a dobra; sem isto, várias camadas eram o mesmo que uma só conta linear. A última camada dá as somas como estão.
 - **Entradas e saídas entre −1 e 1** (`encode`, linha 130; `encode_throw`, linha 135): o ponto conta-se a partir do círculo, a dividir pelo alcance máximo, e a mira e a força também se põem nessa escala. É onde a `tanh` trabalha melhor.
 - **O treino** (`learn`, linha 88), que só a ferramenta corre: mostra-se à rede um lançamento simulado, mede-se o erro, E = ½·Σ(saída − alvo)², e cada peso anda um passo pequeno, 0,03, no sentido que baixa o erro. **Retropropagação** é a forma de saber quanto cada peso contribuiu para o erro: o erro da última camada passa para trás pelos pesos. Isto, um exemplo de cada vez, é a descida do gradiente estocástica (SGD). 600 voltas aos 3000 lançamentos, cerca de 2,5 minutos, uma vez (ADR 0052).
@@ -271,7 +272,7 @@ Porque quem não tem o ponto lança a seguir e tira-o. Uma avaliação pelos pon
 
 <details><summary>Resposta</summary>
 
-A procura é um gerador: uma função que pode parar a meio, com `yield`, e continuar mais tarde onde ficou. A IA pede-lhe um passo por tick, 60 ticks de lançamento simulado, entre 3,5 e 7 ms, e o resto do tick fica para o jogo e o desenho (`THINK_STEPS`, `ai.py`, linha 29). O pensamento espalha-se por muitos ticks e o ecrã continua a 60 por segundo.
+A procura é um gerador: uma função que pode parar a meio, com `yield`, e continuar mais tarde onde ficou. A IA pede-lhe um passo por tick, 60 ticks de lançamento simulado, entre 3,5 e 7 ms, e o resto do tick fica para o jogo e o desenho (`THINK_STEPS`, `ai.py`, linha 29). O pensamento espalha-se por muitos ticks, e o jogo continua a 60 ticks por segundo, com o ecrã ao seu ritmo.
 
 </details>
 
@@ -320,5 +321,13 @@ Antes de cada lançamento, a simulação guarda a mesa; o U repõe a do último 
 <details><summary>Resposta</summary>
 
 No `score_round` (`simulation.py`, linha 79). Quem tem a bola mais perto do bolim tem o ponto e marca um por cada bola sua mais perto do que a melhor bola do outro. Se as duas melhores estão à mesma distância, ou o bolim saiu do campo, ninguém marca. Os pontos entram um a um, e a partida acaba no que chega aos 5 (ADR 0045).
+
+</details>
+
+**16. O que é um handler lento, e o que se faz com ele?**
+
+<details><summary>Resposta</summary>
+
+Um handler é o código que reage a um evento. A 60 frames por segundo, um frame dura 16,7 ms; um handler que demore mais faz o jogo engasgar. A P7 Expanded p.22 dá três saídas: fazer menos, fazer aos bocados, ou dar o trabalho a um worker, outra thread. Nenhum handler nosso é lento, mas o trabalho lento usa duas dessas saídas: a procura da petanca pensa aos bocados, um passo por tick (pergunta 9), e a espera do TCP do lobby fica numa thread própria (`net/link.py`, linha 54).
 
 </details>

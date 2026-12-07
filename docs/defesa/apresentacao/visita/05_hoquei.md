@@ -27,7 +27,7 @@ GOAL_PAUSE: float = 1.0  # seconds the world stands still after a goal, for both
 
 - As paredes são seis retângulos parados, por fora da pista: um ao longo de cada lado comprido e dois em cada lado curto, com a boca da baliza aberta entre eles (`_walls`, linhas 63 a 78).
 - Há golo quando o disco está todo para lá da linha (`goal_holding_puck`, linha 84). Depois, tudo para durante `GOAL_PAUSE`, 1 s, e serve quem sofreu.
-- O disco escorrega com atrito (`PUCK_FRICTION`, linha 43) e, em cada choque, fica com 90% da velocidade (`PUCK_RESTITUTION`, linha 42). Um disco parado 3 s é servido outra vez (`DEAD_PUCK_SECONDS`, linha 39), porque pode ter parado onde nenhum taco chega.
+- O disco escorrega com atrito (`PUCK_FRICTION`, linha 43) e sai de um choque com as paredes, os tacos ou o L com 90% da velocidade com que se aproximava (`PUCK_RESTITUTION`, linha 42); de uma barra, com 60%, porque um choque usa o ressalto menor dos dois corpos. Um disco parado 3 s é servido outra vez (`DEAD_PUCK_SECONDS`, linha 39), porque pode ter parado onde nenhum taco chega.
 - Cada taco fica na sua metade: a física pode empurrá-lo, e o `confine` (linha 186) põe-no outra vez do seu lado.
 
 <a id="p5-mapa"></a>
@@ -173,7 +173,7 @@ OUTPUTS: dict[tuple[Mode, Cue], Sound] = {  # the output function λ of a Mealy 
 
 - **Moore e Mealy** (P5 pp.14-15): numa máquina de Moore, a saída depende só do estado; numa de Mealy, depende da transição. Aqui há as duas. O que o taco faz depende só do modo: é Moore (`_aim`, linha 247). O som depende do modo e do que aconteceu: é Mealy (`OUTPUTS`). De recuperar para defender, «estou em casa» não toca nada, e «o disco vem aí» toca o alarme.
 - Os acontecimentos vêm por ordem de prioridade (`_cues`, linha 225), com o remate primeiro. O `step` (linha 99) usa o primeiro que tem regra no modo atual. Assim há uma só decisão por tick.
-- Para defender, a IA prevê onde o disco vai passar: corre a física à frente, com o disco sozinho na pista, até 1,5 s (`LookAhead`, linha 115; `LOOK_AHEAD_SECONDS`, linha 51). Usa as paredes e os obstáculos do jogo (`add_arena`), por isso um mapa novo entra na previsão sem mudar nada. É o NPC que prevê, da P10.
+- Para defender, a IA prevê onde o disco vai passar: corre a física à frente, com o disco sozinho na pista, até 1,5 s (`LookAhead`, linha 115; `LOOK_AHEAD_SECONDS`, linha 51). Usa as paredes e os obstáculos do jogo (`add_arena`), por isso um mapa novo entra na previsão sem mudar nada. A IA faz de adversário, um dos papéis de NPC da P10 (pp.4–5); prever correndo a física é ideia nossa e não vem nos slides.
 - Para atacar, verifica se o caminho até cada poste está livre de obstáculos, com a deteção de colisão contínua da física (`shot_is_clear`, linha 129; P6 pp.17-18).
 - A IA joga com o taco da direita: `HockeyAI(seat=1)`, em `app.py`, linha 104.
 
@@ -335,5 +335,13 @@ Não. O estado que o anfitrião manda só tem o que muda: o disco, os tacos, o p
 <details><summary>Resposta</summary>
 
 Se ficar mais lento do que 5 unidades por segundo durante 3 s, é servido outra vez, a quem tem o disco na sua metade (`_serve_stopped_puck`, `simulation.py`, linha 286). Pode ter parado onde nenhum taco chega, por exemplo atrás do L, e sem isto a partida ficava presa.
+
+</details>
+
+**18. Qual é o 5-tuplo da IA do hóquei?**
+
+<details><summary>Resposta</summary>
+
+É o mesmo 5-tuplo do fluxo dos ecrãs (P5 p.7; paragem 4), aplicado à IA. **Q**, os estados, são os três modos: defender, atacar e recuperar (`Mode`, `hockey/ai.py`, linha 61). **Σ**, as entradas, são os acontecimentos (`Cue`, linha 68): vem aí um remate, o disco foi-se, o disco está ao alcance, cheguei a casa. **δ** é a tabela `TRANSITIONS`, com 7 regras (linha 78). **q0** é defender (linha 184). O **F**, os estados de aceitação, não se aplica: a IA não reconhece palavras, corre enquanto durar a partida.
 
 </details>

@@ -36,7 +36,7 @@ O docente vai interromper com perguntas, e isso é bom: quer dizer que a visita 
 
 Esta é a frase a que se volta em todas as paragens:
 
-> Tudo o que se vê no ecrã sai de um ciclo que se repete 60 vezes por segundo. Em cada volta, o teclado, a IA ou a rede dão **comandos**; o minijogo aplica as regras durante um **tick** e tira uma **fotografia** do estado; o desenho, o som, a IA e a rede leem essa fotografia, sem a mudar. Os três minijogos são três conjuntos de regras em cima do mesmo motor.
+> Tudo o que se vê no ecrã sai de um ciclo. As regras avançam 60 vezes por segundo, em **ticks**: em cada um, o teclado, a IA ou a rede dão **comandos**, e o minijogo aplica as regras e tira uma **fotografia** do estado. Em cada frame, o desenho lê a fotografia; o som, a IA e a rede também a leem, sem a mudar. Os três minijogos são três conjuntos de regras em cima do mesmo motor.
 
 Se perceberes esta frase, cada paragem é só mais um pormenor dela.
 
@@ -85,17 +85,125 @@ Se o docente perguntar por alguma coisa que não está nesta visita:
 
 ## Perguntas ★, por paragem
 
-A lista cresce à medida que as paragens ficam prontas. Cada uma liga para a sua resposta.
+Cada uma liga para a sua resposta.
 
-- Jogar: [como se corre o jogo](01_jogar.md#como-se-corre), [onde se mudam as teclas](01_jogar.md#p1-teclas), [o que faz o F3](01_jogar.md#p1-f3), [o que são os códigos do menu](01_jogar.md#p1-codigos).
-- Pastas: [como está arrumado o projeto](02_pastas.md#p2-arrumacao), [porque é que as regras não usam o pygame](02_pastas.md#p2-sem-pygame), [para que servem os JSON](02_pastas.md#p2-json), [como se correm os testes](02_pastas.md#p2-testes).
-- Tick: [o que acontece quando se carrega numa tecla](03_tick.md#p3-tecla), [o que é o passo fixo](03_tick.md#p3-passo-fixo), [como se põe o jogo mais rápido ou mais lento](03_tick.md#p3-tick-rate), [porque é que o estado não muda](03_tick.md#p3-imutavel).
+- Jogar: [como se corre o jogo](01_jogar.md#p1-correr), [onde se mudam as teclas](01_jogar.md#p1-teclas), [o que faz o F3](01_jogar.md#p1-f3), [o que são os códigos do menu](01_jogar.md#p1-codigos).
+- Pastas: [como está arrumado o projeto](02_pastas.md#p2-arrumacao-pergunta), [porque é que as regras não usam o pygame](02_pastas.md#p2-sem-pygame-pergunta), [para que servem os JSON](02_pastas.md#p2-json-pergunta), [como se correm os testes](02_pastas.md#p2-testes-pergunta), [um quarto minijogo](02_pastas.md#p2-quarto-minijogo).
+- Tick: [o que acontece quando se carrega numa tecla](03_tick.md#p3-tecla), [o que é o passo fixo](03_tick.md#p3-passo-fixo-pergunta), [como se põe o jogo mais rápido ou mais lento](03_tick.md#p3-tick-rate), [porque é que o estado não muda](03_tick.md#p3-imutavel-pergunta).
 - Ecrãs e som: [onde está o fluxo dos menus](04_ecras.md#p4-fluxo), [porque é uma máquina de estados](04_ecras.md#p4-tuplo), [como funcionam os códigos](04_ecras.md#p4-codigos), [o que é o Service Locator](04_ecras.md#p4-locator).
 - Hóquei: [onde está o mapa e como se muda](05_hoquei.md#p5-mapa-pergunta), [uma pista maior](05_hoquei.md#p5-pista), [como funcionam os power-ups](05_hoquei.md#p5-powerups), [como funciona a IA](05_hoquei.md#p5-ia-pergunta).
-- Pinta a arena: [onde está o mapa e como se muda](06_pinta.md#p6-mapa), [o que é a semente](06_pinta.md#p6-semente), [como funciona o A\*](06_pinta.md#p6-astar-pergunta), [como voa a bola em arco](06_pinta.md#p6-arco), [porque é que as gotas estão em arrays](06_pinta.md#p6-gotas-pergunta).
+- Pinta a arena: [onde está o mapa e como se muda](06_pinta.md#p6-mapa), [o que é a semente](06_pinta.md#p6-semente), [como funciona o A\*](06_pinta.md#p6-astar-pergunta), [como voa a bola em arco](06_pinta.md#p6-arco), [porque é que as gotas estão em arrays](06_pinta.md#p6-gotas-pergunta), [o que é o Component](06_pinta.md#p6-component).
 - Petanca: [onde está o campo e como se muda](07_petanca.md#p7-mapa), [como funciona o MINIMAX](07_petanca.md#p7-minimax-pergunta), [porque é que o difícil perde ao médio](07_petanca.md#p7-dificil), [o que é o MCTS](07_petanca.md#p7-mcts-pergunta), [como funciona a rede neuronal](07_petanca.md#p7-rede-pergunta).
 - Rede: [o que vai por TCP e por UDP](08_rede.md#p8-tcp-udp), [como se encontra a sala sem IP](08_rede.md#p8-salas-pergunta), [quem corre o jogo](08_rede.md#p8-autoridade), [o que acontece quando se perde um datagrama](08_rede.md#p8-perda), [porque é que o lançamento da petanca vai por TCP](08_rede.md#p8-petanca).
 - Física: [onde está a física e o que faz num passo](09_fisica.md#p9-fisica-pergunta), [o que é a broad phase](09_fisica.md#p9-grelha-pergunta), [o que é o SAT e onde se usa](09_fisica.md#p9-sat-pergunta), [o que é o GJK](09_fisica.md#p9-gjk-pergunta), [como se choca com o L](09_fisica.md#p9-l-pergunta).
+
+## Matéria fora do código
+
+O docente pode perguntar matéria dada nas aulas que não está no código. Não há onde a mostrar no projeto, por isso fica aqui, por aula. Os limites do hardware que pesaram no jogo estão em [`p02_hardware.md`](../../p02_hardware.md), e os tópicos da P11 sem código em [`p11_bibliotecas.md`](../../p11_bibliotecas.md#tópicos-da-p11-que-não-estão-no-código).
+
+**1. Como eram os primeiros jogos, e o que mudou com o microprocessador?**
+
+<details><summary>Resposta</summary>
+
+O primeiro jogo digital foi uma máquina eletromecânica de demonstração, em 1940, em Nova Iorque (P2 p.2). Nos mainframes havia jogos só de texto, em FORTRAN (p.3). Com o microprocessador, a Atari 2600 guarda o jogo numa ROM, e trocar de jogo passa a ser trocar de software (p.5). Mas tinha 2K de memória e nenhum framebuffer, a memória com a imagem inteira: o jogo desenhava ao ritmo do feixe do tubo catódico.
+
+</details>
+
+**2. O que trouxeram o PC e a rede aos jogos?**
+
+<details><summary>Resposta</summary>
+
+No PC, a placa VGA dá o Mode 13h: 320 × 200 píxeis, com 256 cores (P2 p.6). Os jogos em rede começam nas BBS, passam às redes locais com o IPX, anterior ao TCP/IP, e chegam à Internet com o Windows 95, que já traz o TCP/IP (p.7).
+
+</details>
+
+**3. Que limites voltam no telemóvel, e para onde vai a programação de jogos?**
+
+<details><summary>Resposta</summary>
+
+No telemóvel voltam os limites antigos: CPU e memória curtas, ecrã pequeno e bateria (P2 p.9). Para o futuro, a P2 aponta, entre outros, a AR e a VR, o 5G e os jogos na nuvem (p.10).
+
+</details>
+
+**4. Que desafios fizeram a indústria, e onde estão no vosso jogo?**
+
+<details><summary>Resposta</summary>
+
+A P2 p.11 dá quatro: aproveitar todo o hardware, fazer para várias plataformas, o multijogador como sistema distribuído, e o 3D e a VR/AR. No nosso, os limites do hardware que pesaram são o tempo de um frame, o tamanho de um datagrama e a placa de som. O multijogador são dois PCs, com o anfitrião como autoridade (paragem 8). O SDL corre em vários sistemas. O 3D fica de fora: o jogo é 2D.
+
+</details>
+
+**5. Quais são os temas de investigação da P8?**
+
+<details><summary>Resposta</summary>
+
+A P8 p.21 acaba com quatro temas, que só nomeia; as explicações não vêm nos slides. Numa **digital fountain**, quem envia gera pedaços codificados sem fim, e quem recebe reconstrói o ficheiro com quaisquer pedaços que cheguem, desde que bastantes, sem pedir reenvios. Uma **tabela de hash distribuída** reparte chaves e valores pelos PCs, e qualquer PC encontra quem guarda uma chave sem servidor central. Nos **predictive state updates**, os dois lados preveem o movimento da mesma maneira, e quem envia só manda quando a previsão se afasta do que aconteceu. No **P2P**, os jogadores falam diretamente, sem servidor.
+
+</details>
+
+**6. Porque não usam nenhum desses temas?**
+
+<details><summary>Resposta</summary>
+
+Porque um dos dois PCs, o anfitrião, faz de servidor: corre a simulação e decide tudo (paragem 8). Com dois jogadores numa rede local, um servidor repartido ou a previsão do estado não acrescentavam nada. Da Pinta, a rede já manda só as casas que mudaram, como pede a P8 p.20.
+
+</details>
+
+**7. Que papel tiveram os jogos na investigação em IA?**
+
+<details><summary>Resposta</summary>
+
+A P10 p.2 dá dois marcos: o Deep Blue, da IBM, no xadrez, e o AlphaGo, da Google DeepMind, no Go. O slide não o diz, mas são da família do que fizemos na petanca: os programas de xadrez assentam no MINIMAX, e o AlphaGo juntava o MCTS a redes neuronais.
+
+</details>
+
+**8. Que tipos de NPC dá a P10, e porque só têm adversários?**
+
+<details><summary>Resposta</summary>
+
+A P10 p.5 divide os NPC em inimigos e companheiros: o inimigo joga contra o jogador, o companheiro ajuda-o. Os nossos NPC são todos adversários, porque o jogo é de dois, um contra o outro.
+
+</details>
+
+**9. Que usos da PCG dá a P10, e quais usam?**
+
+<details><summary>Resposta</summary>
+
+Três (P10 p.6): gerar ambientes, criar assets e estimar a dificuldade. Usamos o primeiro: a arena da Pinta gera-se a partir de uma semente (paragem 6). A dificuldade não se estima, porque o espelho faz a arena igual para os dois. As imagens e os sons não se geram no jogo: são ficheiros feitos antes, por scripts.
+
+</details>
+
+**10. Que outros usos da IA nos jogos nomeia a P10?**
+
+<details><summary>Resposta</summary>
+
+A p.7 nomeia três, sem os explicar. Modelar a experiência do jogador: perceber, pela forma como joga, o que sente e de que gosta. Minerar dados: procurar padrões nos dados de muitos jogadores. E a narrativa interativa: uma história que muda com as escolhas do jogador. O nosso jogo não usa nenhum.
+
+</details>
+
+**11. O que é uma rede bayesiana, e porque não a usam?**
+
+<details><summary>Resposta</summary>
+
+A P10 p.15 só a nomeia. É um grafo: cada nó é uma coisa incerta, e cada seta diz o que influencia o quê, com probabilidades. Quando se observa alguma coisa, a regra de Bayes atualiza as outras: um guarda que ouve um barulho acha mais provável o jogador estar perto. Serve uma IA que não vê tudo. As nossas leem o estado exato, sem nada escondido.
+
+</details>
+
+**12. O que é uma API gráfica, e quais dá a P11?**
+
+<details><summary>Resposta</summary>
+
+É a forma de um programa pedir à placa gráfica que desenhe (P11 p.10). O DirectX, da Microsoft (p.11). O OpenGL, que corre em vários sistemas e tem shaders em GLSL, pequenos programas que correm na placa (p.12). E o Vulkan, de mais baixo nível, que o Godot e o Unity usam (p.13). No nosso jogo, o SDL esconde-as.
+
+</details>
+
+**13. A ficha da UC fala de vídeo. O que é, e o vosso jogo tem?**
+
+<details><summary>Resposta</summary>
+
+A ficha põe o vídeo entre os artefactos multimédia, mas os slides não o tratam. Um vídeo é uma sequência de imagens a um ritmo fixo, quase sempre com som. Para não pesar, o codec guarda só o que muda de uma imagem para a seguinte, com uma imagem inteira de vez em quando, o keyframe. É a ideia do chão da Pinta em rede (paragem 6, pergunta 15). O jogo não tem vídeo.
+
+</details>
 
 ## Para saber mais
 

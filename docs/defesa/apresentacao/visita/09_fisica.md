@@ -291,7 +291,7 @@ O SAT e o GJK só servem para convexos, por isso o L parte-se em dois retângulo
 
 <details><summary>Resposta</summary>
 
-Com a deteção contínua (P6 pp.17–18; ADR 0015). Um círculo que anda mais de meio raio num passo (`CONTINUOUS_TRAVEL`, `world.py`, linha 11) só avança até ao primeiro momento em que vai bater em alguma coisa, o time of impact. Esse momento encontra-se por avanço conservador: anda-se a distância a dividir pela velocidade, repetidamente, até a distância ser quase zero. Sem isto, um disco rápido podia acabar um tick do outro lado de uma barra. As paredes têm 100 de grossura pela mesma razão.
+Com a deteção contínua (P6 pp.17–18; ADR 0015). Um círculo que anda mais de meio raio num passo (`CONTINUOUS_TRAVEL`, `world.py`, linha 11) só avança até ao primeiro momento em que vai bater em alguma coisa, o time of impact. Esse momento encontra-se por avanço conservador, que não vem nos slides (a P6 p.18 só define o time of impact): anda-se a distância a dividir pela velocidade, repetidamente, até a distância ser quase zero. Sem isto, um disco rápido podia acabar um tick do outro lado de uma barra. As paredes têm 100 de grossura pela mesma razão.
 
 </details>
 
@@ -348,5 +348,13 @@ Com dois corpos, o invólucro não tinha onde viver, e o L deixava de ser uma pe
 <details><summary>Resposta</summary>
 
 Pelos testes, em `tests/`. Confirmam que o momento linear se conserva com qualquer massa e restituição, que a energia se conserva com restituição 1 e que bolas iguais trocam de velocidade num choque de frente. O GJK foi comparado com o teste antigo e com o SAT em 1000 casos ao calhas cada, com semente. A grelha dá os mesmos pares que testar todos. E há testes que disparam bolas a 100 unidades por tick contra paredes finas, para provar que não as atravessam.
+
+</details>
+
+**14. O pygame tem funções de colisão. Porque não as usam?**
+
+<details><summary>Resposta</summary>
+
+O pygame testa colisões com retângulos: o `collidepoint` vê se um ponto está dentro de um, o `colliderect` se dois se sobrepõem, o `spritecollide` que sprites de um grupo tocam num sprite. Um `Rect` é uma AABB, uma caixa alinhada com os eixos. Não os usamos por três razões: as colisões são a matéria da P6 e tinham de ser nossas; as nossas formas são círculos e polígonos, que um retângulo não descreve; e a física corre sem pygame, para se testar sozinha e para a IA a poder correr à frente.
 
 </details>

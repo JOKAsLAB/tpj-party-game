@@ -133,7 +133,7 @@ MAX_TRIES: int = 200  # blocks tried for one side; a seed that places fewer has 
         self._add_body(ball)
 ```
 
-**Dizer:** «Os tipos de disparo estão neste ficheiro: o normal, o rápido e o largo. Cada um tem a cor, a velocidade com que sobe, o tamanho da bola, o raio da mancha e quantas gotas atira. O normal é o de sempre. Os outros dois aparecem como marcas no chão, de 8 em 8 segundos, nos três sítios de `spots`, e quem passa por cima fica com esse disparo durante 6 segundos. Para mudar um disparo, muda-se o ficheiro; para juntar um tipo, junta-se uma linha. Quando um jogador dispara, o `_shoot` cria uma bola, um corpo da física com velocidade para cima, o `vz`. A gravidade puxa-a para baixo e ela cai onde a carga diz. Como todas as bolas de um tipo voam o mesmo tempo, a velocidade ao longo do chão é só a distância a dividir por esse tempo. Na matéria, o voo é balística, que está na ficha da cadeira e não nos slides. Cada tipo de disparo é um Prototype, da P4: faz-se uma vez a partir do ficheiro, com as contas feitas, e cada bola leva uma cópia.»
+**Dizer:** «Os tipos de disparo estão neste ficheiro: o normal, o rápido e o largo. Cada um tem a cor, a velocidade com que sobe, o tamanho da bola, o raio da mancha e quantas gotas atira. O normal é o de sempre. Os outros dois aparecem como marcas no chão, uma de cada vez, 8 segundos depois de a última ser apanhada, à vez nos três sítios de `spots`, e quem passa por cima fica com esse disparo durante 6 segundos. Para mudar um disparo, muda-se o ficheiro; para juntar um tipo, junta-se uma linha. Quando um jogador dispara, o `_shoot` cria uma bola, um corpo da física com velocidade para cima, o `vz`. A gravidade puxa-a para baixo e ela cai onde a carga diz. Como todas as bolas de um tipo voam o mesmo tempo, a velocidade ao longo do chão é só a distância a dividir por esse tempo. Na matéria, o voo é balística, que está na ficha da cadeira e não nos slides. Cada tipo de disparo é um Prototype, da P4: faz-se uma vez a partir do ficheiro, com as contas feitas, e cada bola leva uma cópia.»
 
 **Perceber:**
 
@@ -322,7 +322,7 @@ A simulação guarda quantas casas tem cada jogador e atualiza-as no `_splat` (`
 
 <details><summary>Resposta</summary>
 
-Mudava-se o `COLUMNS` e o `ROWS` em `state.py` (linhas 12 e 13) e o `CELL_SIZE` em `arena.py` (linha 10), para a arena continuar com 800 × 600. Mas o chão vai inteiro na fotografia, um byte por casa: com 80 × 60 casas eram 4800 bytes, e a fotografia deixava de caber num datagrama de 1472. Para isso era preciso mandar só as casas que mudaram (P8 p.20), o que não fizemos.
+Mudava-se o `COLUMNS` e o `ROWS` em `state.py` (linhas 12 e 13) e o `CELL_SIZE` em `arena.py` (linha 10), para a arena continuar com 800 × 600. A rede já manda só as casas que mudaram (P8 p.20; `codec.py`, ADR 0048), mas uma vez por segundo vai o chão inteiro, um byte por casa, para emendar o que se perdeu. Com 80 × 60 casas eram 4800 bytes, mais do que os 1472 de um datagrama: era preciso partir essa fotografia completa em vários datagramas.
 
 </details>
 
@@ -339,5 +339,46 @@ Não se faz. O `_splash` (`simulation.py`, linha 169) salta as direções em que
 <details><summary>Resposta</summary>
 
 Acaba ao fim de 60 s, contados em ticks (`MATCH_TICKS`, `simulation.py`, linha 35), e ganha quem tem a maior percentagem. Pode haver empate, se as duas percentagens forem iguais (ADR 0037). É diferente do hóquei e da petanca, que acabam quando alguém chega a um número de pontos.
+
+</details>
+
+<a id="p6-component"></a>
+**★ 18. O que é o Component, e onde está?**
+
+<details><summary>Resposta</summary>
+
+É dividir uma entidade em partes, uma por domínio, sem prender os domínios uns aos outros (P4 pp.32–33). O jogador da Pinta tem o corpo da física e três componentes, em `party/minigames/paint/player.py`: o `Movement` (linha 30) passa a intenção a velocidade, o `Aim` (linha 61) roda a mira e o `Launcher` (linha 74) carrega e dispara. O `update` do jogador (linha 144) passa a intenção a cada um, por ordem. Os três não se conhecem, e cada um tem os seus testes. Para mudar como o jogador anda, mexe-se só no `Movement` (ADR 0041).
+
+</details>
+
+**19. A Pinta tem Component e ECS. Qual é a diferença?**
+
+<details><summary>Resposta</summary>
+
+No Component, cada componente é um objeto com dados e código, e a entidade continua a ser um objeto: o jogador. No ECS, a entidade é só um número, os componentes são só dados, e o código está nos sistemas (P9 pp.7–8). Nas gotas, cada gota é um índice, cada campo é um array, e dois sistemas, o `fly` e o `land` (`drops.py`, linhas 65 e 88), correm sobre todas. O Component serve uma entidade feita de partes diferentes; o ECS serve muitas coisas iguais.
+
+</details>
+
+**20. O Type Object, o Prototype e o Flyweight parecem o mesmo. Qual é a diferença?**
+
+<details><summary>Resposta</summary>
+
+Os três partilham dados entre muitos objetos, mas para fins diferentes. O Type Object (P4 pp.30–31) põe os tipos em dados, sem classes novas: cada obstáculo do hóquei aponta para o seu tipo, lido do `obstacles.json`. O Prototype (P4 pp.15–17) faz objetos novos copiando um exemplar: cada tipo de disparo da Pinta faz-se uma vez, e cada bola leva uma cópia (`clone`, `shots.py`, linha 38), que é sua e muda o lugar de quem atirou. O Flyweight (P4 pp.8–11) poupa memória com milhares de objetos iguais: cada casa do chão guarda só um byte, o índice da sua tinta, e a tinta, com a cor e o dono, existe uma só vez (`Ink`, `state.py`, linha 38).
+
+</details>
+
+**21. Porque é que o arco usa uma fórmula exata, e não o Euler do resto da física?**
+
+<details><summary>Resposta</summary>
+
+A gravidade é uma aceleração constante para baixo, por isso a altura desenha uma parábola. O x e o y andam com o Euler semi-implícito, como o resto da física. Na altura, o Euler perde g·dt²/2 em cada passo: medido, uma bola lançada a 300 para cima e 300 de lado caía um tick antes, 5 unidades antes do sítio que a sombra mostrava. Com a fórmula exata, z + vz·t − g·t²/2 (`_fly`, `physics/world.py`, linha 91), a bola cai onde a sombra diz (ADR 0036).
+
+</details>
+
+**22. Porque a distância octil no A\*, e não a de Manhattan?**
+
+<details><summary>Resposta</summary>
+
+A grelha da Pinta tem 8 direções, e a diagonal custa √2. A distância octil anda em diagonal até ficar alinhada e a direito o resto (`octile`, `pathfinding.py`, linha 15). Num chão vazio é o custo exato, e nunca diz mais do que o custo real, que é o que o A\* precisa para dar o caminho mais barato: é uma heurística admissível. A de Manhattan só conta passos a direito: com diagonais, diz mais do que o custo real (2 em vez de √2 para uma diagonal), e o caminho deixava de ser garantidamente o mais barato. Um caminho leva 0,26 ms de mediana (`docs/defesa/p10_ia.md`).
 
 </details>
