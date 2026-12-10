@@ -21,7 +21,9 @@ from party.core.state import Outcome
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import GOALS_TO_WIN, HockeySimulation
 from party.minigames.hockey.state import HockeyEvent
-from party.screens import END_INPUT_DELAY_NS, MainMenuScreen, MatchOverScreen, Screen
+from party.screens.match import END_INPUT_DELAY_NS, MatchOverScreen
+from party.screens.menus import MainMenuScreen
+from party.screens.screen import Screen
 
 FRAMES: int = 2_000
 REPEATS: int = 5  # the fastest repeat is the one least disturbed by the rest of the PC

@@ -49,27 +49,12 @@ from party.net.remote_match import GUEST_SEAT, GuestMatch, HostMatch
 from party.net.remote_state import StateCodec
 from party.net.rooms import RoomAnnouncer, RoomFinder, open_announcer, open_finder
 from party.net.session import Listener, RoomSession
-from party.screens import (
-    MINIGAME_NAMES,
-    ChangingMenuScreen,
-    FindRoomScreen,
-    HostRoomScreen,
-    JoiningScreen,
-    LobbyScreen,
-    MainMenuScreen,
-    MatchOverScreen,
-    MatchRenderer,
-    MatchSounds,
-    MenuItem,
-    MenuScreen,
-    PauseScreen,
-    PlayingScreen,
-    RoomMatch,
-    RoomMatchOverScreen,
-    RoomMatchScreen,
-    RoomMenuScreen,
-    Screen,
-)
+from party.screens.match import MatchOverScreen, MatchRenderer, MatchSounds, PauseScreen, PlayingScreen
+from party.screens.menus import ChangingMenuScreen, MainMenuScreen, MenuItem, MenuScreen
+from party.screens.room_match import RoomMatch, RoomMatchOverScreen, RoomMatchScreen, RoomMenuScreen
+from party.screens.rooms import FindRoomScreen, HostRoomScreen, JoiningScreen, LobbyScreen
+from party.screens.screen import Screen
+from party.screens.texts import MINIGAME_NAMES
 
 WINDOW_TITLE: str = "Party game"
 WINDOW_SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))  # one world unit per pixel

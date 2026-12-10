@@ -68,10 +68,11 @@ from party.net.lobby import LobbyEvent, MatchNumbers, Throw
 from party.net.remote_match import HOST_SEAT, PEER_SILENCE_NS, GuestMatch, HostMatch
 from party.net.rooms import Room, RoomAnnouncer, RoomFinder, pack_announcement, unpack_announcement
 from party.net.session import RoomSession
-from party.screens import (
-    CONFIRM_KEYS, DOWN_KEYS, END_INPUT_DELAY_NS, UP_KEYS, FindRoomScreen, MenuScreen, PlayingScreen, RoomMatch,
-    RoomMatchScreen, Screen, key_symbol,
-)
+from party.screens.match import END_INPUT_DELAY_NS, PlayingScreen
+from party.screens.menus import MenuScreen, key_symbol
+from party.screens.room_match import RoomMatch, RoomMatchScreen
+from party.screens.rooms import FindRoomScreen
+from party.screens.screen import CONFIRM_KEYS, DOWN_KEYS, UP_KEYS, Screen
 from tests.doubles import (
     EventQueue,
     FakeRoomNetwork,

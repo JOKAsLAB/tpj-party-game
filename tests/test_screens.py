@@ -22,14 +22,31 @@ from party.net.remote_match import GUEST_SEAT, HOST_SEAT
 from party.net.remote_state import PlayoutCounts
 from party.net.rooms import ROOM_TIMEOUT_NS, RoomAnnouncer, RoomFinder, pack_announcement
 from party.net.session import RoomSession
-from party.screens import (
-    BACK_HINT,
-    CHOSEN_COLOUR,
-    CONNECTION_LOST,
+from party.screens.match import END_INPUT_DELAY_NS, END_MENU_OFFSET, MatchOverScreen, PauseScreen, PlayingScreen
+from party.screens.menu_panel import CHOSEN_COLOUR, MARKER_GAP, PANEL_PADDING, MenuPanel
+from party.screens.menus import ChangingMenuScreen, MainMenuScreen, MenuItem, MenuScreen, key_symbol
+from party.screens.room_match import (
     COUNTS_CORNER,
     COUNTS_SIZE,
-    END_INPUT_DELAY_NS,
-    END_MENU_OFFSET,
+    PlayoutCountsPanel,
+    RoomMatchOverScreen,
+    RoomMatchScreen,
+    RoomMenuScreen,
+    playout_lines,
+)
+from party.screens.rooms import (
+    MAX_ADDRESSES_SHOWN,
+    MAX_ROOMS_SHOWN,
+    FindRoomScreen,
+    HostRoomScreen,
+    JoiningScreen,
+    LobbyScreen,
+    PanelScreen,
+)
+from party.screens.screen import MENU_BACKGROUND, Screen
+from party.screens.texts import (
+    BACK_HINT,
+    CONNECTION_LOST,
     FIND_TITLE,
     HOST_TITLE,
     JOIN_FAILED,
@@ -38,42 +55,17 @@ from party.screens import (
     LEAVE_ROOM,
     LOBBY_HINT,
     LOBBY_TITLE,
-    MARKER_GAP,
-    MAX_ADDRESSES_SHOWN,
-    MAX_ROOMS_SHOWN,
-    MENU_BACKGROUND,
     MINIGAME_NAMES,
     NO_NETWORK,
     OTHER_LEFT,
     OTHER_READY,
     OTHER_WAITING,
-    PANEL_PADDING,
     ROOM_END_OPTIONS,
     ROOM_MENU_TITLE,
     ROOM_TAKEN,
     WAITING,
     YOU_READY,
     YOU_WAITING,
-    FindRoomScreen,
-    HostRoomScreen,
-    JoiningScreen,
-    LobbyScreen,
-    ChangingMenuScreen,
-    MainMenuScreen,
-    MatchOverScreen,
-    MenuItem,
-    MenuPanel,
-    MenuScreen,
-    PanelScreen,
-    PauseScreen,
-    PlayingScreen,
-    PlayoutCountsPanel,
-    RoomMatchOverScreen,
-    RoomMatchScreen,
-    RoomMenuScreen,
-    Screen,
-    key_symbol,
-    playout_lines,
 )
 from tests.doubles import (
     STUB_BACKGROUND, EventQueue, FakeRoomNetwork, FakeSocket, RecordingAudio, RecordingSounds, StubImages, won_at_once,

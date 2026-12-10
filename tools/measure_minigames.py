@@ -32,7 +32,7 @@ from party.minigames.paint.simulation import PaintSimulation
 from party.minigames.petanque.ai import PetanqueAI
 from party.minigames.petanque.renderer import PetanqueRenderer
 from party.minigames.petanque.simulation import PetanqueSimulation
-from party.screens import MatchRenderer
+from party.screens.match import MatchRenderer
 
 PAINT_SEED: int = 5  # an arena with 6 blocks, the one tools.measure_paint_network measures
 REPEATS: int = 5  # the fastest repeat is the one least disturbed by the rest of the PC
