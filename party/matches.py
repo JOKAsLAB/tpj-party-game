@@ -94,7 +94,6 @@ AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
     MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
     MinigameId.PETANQUE: petanque_levels(),
 }
-NETWORKED: frozenset[MinigameId] = frozenset({MinigameId.HOCKEY, MinigameId.PAINT, MinigameId.PETANQUE})
 
 
 def clearing_targets[**P, M](targets: MctsTargets, make: Callable[P, M]) -> Callable[P, M]:
@@ -112,11 +111,9 @@ class MinigameChoice:
     screen: a DFA remembers only its state (P5 p.7), and the minigame is a choice of the player,
     not a state of the flow."""
 
-    __slots__ = ("_against_ai", "_networked", "_chosen", "_level")
+    __slots__ = ("_against_ai", "_chosen", "_level")
 
-    def __init__(
-        self, against_ai: Mapping[MinigameId, Sequence[AIOption]], networked: frozenset[MinigameId]
-    ) -> None:
+    def __init__(self, against_ai: Mapping[MinigameId, Sequence[AIOption]]) -> None:
         if not against_ai:
             raise ValueError("there must be a minigame to choose")
         if not all(against_ai.values()):
@@ -124,7 +121,6 @@ class MinigameChoice:
         self._against_ai: dict[MinigameId, tuple[AIOption, ...]] = {
             minigame: tuple(options) for minigame, options in against_ai.items()
         }
-        self._networked: frozenset[MinigameId] = networked
         self._chosen: MinigameId = next(iter(self._against_ai))
         self._level: int = 0  # the chosen minigame's option against the AI
 
@@ -136,11 +132,6 @@ class MinigameChoice:
     @property
     def chosen(self) -> MinigameId:
         return self._chosen
-
-    @property
-    def networked(self) -> bool:
-        """Whether the chosen minigame can be played in a room yet."""
-        return self._chosen in self._networked
 
     @property
     def level(self) -> int:
@@ -277,7 +268,7 @@ def petanque_in_room(session: RoomSession, number: int, keyboard: KeyboardContro
 
 
 RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[Any]]
-ROOM_MATCHES: dict[MinigameId, RoomFactory] = {  # every minigame in NETWORKED
+ROOM_MATCHES: dict[MinigameId, RoomFactory] = {  # one per minigame: the mode menu offers a room for each
     MinigameId.HOCKEY: hockey_in_room,
     MinigameId.PAINT: paint_in_room,
     MinigameId.PETANQUE: petanque_in_room,

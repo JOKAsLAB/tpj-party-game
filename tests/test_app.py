@@ -42,7 +42,6 @@ from party.core.state import MinigameId, Outcome
 from party.matches import (
     AGAINST_AI,
     AGAINST_AI_LABEL,
-    NETWORKED,
     AIOption,
     MinigameChoice,
     MinigameRenderers,
@@ -161,7 +160,7 @@ class AppTest(unittest.TestCase):
             MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, make_match),),
             MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
             MinigameId.PETANQUE: AGAINST_AI[MinigameId.PETANQUE],
-        }, NETWORKED)
+        })
         self.playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, self.choice.against_ai, self.renderer, Hud(), self.events, self.down.__contains__
         )
@@ -535,7 +534,7 @@ class _Pc:
             MinigameId.HOCKEY: (AIOption(AGAINST_AI_LABEL, hockey_against_ai),),
             MinigameId.PAINT: (AIOption(AGAINST_AI_LABEL, paint_against_ai),),
             MinigameId.PETANQUE: AGAINST_AI[MinigameId.PETANQUE],
-        }, NETWORKED)
+        })
         choice = self.choice
         playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, choice.against_ai, self.renderer, Hud(), self.queue.events, self.down.__contains__
@@ -874,7 +873,7 @@ class RoomMatchToTheEndTest(_TwoPcsInARoom):
 
 class MinigameChoiceTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.choice: MinigameChoice = MinigameChoice(AGAINST_AI, NETWORKED)
+        self.choice: MinigameChoice = MinigameChoice(AGAINST_AI)
 
     def test_the_petanque_has_three_levels_and_the_others_one_option(self) -> None:
         labels = {minigame: [option.label for option in self.choice.options(minigame)] for minigame in AGAINST_AI}
@@ -901,7 +900,7 @@ class MinigameChoiceTest(unittest.TestCase):
 
     def test_a_minigame_with_no_option_against_the_ai_is_refused(self) -> None:
         with self.assertRaises(ValueError):
-            MinigameChoice({MinigameId.HOCKEY: ()}, NETWORKED)
+            MinigameChoice({MinigameId.HOCKEY: ()})
 
 
 class PetanqueSearchTargetsTest(unittest.TestCase):
@@ -937,7 +936,7 @@ class PaintCodesTest(unittest.TestCase):
         keyboard = KeyboardController()
         renderer = _renderers()
         events = EventQueue().events
-        choice = MinigameChoice(AGAINST_AI, NETWORKED)
+        choice = MinigameChoice(AGAINST_AI)
         net = FakeRoomNetwork()
         session = RoomSession(MinigameId.HOCKEY, MatchNumbers(FIRST_NUMBER), net.open_port, net.connect)
         self.paint: PaintRenderer = PaintRenderer()

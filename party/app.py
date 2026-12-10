@@ -24,7 +24,6 @@ from party.core.state import MinigameId
 from party.matches import (
     AGAINST_AI,
     AGAINST_AI_LABEL,
-    NETWORKED,
     AIOption,
     Debuggable,
     MinigameChoice,
@@ -99,9 +98,9 @@ def build_flow(
     minigame into `choice`, which the mode menu and `playing` read. `playing` is the match against
     the AI and `room` the match between two PCs, each with the screens over it. The mode menu has
     an option for each of the minigame's options against the AI (the petanque's levels), which
-    writes it into `choice` too; rooms are offered
-    only for a minigame already played over the network (NETWORKED). `announce`, `find` and
-    `listen` open the network of the room screens, so the tests give them a network of their own.
+    writes it into `choice` too, and then the two options of a room, for every minigame. `announce`,
+    `find` and `listen` open the network of the room screens, so the tests give them a network of
+    their own.
     `session` is the room this PC is in, which the screens of a room share. "Contra a IA" stays
     first: it plays with no network. `events` carries the game events: the end of a match, which
     either match screen publishes, moves the flow (ADR 0033). `codes` are what each code typed on
@@ -122,8 +121,7 @@ def build_flow(
     rooms = (host, MenuItem("Procurar sala", FlowEvent.FIND))
 
     def modes() -> tuple[MenuItem, ...]:
-        options = against_ai[choice.chosen]
-        return options + rooms if choice.networked else options
+        return against_ai[choice.chosen] + rooms
 
     flow: Flow[Screen] = Flow({
         ScreenId.MAIN_MENU: MainMenuScreen(codes),
@@ -276,9 +274,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         keyboard = KeyboardController(tap_to_charge=tap_to_charge)  # this PC's, for whichever match is on
         events = GameEvents()  # posts to pygame's queue, which the loop below empties every frame
         paint = (AIOption(AGAINST_AI_LABEL, partial(paint_against_ai, paths=paths)),)  # its path in F3
-        choice = MinigameChoice(
-            AGAINST_AI | {MinigameId.PAINT: paint, MinigameId.PETANQUE: petanque_levels(targets)}, NETWORKED
-        )
+        choice = MinigameChoice(AGAINST_AI | {MinigameId.PAINT: paint, MinigameId.PETANQUE: petanque_levels(targets)})
         sounds = MinigameSounds({MinigameId.HOCKEY: HockeySounds()})
         playing: PlayingScreen[Any] = PlayingScreen(
             keyboard, clearing_targets(targets, choice.against_ai), renderer, Hud(), events, sounds=sounds

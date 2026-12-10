@@ -100,7 +100,7 @@ class MenuScreen(Screen):
 
 class ChangingMenuScreen(MenuScreen):
     """A menu whose options hang on a choice made on an earlier screen, as the modes hang on the
-    minigame: a minigame not yet played over the network offers no rooms. `options` gives them, and
+    minigame: the petanque has three levels against the AI, the others one. `options` gives them, and
     each visit reads them again; the panel is made again only when they changed."""
 
     __slots__ = ("_options",)
