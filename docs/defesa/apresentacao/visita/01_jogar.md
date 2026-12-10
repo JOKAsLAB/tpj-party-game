@@ -4,8 +4,8 @@
 
 ## Como se corre
 
-1. Abre o VS Code na pasta do repositório, a que tem o `README.md` e a pasta `party`.
-2. Abre o terminal (Ctrl+') e escreve:
+1. Abre o terminal (Ctrl+') na pasta do repositório, a que tem o `README.md` e a pasta `party`. Se o VS Code estiver aberto noutra pasta, entra primeiro nela com `cd`. A partir da raiz do mestrado: `cd 1_ano_1_semestre\TPJ_Topicos_de_Programacao_para_Jogos\04_Entregaveis\party_game`
+2. Escreve:
 
    ```text
    .venv\Scripts\python -m party

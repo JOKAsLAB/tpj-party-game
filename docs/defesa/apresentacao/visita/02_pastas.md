@@ -1,6 +1,6 @@
 # Paragem 2: as pastas
 
-**Em resumo:** o projeto tem três partes: o jogo (`party/`), as provas de que funciona (`tests/` e `tools/`) e a documentação (`docs/`). Dentro do jogo, o motor partilhado fica de um lado e cada minijogo na sua pasta, e todas as pastas de minijogo têm a mesma forma. Quem percebe a arrumação sabe onde procurar qualquer coisa, mesmo o que não decorou.
+**Em resumo:** o projeto tem três partes: o jogo (`party/`), as ferramentas (`tools/`) e a documentação (`docs/`). Dentro do jogo, o motor partilhado fica de um lado e cada minijogo na sua pasta, e todas as pastas de minijogo têm a mesma forma. Quem percebe a arrumação sabe onde procurar qualquer coisa, mesmo o que não decorou.
 
 ## A árvore
 
@@ -21,20 +21,18 @@ party_game/
 │   ├── net/                  a rede: salas, lobby, envio por UDP
 │   ├── ui/                   a árvore da interface: painéis e o que vai dentro
 │   └── assets/               2 imagens (PNG) e 12 sons (WAV)
-├── tests/                    os testes, um ficheiro por módulo
 ├── tools/                    medições, e os scripts que geram as imagens, os sons e os pesos da rede neuronal
 ├── prototypes/network/       o primeiro protótipo da rede, do arranque do projeto
 ├── docs/
 │   ├── design.md             o jogo: os três minijogos e onde entra cada tópico da matéria
 │   ├── ROADMAP.md            marcos, datas e regras de trabalho
-│   ├── decisoes/             62 ADR, uma decisão por ficheiro
-│   └── defesa/               a matéria explicada no nosso código
+│   └── decisoes/             62 ADR, uma decisão por ficheiro
 ├── README.md                 a montra: o que é, como correr, arquitetura, medições, créditos
 └── requirements.txt          a biblioteca de que o jogo precisa: pygame-ce 2.5.8
 ```
 
 <a id="p2-arrumacao"></a>
-**Dizer:** «O projeto tem três partes. O jogo está todo em `party`. Os testes e as ferramentas de medição estão em `tests` e `tools`, e a documentação em `docs`. Dentro de `party`, o `core` é o motor que os três minijogos partilham: o ciclo de jogo, os comandos, o formato do estado, o teclado, os eventos, o som. A física está à parte, em `physics`, e a rede em `net`. Cada minijogo tem a sua pasta, e as três pastas têm a mesma forma: um `state.py` com a fotografia de cada tick, um `simulation.py` com as regras, um `renderer.py` que desenha e um `ai.py` com a IA. Os tipos de coisas, como os obstáculos ou as pedras, estão em ficheiros `.json` ao lado. Por isso, se quiserem mudar uma regra do hóquei, está em `hockey/simulation.py`; se for o desenho, em `hockey/renderer.py`. O `app.py` é o único sítio que conhece todas as peças e as liga; as outras pastas não se conhecem umas às outras.»
+**Dizer:** «O projeto tem três partes. O jogo está todo em `party`. As ferramentas, que medem o jogo e geram as imagens e os sons, estão em `tools`, e a documentação em `docs`. Dentro de `party`, o `core` é o motor que os três minijogos partilham: o ciclo de jogo, os comandos, o formato do estado, o teclado, os eventos, o som. A física está à parte, em `physics`, e a rede em `net`. Cada minijogo tem a sua pasta, e as três pastas têm a mesma forma: um `state.py` com a fotografia de cada tick, um `simulation.py` com as regras, um `renderer.py` que desenha e um `ai.py` com a IA. Os tipos de coisas, como os obstáculos ou as pedras, estão em ficheiros `.json` ao lado. Por isso, se quiserem mudar uma regra do hóquei, está em `hockey/simulation.py`; se for o desenho, em `hockey/renderer.py`. O `app.py` é o único sítio que conhece todas as peças e as liga; as outras pastas não se conhecem umas às outras.»
 
 **Perceber:**
 
@@ -61,7 +59,7 @@ Os ficheiros próprios são onde está a matéria que só esse minijogo usa: o b
 
 **Abrir:** Ctrl+Shift+F e procurar `import pygame`.
 
-**Dizer:** «O pygame só aparece no desenho, no teclado, no som e nas imagens: os `renderer.py`, o `keyboard.py`, o `app.py`, o `screens.py`. As regras, a física, a IA e a rede são Python puro, sem pygame. Isto deixa testar as regras sem abrir uma janela, e deixa a IA correr a física para prever onde o disco vai, sem desenhar nada. A procura da petanca simula centenas de lançamentos por jogada: com o desenho misturado nas regras, isso não era possível.»
+**Dizer:** «O pygame só aparece no desenho, no teclado, no som e nas imagens: os `renderer.py`, o `keyboard.py`, o `app.py`, o `screens.py`. As regras, a física, a IA e a rede são Python puro, sem pygame. Isto deixa a IA correr a física para prever onde o disco vai, sem desenhar nada. A procura da petanca simula centenas de lançamentos por jogada: com o desenho misturado nas regras, isso não era possível.»
 
 **Perceber:** a procura mostra 14 ficheiros. Treze usam o pygame: o arranque, o `app.py`, o `screens.py`, os três renderers, o debug do hóquei, o teclado, os eventos, o HUD, as imagens, o som e a árvore da interface. O 14.º, o `services.py`, só o nomeia: na docstring e para o verificador de tipos, dentro de um `if TYPE_CHECKING`, que não corre a jogar. Nenhum `simulation.py`, `state.py`, `ai.py`, nenhum ficheiro da física nem da rede.
 
@@ -82,21 +80,11 @@ Os ficheiros próprios são onde está a matéria que só esse minijogo usa: o b
 
 **Perceber:** o jogo pede o som e as imagens a um **Service Locator** (P4 pp.36–37, em `party/core/services.py`). Se carregar os ficheiros falhar, o locator fica com um serviço «nulo», que não faz nada, e o resto do jogo nem dá pela diferença. A paragem 4 mostra isto no código.
 
-<a id="p2-testes"></a>
-## Os testes
-
-**Abrir:** a pasta `tests/`, por exemplo `tests/test_loop.py`.
-
-**Dizer:** «Há um ficheiro de testes por módulo, 64 ao todo, com 1335 testes. Correm com `python -m unittest discover -s tests -t .` em menos de um minuto. Para testar um módulo novo, cria-se um `tests/test_<módulo>.py`, e o `discover` encontra-o sozinho, pelo nome. Testam as regras, a física, a IA e a rede sem janela, porque essas partes não usam o pygame. Há também um teste rápido de fumo, o smoke test, que entra em cada minijogo pelo menu e joga 5 segundos sem janela: `python -m party --smoke 5`.»
-
-**Perceber:** um **teste** é uma função que chama o código com um caso conhecido e confirma o resultado: «um disco parado 3 s é servido de novo», por exemplo. O **smoke test** só confirma que o jogo arranca e corre sem rebentar, e que o ciclo mantém o tempo. Os testes e as ferramentas ficam no repositório e correm, mas não se explicam na defesa (ADR 0062).
-
 ## Experimenta
 
 1. **Mudar o título da janela.** Em `party/app.py`, linha 74: `WINDOW_TITLE: str = "Party game TPJ"`. Corre o jogo: o título da janela muda.
 2. **Tirar as imagens.** Em `party/core/images.py`, linha 10, muda `"images"` para `"imagens"` (uma pasta que não existe). Corre o jogo: aparece um aviso no terminal, o menu fica sem a imagem de fundo e o jogo corre na mesma.
-3. **Tirar os sons.** Em `party/core/mixer_audio.py`, linha 11, muda `"sounds"` para `"sons"`. O jogo corre em silêncio, com um aviso. Nesta mudança e na anterior, os testes das imagens e dos sons falham, porque procuram os ficheiros na pasta de origem; o jogo corre na mesma.
-4. **Correr os testes.** No terminal: `.venv\Scripts\python -m unittest discover -s tests -t .`. No fim deve aparecer `OK`.
+3. **Tirar os sons.** Em `party/core/mixer_audio.py`, linha 11, muda `"sounds"` para `"sons"`. O jogo corre em silêncio, com um aviso.
 
 ## Perguntas
 
@@ -105,7 +93,7 @@ Os ficheiros próprios são onde está a matéria que só esse minijogo usa: o b
 
 <details><summary>Resposta</summary>
 
-Em três partes: o jogo em `party/`, os testes e as ferramentas em `tests/` e `tools/`, e a documentação em `docs/`. Dentro do jogo, o `core/` é o motor partilhado, a `physics/` é a física, a `net/` é a rede, a `ui/` é a árvore da interface, e cada minijogo tem a sua pasta em `minigames/`, todas com a mesma forma (`state`, `simulation`, `renderer`, `ai` e os JSON). O `app.py` liga tudo.
+Em três partes: o jogo em `party/`, as ferramentas em `tools/` e a documentação em `docs/`. Dentro do jogo, o `core/` é o motor partilhado, a `physics/` é a física, a `net/` é a rede, a `ui/` é a árvore da interface, e cada minijogo tem a sua pasta em `minigames/`, todas com a mesma forma (`state`, `simulation`, `renderer`, `ai` e os JSON). O `app.py` liga tudo.
 
 </details>
 
@@ -114,7 +102,7 @@ Em três partes: o jogo em `party/`, os testes e as ferramentas em `tests/` e `t
 
 <details><summary>Resposta</summary>
 
-Para as regras se poderem correr sem janela. Isso dá três coisas: os testes correm em segundos; a IA pode simular a física para prever o futuro (o hóquei prevê o disco, a petanca simula lançamentos inteiros); e o anfitrião de uma partida em rede corre as mesmas regras que o jogo contra a IA. O pygame fica no desenho, no teclado, no som e nas imagens.
+Para as regras se poderem correr sem janela. Isso dá duas coisas: a IA pode simular a física para prever o futuro (o hóquei prevê o disco, a petanca simula lançamentos inteiros); e o anfitrião de uma partida em rede corre as mesmas regras que o jogo contra a IA. O pygame fica no desenho, no teclado, no som e nas imagens.
 
 </details>
 
@@ -127,17 +115,8 @@ Guardam os tipos de coisas como dados: os obstáculos e os power-ups do hóquei,
 
 </details>
 
-<a id="p2-testes-pergunta"></a>
-**★ 4. Como se correm os testes, e o que testam?**
-
-<details><summary>Resposta</summary>
-
-`.venv\Scripts\python -m unittest discover -s tests -t .`, na pasta do repositório. São 1335 testes em 64 ficheiros, um por módulo, com o `unittest` que vem com o Python. Testam as regras, a física, a IA, a rede e o fluxo dos ecrãs. O smoke test (`python -m party --smoke 5`) é diferente: joga 5 segundos de cada minijogo sem janela e confirma que o ciclo manteve o tempo.
-
-</details>
-
 <a id="p2-quarto-minijogo"></a>
-**★ 5. Se eu quiser um quarto minijogo, o que crio e onde o ligo?**
+**★ 4. Se eu quiser um quarto minijogo, o que crio e onde o ligo?**
 
 <details><summary>Resposta</summary>
 
@@ -145,7 +124,7 @@ Cria-se uma pasta em `party/minigames/` com a mesma forma das outras: um `state.
 
 </details>
 
-**6. O que é o `app.py`, e porque é tão grande?**
+**5. O que é o `app.py`, e porque é tão grande?**
 
 <details><summary>Resposta</summary>
 
@@ -153,7 +132,7 @@ Cria-se uma pasta em `party/minigames/` com a mesma forma das outras: um `state.
 
 </details>
 
-**7. Porque é que o `core` nunca importa os minijogos?**
+**6. Porque é que o `core` nunca importa os minijogos?**
 
 <details><summary>Resposta</summary>
 
@@ -161,7 +140,7 @@ Porque o motor tem de servir para qualquer minijogo. Se o `core` importasse o h�
 
 </details>
 
-**8. O que é um pacote, um módulo e o `__init__.py`?**
+**7. O que é um pacote, um módulo e o `__init__.py`?**
 
 <details><summary>Resposta</summary>
 
@@ -169,7 +148,7 @@ Um módulo é um ficheiro `.py`. Um pacote é uma pasta de módulos, marcada por
 
 </details>
 
-**9. O que acontece se faltar uma imagem ou um som?**
+**8. O que acontece se faltar uma imagem ou um som?**
 
 <details><summary>Resposta</summary>
 
@@ -177,7 +156,7 @@ O jogo continua. As imagens e o som chegam por um Service Locator (`party/core/s
 
 </details>
 
-**10. De onde vieram as imagens e os sons?**
+**9. De onde vieram as imagens e os sons?**
 
 <details><summary>Resposta</summary>
 
@@ -185,7 +164,7 @@ Foram gerados por scripts nossos: `tools/make_images.py` faz os PNG e `tools/mak
 
 </details>
 
-**11. O que é o `requirements.txt`? Porquê pygame-ce e não pygame?**
+**10. O que é o `requirements.txt`? Porquê pygame-ce e não pygame?**
 
 <details><summary>Resposta</summary>
 
@@ -193,7 +172,7 @@ Foram gerados por scripts nossos: `tools/make_images.py` faz os PNG e `tools/mak
 
 </details>
 
-**12. O que é o `.venv`, e porque não vai para o git?**
+**11. O que é o `.venv`, e porque não vai para o git?**
 
 <details><summary>Resposta</summary>
 
@@ -201,7 +180,7 @@ Foram gerados por scripts nossos: `tools/make_images.py` faz os PNG e `tools/mak
 
 </details>
 
-**13. O que é um ADR? Dá um exemplo.**
+**12. O que é um ADR? Dá um exemplo.**
 
 <details><summary>Resposta</summary>
 
@@ -209,7 +188,7 @@ Architecture Decision Record: um ficheiro curto por decisão, com o contexto, as
 
 </details>
 
-**14. O que há em `tools/`? Faz parte do jogo?**
+**13. O que há em `tools/`? Faz parte do jogo?**
 
 <details><summary>Resposta</summary>
 
@@ -217,7 +196,7 @@ Não faz parte do jogo: o jogo nunca importa nada de lá. Tem as medições (`me
 
 </details>
 
-**15. O que é o `prototypes/network`?**
+**14. O que é o `prototypes/network`?**
 
 <details><summary>Resposta</summary>
 
@@ -225,15 +204,15 @@ O primeiro protótipo da rede, feito no arranque do projeto: dois PCs encontram-
 
 </details>
 
-**16. Porque é que há um `__main__.py`?**
+**15. Porque é que há um `__main__.py`?**
 
 <details><summary>Resposta</summary>
 
-É o que o Python corre quando se escreve `python -m party`. Lê as opções da linha de comandos (`--smoke`, `--tap-to-charge`) e chama a função `run` do `app.py`. Tem também o smoke test: as teclas que levam o menu até cada minijogo estão em `SMOKE_RUNS` (linha 16).
+É o que o Python corre quando se escreve `python -m party`. Lê as opções da linha de comandos e chama a função `run` do `app.py`.
 
 </details>
 
-**17. Porque é que o `screens.py` é tão comprido?**
+**16. Porque é que o `screens.py` é tão comprido?**
 
 <details><summary>Resposta</summary>
 
@@ -241,15 +220,15 @@ Porque tem um objeto por ecrã: menu principal, escolher minijogo, escolher modo
 
 </details>
 
-**18. Onde estão as regras de trabalho e de código do projeto?**
+**17. Onde estão as regras de trabalho e de código do projeto?**
 
 <details><summary>Resposta</summary>
 
-No `CLAUDE.md`, na raiz: a stack, as regras de código (type hints, nada de números soltos, regras sem pygame e com testes), como se trabalha com issues e PR, e como se explica o código para a defesa. O `docs/ROADMAP.md` tem os marcos e a ordem de trabalho.
+No `CLAUDE.md`, na raiz: a stack, as regras de código (type hints, nada de números soltos, regras sem pygame) e como se trabalha com issues e PR. O `docs/ROADMAP.md` tem os marcos e a ordem de trabalho.
 
 </details>
 
-**19. O que é um engine? O vosso motor é um, e porque não usaram o Godot?**
+**18. O que é um engine? O vosso motor é um, e porque não usaram o Godot?**
 
 <details><summary>Resposta</summary>
 
@@ -257,15 +236,15 @@ A palavra serve para três coisas (P9 p.2): motores de aplicações, como o Reac
 
 </details>
 
-**20. O que é o SDL, e que bibliotecas de base há?**
+**19. O que é o SDL, e que bibliotecas de base há?**
 
 <details><summary>Resposta</summary>
 
-Uma biblioteca de base faz uma só parte do trabalho de um engine. A P11 p.10 dá quatro tipos: gráficos (DirectX, OpenGL, Vulkan), input (SDL, GLFW), som (OpenAL, FMOD) e física (Box2D, Bullet). O SDL é uma biblioteca multimédia escrita em C: dá a janela, o teclado, o desenho 2D e o som (P11 p.14). O pygame-ce embrulha o SDL para Python. Dele usamos os gráficos, o input e o som. A física é nossa, porque é a matéria da P6. Porquê o pygame-ce e não o pygame: pergunta 11.
+Uma biblioteca de base faz uma só parte do trabalho de um engine. A P11 p.10 dá quatro tipos: gráficos (DirectX, OpenGL, Vulkan), input (SDL, GLFW), som (OpenAL, FMOD) e física (Box2D, Bullet). O SDL é uma biblioteca multimédia escrita em C: dá a janela, o teclado, o desenho 2D e o som (P11 p.14). O pygame-ce embrulha o SDL para Python. Dele usamos os gráficos, o input e o som. A física é nossa, porque é a matéria da P6. Porquê o pygame-ce e não o pygame: pergunta 10.
 
 </details>
 
-**21. Que subsistemas tem um engine, e onde estão no vosso código?**
+**20. Que subsistemas tem um engine, e onde estão no vosso código?**
 
 <details><summary>Resposta</summary>
 
@@ -273,7 +252,7 @@ São as partes de um engine, cada uma com uma tarefa. A P9 dá o desenho (p.10),
 
 </details>
 
-**22. Que formas dá a P9 para ligar as partes, e quais usam?**
+**21. Que formas dá a P9 para ligar as partes, e quais usam?**
 
 <details><summary>Resposta</summary>
 
@@ -281,7 +260,7 @@ Três (P9 p.4): atores feitos de componentes, Singletons que todos leem, e middl
 
 </details>
 
-**23. O que é a coesão, que tipos há, e onde estão no vosso código?**
+**22. O que é a coesão, que tipos há, e onde estão no vosso código?**
 
 <details><summary>Resposta</summary>
 
@@ -289,7 +268,7 @@ Três (P9 p.4): atores feitos de componentes, Singletons que todos leem, e middl
 
 </details>
 
-**24. O que é o acoplamento, e quais são os vossos pontos fracos?**
+**23. O que é o acoplamento, e quais são os vossos pontos fracos?**
 
 <details><summary>Resposta</summary>
 
@@ -297,7 +276,7 @@ Três (P9 p.4): atores feitos de componentes, Singletons que todos leem, e middl
 
 </details>
 
-**25. O que é a herança, e quando escolheram composição?**
+**24. O que é a herança, e quando escolheram composição?**
 
 <details><summary>Resposta</summary>
 
