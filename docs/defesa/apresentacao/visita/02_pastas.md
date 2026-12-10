@@ -208,7 +208,7 @@ O primeiro protótipo da rede, feito no arranque do projeto: dois PCs encontram-
 
 <details><summary>Resposta</summary>
 
-É o que o Python corre quando se escreve `python -m party`. Lê as opções da linha de comandos (`--smoke`, `--tap-to-charge`) e chama a função `run` do `app.py`. Tem também o smoke test: as teclas que levam o menu até cada minijogo estão em `SMOKE_RUNS` (linha 16).
+É o que o Python corre quando se escreve `python -m party`. Lê as opções da linha de comandos e chama a função `run` do `app.py`.
 
 </details>
 
@@ -224,7 +224,7 @@ Porque tem um objeto por ecrã: menu principal, escolher minijogo, escolher modo
 
 <details><summary>Resposta</summary>
 
-No `CLAUDE.md`, na raiz: a stack, as regras de código (type hints, nada de números soltos, regras sem pygame e com testes), como se trabalha com issues e PR, e como se explica o código para a defesa. O `docs/ROADMAP.md` tem os marcos e a ordem de trabalho.
+No `CLAUDE.md`, na raiz: a stack, as regras de código (type hints, nada de números soltos, regras sem pygame) e como se trabalha com issues e PR. O `docs/ROADMAP.md` tem os marcos e a ordem de trabalho.
 
 </details>
 
