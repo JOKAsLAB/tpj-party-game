@@ -14,29 +14,14 @@ from unittest import mock
 import pygame
 
 from party.app import (
-    AGAINST_AI,
-    AGAINST_AI_LABEL,
     MAX_FPS,
-    NETWORKED,
     SOUNDS_NOT_LOADED,
     VSYNC_GUARD_FPS,
     WINDOW_SIZE,
-    AIOption,
-    MinigameChoice,
-    MinigameRenderers,
-    MinigameSounds,
     build_flow,
-    clearing_targets,
     deliver_events,
     handle_event,
-    hockey_against_ai,
-    hockey_in_room,
-    match_in_room,
     open_window,
-    room_match,
-    paint_against_ai,
-    paint_codes,
-    petanque_levels,
     run,
     start_audio,
     start_images,
@@ -54,6 +39,23 @@ from party.core.mixer_audio import SOUNDS_DIR, MixerAudio, ask_for_mixer, sound_
 from party.core.images import IMAGES_DIR, SPARK_SHEET_FILE, LoadedImages
 from party.core.services import Audio, Images, NullAudio, NullImages, Sound, services
 from party.core.state import MinigameId, Outcome
+from party.matches import (
+    AGAINST_AI,
+    AGAINST_AI_LABEL,
+    NETWORKED,
+    AIOption,
+    MinigameChoice,
+    MinigameRenderers,
+    MinigameSounds,
+    clearing_targets,
+    hockey_against_ai,
+    hockey_in_room,
+    match_in_room,
+    paint_against_ai,
+    paint_codes,
+    petanque_levels,
+    room_match,
+)
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.arena import OPEN_SEED

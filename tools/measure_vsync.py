@@ -28,10 +28,11 @@ from dataclasses import dataclass
 
 import pygame
 
-from party.app import HARD_PLANNER, MAX_FPS, VSYNC_GUARD_FPS, WINDOW_SIZE
+from party.app import MAX_FPS, VSYNC_GUARD_FPS, WINDOW_SIZE
 from party.core.hud import Hud
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop
 from party.core.state import Outcome
+from party.matches import HARD_PLANNER
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import HockeySimulation
