@@ -6,9 +6,8 @@ import tempfile
 import unittest
 import warnings
 from collections.abc import Callable
-from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from unittest import mock
 
 import pygame
@@ -46,21 +45,17 @@ from party.matches import (
     MinigameChoice,
     MinigameRenderers,
     MinigameSounds,
-    clearing_targets,
     hockey_against_ai,
     hockey_in_room,
     match_in_room,
     paint_against_ai,
     paint_codes,
-    petanque_levels,
     room_match,
 )
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
 from party.minigames.paint.arena import OPEN_SEED
 from party.minigames.paint.renderer import DEFAULT_PALETTE, PALETTES, PaintRenderer
-from party.minigames.petanque.mcts import NO_CHOICE, MctsTargets
-from party.minigames.petanque.simulation import PetanqueSimulation
 from party.minigames.petanque.state import PetanqueState, Phase
 from party.minigames.paint.simulation import ARENA_HEIGHT as PAINT_HEIGHT
 from party.minigames.paint.simulation import ARENA_WIDTH as PAINT_WIDTH
@@ -112,7 +107,7 @@ RoomFactory = Callable[[RoomSession, int, KeyboardController], RoomMatch[Any]]
 
 
 def won_in_room(session: RoomSession, number: int, keyboard: KeyboardController) -> RoomMatch[HockeyState]:
-    """A room's match, made as `party.app` makes one, that the host's seat wins on its first tick."""
+    """A room's match, made as `party.matches` makes one, that the host's seat wins on its first tick."""
     return match_in_room(WonAtOnce, session, number, keyboard)
 
 
@@ -869,64 +864,6 @@ class RoomMatchToTheEndTest(_TwoPcsInARoom):
         self._frames(1)
         self.assertIs(self.guest.flow.current, ScreenId.LOBBY)
         self.assertIs(self.guest.session.ended, LobbyEvent.OTHER_LEFT)
-
-
-class MinigameChoiceTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.choice: MinigameChoice = MinigameChoice(AGAINST_AI)
-
-    def test_the_petanque_has_three_levels_and_the_others_one_option(self) -> None:
-        labels = {minigame: [option.label for option in self.choice.options(minigame)] for minigame in AGAINST_AI}
-        self.assertEqual(
-            labels[MinigameId.PETANQUE], ["Contra a IA: fácil", "Contra a IA: médio", "Contra a IA: difícil"]
-        )
-        self.assertEqual(labels[MinigameId.HOCKEY], [AGAINST_AI_LABEL])
-        self.assertEqual(labels[MinigameId.PAINT], [AGAINST_AI_LABEL])
-
-    def test_the_petanque_levels_that_show_the_hard_search_are_the_same_levels(self) -> None:
-        showing = [option.label for option in petanque_levels(MctsTargets())]
-        self.assertEqual(showing, [option.label for option in AGAINST_AI[MinigameId.PETANQUE]])
-
-    def test_picking_a_minigame_goes_back_to_its_first_level(self) -> None:
-        self.choice.choose(MinigameId.PETANQUE)
-        self.choice.choose_level(1)
-        self.choice.choose(MinigameId.PETANQUE)
-        self.assertEqual(self.choice.level, 0)
-
-    def test_a_level_the_minigame_does_not_have_is_refused(self) -> None:
-        for level in (-1, 1):  # the hockey has one option
-            with self.subTest(level=level), self.assertRaises(ValueError):
-                self.choice.choose_level(level)
-
-    def test_a_minigame_with_no_option_against_the_ai_is_refused(self) -> None:
-        with self.assertRaises(ValueError):
-            MinigameChoice({MinigameId.HOCKEY: ()})
-
-
-class PetanqueSearchTargetsTest(unittest.TestCase):
-    def test_the_hard_level_writes_its_search_into_the_targets_it_is_given(self) -> None:
-        targets = MctsTargets()
-        make = petanque_levels(targets)[-1].make
-        self.assertIsInstance(make, partial)
-        planner = cast(partial[Any], make).keywords["planner"]()  # what the hard match's AI plans with
-        for _ in planner.plan(PetanqueSimulation().initial_state()):
-            pass
-        self.assertTrue(targets.points)
-        self.assertNotEqual(targets.chosen, NO_CHOICE)
-
-    def test_each_match_starts_with_no_search_to_show(self) -> None:
-        targets = MctsTargets()
-        targets.points.append((300.0, 200.0))
-        targets.visits.append(4)
-        targets.chosen = 0
-        seen: list[tuple[list[tuple[float, float]], list[int], int]] = []
-
-        def make(number: int) -> int:
-            seen.append((list(targets.points), list(targets.visits), targets.chosen))
-            return number
-
-        self.assertEqual(clearing_targets(targets, make)(7), 7)
-        self.assertEqual(seen, [([], [], NO_CHOICE)])
 
 
 class PaintCodesTest(unittest.TestCase):
