@@ -283,9 +283,9 @@ class GuestMatch[S: State[Any]]:
 ## Limites conhecidos
 
 - **Quem as usa.** O `match_in_room` de [`matches.md`](../matches.md) faz um `HostMatch` ou um `GuestMatch`, conforme o PC criou a sala ou entrou nela, e o `RoomMatchScreen` de [`room_match.md`](../screens/room_match.md) corre-o e desenha-o (ADR 0032). Os testes deste ficheiro jogam as duas pontas uma contra a outra, sem socket (`tests/test_remote_match.py`); os de `tests/test_app.py` jogam dois PCs inteiros, do lobby ao fim.
-- **Um PC parado mais de 3 s** (a janela a ser arrastada no Windows, que para o loop) deixa de mandar, e o outro conta-o como queda. O ensaio da #23 diz se acontece na prática.
-- **O convidado vê o seu taco atrasado:** a ida dos comandos, o tick do anfitrião, a volta do estado e os 3 ticks do buffer (ADR 0026 e 0027). Sem previsão no cliente; o ensaio da #23 diz se se aceita.
-- **Só testado no PC, com uma porta de mentira.** As perdas e as trocas dos testes são regulares (um em três, aos pares); a rede real perde aos bocados. O ensaio da #23 mede-a.
+- **Um PC parado mais de 3 s** (a janela a ser arrastada no Windows, que para o loop) deixa de mandar, e o outro conta-o como queda. No ensaio de 7 dez, nenhuma partida caiu (#23).
+- **O convidado vê o seu taco atrasado:** a ida dos comandos, o tick do anfitrião, a volta do estado e os 3 ticks do buffer (ADR 0026 e 0027). Sem previsão no cliente; no ensaio de 7 dez jogou-se até ao fim, mas o atraso não se mediu ponto a ponto (#23).
+- **Testado no PC com uma porta de mentira.** As perdas e as trocas dos testes são regulares (um em três, aos pares); a rede real perde aos bocados. No ensaio de 7 dez, no hotspot, não houve paragens à vista; os contadores ficaram no registo do PC 2 (#23).
 
 ## Matéria usada
 

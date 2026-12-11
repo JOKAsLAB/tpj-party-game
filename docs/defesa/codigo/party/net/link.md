@@ -326,7 +326,7 @@ Medidos no Windows 11, com sockets no loopback (os dois lados no mesmo PC), a 20
 | Um 2.º socket a escutar na mesma porta, com `SO_REUSEADDR` | aceite, sem erro |
 | A mesma porta outra vez, depois de uma sala inteira, sem `SO_REUSEADDR` | aceite logo |
 
-Os tamanhos das mensagens estão no [`p08_rede.md`](../../../p08_rede.md), na secção do lobby. Entre dois PCs, no hotspot, falta ensaiar.
+Os tamanhos das mensagens estão no [`p08_rede.md`](../../../p08_rede.md), na secção do lobby. Entre dois PCs, no hotspot, o lobby funcionou no ensaio de 7 dez (#23).
 
 ## Limites conhecidos
 
@@ -334,7 +334,7 @@ Os tamanhos das mensagens estão no [`p08_rede.md`](../../../p08_rede.md), na se
 - **Uma ligação de cada vez.** Depois da primeira ligação, o anfitrião deixa de escutar. Se o primeiro a ligar não for um convidado deste jogo, a ligação acaba: logo, se ele mandar um byte sem sentido; ao fim de 5 s, se ficar calado (o prazo do lobby, [explicação](lobby.md)). Aí, o ecrã da sala abre uma espera nova e aceita outro convidado ([`rooms.md`](../screens/rooms.md)). Enquanto isso, um convidado a sério que tente ligar-se é recusado e tem de tentar outra vez.
 - **Uma queda sem aviso não se vê logo.** Depois de os dois se conhecerem, o `recv` não tem prazo, e o fim só chega quando um envio esgota os reenvios do TCP ([explicação](lobby.md)). Durante a partida, quem a vê é o silêncio da porta UDP: 3 s sem datagramas ([`remote_match.md`](remote_match.md)).
 - **Linux e macOS não se testaram.** O `SO_REUSEADDR` segue o que esses sistemas documentam, mas os nossos PCs são Windows.
-- **O firewall do Windows** pode bloquear a porta 50001 no anfitrião. Não se testou; o ensaio em dois PCs vai dizer.
+- **O firewall do Windows** pode bloquear a porta 50001 no anfitrião. No ensaio de 7 dez não bloqueou: a rede do hotspot estava marcada como Privada nos dois PCs (#23).
 
 ## Matéria usada
 

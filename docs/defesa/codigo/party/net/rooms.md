@@ -383,7 +383,7 @@ def open_finder() -> RoomFinder:
 - **Uma sala é um IP.** Um anfitrião com duas placas na mesma rede (cabo e Wi-Fi, por exemplo) aparece duas vezes, uma por IP. O mesmo num teste com os dois jogos no mesmo PC, se ele tiver placas virtuais: o anúncio volta ao próprio PC por cada placa. Os dois IPs servem para entrar.
 - **As placas leem-se ao entrar no ecrã.** Quem ligar o Wi-Fi depois tem de sair e voltar a entrar.
 - **Uma sala fechada fica até 5 s na lista.** Quem a escolher nesse intervalo vê «Não deu para entrar. A sala fechou ou está cheia.» no ecrã «A entrar», e o Esc volta à lista (#19, [`screens/rooms.md`](../screens/rooms.md)).
-- **Redes que não deixam passar multicast entre clientes** não mostram as salas. Por isso se joga no hotspot de um telemóvel (ADR 0007). O plano B, o IP escrito à mão, só entra se o ensaio no hotspot falhar.
+- **Redes que não deixam passar multicast entre clientes** não mostram as salas. Por isso se joga no hotspot de um telemóvel (ADR 0007). O plano B, o IP escrito à mão, não foi preciso: no ensaio de 7 dez, no hotspot, as salas apareceram (#23).
 - **A firewall do Windows** pode perguntar, na primeira vez, se deixa o Python usar a rede. Sem autorização, quem procura não recebe nada.
 - **Entrar numa sala** já se faz: a escolha na lista leva ao lobby por TCP (#19, [`lobby.md`](lobby.md) e [`session.md`](session.md)). A partida em rede é o passo seguinte.
 

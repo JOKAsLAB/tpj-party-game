@@ -6,7 +6,7 @@
 
 - **O que é:** um party game 2D para dois jogadores, com três minijogos de arena vista de cima: hóquei, Pinta a arena e petanca. Escolhe-se o minijogo e o modo (contra a IA ou em rede, entre dois PCs), joga-se, e no fim há revanche ou sair (`docs/design.md`).
 - **Para que serve, na cadeira:** cada minijogo carrega tópicos diferentes da matéria, sem repetir. O hóquei monta o motor e a física, a Pinta leva ECS, A* e geração procedural, a petanca leva GJK, MINIMAX e MCTS. As listas por aula, abaixo, dizem onde está cada tópico.
-- **Onde está:** os três minijogos jogam-se contra a IA e em rede, entre dois PCs, com revanche; a petanca tem três níveis de IA. Falta ensaiar a rede em dois PCs a sério (#23). O que falta são as issues do GitHub, por milestone; os marcos estão no `docs/ROADMAP.md`.
+- **Onde está:** os três minijogos jogam-se contra a IA e em rede, entre dois PCs, com revanche; a petanca tem três níveis de IA. A rede foi ensaiada em dois PCs, no hotspot de um telemóvel, a 7 dez: os três minijogos jogaram-se até ao fim, com revanche (#23). O que falta são as issues do GitHub, por milestone; os marcos estão no `docs/ROADMAP.md`.
 - **Como está dividido:** ninguém é dono de nada. Cada tarefa é uma issue do GitHub, e quem tem tempo pega na seguinte (ADR 0023). Na defesa, os dois explicam tudo, também o que não escreveram.
 
 ## O caminho de um tick
@@ -210,7 +210,7 @@ Fora do mapa: os testes (`tests/`) e as ferramentas (`tools/`), que medem o jogo
 
 ## P8 Rede: `p08_rede.md`
 
-- [X] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs (falta o ensaio em dois PCs no hotspot)
+- [X] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs (ensaiado em dois PCs no hotspot a 7 dez)
 - [X] Sockets e TCP: lobby, revanche e lançamentos da petanca: o lobby por TCP, com o framing, a thread, o prazo, o anfitrião árbitro, os ecrãs, a partida e a revanche em rede; e o lançamento do convidado da petanca, numa mensagem `Throw` pelo lobby, com a mira e a força que ele viu (ADR 0054); cinco testes do `LobbyTest` provam que o `Throw` da partida chega à caixa do anfitrião e que um `Throw` fora de sítio cai ou fecha o lobby (`tests/test_lobby.py`)
 - [X] UDP: o estado dos três minijogos, um por tick, que o convidado desenha 3 ticks atrás (ADR 0027); a Pinta manda só as casas que mudaram (ADR 0048), e a petanca roda a mira por UDP e manda o lançamento por TCP (ADR 0054)
 - [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); a partida em rede lê a porta da sala uma vez por frame, só do outro PC, e vê a queda pelo silêncio (ADR 0031); o silêncio fecha a sala, e o lobby diz que a ligação caiu (ADR 0032)
