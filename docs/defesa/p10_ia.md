@@ -122,7 +122,7 @@ Medido a 30 nov (`tests/test_petanque_ai.py`). A 1.ª bola para a 27,5 do bolim,
 
 ### O conceito
 
-- **Geração procedural** (PCG, *procedural content generation*) é fazer o conteúdo do jogo com um programa, em vez de o desenhar à mão: níveis, mapas, árvores, armas. O `design.md` põe-na na P10, junto da IA, porque é o computador a decidir.
+- **Geração procedural** (PCG, *procedural content generation*) é fazer o conteúdo do jogo com um programa, em vez de o desenhar à mão: níveis, mapas, árvores, armas. A P10 trata-a na p.6, em «AI in Game Level Design»; o `design.md` põe-na aí, junto da IA, porque é o computador a decidir.
 - O programa usa números ao calhas. Mas os números «ao calhas» de um computador são uma sequência fixa, que começa num número chamado **semente**. A mesma semente dá sempre a mesma sequência, e por isso o mesmo conteúdo.
 - Uma imagem do dia a dia: um baralho baralhado sempre da mesma maneira a partir de um código. Quem souber o código sabe a ordem das cartas sem as ver.
 - **O que não vem do slide:** a semente é o que deixa um jogo em rede usar PCG. Em vez de mandar o mapa, manda-se a semente, e cada PC gera o mesmo mapa.
