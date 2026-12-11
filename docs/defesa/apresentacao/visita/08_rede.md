@@ -124,7 +124,7 @@ ONLY_TYPE: struct.Struct = struct.Struct("!B")  # READY and LEAVE: the type says
 - Cada datagrama começa com o número da partida, num byte (`net/match.py`, linha 5). Na revanche, os ticks voltam a 0; sem o número, um datagrama atrasado da partida anterior baralhava a nova.
 - Em rede não há pausa, porque o relógio do outro PC não para (ADR 0031). O Esc abre o menu da sala, e a partida continua por baixo.
 - Tamanhos das fotografias: 51 bytes no hóquei, 110 na petanca e 1467 na Pinta, quase um datagrama Ethernet inteiro (MTU de 1500 bytes, P8 p.7). Por isso a Pinta manda só as casas do chão que mudaram, e o chão inteiro uma vez por segundo (`paint/codec.py`): 300 bytes em média, contra 1468 (medido a 1 dez, em `docs/defesa/p08_rede.md`).
-- No convidado, o F3 mostra no canto quatro contadores do desenho: quantas vezes a imagem parou, esperou, saltou à frente, e quantas fotografias chegaram tarde.
+- No convidado, o F3 mostra no canto de cima, à esquerda, duas linhas com seis números do desenho. A primeira, da partida toda: quantas vezes a imagem parou, esperou e saltou à frente, e quantas fotografias chegaram tarde. A segunda, do primeiro segundo: quantas paragens começaram nele e quantos ticks a imagem esteve parada nelas.
 
 <a id="p8-semente-lancamento"></a>
 ## 5. A semente da Pinta e o lançamento da petanca

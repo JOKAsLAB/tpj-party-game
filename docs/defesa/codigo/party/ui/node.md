@@ -2,7 +2,7 @@
 
 **Em resumo:** este ficheiro diz onde fica cada coisa da interface (os menus, o marcador, o resultado) com uma árvore. Cada peça diz onde está em relação à peça de que depende, e não em relação ao ecrã. Mexer numa peça leva com ela todas as que dependem dela, como mexer num tabuleiro leva os copos que estão em cima.
 
-É o **scene graph** da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md)). A decisão está no [ADR 0035](../../../../decisoes/adr_0035_ui_como_scene_graph.md). Quem usa a árvore são o painel dos menus ([`panel.md`](panel.md), [`menu_panel.md`](../screens/menu_panel.md)) e o HUD ([`hud.md`](../core/hud.md)).
+É o **scene graph** da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md)). A decisão está no [ADR 0035](../../../../decisoes/adr_0035_ui_como_scene_graph.md). Quem usa a árvore são o painel dos menus ([`panel.md`](panel.md), [`menu_panel.md`](../screens/menu_panel.md)), o HUD ([`hud.md`](../core/hud.md)) e o painel dos contadores da rede, no modo de debug do convidado ([`room_match.md`](../screens/room_match.md)).
 
 ## A ideia, sem código
 

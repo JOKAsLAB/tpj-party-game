@@ -2,7 +2,7 @@
 
 Party game 2D em rede, em Python com pygame-ce, para a cadeira de Tópicos de Programação para Jogos do Mestrado em Desenvolvimento de Jogos Digitais da Universidade de Aveiro (2026/27). Tem três minijogos de arena vista de cima, hóquei no gelo, Pinta a arena e petanca, que se jogam contra outro PC na rede ou contra a IA.
 
-Estado: em acabamento (M4). Os três minijogos jogam-se contra a IA e em rede, ensaiados em dois PCs a 7 dez (#23). Falta a preparação da defesa (milestone Defesa). Os marcos estão no [docs/ROADMAP.md](docs/ROADMAP.md) e as tarefas nas issues.
+Estado: em acabamento (M4). Os três minijogos jogam-se contra a IA e em rede, ensaiados em dois PCs a 7 dez. A #23 continua aberta, à espera do RTT medido no PC 2. Falta a preparação da defesa (milestone Defesa). Os marcos estão no [docs/ROADMAP.md](docs/ROADMAP.md) e as tarefas nas issues.
 
 ## Grupo
 

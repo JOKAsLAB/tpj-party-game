@@ -127,7 +127,7 @@ Em `party/core/keyboard.py`, na classe `KeyBindings` (linhas 17 a 29). Cada aç�
 
 <details><summary>Resposta</summary>
 
-Liga e desliga o modo de debug, em qualquer ecrã. A tecla está em `keyboard.py`, linha 13 (`DEBUG_KEY`). Quem a trata é a função `switch_debug` em `party/app.py` (linha 202): quando o F3 desce, troca o `debug` do renderer de verdadeiro para falso e vice-versa. O F3 nunca chega aos ecrãs nem vira comando: é do jogo, não do jogador. Cada minijogo desenha o seu debug: no hóquei, as formas da física, as normais, a velocidade do disco e a grelha; na Pinta, o caminho da IA; na petanca difícil, os lançamentos que a IA experimentou.
+Liga e desliga o modo de debug, em qualquer ecrã. A tecla está em `keyboard.py`, linha 13 (`DEBUG_KEY`). Quem a trata é a função `switch_debug` em `party/app.py` (linha 202): quando o F3 desce, troca o `debug` do renderer de verdadeiro para falso e vice-versa. O F3 nunca chega aos ecrãs nem vira comando: é do jogo, não do jogador. Cada minijogo desenha o seu debug: no hóquei, as formas da física, as normais, a velocidade do disco e a grelha; na Pinta, o caminho da IA; na petanca difícil, os lançamentos que a IA experimentou. Em rede, no convidado, o ecrã da partida também mostra os contadores do desenho, quantas vezes a imagem parou, esperou ou saltou ([`08_rede.md`](08_rede.md)). Não recebe a tecla, só pergunta se o debug está ligado (`debug_on`, em `party/app.py`, linha 284).
 
 </details>
 

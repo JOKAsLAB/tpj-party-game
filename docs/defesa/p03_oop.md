@@ -264,6 +264,8 @@ def run(code: Sequence[float], target: PowerUpTarget) -> None:
 
 - O renderer recebe o `HockeyState` inteiro e usa uma parte: o disco, os tacos, o power-up, os eventos e o tick. O marcador nem o lê, porque é o HUD que o desenha.
 - Ficou de propósito. Um só contrato, o `State` imutável, serve o desenho, a IA, o som e a rede (ADR 0008). Um contrato por leitor dava quatro formatos para manter iguais. A IA tem o mesmo acoplamento stamp.
+- **Num sítio, o stamp reduziu-se: o painel dos contadores da rede.** No F3 do convidado, o painel lê seis números do `RemoteStates`, o buffer que guarda os estados que chegam. Não recebe a classe inteira: recebe um `PlayoutCounts`, um contrato só com esses seis números, em propriedades de leitura ([`remote_state.md`](codigo/party/net/remote_state.md)). O stamp fica reduzido no tipo, mais perto do data coupling, como o do minijogo com a física (acima). Em execução, o objeto é o mesmo `RemoteStates`.
+- **Porquê ao contrário do `State`.** O `RemoteStates` muda a cada tick e tem o `advance`, que o ecrã não pode chamar: com a classe inteira, o ecrã podia estragar o buffer sem o verificador se queixar. E tem um leitor só, por isso o contrato é um. O `State` é imutável, e ler o resto dele não estraga nada; e tem quatro leitores, que pediam quatro contratos.
 
 #### Common: o Service Locator
 
@@ -310,7 +312,7 @@ SOUNDS_DIR: Path = Path(__file__).resolve().parent.parent / "assets" / "sounds"
 ### Porquê assim, e o que ficou de fora
 
 - As setas do diagrama do README só descem, e não há ciclos: a física e a árvore de nós não sabem nada do jogo. É isso que deixa testar a física sozinha e usá-la nos três minijogos.
-- Dois pontos fracos ficaram de propósito, com a razão escrita: o common do Service Locator (ADR 0034) e o stamp do `State` (ADR 0008).
+- Dois pontos fracos ficaram de propósito, com a razão escrita: o common do Service Locator (ADR 0034) e o stamp do `State` (ADR 0008). O stamp do `RemoteStates`, que é mutável e tem o `advance`, reduziu-se no tipo com o contrato `PlayoutCounts`.
 - Os contratos entre pacotes estão fixos no ROADMAP: os comandos, o estado, a física e a base dos minijogos. Mudar um é um PR só com essa mudança, lido pelos dois. Assim o acoplamento não cresce sem ninguém dar por isso.
 
 ### O que dizer na defesa
