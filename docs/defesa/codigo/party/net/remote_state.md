@@ -28,11 +28,12 @@ PLAYOUT_DELAY_TICKS: int = 3  # drawn 3 ticks (50 ms) behind the newest state: 2
 CHECK_SAMPLES: int = 30  # ticks with a state between two checks of the delay: half a second
 JUMP_LAG_TICKS: int = PLAYOUT_DELAY_TICKS + MAX_FRAME_NS // TICK_NS  # more than the longest frame's ticks explain
 MAX_READ_PER_TICK: int = 2 * JUMP_LAG_TICKS  # more come only after a stop, and the start over keeps the newest
+OPENING_TICKS: int = TICK_RATE  # the first second after the first states, where a slow start holds (ADR 0027)
 ```
 
 - `queue` e `deque` são as mesmas filas dos comandos, explicadas no [`remote_commands.md`](remote_commands.md). Não vêm dos slides.
-- `Protocol` é um contrato sem herança ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)): é o do `StateCodec`, mais abaixo.
-- `TICK_NS` e `MAX_FRAME_NS` vêm do loop ([explicação](../core/loop.md)). Um tick dura 16,7 ms, e depois de um frame lento o loop corre no máximo 250 ms de ticks seguidos, ou seja 15 ticks.
+- `Protocol` é um contrato sem herança ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)): são o `PlayoutCounts` e o `StateCodec`, mais abaixo.
+- `TICK_NS`, `MAX_FRAME_NS` e `TICK_RATE` vêm do loop ([explicação](../core/loop.md)). Um tick dura 16,7 ms, há 60 ticks por segundo, e depois de um frame lento o loop corre no máximo 250 ms de ticks seguidos, ou seja 15 ticks.
 - Do `State` vem o `unpack`, que transforma bytes num estado ([explicação](../core/state.md)). Nenhum contrato muda: o estado viaja tal como o `pack` o escreve.
 - `MATCH_HEADER` e `match_header` são o número da partida, o mesmo dos comandos ([explicação](match.md)).
 - **Playout** é o momento do jogo que se está a desenhar. A palavra vem do vídeo e do som pela rede, não dos slides. `PLAYOUT_DELAY_TICKS` diz quantos ticks atrás do estado mais recente se desenha: 3 ticks são 50 ms.
@@ -41,7 +42,45 @@ MAX_READ_PER_TICK: int = 2 * JUMP_LAG_TICKS  # more come only after a stop, and 
 - `CHECK_SAMPLES` diz de quantos em quantos ticks com estado o convidado confere a reserva. 30 é meio segundo: chega para um estado atrasado, sozinho, não mudar nada, e é pouco para um desvio durar. Explica-se no `_check`.
 - `JUMP_LAG_TICKS` são 3 + 15 = 18 ticks, 300 ms. Um frame lento traz até 15 estados de uma vez, e isso é normal. Mais longe do que isso, só se um dos PCs parou, e o convidado recomeça (`_start_over`). A conta usa as constantes do loop, por isso acompanha-o se ele mudar.
 - `MAX_READ_PER_TICK` são 2 × 18 = 36: o máximo de datagramas que um `advance` lê. Explica-se no `advance`.
-- As quatro são constantes com nome, para se afinarem num sítio só. O ensaio de 7 dez não pediu mudanças (#23).
+- `OPENING_TICKS` é o primeiro segundo da partida, contado a partir dos primeiros estados: `TICK_RATE`, 60 ticks. As paragens que começam nele contam à parte (`PlayoutCounts`, a seguir). Como vem do `TICK_RATE`, continua a ser um segundo se o loop mudar de ritmo.
+- As cinco são constantes com nome, para se afinarem num sítio só. O ensaio de 7 dez não pediu mudanças (#23).
+
+### `PlayoutCounts`: o que o modo de debug lê
+
+**Problema:** no ensaio em dois PCs (#23), quem jogava no convidado tinha de ver quantas vezes a imagem parou, esperou ou saltou. O ecrã tinha de ler esses números sem os poder mudar e sem conhecer o resto do `RemoteStates`.
+
+```python
+class PlayoutCounts(Protocol):
+    """What the guest's debug view reads of its playout, and never writes: how many times the
+    picture held, waited and skipped, how many states came late, and, apart, the holds that began
+    in the first second after the first states and the ticks the picture stood on them."""
+
+    @property
+    def holds(self) -> int: ...
+
+    @property
+    def waits(self) -> int: ...
+
+    @property
+    def skips(self) -> int: ...
+
+    @property
+    def late(self) -> int: ...
+
+    @property
+    def opening_holds(self) -> int: ...
+
+    @property
+    def opening_held_ticks(self) -> int: ...
+```
+
+- **O que é.** Um contrato só de leitura, com seis números. Quem o cumpre é o `RemoteStates`, que tem esses seis atributos. O `GuestMatch` entrega-o ao ecrã pela propriedade `counters` ([`remote_match.md`](remote_match.md)), e o painel do F3 desenha-o ([`room_match.md`](../screens/room_match.md)).
+- **Só de leitura, e o verificador de tipos garante-o.** Cada número é uma propriedade sem setter ([bases: property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)). Quem tem um `PlayoutCounts` pode ler `counts.holds`, mas `counts.holds = 0` dá erro no Pyright. O `RemoteStates` tem atributos normais, que se podem ler como propriedades, por isso cumpre o contrato sem mudar nada nele.
+- **Porquê um contrato, e não o `RemoteStates` direto.** Sem ele, o ecrã recebia a classe inteira, com a fila, a reserva e o `advance`, para ler seis números. É o acoplamento *stamp* da P3 p.9: passar uma estrutura inteira a quem só usa uma parte. Com a classe inteira, o ecrã podia chamar o `advance` ou zerar um contador sem o verificador se queixar; com o contrato, vê só o que lê. Dar a cada leitor só o que ele usa é a segregação de interfaces, o I de SOLID (fora dos slides), como o `MatchPort` da partida ([`remote_match.md`](remote_match.md)).
+- **Os quatro da partida inteira** (`holds`, `waits`, `skips`, `late`) explicam-se no `RemoteStates`, a seguir: paragens, esperas, saltos e estados atrasados.
+- **Os dois do primeiro segundo** contam à parte as paragens que começaram no primeiro segundo depois dos primeiros estados (`opening_holds`) e os ticks que a imagem esteve parada nelas (`opening_held_ticks`; 60 ticks são 1 s). Porquê à parte: no arranque, a janela da verificação começa no recomeço dos primeiros estados, e se a rede ficar 3 a 21 ticks mais lenta logo aí, a imagem para 0,55 a 1,15 s até a verificação esperar (Limites conhecidos). O ADR 0027 aceitou esse preço e deixou ao ensaio da #23 contar estas paragens. Contadas à parte, não se confundem com as do resto da partida.
+- No ensaio de 7 dez, estes números leram-se no F3 do PC 2, no fim de cada partida e de cada revanche, e ficaram no registo dele (#23).
+- **Ficaram depois do ensaio.** A #152 tirava-os, por serem diagnóstico sem tópico novo (ADR 0062). O grupo largou esse corte a 11 dez, com o código já fechado: apagava código de rede que funciona e tem testes, sem ocasião para o voltar a ensaiar nos dois PCs (ADR 0064).
 
 ### `StateCodec` e `PackCodec`: como um estado vira bytes, e de volta
 
@@ -156,7 +195,6 @@ class RemoteStates[S: State[Any]]:
         self.opening_held_ticks: int = 0  # ticks the picture stood on those holds, each to its end
 ```
 
-- **Os contadores do primeiro segundo** (`_since_start`, `_opening_hold`, `opening_holds`, `opening_held_ticks`, #146) e o `PlayoutCounts` só servem o painel do F3 do convidado, que sai com a #152 (ADR 0062). Por isso não se explicam aqui.
 - `RemoteStates[S: State[Any]]` é uma classe genérica, como o `GameLoop` ([explicação](../core/loop.md), [bases: Genéricos](../../../bases.md#genéricos)). `S` é o tipo de estado do minijogo, por exemplo `HockeyState`. A mesma classe serve os três minijogos, e o verificador de tipos sabe que o `frame` do hóquei devolve estados do hóquei.
 - `state_type` é a própria classe do estado, e não um estado. Sem `codec`, o convidado faz com ela um `PackCodec`, que chama, por exemplo, `HockeyState.unpack` e lê o estado inteiro.
 - `codec` é o leitor do minijogo cujo estado não viaja inteiro, como o `PaintCodec` da Pinta (ADR 0048). O que fica em uso, um ou outro, guarda-se em `_codec`.
@@ -172,7 +210,9 @@ class RemoteStates[S: State[Any]]:
 - `_samples`, `_least` e `_most` são a janela da verificação: quantos ticks com estado houve desde a última, e a menor e a maior distância a que os estados chegaram à frente do momento desenhado.
 - `_seen` é o tick mais novo que chegou desta partida, guardado ou atrasado. Diz há quanto tempo não chega nada novo, para se saber se o anfitrião parou (explica-se no `advance`).
 - `_resume` guarda, durante um tick, o estado atrasado mais novo, se for mais novo do que todos os guardados. Se o anfitrião parou, é dele que o convidado recomeça (explica-se no `advance` e no `_take`).
-- Os seis contadores são públicos, como no `NetworkController`. No ensaio de 7 dez leram-se no PC 2, e os números ficaram no registo dele (#23): `other_match` (outra partida), `dropped` (lixo), `late` (atrasados ou repetidos), `holds` (vezes que a imagem parou), `waits` (esperas) e `skips` (saltos e recomeços).
+- **O relógio do primeiro segundo** (#146). `_since_start` conta os ticks desde os primeiros estados, até `OPENING_TICKS` (60), e aí fica. Só o recomeço dos primeiros estados o põe a contar: um recomeço mais tarde, depois de um dos PCs parar, não o volta a zero, porque o que se mede é o arranque da partida. `_opening_hold` lembra se a paragem mais recente começou dentro desse segundo (explica-se no `advance`).
+- Os contadores são públicos, como no `NetworkController`. Seis são da partida inteira: `other_match` (outra partida), `dropped` (lixo), `late` (atrasados ou repetidos), `holds` (vezes que a imagem parou), `waits` (esperas) e `skips` (saltos e recomeços). Dois são do primeiro segundo: `opening_holds` (paragens que começaram nele) e `opening_held_ticks` (os ticks que a imagem esteve parada nessas paragens, cada uma até ao fim).
+- O F3 do convidado mostra seis deles, os do `PlayoutCounts`: todos menos o `other_match` e o `dropped`. No ensaio de 7 dez leram-se no PC 2, e os números ficaram no registo dele (#23).
 
 ### `receive`, `begin_frame` e `advance`: quem mete, onde começa o frame e quem tira
 
@@ -203,6 +243,8 @@ class RemoteStates[S: State[Any]]:
         passed.clear()
         if self._started:
             self._playout += self._rate
+            if self._since_start < OPENING_TICKS:
+                self._since_start += 1
         overdue = self._playout - self._seen - 1  # ticks since the state after the newest that came was due
         queued = self._inbox.qsize()  # only this thread takes, so they are all still there
         for _ in range(queued - MAX_READ_PER_TICK):  # after a stop: the start over would skip them anyway
@@ -242,6 +284,11 @@ class RemoteStates[S: State[Any]]:
         starving = newest <= self._playout
         if starving and not self._starving:
             self.holds += 1
+            self._opening_hold = self._since_start < OPENING_TICKS
+            if self._opening_hold:
+                self.opening_holds += 1
+        if starving and self._opening_hold:
+            self.opening_held_ticks += 1
         self._starving = starving
         for state in buffer:
             if state.tick > self._playout:
@@ -264,6 +311,7 @@ class RemoteStates[S: State[Any]]:
 - **Hoje, sem pausa em rede (ADR 0031)**, a fila só passa dos 36 depois de uma janela presa no convidado. A porta lê no máximo 30 datagramas por frame ([explicação](datagrams.md)), mas o desenho corre a 120 frames por segundo sem vsync, ou ao ritmo do ecrã com ele (240 num ecrã de 240 Hz; ADR 0059), e um frame mais curto do que um tick pode não correr nenhum `advance`: dois frames seguidos podem meter 60 na fila antes do tick seguinte. Os dois limites somam-se: o da porta protege o frame, este protege o tick.
 - **O recomeço depois de uma janela presa no convidado não é um só.** Enquanto a janela esteve presa, os estados juntaram-se no buffer do sistema, e a porta entrega-os aos 30 por frame, os mais velhos primeiro. O mais novo que este `advance` vê ainda é antigo. No frame seguinte chegam 30 mais recentes, o mais novo fica outra vez muito à frente, e o convidado recomeça outra vez. Recomeça assim uma vez por frame, até o buffer esvaziar e chegar o mais recente. Ficou assim, e o ensaio de 7 dez não pediu mais (#23).
 - **Primeiro anda, depois olha.** O momento desenhado anda `_rate` ticks, quase sempre 1, antes de ver o que chegou. Anda ao ritmo do relógio do convidado, chegue ou não alguma coisa. É isto que deixa um estado perdido passar sem se notar: o desenho continua, e o estado seguinte já está na reserva. As exceções são as esperas do `_check` e o resto do frame de um recomeço, em que `_rate` é 0.
+- **O relógio do primeiro segundo anda com o desenho.** Depois dos primeiros estados, cada `advance` soma 1 ao `_since_start`, até 60, e aí para de contar. Conta ticks, e não o `_playout`: numa espera, o desenho fica parado, mas o segundo continua a passar.
 - `overdue` são os ticks que já passaram desde a hora em que devia ter chegado o estado a seguir ao mais novo que chegou (`_seen`). Mede-se antes de ler a fila deste tick. Com tudo a tempo vale -3: o estado seguinte ainda só faz falta daqui a 3 ticks. Serve para saber se o anfitrião parou.
 - `nearest` é a menor distância a que chegou um estado neste tick, à frente do momento desenhado. Quando tudo chega a horas, vale 3. É a amostra que o `_check` usa para acertar a reserva.
 - Porquê a menor, quando chegam vários de uma vez? Depois de um frame lento, o loop corre vários ticks seguidos, e o primeiro `advance` apanha os estados de todos eles. O mais antigo chegou no tick que este `advance` representa; o mais recente chegou agora. Medida pelo mais recente, a reserva parecia maior do que é, e o desenho saltava sem razão.
@@ -274,6 +322,7 @@ class RemoteStates[S: State[Any]]:
 - No resto do frame de um recomeço, o `advance` acaba logo ali (`_standing`): não verifica a reserva, não anda e não devolve estados. O próprio tick do recomeço também acaba ali, porque o `_start_over` põe `_standing` a verdadeiro. A razão está no `_start_over`.
 - No caso normal, o `_check` recebe a amostra do tick. Se ele mandar esperar, o desenho fica parado (`_rate` a 0) os ticks que faltam.
 - `starving` quer dizer que não há nenhum estado à frente do momento desenhado. A imagem fica parada no mais recente, e o `holds` conta uma paragem, só quando ela começa. Não há extrapolação: o desenho nunca inventa um sítio onde o disco ainda não esteve.
+- **As paragens do primeiro segundo contam também à parte.** Quando uma paragem começa, o `_opening_hold` guarda se começou antes de o `_since_start` chegar a 60, e se sim soma 1 ao `opening_holds`. Enquanto a imagem estiver parada nessa paragem, cada tick soma 1 ao `opening_held_ticks`, mesmo depois de o primeiro segundo acabar: mede-se a paragem toda, e não só a parte que cabe no segundo. Uma paragem que começa mais tarde põe o `_opening_hold` a falso, e não mexe nestes dois.
 - Porque não extrapolar? Fiedler testou e mostra que falha quando há colisões: o disco seguia em frente através da parede e voltava para trás quando chegasse o estado verdadeiro. Uma paragem de um tick nota-se menos.
 - `passed` são os estados por onde o desenho passou neste tick, por ordem. São para os eventos: o som do golo e dos toques, quando houver som (M4). É a mesma ideia do `frame_states` do loop ([explicação](../core/loop.md)): num tick em que o desenho salta 2 ticks para acertar a reserva, o golo de um tick do meio não se perde.
 - O `_handed` diz até onde já se devolveu. Só sai um estado com tick acima dele, e por isso cada estado sai uma vez só.
@@ -497,12 +546,13 @@ Com 3 perdidos seguidos, no tick 23 o desenho chegava ao 20, o mais recente, e a
 | Event Queue: quem envia mete o pedido numa fila e volta; quem trata tira-o mais tarde, por ordem | P4 pp.34–35 | o `receive` mete, o `advance` tira |
 | Game Loop: ler o input, atualizar, desenhar, e de novo | P4 p.24 | cada volta do ciclo é um frame, e o `begin_frame` diz onde começa |
 | Acoplamento de controlo (control coupling): uma flag decide o que o outro faz por dentro | P3 p.9 | evitado: o `begin_frame` em vez de um booleano no `advance` |
+| Acoplamento stamp: passar uma estrutura inteira a quem só usa uma parte | P3 p.9 | evitado: o painel do F3 lê um `PlayoutCounts`, e não o `RemoteStates` |
 | Double Buffer: o desenho lê estados acabados e imutáveis | P4 p.23 | o `frame` devolve dois estados e onde desenhar entre eles, como o loop |
 | TCP e UDP: o UDP não reenvia o que se perde | P8 p.11 | a reserva de 3 ticks cobre 2 estados perdidos seguidos; a repetição e a troca de ordem, que não estão no slide, trata-as o `_take` |
 | Regras dos protocolos de jogo: UDP sempre que possível, protocolo binário | P8 p.20 | o estado por UDP, em bytes com `struct`, com um byte à frente para o número da partida |
 | Temas de investigação: "predictive state updates" | P8 p.21 | não entra; a previsão no cliente, que esconderia o atraso do convidado, também não |
 
-Fora dos slides: a reserva de reprodução (o "playout" atrasado) e a interpolação entre estados recebidos, de G. Fiedler, "Snapshot Interpolation" (https://gafferongames.com/post/snapshot_interpolation/), e G. Gambetta, "Entity Interpolation" (https://www.gabrielgambetta.com/entity-interpolation.html); o acerto da reserva por janelas de amostras e os recomeços, que são nossos; os ticks em atraso que um frame lento corre de seguida, do acumulador do passo fixo (R. Nystrom, *Game Programming Patterns*, "Game Loop", secção "Play catch up", https://gameprogrammingpatterns.com/game-loop.html; G. Fiedler, "Fix Your Timestep!", https://gafferongames.com/post/fix_your_timestep/); o acoplamento temporal; o `deque.insert`; a classe genérica com `type[S]`.
+Fora dos slides: a reserva de reprodução (o "playout" atrasado) e a interpolação entre estados recebidos, de G. Fiedler, "Snapshot Interpolation" (https://gafferongames.com/post/snapshot_interpolation/), e G. Gambetta, "Entity Interpolation" (https://www.gabrielgambetta.com/entity-interpolation.html); o acerto da reserva por janelas de amostras e os recomeços, que são nossos; os ticks em atraso que um frame lento corre de seguida, do acumulador do passo fixo (R. Nystrom, *Game Programming Patterns*, "Game Loop", secção "Play catch up", https://gameprogrammingpatterns.com/game-loop.html; G. Fiedler, "Fix Your Timestep!", https://gafferongames.com/post/fix_your_timestep/); o acoplamento temporal; o `deque.insert`; a classe genérica com `type[S]`; o contrato só de leitura do `PlayoutCounts` e a segregação de interfaces, o I de SOLID.
 
 ## O que dizer na defesa
 
@@ -533,4 +583,6 @@ Fora dos slides: a reserva de reprodução (o "playout" atrasado) e a interpola�
 16. **E depois de o convidado ficar parado muito tempo?** A fila pode juntar mais do que um tick consome: a porta lê até 30 datagramas por frame, e há frames sem tick. O `advance` lê só os 36 mais novos: medido com 3600 datagramas na fila, custa 0,2 ms em vez de 11,4 ms. Os outros seriam saltados pelo recomeço na mesma. Teste `test_after_a_long_pause_only_the_newest_datagrams_are_read`.
 17. **Isto é matéria dos slides?** O UDP, o protocolo binário, o Event Queue e o Double Buffer são. A reserva com atraso e a interpolação entre estados recebidos não estão nos slides: vêm de Fiedler e de Gambetta, citados no ADR 0027. Os ticks em atraso de um frame lento também não: são do acumulador do passo fixo, de Nystrom e de Fiedler. O acerto da reserva e os recomeços são nossos.
 18. **Porquê um `begin_frame` à parte, e não um booleano no `advance`?** Um `advance(first_in_frame)` era control coupling (P3 p.9): o `GuestMatch` passava uma flag que decide o que o `advance` faz por dentro. E num frame sem ticks não havia `advance` para a levar, e o `alpha` ficava parado. O `begin_frame` também tem preço, o acoplamento temporal: tem de ser chamado antes dos ticks de cada frame, e esquecê-lo para o desenho. Fica num sítio só, o `GuestMatch.advance`, e os testes de integração falham se a chamada sair de lá ou mudar de lugar.
+19. **Para que servem os contadores do primeiro segundo, se o jogo não os usa?** Para medir. O ADR 0027 aceitou que, se a rede ficar mais lenta logo no arranque, a imagem do convidado pare 0,55 a 1,15 s, e deixou ao ensaio contar essas paragens. Contadas à parte das do resto da partida, leram-se no F3 do PC 2 no fim de cada partida do ensaio de 7 dez (#23). Ficaram depois disso: cortá-los já com o código fechado apagava código de rede com testes, sem ocasião para o voltar a ensaiar (ADR 0064).
+20. **Porque é que o painel recebe um `PlayoutCounts`, e não o `RemoteStates`?** Para ler seis números sem ver o resto. Com a classe inteira era acoplamento *stamp* (P3 p.9), e o ecrã podia chamar o `advance` ou mudar um contador sem erro. O contrato tem só propriedades sem setter, por isso o Pyright recusa uma escrita, e o `RemoteStates` cumpre-o tal como está.
 - **Um estado com o chão aos bocados ainda é um estado?** Sim: o codec da Pinta junta as casas que chegaram ao chão que já tinha e devolve um `PaintState` inteiro. Daí em diante, o `RemoteStates` trata-o como os outros.

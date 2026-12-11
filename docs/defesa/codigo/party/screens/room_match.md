@@ -6,15 +6,24 @@
 
 ### Importações e constantes
 
-**Problema:** o fim em rede precisa de saber em que linha está a revanche, e o ecrã precisa dos lugares do anfitrião e do convidado.
+**Problema:** o fim em rede precisa de saber em que linha está a revanche, o ecrã precisa dos lugares do anfitrião e do convidado, e o painel dos contadores precisa de tamanho, sítio e texto.
 
 ```python
 REMATCH_OPTION: int = 0  # "Revanche" is first, the choice most often wanted
+COUNTS_SIZE: int = 24  # pixels: the default font's height for the guest's playout counters, in debug
+COUNTS_PADDING: int = 6  # pixels of backdrop around them
+COUNTS_GAP: int = 2  # pixels between their two lines
+COUNTS_CORNER: Position = (8, 8)  # where their backdrop starts: the top left corner
+COUNTS_LINE: str = "holds {}   waits {}   skips {}   late {}"
+OPENING_LINE: str = "1.º segundo: {} holds, {} ticks parado"
 ```
 
 - **A revanche é a primeira opção**, como contra a IA: é a escolha que se quer mais vezes. As palavras das opções estão em [`texts.md`](texts.md) (`ROOM_END_OPTIONS`).
-- As outras constantes do ficheiro (`COUNTS_*`, `COUNTS_LINE` e `OPENING_LINE`) são do painel dos contadores, no `RoomMatchScreen`.
-- Do pacote da rede, o ficheiro importa os lugares do anfitrião e do convidado, `HOST_SEAT` e `GUEST_SEAT` ([`remote_match.md`](../net/remote_match.md)), o `Lobby` e a `RoomSession` ([`session.md`](../net/session.md)), e os contadores do convidado (`PlayoutCounts`). Nenhum ecrã toca num socket.
+- **As outras seis são do painel dos contadores** do convidado, no modo de debug (`PlayoutCountsPanel`, mais abaixo): a altura da letra, a margem do fundo à volta das linhas, o espaço entre elas, o canto onde o fundo começa e o texto das duas linhas. São constantes com nome, para se afinarem num sítio só.
+- **O texto das duas linhas é um molde.** Cada `{}` é um buraco que o `format` enche com um número, por ordem: `"late {}".format(2)` dá `"late 2"`. Os nomes da primeira linha ficam em inglês, iguais aos dos contadores no código, para quem lê o ecrã os procurar no `remote_state.py` sem tradução. A segunda é a do primeiro segundo, em português, como o resto do ecrã.
+- **Não estão em `texts.py`**, com as palavras do jogo, porque o jogador nunca as vê: só aparecem com o F3, que é para nós.
+- Do pacote da rede, o ficheiro importa os lugares do anfitrião e do convidado, `HOST_SEAT` e `GUEST_SEAT` ([`remote_match.md`](../net/remote_match.md)), o `Lobby` e a `RoomSession` ([`session.md`](../net/session.md)), e o contrato dos contadores do convidado, `PlayoutCounts` ([`remote_state.md`](../net/remote_state.md)). Nenhum ecrã toca num socket.
+- Da interface, importa os nós do scene graph (`BoxNode`, `ImageNode`, `Position`) e a `column`, que empilha linhas num fundo ([`node.md`](../ui/node.md), [`panel.md`](../ui/panel.md)).
 - Da partida contra a IA, importa o contrato do desenho e dos sons, o `SILENT`, a pergunta pelas teclas e os dois valores do fim ([`match.md`](match.md)).
 
 ### O que o ecrã usa de uma partida em rede: `RoomMatch`
@@ -41,6 +50,11 @@ class RoomMatch[S](Protocol):
     @property
     def frame_states(self) -> Sequence[S]: ...
 
+    @property
+    def counters(self) -> PlayoutCounts | None:
+        """The guest's playout counters, for the debug view; None on the host, which has no playout."""
+        ...
+
     def advance(self, frame_ns: int) -> int: ...
 ```
 
@@ -48,6 +62,69 @@ class RoomMatch[S](Protocol):
 - `previous`, `current` e `alpha` são o que o desenho precisa para interpolar entre os dois últimos estados, como no `GameLoop` ([`loop.md`](../core/loop.md)).
 - `peer_silent` diz se o outro PC deixou de mandar datagramas durante 3 s. Só a rede tem esta pergunta, e por isso o contrato é outro, e não o do `PlayingScreen`.
 - **`frame_states` entrou com a #42**: os estados do último frame, para os sons. As duas partidas já os tinham: o anfitrião dá os do seu game loop, e o convidado os estados do anfitrião por que o momento desenhado passou nesse frame, cada um uma vez ([`remote_match.md`](../net/remote_match.md)). O contrato só passou a pedi-los.
+- **`counters` entrou com a #146**: os contadores do desenho do convidado, para o modo de debug. O convidado dá o seu `RemoteStates`, visto como `PlayoutCounts`; o anfitrião dá `None`, porque desenha os estados que ele próprio faz e não tem reserva para contar ([`remote_match.md`](../net/remote_match.md)). O `| None` obriga o ecrã a tratar o caso do anfitrião ([bases: Variáveis e type hints](../../../bases.md#variáveis-e-type-hints)).
+
+### Os contadores do convidado no modo de debug: `playout_lines`, `PlayoutCountsPanel` e `debug_off`
+
+**Problema:** com o F3 ligado, o convidado tem de mostrar os seus contadores por cima da partida, em todos os frames, sem refazer o texto quando nenhum número mudou.
+
+```python
+def playout_lines(counts: PlayoutCounts) -> tuple[str, str]:
+    """The two lines of the playout counters: the four of the whole match, then the holds of the
+    first second and the ticks the picture stood on them."""
+    return (
+        COUNTS_LINE.format(counts.holds, counts.waits, counts.skips, counts.late),
+        OPENING_LINE.format(counts.opening_holds, counts.opening_held_ticks),
+    )
+
+
+class PlayoutCountsPanel:
+    """The guest's playout counters, in debug: two lines on a dark backdrop, as a branch of the
+    scene graph (P9 p.16), in the top left corner. pygame makes a new surface for every text it
+    renders, so the panel keeps the branch and makes it again only when a number changed. It is
+    the idea of a Dirty Flag, from the book P4 follows (Nystrom, "Dirty Flag"), not from the
+    slides, with the flag worked out by comparing the numbers with those shown, since the
+    `RemoteStates` must not know the view. That copy is a new tuple per frame while F3 is on,
+    against the rule of no new objects per frame: 0.04 µs (timeit), so not worth avoiding. `font`
+    writes the lines; with none, the default font at COUNTS_SIZE."""
+
+    __slots__ = ("_font", "_node", "_shown")
+
+    def __init__(self, font: pygame.font.Font | None = None) -> None:
+        if font is None:
+            pygame.font.init()  # safe to call again; the screen may be made before pygame.init()
+            font = pygame.font.Font(None, COUNTS_SIZE)
+        self._font: pygame.font.Font = font
+        self._node: BoxNode | None = None  # made on the first draw, and when a number changes
+        self._shown: tuple[int, ...] = ()  # the numbers the node shows
+
+    def draw(self, surface: pygame.Surface, counts: PlayoutCounts) -> None:
+        numbers = (
+            counts.holds, counts.waits, counts.skips, counts.late, counts.opening_holds, counts.opening_held_ticks,
+        )
+        if self._node is None or numbers != self._shown:
+            lines = [ImageNode(self._font.render(line, True, TEXT_COLOUR)) for line in playout_lines(counts)]
+            self._node = column(lines, COUNTS_GAP, COUNTS_PADDING, BACKDROP_COLOUR)
+            self._node.offset = COUNTS_CORNER
+            self._shown = numbers
+        self._node.draw(surface)
+
+
+def debug_off() -> bool:
+    """F3 is off: a match screen built without the switch, as the tests that do not look."""
+    return False
+```
+
+- **O que se vê.** Com o F3 ligado, no convidado, um fundo escuro no canto de cima, à esquerda, com duas linhas. A primeira tem os quatro contadores da partida inteira; a segunda, as paragens do primeiro segundo e os ticks que a imagem esteve parada nelas (60 ticks são 1 s). O que cada número conta explica-se no [`remote_state.md`](../net/remote_state.md).
+- **`playout_lines` faz o texto das duas linhas** a partir dos seis números, com os moldes das constantes. Com 2 paragens, 0 esperas, 1 salto e 3 atrasados, e 1 paragem no primeiro segundo com 42 ticks, dá `holds 2   waits 0   skips 1   late 3` e `1.º segundo: 1 holds, 42 ticks parado`. É uma função à parte, sem pygame, por isso um teste confere o texto sem desenhar nada (`PlayoutCountsPanelTest`, em `tests/test_screens_room_match.py`).
+- **O painel é um ramo do scene graph** (P9 p.16; [`p09_engines.md`](../../../p09_engines.md)): um fundo (`BoxNode`) com as duas linhas por cima, como filhas, montado pela `column`, a mesma dos menus e do resultado do HUD ([`panel.md`](../ui/panel.md)). Cada linha é um `ImageNode` com a imagem que o `render` fez do texto. O `offset` põe o fundo a 8 px do canto, e as linhas vão com ele, porque a posição de um filho conta a partir do pai ([`node.md`](../ui/node.md)).
+- **A letra.** Sem `font`, o painel usa a letra por defeito do pygame (`Font(None, 24)`). Antes, o `pygame.font.init()` prepara o módulo das letras, porque o ecrã pode ser feito antes do `pygame.init()`; chamá-lo uma segunda vez não faz nada. Os testes podem dar outra letra.
+- **Só refaz o texto quando um número muda.** O `render` do pygame cria uma imagem nova em cada chamada, e com o F3 ligado o painel desenha-se em todos os frames, até 240 por segundo num ecrã de 240 Hz. Por isso guarda a árvore (`_node`) e os números que ela mostra (`_shown`). Em cada frame junta os seis números num tuplo e compara-o com o guardado: iguais, desenha a árvore que já tem; diferentes, ou na primeira vez, faz as duas linhas e a árvore de novo.
+- **É a ideia do padrão Dirty Flag**, do livro que a P4 segue, e não dos slides (R. Nystrom, *Game Programming Patterns*, "Dirty Flag", https://gameprogrammingpatterns.com/dirty-flag.html): só se refaz o que depende de algo que mudou. No livro, quem muda o dado liga uma flag («sujo»). Aqui ninguém a liga: o painel descobre-a comparando os números, porque o `RemoteStates` não deve saber que há um ecrã a olhar para ele. É a mesma escolha do HUD, que só refaz o marcador quando o placar muda ([`hud.md`](../core/hud.md)).
+- **O preço** é o tuplo `numbers`: um objeto novo em cada frame com o F3 ligado, contra a regra de não criar objetos por frame. Custa 0,04 µs (medido com `timeit`, no PR #146), e evitá-lo complicava o código sem ganho que se meça. Com o F3 desligado, o painel nem é chamado.
+- **`debug_off` é o F3 desligado**: uma função que diz sempre que não. É o valor por defeito do `debug_on` do `RoomMatchScreen`, para os testes que não olham para o painel não terem de dar um interruptor.
+- **Porquê uma função, e não um booleano.** O F3 liga e desliga a meio da partida, e o ecrã faz-se uma vez. Um booleano dado ao construtor ficava com o valor desse momento; a função pergunta em cada frame. Na `app.py`, é uma função que lê o `debug` do desenho, o mesmo que o F3 muda ([`app.md`](../app.md)).
+- **Ficou depois do ensaio.** O painel serviu o ensaio em dois PCs (#23), e a #152 tirava-o por ser diagnóstico sem tópico novo (ADR 0062). O grupo largou esse corte a 11 dez, com o código já fechado (ADR 0064).
 
 ### A partida em rede: `RoomMatchScreen`
 
@@ -111,7 +188,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
 - **A função que cria a partida** recebe a sala, o número da partida e o teclado, e devolve um `HostMatch` ou um `GuestMatch`, conforme este PC seja o anfitrião. O ecrã não sabe qual recebe. Os testes dão-lhe uma função que cria uma partida de mentira.
 - **Dois HUD feitos uma vez**, um para cada lugar. O anfitrião joga no lugar 0, à esquerda; o convidado no lugar 1, à direita. O ecrã escolhe um quando a partida começa, e o «TU» fica por baixo do número certo ([`hud.md`](../core/hud.md)).
 - `_match`, `_lobby` e `_number` são a partida que este ecrã tem, o lobby que a começou e o número dela. Comparar o lobby e o número com os da sala diz se começou outra.
-- **`debug_on` e `_counts`** (#146): a pergunta pelo F3, que a `app.py` liga ao `debug` do desenho ([`app.md`](../app.md)), e o painel dos contadores do convidado (`PlayoutCountsPanel`). O painel sai com a #152 (ADR 0062), e por isso não se explica aqui. Por defeito, `debug_off`, que diz sempre que não: os testes que não olham para o painel não precisam de o dar.
+- **`debug_on` e `_counts`** (#146): a pergunta pelo F3, que a `app.py` liga ao `debug` do desenho ([`app.md`](../app.md)), e o painel dos contadores do convidado (`PlayoutCountsPanel`, explicado acima). O painel faz-se sempre, mesmo no anfitrião, que nunca o desenha: é um objeto pequeno, feito uma vez com o ecrã, e assim o `draw` não tem de perguntar se ele existe. Por defeito, `debug_on` é o `debug_off`, que diz sempre que não: os testes que não olham para o painel não precisam de o dar.
 
 **Problema:** o ecrã tem de ver se o lobby começou uma partida que ele ainda não tem, seja a primeira, seja a revanche, e de a criar.
 
@@ -245,7 +322,7 @@ class RoomMatchScreen[S: State[Any]](Screen):
 - **Uma sala que caiu não publica mais nada.** O silêncio e o fim da sala saem antes do `watch`. Se a sala acabou, o fluxo vai para o lobby, e um fim da partida que chegasse nesse frame não tinha para onde ir.
 - **Os sons ouvem depois do produtor**, com todos os estados do frame, como contra a IA. Com o menu da sala aberto, este `update` continua a correr, e os toques continuam a ouvir-se: a partida não parou.
 - **O menu e o fim chamam este `update`.** Assim, com o menu aberto ou no fim, a sala continua a ser lida e a partida continua a correr, sem código repetido.
-- O `draw` desenha o minijogo e, por cima, o HUD do lado deste PC. No convidado, com o F3 ligado, junta os contadores do desenho por cima de tudo; o anfitrião não os tem (`counters` é `None`). Saem com a #152. O `_room_match` existe para o verificador de tipos: sem partida, o fluxo nunca chega aqui, e se chegasse o erro dizia porquê.
+- O `draw` desenha o minijogo e, por cima, o HUD do lado deste PC. No convidado, com o F3 ligado, junta o painel dos contadores por cima de tudo; o anfitrião não os tem (`counters` é `None`), e o `draw` salta o painel. O `and` só chama o `debug_on` se os contadores existirem: no anfitrião, a segunda pergunta nem se faz. O menu da sala e o fim desenham este ecrã por baixo deles, por isso os contadores também se leem lá: no ensaio, leram-se no ecrã de fim de cada partida. O `_room_match` existe para o verificador de tipos: sem partida, o fluxo nunca chega aqui, e se chegasse o erro dizia porquê.
 
 ### O menu por cima da partida em rede: `RoomMenuScreen`
 
@@ -413,12 +490,14 @@ class RoomMatchOverScreen(Screen):
 | Observer, na forma funcional | P4 p.14 | o `_goal` como handler do `GOAL_SCORED` |
 | O fim chega ao fluxo como evento, no frame seguinte | P7 pp.12–13 | o `update` dos ecrãs da partida devolve `None`; o `MATCH_ENDED` vem do handler da `app.py` |
 | Estado imutável lido por quem precisa | P4 p.24 (Game Loop), ADR 0008 | os sons do minijogo ouvem os `frame_states` dos dois ecrãs da partida, como o desenho lê o `previous` e o `current` |
+| Scene graph: os objetos do ecrã numa árvore de nós | P9 p.16 | o `PlayoutCountsPanel`, um fundo com as duas linhas como filhas, feito pela `column` |
 
-Fora dos slides: o `Protocol` genérico (`RoomMatch`), o *Template Method* (o `_draw_under` do menu por cima da partida), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen` e o começo da partida lido do estado do lobby e não dos acontecimentos.
+Fora dos slides: o `Protocol` genérico (`RoomMatch`), o *Template Method* (o `_draw_under` do menu por cima da partida), o princípio de substituição de Liskov (o L de SOLID) no `RoomMatchScreen`, o começo da partida lido do estado do lobby e não dos acontecimentos, e a ideia do *Dirty Flag* no painel dos contadores (R. Nystrom, *Game Programming Patterns*, "Dirty Flag", https://gameprogrammingpatterns.com/dirty-flag.html).
 
 ## O que dizer na defesa
 
 - **Rede:** "A partida em rede não é uma subclasse do jogo: o `PlayingScreen` promete parar o relógio, e em rede o relógio não pode parar, por isso uma subclasse partia o princípio de substituição de Liskov. Os ecrãs da partida recebem a mesma `RoomSession` dos ecrãs da sala, no construtor, sem Singleton (P4 pp.18–19)."
+- **Debug:** "Com o F3, o convidado mostra os contadores da reserva num painel, que é um ramo do scene graph da P9 p.16. O texto só se refaz quando um número muda, a ideia do Dirty Flag, porque o pygame cria uma imagem nova a cada texto. Serviu para medir as paragens no ensaio em dois PCs."
 
 ## Perguntas que o docente pode fazer
 
@@ -429,3 +508,6 @@ Fora dos slides: o `Protocol` genérico (`RoomMatch`), o *Template Method* (o `_
 5. **Porque é que, no fim em rede, depois da revanche só o Esc funciona?** Porque o «sim» não se retira, como no lobby. Se as opções ficassem, um segundo Enter com a escolha em «Sair da sala» acabava a sala para os dois. Sem opções, o painel mostra o mesmo que o lobby: «Tu: a postos», o estado do outro e «Esc: sair da sala».
 6. **Em rede, porque inscrevem um `_goal` e não o `goal` do HUD?** Porque há dois HUD e o ecrã escolhe um quando a partida começa. O `exit` tem de tirar exatamente o que o `enter` inscreveu. O `_goal` é sempre o mesmo método do mesmo ecrã, e passa o golo ao HUD que estiver ativo.
 7. **Um golo com o menu da sala aberto não pulsa. É um bug?** É uma escolha registada no ADR 0033. Com o menu aberto, o ecrã da partida saiu (`exit`), e o HUD deixou de ouvir. O marcador muda na mesma, porque o menu chama o mesmo `update`. Pulsar por baixo de um painel opaco quase não se via.
+8. **O que é o painel do F3 em rede, e porque ficou, se não é para o jogador?** Mostra no convidado os contadores da reserva: paragens, esperas, saltos, estados atrasados e as paragens do primeiro segundo. Serviu para medir no ensaio em dois PCs (#23). A #152 tirava-o, mas o grupo largou o corte com o código fechado: apagava código de rede com testes, sem ocasião para o voltar a ensaiar (ADR 0064).
+9. **Porque é que o painel compara os números em cada frame, em vez de refazer o texto sempre?** Porque o `render` do pygame cria uma imagem nova a cada chamada, e o painel desenha-se em todos os frames. Guarda a árvore e os números que ela mostra, e só a refaz quando um muda: é a ideia do Dirty Flag, do livro de Nystrom. A flag não é ligada por ninguém, deduz-se da comparação, porque a rede não deve saber que há um ecrã a olhar. O preço é um tuplo por frame, 0,04 µs.
+10. **Como é que o painel desenha só no convidado?** O contrato `RoomMatch` tem `counters`, que o convidado dá e o anfitrião devolve como `None`. O `draw` só desenha o painel se houver contadores e o F3 estiver ligado. O ecrã não pergunta que partida tem, como em tudo o resto.
