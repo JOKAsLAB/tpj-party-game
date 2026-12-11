@@ -28,7 +28,7 @@
 <a id="p8-salas"></a>
 ## 2. As salas
 
-**Abrir:** `party/net/rooms.py` (Ctrl+P, `rooms`), linhas 15 a 24.
+**Abrir:** `party/net/rooms.py` (Ctrl+P, `net/rooms`), linhas 15 a 24.
 
 ```python
 GROUP: str = "239.255.42.99"  # class D (P8 p.4), in the local scope 239.255.0.0/16 (RFC 2365)
@@ -168,7 +168,7 @@ ONLY_TYPE: struct.Struct = struct.Struct("!B")  # READY and LEAVE: the type says
 
 Como ver a rede num só PC: dois terminais, duas janelas. Em cada terminal, na raiz do repositório e com o `.venv` ativo, corre-se `python -m party`. Numa janela escolhe-se o minijogo e «Criar sala»; na outra, «Procurar sala». A sala aparece na lista, com o IP deste PC, e joga-se uma janela contra a outra. Para pôr frente a frente duas versões do jogo, abre-se a 1.ª janela antes de mudar o código e a 2.ª depois: cada janela corre o código que havia quando arrancou. No fim, desfaz-se a mudança, como na paragem 1.
 
-1. **Uma sala que sai mais depressa da lista.** Em `rooms.py`, linha 24: `ROOM_TIMEOUT_NS: int = 2 * NANOSECONDS_PER_SECOND`. Cria-se a sala numa janela, procura-se na outra e fecha-se a do anfitrião: a sala sai da lista ao fim de 2 s, em vez de 5. Falha 1 teste, o que confirma que o prazo é maior do que os 3 s que um anúncio levou a chegar no hotspot do telemóvel (ADR 0007). O teste não confere código: guarda essa medição. Num só PC os anúncios chegam logo, por isso aqui nada pisca; no hotspot, a sala aparecia e desaparecia da lista.
+1. **Uma sala que sai mais depressa da lista.** Em `net/rooms.py`, linha 24: `ROOM_TIMEOUT_NS: int = 2 * NANOSECONDS_PER_SECOND`. Cria-se a sala numa janela, procura-se na outra e fecha-se a do anfitrião: a sala sai da lista ao fim de 2 s, em vez de 5. Falha 1 teste, o que confirma que o prazo é maior do que os 3 s que um anúncio levou a chegar no hotspot do telemóvel (ADR 0007). O teste não confere código: guarda essa medição. Num só PC os anúncios chegam logo, por isso aqui nada pisca; no hotspot, a sala aparecia e desaparecia da lista.
 2. **A mesma arena em todas as partidas em rede.** Em `lobby.py`, linha 466: `draw_seed: Callable[[], int] = lambda: 7,`. Numa sala da Pinta, cada partida e cada revanche têm a mesma arena. Contra a IA nada muda, porque essa semente sorteia-se no `matches.py`, linha 50 (a paragem 6 tem essa receita). Todos os testes passam.
 3. **Duas versões que não se veem.** Abre-se a 1.ª janela e cria-se a sala. Depois, em `lobby.py`, linha 24: `VERSION: int = 7`, e abre-se a 2.ª janela, que procura salas. A sala nunca aparece: o anúncio leva a versão 6, e a janela nova deita-o fora. Falha 1 teste, de propósito. Guarda o par formado pelos tamanhos das três fotografias e pela versão. Quem muda o formato de uma fotografia é obrigado a subir a versão, e quem sobe a versão é obrigado a confirmar o formato. Aqui subiu a versão sem mudar o formato.
 4. **Duas portas do lobby diferentes.** Abre-se a 1.ª janela e cria-se a sala. Depois, em `link.py`, linha 13: `LOBBY_PORT: int = 50002`, e abre-se a 2.ª janela, que procura salas. A sala aparece, porque o anúncio não leva a porta do lobby, mas, ao entrar, o ecrã diz «Não deu para entrar.»: a janela nova liga-se à 50002, e a antiga está à escuta na 50001. É por isso que os dois PCs têm de ter o mesmo código (ADR 0029). Com as duas janelas abertas depois da mudança, tudo funciona. Todos os testes passam.
@@ -312,6 +312,6 @@ De duas formas. Os testes montam dois jogos inteiros, cada um com uma rede de me
 
 <details><summary>Resposta</summary>
 
-Os eventos podem chegar mais depressa do que o jogo os trata. A P7 Expanded p.23 pede uma decisão conforme o que querem dizer: das posições do rato basta a última; os resultados do jogo nunca se perdem; e o trabalho por frame tem limite. No jogo não há rato nem rajadas: um frame publica no máximo um golo por lugar e um fim. Na rede há limites: a partida lê até 30 datagramas por frame (`MAX_READ_PER_FRAME`, `net/datagrams.py`, linha 15), a procura de salas até 32 anúncios (`rooms.py`, linha 22), e se a fila do lobby passar de 16 mensagens a ligação acaba (`MAX_QUEUED`, `net/link.py`, linha 22).
+Os eventos podem chegar mais depressa do que o jogo os trata. A P7 Expanded p.23 pede uma decisão conforme o que querem dizer: das posições do rato basta a última; os resultados do jogo nunca se perdem; e o trabalho por frame tem limite. No jogo não há rato nem rajadas: um frame publica no máximo um golo por lugar e um fim. Na rede há limites: a partida lê até 30 datagramas por frame (`MAX_READ_PER_FRAME`, `net/datagrams.py`, linha 15), a procura de salas até 32 anúncios (`net/rooms.py`, linha 22), e se a fila do lobby passar de 16 mensagens a ligação acaba (`MAX_QUEUED`, `net/link.py`, linha 22).
 
 </details>

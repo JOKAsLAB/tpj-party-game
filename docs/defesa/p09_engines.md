@@ -79,7 +79,7 @@ raiz
 
 - Quando o número da esquerda fica mais largo, o HUD volta a pôr o lado esquerdo no sítio, e o número e o «TU» vão com ele.
 - O pulso do golo é um nó escondido ao lado do número. Durante o pulso, troca-se qual dos dois está visível.
-- **Os testes:** o `tests/test_node.py` prova as posições e a ordem do desenho com árvores de dois ou três nós; o `tests/test_panel.py`, o tamanho e as linhas do painel; o `MenuPanelTest`, no `tests/test_screens.py`, que o marcador segue a escolha; e o `HudPlacesTest`, no `tests/test_hud.py`, onde fica cada peça do HUD.
+- **Os testes:** o `tests/test_node.py` prova as posições e a ordem do desenho com árvores de dois ou três nós; o `tests/test_panel.py`, o tamanho e as linhas do painel; o `MenuPanelTest`, no `tests/test_screens_menu_panel.py`, que o marcador segue a escolha; e o `HudPlacesTest`, no `tests/test_hud.py`, onde fica cada peça do HUD.
 
 ### Porquê assim, e o que ficou de fora
 

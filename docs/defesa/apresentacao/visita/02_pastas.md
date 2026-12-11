@@ -11,7 +11,7 @@ party_game/
 ├── party/                    o jogo
 │   ├── __main__.py           o arranque: python -m party começa aqui
 │   ├── app.py                monta todas as peças e tem o ciclo principal
-│   ├── matches.py            a partida de cada minijogo: a IA, o desenho, o som, a sala
+│   ├── matches.py            como se monta a partida de cada minijogo, contra a IA e em rede
 │   ├── screens/              um objeto por ecrã, um ficheiro por família: menus, salas, jogo
 │   ├── core/                 o motor partilhado pelos três minijogos
 │   ├── physics/              a física: corpos, mundo, colisões
@@ -33,14 +33,14 @@ party_game/
 ```
 
 <a id="p2-arrumacao"></a>
-**Dizer:** «O projeto tem três partes. O jogo está todo em `party`. As ferramentas, que medem o jogo e geram as imagens e os sons, estão em `tools`, e a documentação em `docs`. Dentro de `party`, o `core` é o motor que os três minijogos partilham: o ciclo de jogo, os comandos, o formato do estado, o teclado, os eventos, o som. A física está à parte, em `physics`, e a rede em `net`. Cada minijogo tem a sua pasta, e as três pastas têm a mesma forma: um `state.py` com a fotografia de cada tick, um `simulation.py` com as regras, um `renderer.py` que desenha e um `ai.py` com a IA. Os tipos de coisas, como os obstáculos ou as pedras, estão em ficheiros `.json` ao lado. Por isso, se quiserem mudar uma regra do hóquei, está em `hockey/simulation.py`; se for o desenho, em `hockey/renderer.py`. O `app.py` é o único sítio que liga todas as peças, e o `matches.py`, ao lado, diz que peças leva a partida de cada minijogo; as outras pastas não se conhecem umas às outras.»
+**Dizer:** «O projeto tem três partes. O jogo está todo em `party`. As ferramentas, que medem o jogo e geram as imagens e os sons, estão em `tools`, e a documentação em `docs`. Dentro de `party`, o `core` é o motor que os três minijogos partilham: o ciclo de jogo, os comandos, o formato do estado, o teclado, os eventos, o som. A física está à parte, em `physics`, e a rede em `net`. Cada minijogo tem a sua pasta, e as três pastas têm a mesma forma: um `state.py` com a fotografia de cada tick, um `simulation.py` com as regras, um `renderer.py` que desenha e um `ai.py` com a IA. Os tipos de coisas, como os obstáculos ou as pedras, estão em ficheiros `.json` ao lado. Por isso, se quiserem mudar uma regra do hóquei, está em `hockey/simulation.py`; se for o desenho, em `hockey/renderer.py`. O `app.py` é o único sítio que liga todas as peças, e o `matches.py`, ao lado, diz como se monta a partida de cada minijogo; as outras pastas não se conhecem umas às outras.»
 
 **Perceber:**
 
 - Uma **pasta com código Python** chama-se **pacote**, e cada ficheiro `.py` é um **módulo** ([bases.md, Módulos e imports](../../bases.md#módulos-e-imports)). `party.core.loop` quer dizer «o ficheiro `loop.py`, na pasta `core`, dentro de `party`».
 - Os ficheiros `__init__.py` vazios marcam uma pasta como pacote. Não têm código.
 - **Quem importa quem:** os minijogos usam o `core` e a `physics`; o `core`, a `physics` e a `ui` nunca importam um minijogo, a rede nem o `app.py`. A física só importa a própria física. É isto que deixa juntar um minijogo sem mexer no motor.
-- O `app.py` é a **raiz de composição**: o sítio onde se criam os objetos e se ligam uns aos outros (o teclado ao ecrã do jogo, os renderers aos minijogos, o som aos eventos). Por isso importa quase tudo. O que cada minijogo leva para uma partida (a IA, o desenho, o som, a partida em rede) está à parte, no `matches.py` (pergunta 5).
+- O `app.py` é a **raiz de composição**: o sítio onde se criam os objetos e se ligam uns aos outros (o teclado ao ecrã do jogo, os renderers aos minijogos, o som aos eventos). Por isso importa quase tudo. Como se monta a partida de cada minijogo, contra a IA e em rede, está à parte, no `matches.py` (pergunta 5); os renderers e os sons de cada um dá-os o `run`, no `app.py`.
 
 ## As pastas dos minijogos
 
@@ -129,7 +129,7 @@ Cria-se uma pasta em `party/minigames/` com a mesma forma das outras: um `state.
 
 <details><summary>Resposta</summary>
 
-É o sítio onde se criam as peças e se ligam umas às outras: a janela, o teclado, os renderers, os ecrãs, o som, as salas da rede. Também tem o ciclo principal (a função `run`, linha 250). Como conhece tudo, é o ficheiro que importa quase todos os outros; em troca, os outros não precisam de se conhecer. As peças recebem o que precisam de fora, pelo construtor, em vez de o irem buscar sozinhas. Até à #165, o `app.py` também dizia que IA, que desenho e que som leva a partida de cada minijogo, e como se monta a partida em rede. Isso muda com os minijogos, e a janela e o ciclo não; por isso passou para o `matches.py`, e quem junta um minijogo mexe lá (pergunta 4).
+É o sítio onde se criam as peças e se ligam umas às outras: a janela, o teclado, os renderers, os ecrãs, o som, as salas da rede. Também tem o ciclo principal (a função `run`, linha 250). Como conhece tudo, é o ficheiro que importa quase todos os outros; em troca, os outros não precisam de se conhecer. As peças recebem o que precisam de fora, pelo construtor, em vez de o irem buscar sozinhas. Até à #165, o `app.py` também montava a partida de cada minijogo: que IA leva contra a IA, e como se monta em rede. Isso muda com os minijogos, e a janela e o ciclo não; por isso passou para o `matches.py`, e quem junta um minijogo mexe lá (pergunta 4).
 
 </details>
 
@@ -217,7 +217,7 @@ O primeiro protótipo da rede, feito no arranque do projeto: dois PCs encontram-
 
 <details><summary>Resposta</summary>
 
-Há um objeto por ecrã: menu principal, escolher minijogo, escolher modo, criar sala, procurar sala, entrar, lobby, jogo, pausa, fim, partida em rede, menu da sala e fim em rede. Cada ecrã sabe o que as teclas querem dizer nele e o que desenhar. Até à #165 estavam todos num só ficheiro, o `screens.py`, com 1200 linhas e 25 classes juntas só por serem ecrãs: é a coesão lógica, a segunda pior das seis da P3 (p.7). Agora cada ficheiro junta o que muda junto: a base (`screen.py`), os textos (`texts.py`), o painel dos menus (`menu_panel.py`), os menus (`menus.py`), as salas antes da partida (`rooms.py`), a partida contra a IA (`match.py`) e a partida em rede (`room_match.py`). Quem procura a pausa abre o `match.py` (ADR 0063). A paragem 4 mostra como o fluxo passa de um ecrã para o outro.
+Há um objeto por ecrã: menu principal, escolher minijogo, escolher modo, criar sala, procurar sala, entrar, lobby, jogo, pausa, fim, partida em rede, menu da sala e fim em rede. Cada ecrã sabe o que as teclas querem dizer nele e o que desenhar. Até à #165 estavam todos num só ficheiro, o `screens.py`, com 1200 linhas e 24 classes juntas só por serem ecrãs: é a coesão lógica, a segunda pior das seis da P3 (p.7). Agora cada ficheiro junta o que muda junto: a base (`screen.py`), os textos (`texts.py`), o painel dos menus (`menu_panel.py`), os menus (`menus.py`), as salas antes da partida (`rooms.py`), a partida contra a IA (`match.py`) e a partida em rede (`room_match.py`). Quem procura a pausa abre o `match.py`. Não se aproveitou para tirar as repetições entre o jogo contra a IA e o jogo em rede: isso mudava o comportamento perto da entrega. Só mudar de sítio deixa os testes, todos iguais, provar que nada mudou (ADR 0063). A paragem 4 mostra como o fluxo passa de um ecrã para o outro.
 
 </details>
 

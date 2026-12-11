@@ -488,7 +488,7 @@ Um exemplo pequeno: a MRO do ecrã da sala do anfitrião. Corre na raiz do repos
 **Problema:** ver por que ordem o Python procura um método nas mães de uma classe com herança múltipla na cadeia.
 
 ```python
-from party.screens import HostRoomScreen
+from party.screens.rooms import HostRoomScreen
 
 print([cls.__name__ for cls in HostRoomScreen.__mro__])
 # ['HostRoomScreen', 'RoomScreen', 'PanelScreen', 'Screen', 'ABC', 'Generic', 'object']

@@ -6,7 +6,7 @@
 
 Pensa na ementa de um restaurante. Cada prato tem a sua receita, e a cozinha segue a receita do prato que se pediu; quem leva o pedido não precisa de saber cozinhar. Aqui, a ementa são os dicionários `AGAINST_AI` e `ROOM_MATCHES`, com uma linha por minijogo e a função que monta a partida dele. O `MinigameChoice` é o pedido: o minijogo e o nível escolhidos no menu. Os ecrãs levam o pedido: chamam a função e recebem a partida pronta.
 
-Para acrescentar um minijogo, é aqui que entram as suas partidas, além do pacote dele em `party/minigames/`, do id no `MinigameId` ([`state.md`](core/state.md)) e do nome no `MINIGAME_NAMES` ([`texts.md`](screens/texts.md)).
+Para acrescentar um minijogo, é aqui que entram as suas partidas, além do pacote dele em `party/minigames/`, do id no `MinigameId` ([`state.md`](core/state.md)) e do nome no `MINIGAME_NAMES` ([`texts.md`](screens/texts.md)). O renderer dele entra no `run` da `app.py` ([`app.md`](app.md)).
 
 ## O código, bloco a bloco
 
@@ -280,7 +280,7 @@ Fora dos slides: a função genérica `match_in_room` (ADR 0032), o *decorator* 
 
 ## O que dizer na defesa
 
-- **Um sítio para o que muda:** "O que muda de minijogo para minijogo está no `matches.py`: as partidas contra a IA e em rede, o minijogo escolhido, o desenho e os sons. Os ecrãs recebem uma função que monta a partida e um objeto que desenha, e o desenho e os sons escolhem pelo id que cada estado traz (`MINIGAME`), sem `if` sobre o minijogo."
+- **Um sítio para o que muda:** "O que muda de minijogo para minijogo está quase todo no `matches.py`: as partidas contra a IA e em rede e o minijogo escolhido. Os renderers e os sons de cada um dá-os o `run`, da `app.py`. Os ecrãs recebem uma função que monta a partida e um objeto que desenha, e o desenho e os sons escolhem pelo id que cada estado traz (`MINIGAME`), sem `if` sobre o minijogo."
 - **Fora do DFA:** "O minijogo e o nível escolhidos ficam no `MinigameChoice`, fora dos estados do fluxo: um DFA só se lembra do estado (P5 p.7), e com um estado por minijogo a tabela duplicava a cada minijogo novo."
 
 ## Perguntas que o docente pode fazer

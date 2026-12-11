@@ -36,7 +36,7 @@ def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
 
 ## 2. Um objeto por ecrã
 
-**Abrir:** `party/core/flow.py`, linhas 155 a 166; depois `party/screens/screen.py` (Ctrl+P, `screens`), linhas 36 a 62.
+**Abrir:** `party/core/flow.py`, linhas 155 a 166; depois `party/screens/screen.py` (Ctrl+P, `screens/screen`), linhas 36 a 62.
 
 ```python
     def fire(self, event: FlowEvent) -> None:
