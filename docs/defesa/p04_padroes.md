@@ -240,20 +240,20 @@ As três exigências: o `event.get()` não bloqueia; o `clock.tick(frame_cap)` c
 
 - **Passo fixo, e não variável.** Com passo variável, um PC lento dava passos maiores: o disco atravessava paredes mais vezes, a deteção contínua (P6 pp.17–18) trabalhava com intervalos diferentes, e em rede os dois PCs simulavam coisas diferentes. Com passo fixo, o resultado é o mesmo a 30 ou a 144 FPS.
 - **Tempo em nanossegundos inteiros.** Somar 1/60 em `float` acumula erro de arredondamento; com inteiros, a soma é exata.
-- **Limite de 0,25 s por frame.** A "espiral da morte" acontece quando um tick custa mais tempo real do que o tempo que simula: cada frame deixa mais tempo por simular do que o anterior, o loop corre cada vez mais ticks e o jogo congela. O limite corta essa dívida: nunca entram mais de 0,25 s por frame (15 ou 16 ticks, conforme o resto do acumulador), e um PC lento demais vê o jogo abrandar em vez de congelar. Com 4 µs por tick estamos longe disso. Aqui, o limite serve sobretudo para uma janela parada (arrastada, num breakpoint, num engasgo do PC) não avançar segundos de jogo num só frame. O alt-tab já é tratado pela pausa.
+- **Limite de 0,25 s por frame.** A "espiral da morte" acontece quando um tick custa mais tempo real do que o tempo que simula: cada frame deixa mais tempo por simular do que o anterior, o loop corre cada vez mais ticks e o jogo congela. O limite corta essa dívida: nunca entram mais de 0,25 s por frame (15 ou 16 ticks, conforme o resto do acumulador), e um PC lento demais vê o jogo abrandar em vez de congelar. Com 140 µs por tick, menos de 1% do frame, estamos longe disso. Aqui, o limite serve sobretudo para uma janela parada (arrastada, num breakpoint, num engasgo do PC) não avançar segundos de jogo num só frame. O alt-tab já é tratado pela pausa.
 - **Ficou de fora:** um tick por frame preso aos 60 FPS (`clock.tick(60)`, como no snake da aula 1). É o mais simples, mas o jogo abranda quando o PC não chega aos 60 (ADR 0009).
 
 ### Números
 
-Um tick do hóquei, já com o teclado e a IA, demora 4,4 µs: 0,03% dos 16,6 ms de um frame a 60 FPS (`python -m tools.measure_tick`, ver `tools/measure_tick.py`). Antes dos controladores eram 4,0 µs.
+Um tick do hóquei, com o teclado e a IA, demora 139,6 a 143,2 µs: 0,84 a 0,86% dos 16,7 ms de um frame a 60 FPS (`python -m tools.measure_tick`, ver `tools/measure_tick.py`). Medido a 2026-12-03 no PC 1; é a tabela «O jogo hoje» do README.
 
-Os outros dois minijogos medem-se com `python -m tools.measure_minigames`, em partidas inteiras IA contra IA, porque o custo da petanca muda com a fase da vez. A 2026-12-02, no mesmo portátil: um tick da Pinta custa 87,8 a 89,0 µs (0,53% do frame) e um da petanca 44,9 a 46,2 µs (0,27%); desenhar um frame, com o HUD, 122 a 127 µs e 71,3 a 71,8 µs (`tools/measure_minigames.py`).
+Os outros dois minijogos medem-se com `python -m tools.measure_minigames`, em partidas inteiras IA contra IA, porque o custo da petanca muda com a fase da vez. Na mesma medição: um tick da Pinta custa 93,1 a 96,0 µs (0,56 a 0,58% do frame) e um da petanca 46,5 a 48,5 µs (0,28 a 0,29%); desenhar um frame, 143,9 a 159,1 µs e 77,2 a 82,3 µs (`tools/measure_minigames.py`).
 
 ### Perguntas que o júri pode fazer
 
 1. **Porque passo fixo?** Para a física não depender dos FPS. Com passo variável, um PC lento simula outra coisa.
 2. **O que é o acumulador?** O tempo real que ainda não foi simulado. Cada frame junta o seu tempo, e o loop tira fatias de 1/60 s enquanto houver; o resto fica para o frame seguinte.
-3. **O que é a espiral da morte, e como a evitam?** Quando um tick custa mais tempo real do que os 16,7 ms que simula, cada frame fica com mais tempo por simular do que o anterior, e o loop nunca recupera. O limite de 0,25 s por frame corta a dívida: o jogo abranda em vez de congelar. Com 4 µs por tick isso não nos acontece; um engasgo do PC dá só uma rajada de ticks, que o limite também encurta.
+3. **O que é a espiral da morte, e como a evitam?** Quando um tick custa mais tempo real do que os 16,7 ms que simula, cada frame fica com mais tempo por simular do que o anterior, e o loop nunca recupera. O limite de 0,25 s por frame corta a dívida: o jogo abranda em vez de congelar. Com 140 µs por tick, menos de 1% do frame, isso não nos acontece; um engasgo do PC dá só uma rajada de ticks, que o limite também encurta.
 4. **E se não houver input?** O `pygame.event.get()` devolve uma lista vazia e o jogo continua.
 
 ## Update Method (pp.25–26)
@@ -338,14 +338,16 @@ O desenho usa os dois para interpolar: desenha `previous + (current − previous
 
 | Medida | Valor |
 |---|---|
-| Memória temporária por tick (um `State` novo e o resto) | 648 bytes |
-| Memória retida depois de 10 000 ticks | 0,5 KiB |
-| Desenho de um frame, com interpolação, fora do ecrã | 50 a 52,5 µs |
+| Memória temporária por tick (um `State` novo e o resto) | 712 bytes |
+| Memória retida depois de 10 000 ticks | 15,2 KiB |
+| Desenho de um frame, com interpolação, fora do ecrã | 72,7 a 87,7 µs |
+
+O hóquei, medido a 2026-12-03 no PC 1 com `python -m tools.measure_tick` (tabela «O jogo hoje» do README).
 
 ### Perguntas que o júri pode fazer
 
 1. **Onde está o Double Buffer?** No `display.flip` do ecrã, e no par `previous`/`current` de estados imutáveis do loop.
-2. **Isto é mesmo Double Buffer, se fazem um estado novo por tick?** No ecrã é o padrão tal como no slide. Nos estados, é a intenção do padrão (ninguém lê um estado a meio), com uma cópia nova em vez de reutilizar o buffer. A cópia mede-se em 648 bytes por tick.
+2. **Isto é mesmo Double Buffer, se fazem um estado novo por tick?** No ecrã é o padrão tal como no slide. Nos estados, é a intenção do padrão (ninguém lê um estado a meio), com uma cópia nova em vez de reutilizar o buffer. A cópia mede-se em 712 bytes por tick.
 3. **Para que servem dois estados, se o desenho podia ler só o último?** Para interpolar entre eles e o movimento ser suave a qualquer frequência de ecrã.
 4. **Como é que um golo não se perde quando correm dois ticks num frame?** O loop guarda os estados de todos os ticks do frame em `frame_states`.
 
@@ -1096,7 +1098,7 @@ A mesma tecla, o Esc, em cada ecrã:
 
 ### Porquê assim, e o que ficou de fora
 
-- **Ficou de fora o `if/elif` da p.22.** Com nove ecrãs e seis métodos (premir e largar teclas, tempo, desenho, entrar e sair), cada método teria nove ramos, e um ecrã novo obrigava a mexer em todos. Com objetos, o código de cada ecrã está num sítio, e um ecrã novo é uma classe nova: os dois ecrãs das salas da #18 entraram sem mexer nos outros.
+- **Ficou de fora o `if/elif` da p.22.** Com 14 ecrãs e seis métodos (premir e largar teclas, tempo, desenho, entrar e sair), cada método teria 14 ramos, e um ecrã novo obrigava a mexer em todos. Com objetos, o código de cada ecrã está num sítio, e um ecrã novo é uma classe nova: os dois ecrãs das salas da #18 entraram sem mexer nos outros.
 - **Ficou de fora cada estado devolver o seguinte**, como no livro que a P4 segue (Nystrom, *Game Programming Patterns*, P4 p.2). Os nossos objetos dizem só o que aconteceu (um `FlowEvent`), e a tabela do DFA decide para onde se vai, num só sítio (P5 p.16; ver [`p05_fsm.md`](p05_fsm.md)).
 - Os menus que só diferem nas opções são objetos da mesma classe, `MenuScreen`. Só os ecrãs com comportamento próprio são subclasses.
 
