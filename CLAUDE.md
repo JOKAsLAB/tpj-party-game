@@ -31,7 +31,7 @@
 ## Mapa
 
 - `party/`: o código do jogo. `core/` tem os comandos, os controladores e o formato do estado; `physics/`, a física; `minigames/`, um pacote por minijogo.
-- `tests/`: os testes, um ficheiro por módulo (`test_<módulo>.py`; os do hóquei com o prefixo `test_hockey_`).
+- `tests/`: os testes, um ficheiro por módulo (`test_<módulo>.py`); os dos minijogos, da física e dos ecrãs levam o pacote à frente (`test_hockey_`, `test_paint_`, `test_petanque_`, `test_physics_`, `test_screens_`). Os auxiliares que vários ficheiros usam: `doubles.py`, `screen_doubles.py` e `wcag.py`.
 - `tools/`: ferramentas de medição, fora do jogo (`python -m tools.measure_tick`).
 - `docs/design.md`: o jogo, os três minijogos, o motor, a rede e onde entra cada tópico da matéria, com as páginas dos slides.
 - `docs/ROADMAP.md`: marcos, datas, regras de trabalho e ordem de corte. As tarefas são as issues do GitHub.
