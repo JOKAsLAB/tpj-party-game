@@ -243,7 +243,7 @@ O «foco» não tem regra na pausa: é um laço, e nada corre.
 ### Onde está no nosso código
 
 - `party/core/flow.py`: Q (`ScreenId`), Σ (`FlowEvent`), q₀ (`START`), δ (`TRANSITIONS` e `next_screen`) e o executor (`Flow`). Explicação linha a linha em [`codigo/party/core/flow.md`](codigo/party/core/flow.md), com a tabela inteira em português.
-- `party/screens.py`: um objeto por estado (`Screen` e as subclasses). Em [`codigo/party/screens.md`](codigo/party/screens.md).
+- `party/screens/`: um objeto por estado (`Screen`, no `screen.py`, e as subclasses, nos outros ficheiros da pasta). Em [`codigo/party/screens/screen.md`](codigo/party/screens/screen.md).
 - `party/app.py`: o `build_flow`, que dá a cada estado o seu objeto, e o ciclo que entrega as teclas e os frames ao ecrã aberto. Em [`codigo/party/app.md`](codigo/party/app.md).
 
 O único sítio que muda o estado, como o `change` da p.22:
@@ -391,8 +391,8 @@ for symbol in "oaai":
 ### Onde está no nosso código
 
 - `party/core/codes.py`: Σ (`ALPHABET`), os estados (`CodeState`), q₀ (`START`), a tabela δ (`build_transitions`) e o simulador (`CodeRecogniser`). Python puro, sem pygame. Explicação linha a linha em [`codigo/party/core/codes.md`](codigo/party/core/codes.md).
-- `party/screens.py`: o `MainMenuScreen` passa cada tecla ao autómato, e `key_symbol` traduz a tecla para um símbolo de Σ. Em [`codigo/party/screens.md`](codigo/party/screens.md).
-- `party/app.py`: `paint_codes` liga cada código a uma paleta da Pinta. Em [`codigo/party/app.md`](codigo/party/app.md).
+- `party/screens/menus.py`: o `MainMenuScreen` passa cada tecla ao autómato, e `key_symbol` traduz a tecla para um símbolo de Σ. Em [`codigo/party/screens/menus.md`](codigo/party/screens/menus.md).
+- `party/matches.py`: `paint_codes` liga cada código a uma paleta da Pinta. Em [`codigo/party/matches.md`](codigo/party/matches.md).
 - `party/minigames/paint/renderer.py`: as paletas (`PALETTES`) e a troca (`use_palette`). Em [`codigo/party/minigames/paint/renderer.md`](codigo/party/minigames/paint/renderer.md).
 
 A tabela δ, com as células como conjuntos (P5 p.12):

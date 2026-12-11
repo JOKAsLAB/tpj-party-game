@@ -275,7 +275,7 @@ assert menu.heard == ["goal", "goal"]  # once per visit, never twice in one
 
 ### Onde está no nosso código
 
-Os ecrãs da partida, em `party/screens.py` ([explicação](codigo/party/screens.md)), inscrevem o HUD no `enter` e tiram-no no `exit`, que o fluxo chama sempre que entra ou sai de um estado (P5 p.22):
+Os ecrãs da partida, em `party/screens/match.py` e `room_match.py` ([explicação](codigo/party/screens/match.md)), inscrevem o HUD no `enter` e tiram-no no `exit`, que o fluxo chama sempre que entra ou sai de um estado (P5 p.22):
 
 **Problema:** o HUD só deve ouvir golos com a partida à vista; os ecrãs da partida inscrevem-no no `enter` e tiram-no no `exit`.
 

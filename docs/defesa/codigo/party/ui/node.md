@@ -2,7 +2,7 @@
 
 **Em resumo:** este ficheiro diz onde fica cada coisa da interface (os menus, o marcador, o resultado) com uma árvore. Cada peça diz onde está em relação à peça de que depende, e não em relação ao ecrã. Mexer numa peça leva com ela todas as que dependem dela, como mexer num tabuleiro leva os copos que estão em cima.
 
-É o **scene graph** da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md)). A decisão está no [ADR 0035](../../../../decisoes/adr_0035_ui_como_scene_graph.md). Quem usa a árvore são o painel dos menus ([`panel.md`](panel.md), [`screens.md`](../screens.md)) e o HUD ([`hud.md`](../core/hud.md)).
+É o **scene graph** da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md)). A decisão está no [ADR 0035](../../../../decisoes/adr_0035_ui_como_scene_graph.md). Quem usa a árvore são o painel dos menus ([`panel.md`](panel.md), [`menu_panel.md`](../screens/menu_panel.md)) e o HUD ([`hud.md`](../core/hud.md)).
 
 ## A ideia, sem código
 
@@ -107,7 +107,7 @@ class Node:
 ```
 
 - **O ciclo `while` sobe a árvore** deste nó até à raiz, pai a pai. Se encontrar o próprio `child` pelo caminho, o filho estava por cima deste nó. Pô-lo por baixo fazia um laço: o desenho desceria por ele para sempre. Recusa-se com `ValueError`, antes de mudar alguma coisa ([bases: Erros](../../../bases.md#erros-raise-try-e-with)).
-- **Um nó tem um só pai.** Se o filho já tinha outro, sai da lista dele. É isto que deixa o marcador do menu passar de uma linha para a outra com uma chamada: `line.add(marker)` ([`screens.md`](../screens.md)).
+- **Um nó tem um só pai.** Se o filho já tinha outro, sai da lista dele. É isto que deixa o marcador do menu passar de uma linha para a outra com uma chamada: `line.add(marker)` ([`menu_panel.md`](../screens/menu_panel.md)).
 - O filho vai para o fim da lista. Desenha-se depois dos irmãos, por isso fica por cima deles.
 - **Devolve o filho.** Assim monta-se e guarda-se numa linha: `self._centre = self._root.add(Node())`.
 - `add[N: Node]` é um método genérico ([bases: Genéricos](../../../bases.md#genéricos)). Em palavras simples: o que sai é do mesmo tipo do que entrou. Se entrar um `ImageNode`, o verificador de tipos sabe que sai um `ImageNode`, e quem o guarda pode usar o `image` dele sem conversões.
@@ -173,7 +173,7 @@ class Node:
 - **A posição no ecrã soma-se a descer.** O pai passa a sua posição (`parent_x`, `parent_y`) ao filho, e o filho soma o seu deslocamento. A raiz recebe (0, 0), por omissão. Cada nó é visitado uma vez por frame.
 - **Primeiro o nó, depois os filhos, pela ordem em que entraram.** O que se desenha depois fica por cima. É o *algoritmo do pintor*: pinta-se primeiro o fundo e depois o que está à frente, como num quadro. O fundo do painel desenha-se antes das linhas, e o marcador, filho da linha, depois dela. O nome não está nos slides.
 - **O `draw` chama o `draw` dos filhos**, que chamam o dos seus. Uma função que se chama a si própria chama-se *recursiva*. A árvore mais funda do jogo tem quatro níveis (raiz, linha do meio, lado, número), muito longe do limite de 1000 chamadas encaixadas do Python.
-- **`_draw_self` é o que o nó desenha.** No `Node` não faz nada (só tem a docstring, que já conta como corpo do método). As filhas, o `ImageNode` e o `BoxNode`, redefinem-no. O `draw` é o mesmo para todos os nós: percorre a árvore igual, e cada tipo de nó só diz o que pinta. Um método da base com passos fixos e um ponto que as filhas preenchem é o *Template Method*, que não está nos slides; o `MenuScreen` faz o mesmo com o `_draw_under` ([`screens.md`](../screens.md)).
+- **`_draw_self` é o que o nó desenha.** No `Node` não faz nada (só tem a docstring, que já conta como corpo do método). As filhas, o `ImageNode` e o `BoxNode`, redefinem-no. O `draw` é o mesmo para todos os nós: percorre a árvore igual, e cada tipo de nó só diz o que pinta. Um método da base com passos fixos e um ponto que as filhas preenchem é o *Template Method*, que não está nos slides; o `MenuScreen` faz o mesmo com o `_draw_under` ([`menus.md`](../screens/menus.md)).
 - **Um grupo e uma folha tratam-se da mesma maneira:** quem desenha a raiz não sabe se lá em baixo há um fundo, um texto ou outro grupo. Esta forma de tratar uma árvore inteira como um objeto só é o padrão *Composite*, do livro dos padrões de software (GoF), que também não está na P4.
 - **Objetos por frame:** o `draw` não cria nós nem imagens. Cria as posições que o `blit` e o `fill` recebem e o iterador do ciclo `for`, objetos pequenos que o Python liberta logo.
 

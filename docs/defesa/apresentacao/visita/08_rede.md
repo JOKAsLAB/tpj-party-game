@@ -157,19 +157,19 @@ ONLY_TYPE: struct.Struct = struct.Struct("!B")  # READY and LEAVE: the type says
 **Perceber:**
 
 - A semente são 4 bytes. Mandar a arena custava cerca de 1200 bytes a mais por fotografia, que deixava de caber num datagrama (ADR 0046). A paragem 6 explica como a arena sai da semente.
-- O convidado precisa da semente antes da primeira fotografia, para montar a fotografia do tick 0 (`paint_in_room`, `app.py`, linha 316). Depois, cada fotografia leva a semente também, e o desenho gera os blocos a partir dela.
-- Contra a IA, a semente sorteia-se noutro sítio: `app.py`, linha 111.
+- O convidado precisa da semente antes da primeira fotografia, para montar a fotografia do tick 0 (`paint_in_room`, `matches.py`, linha 246). Depois, cada fotografia leva a semente também, e o desenho gera os blocos a partir dela.
+- Contra a IA, a semente sorteia-se noutro sítio: `matches.py`, linha 50.
 - O `ThrowSender` embrulha o teclado do convidado. As teclas continuam a ir por UDP, para o anfitrião ver a mira a rodar e a carga a subir; ao largar, vai também o `THROW` pelo lobby, um por vez.
 - No anfitrião, o lançamento entra numa fila, a `ThrowInbox` (`lobby.py`, linha 221), e a simulação tira um por tick. Lá, o `Release` do convidado não lança nada (`petanque/simulation.py`, linha 313).
 - Um `THROW` de uma partida anterior ignora-se, porque leva o número da partida (`lobby.py`, linha 487).
-- Em rede, a petanca não tem desfazer: os dois PCs teriam de concordar (`app.py`, linha 330; ADR 0054).
+- Em rede, a petanca não tem desfazer: os dois PCs teriam de concordar (`matches.py`, linha 260; ADR 0054).
 
 ## Experimenta
 
 Como ver a rede num só PC: dois terminais, duas janelas. Em cada terminal, na raiz do repositório e com o `.venv` ativo, corre-se `python -m party`. Numa janela escolhe-se o minijogo e «Criar sala»; na outra, «Procurar sala». A sala aparece na lista, com o IP deste PC, e joga-se uma janela contra a outra. Para pôr frente a frente duas versões do jogo, abre-se a 1.ª janela antes de mudar o código e a 2.ª depois: cada janela corre o código que havia quando arrancou. No fim, desfaz-se a mudança, como na paragem 1.
 
 1. **Uma sala que sai mais depressa da lista.** Em `rooms.py`, linha 24: `ROOM_TIMEOUT_NS: int = 2 * NANOSECONDS_PER_SECOND`. Cria-se a sala numa janela, procura-se na outra e fecha-se a do anfitrião: a sala sai da lista ao fim de 2 s, em vez de 5. Falha 1 teste, o que confirma que o prazo é maior do que os 3 s que um anúncio levou a chegar no hotspot do telemóvel (ADR 0007). O teste não confere código: guarda essa medição. Num só PC os anúncios chegam logo, por isso aqui nada pisca; no hotspot, a sala aparecia e desaparecia da lista.
-2. **A mesma arena em todas as partidas em rede.** Em `lobby.py`, linha 466: `draw_seed: Callable[[], int] = lambda: 7,`. Numa sala da Pinta, cada partida e cada revanche têm a mesma arena. Contra a IA nada muda, porque essa semente sorteia-se no `app.py`, linha 111 (a paragem 6 tem essa receita). Todos os testes passam.
+2. **A mesma arena em todas as partidas em rede.** Em `lobby.py`, linha 466: `draw_seed: Callable[[], int] = lambda: 7,`. Numa sala da Pinta, cada partida e cada revanche têm a mesma arena. Contra a IA nada muda, porque essa semente sorteia-se no `matches.py`, linha 50 (a paragem 6 tem essa receita). Todos os testes passam.
 3. **Duas versões que não se veem.** Abre-se a 1.ª janela e cria-se a sala. Depois, em `lobby.py`, linha 24: `VERSION: int = 7`, e abre-se a 2.ª janela, que procura salas. A sala nunca aparece: o anúncio leva a versão 6, e a janela nova deita-o fora. Falha 1 teste, de propósito. Guarda o par formado pelos tamanhos das três fotografias e pela versão. Quem muda o formato de uma fotografia é obrigado a subir a versão, e quem sobe a versão é obrigado a confirmar o formato. Aqui subiu a versão sem mudar o formato.
 4. **Duas portas do lobby diferentes.** Abre-se a 1.ª janela e cria-se a sala. Depois, em `link.py`, linha 13: `LOBBY_PORT: int = 50002`, e abre-se a 2.ª janela, que procura salas. A sala aparece, porque o anúncio não leva a porta do lobby, mas, ao entrar, o ecrã diz «Não deu para entrar.»: a janela nova liga-se à 50002, e a antiga está à escuta na 50001. É por isso que os dois PCs têm de ter o mesmo código (ADR 0029). Com as duas janelas abertas depois da mudança, tudo funciona. Todos os testes passam.
 
@@ -256,7 +256,7 @@ Porque ler do TCP espera, e o `connect` do convidado pode levar até 5 s a falha
 
 <details><summary>Resposta</summary>
 
-De três maneiras. Quem sai, pelo menu ou fechando a janela, manda um `LEAVE` pelo lobby, e o outro mostra «O outro jogador saiu.». Fechar a janela também conta como sair: o `run` acaba sempre no `session.leave()` (`app.py`, linha 589). Se o programa morre sem passar por aí (fechado no Gestor de Tarefas, por exemplo), o sistema fecha a ligação TCP, e o outro lê o fim da ligação: «A ligação caiu.» (`net/link.py`, linha 108). Se a rede cai, nenhum dos dois sabe nada pelo TCP, mas a partida deixa de receber datagramas: ao fim de 3 s de silêncio, conta como queda, e a mensagem é a mesma (`PEER_SILENCE_NS`, `remote_match.py`, linha 18).
+De três maneiras. Quem sai, pelo menu ou fechando a janela, manda um `LEAVE` pelo lobby, e o outro mostra «O outro jogador saiu.». Fechar a janela também conta como sair: o `run` acaba sempre no `session.leave()` (`app.py`, linha 308). Se o programa morre sem passar por aí (fechado no Gestor de Tarefas, por exemplo), o sistema fecha a ligação TCP, e o outro lê o fim da ligação: «A ligação caiu.» (`net/link.py`, linha 108). Se a rede cai, nenhum dos dois sabe nada pelo TCP, mas a partida deixa de receber datagramas: ao fim de 3 s de silêncio, conta como queda, e a mensagem é a mesma (`PEER_SILENCE_NS`, `remote_match.py`, linha 18).
 
 </details>
 

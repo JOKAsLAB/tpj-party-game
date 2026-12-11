@@ -73,7 +73,7 @@ class HockeySounds:
         self._last_waiting = waiting_server(first.puck) is not None
 ```
 
-- Os ecrãs da partida chamam o `start` quando começa uma partida, com o primeiro estado dela ([`screens.md`](../../screens.md)). A partir daí, o «anterior» é esse estado.
+- Os ecrãs da partida chamam o `start` quando começa uma partida, com o primeiro estado dela ([`match.md`](../../screens/match.md), [`room_match.md`](../../screens/room_match.md)). A partir daí, o «anterior» é esse estado.
 - O primeiro estado não toca nada: é a abertura, não aconteceu nada ainda.
 
 ### `hear`: os sons de um frame

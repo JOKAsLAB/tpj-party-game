@@ -2,7 +2,7 @@
 
 **Em resumo:** os menus e o resultado do fim da partida têm o mesmo aspeto: linhas de texto, umas por baixo das outras, centradas num fundo escuro. Este ficheiro monta esse aspeto uma vez, como um ramo da árvore da interface, e os dois usam-no. Também diz como centrar uma coisa em píxeis inteiros.
 
-O ramo é feito de nós de [`node.md`](node.md), o scene graph da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md)). Quem o usa: o painel dos menus, `MenuPanel` ([`screens.md`](../screens.md)), e o resultado do HUD ([`hud.md`](../core/hud.md)). Antes da #17, o menu e o HUD tinham cada um a sua cópia desta conta. Ao segundo uso real, a conta passou a viver num sítio só (ADR 0035).
+O ramo é feito de nós de [`node.md`](node.md), o scene graph da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md)). Quem o usa: o painel dos menus, `MenuPanel` ([`menu_panel.md`](../screens/menu_panel.md)), e o resultado do HUD ([`hud.md`](../core/hud.md)). Antes da #17, o menu e o HUD tinham cada um a sua cópia desta conta. Ao segundo uso real, a conta passou a viver num sítio só (ADR 0035).
 
 ## O código, bloco a bloco
 

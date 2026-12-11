@@ -107,7 +107,7 @@ Fora da janela e do ciclo (`party/app.py`) e do som (`party/core/mixer_audio.py`
 
 - o desenho de cada minijogo (os três `renderer.py`) e o modo de debug do hóquei (`party/minigames/hockey/debug.py`, que desenha a grelha da broad phase);
 - o HUD (`party/core/hud.py`) e a árvore da interface (`party/ui/node.py`);
-- os ecrãs do fluxo (`party/screens.py`): as fontes, as superfícies dos menus e as teclas de cada menu;
+- os ecrãs do fluxo (`party/screens/`): as fontes, as superfícies dos menus e as teclas de cada menu;
 - o teclado (`party/core/keyboard.py`);
 - os eventos de jogo (`party/core/events.py`): o golo e o fim são eventos nossos, com um tipo que o `pygame.event.custom_type()` reserva, e o `pygame.event.post` mete-os na fila do SDL, ao lado das teclas (Observer e Event Queue, P4; P7 pp.16–17);
 - o arranque (`party/__main__.py`): as teclas que o smoke test carrega e o driver `dummy` do SDL, que desenha sem janela.

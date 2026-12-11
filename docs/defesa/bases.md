@@ -284,7 +284,7 @@ print([value for value in values if not isinstance(value, bytes)])  # [1.5, 2.0]
 
 - Conta a herança: um `bool` é filho de `int`, por isso também é um `int`. O mesmo vale para as nossas classes: um `HostLobby` é um `Lobby`.
 - Serve para separar valores de tipos diferentes que vêm misturados. A base `State`, ao nascer, confere que nenhum número do corpo é NaN ou infinito, e só olha para os `float`, porque só eles o podem ser ([`state.md`](codigo/party/core/state.md)); o estado da Pinta separa o chão, em bytes, dos números.
-- E para saber de que lado da sala se está: a partida da petanca em rede pergunta se o lobby é o do anfitrião (`HostLobby`) ou o do convidado (`GuestLobby`), porque cada lado monta a partida à sua maneira ([`app.md`](codigo/party/app.md)).
+- E para saber de que lado da sala se está: a partida da petanca em rede pergunta se o lobby é o do anfitrião (`HostLobby`) ou o do convidado (`GuestLobby`), porque cada lado monta a partida à sua maneira ([`matches.md`](codigo/party/matches.md)).
 - Em vez de perguntar pelo tipo, o mais comum é deixar cada classe responder ao mesmo método (polimorfismo). O `isinstance` fica para dados que vêm de fora ou misturados, e para estes poucos casos.
 
 ## Protocol: contrato sem herança

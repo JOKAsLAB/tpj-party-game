@@ -79,7 +79,7 @@ class Listener(Protocol):
 - O `port` está escrito como `@property` de leitura. Uma classe com um atributo `port` normal cumpre o contrato na mesma, e a sala só o lê.
 - **`PeerLink` é um `Link` que sabe os IP dos dois lados.** Escreve-se `class PeerLink(Link, Protocol)`: herda os três métodos do `Link` do [`lobby.md`](lobby.md) e junta o `peer_ip`, o IP do convidado, e o `local_ip`, o IP deste PC que o convidado marcou. O lobby não precisa dos IP, por isso o `Link` dele fica como estava; só a sala, que abre e aponta a porta, pede o contrato maior. Cada um pede só o que usa: é o «I» do SOLID, a segregação de interfaces (não vem dos slides). O `TcpLink` cumpre-o ([`link.md`](link.md)), e o `FakeLink` também.
 - `Listener` é o que espera pelo convidado: `accept` devolve a ligação que chegou, já com o IP dele, ou `None` se ainda não chegou ninguém. O `LobbyListener` do [`link.md`](link.md) cumpre-o, e o `FakeListener` dos testes também.
-- A sala não usa o `Listener`: quem o usa é o ecrã de criar sala. Está aqui porque este ficheiro junta os contratos da rede de uma sala, e o `screens.py` e a `app.py` importam-no daqui.
+- A sala não usa o `Listener`: quem o usa é o ecrã de criar sala. Está aqui porque este ficheiro junta os contratos da rede de uma sala, e os ecrãs das salas e a `app.py` importam-no daqui.
 
 ### `RoomSession`: o que a sala guarda
 
@@ -160,7 +160,7 @@ class RoomSession:
 ```
 
 - Uma `@property` lê-se como um atributo, sem parênteses, e não se pode escrever de fora ([bases: property](../../../bases.md#da-classe-e-não-do-objeto-classvar-classmethod-property-self)).
-- `port` é a porta UDP da sala. Quando o lobby começa uma partida, a `app.py` entrega-a ao `HostMatch` ou ao `GuestMatch`, já apontada ao outro PC ([`app.md`](../app.md), [`remote_match.md`](remote_match.md)).
+- `port` é a porta UDP da sala. Quando o lobby começa uma partida, o `matches.py` entrega-a ao `HostMatch` ou ao `GuestMatch`, já apontada ao outro PC ([`matches.md`](../matches.md), [`remote_match.md`](remote_match.md)).
 - `hosting` diz que papel este PC tem na partida: o anfitrião corre o jogo, o convidado manda comandos e desenha (ADR 0026). É o que vai decidir qual dos dois se cria.
 - `lobby` é o lado deste PC, ou `None` fora de uma sala. Depois de a sala acabar, o lobby fica lá, fechado, até este PC sair: o ecrã ainda o lê para mostrar o que aconteceu.
 - **`joined` pede duas coisas ao lobby:** os dois já se conhecem (trocaram o `Join` e o `Welcome`) *e* o lobby ainda está aberto. A segunda parte apanha um caso raro: um convidado que diz quem é e sai no mesmo frame. O lobby do anfitrião dá então «entrou» e «a ligação caiu» juntos. Sem o `not closed`, o anfitrião ia para um lobby vazio.
@@ -291,7 +291,7 @@ class RoomSession:
 - **A segunda: aponta a porta.** No frame em que os dois PCs se conhecem (`JOINED`), o lobby acabou de saber a porta UDP do outro, que veio no `Join` ou no `Welcome` ([`lobby.md`](lobby.md)). Junta-se ao IP que a sala já guardava, e a porta passa a mandar só para lá e a aceitar só o que vem de lá ([`datagrams.md`](datagrams.md)). Antes disso, a porta não aceita nada. As duas condições a seguir ao `JOINED` são só para o verificador de tipos: depois de um `JOINED` há sempre porta e porta do outro.
 - **`leave` fecha tudo o que a sala abriu.** O `leave` do lobby manda o `Leave` ao outro lado, se os dois já se conhecem, e fecha a ligação. A porta UDP fecha a seguir. O `_ended`, o IP e o papel voltam ao início, para nada de uma sala aparecer na seguinte.
 - **Fora de uma sala, o `leave` não faz nada.** Por isso todas as saídas o podem chamar sem perguntar: o Esc, «Sair da sala», o fecho da janela, a desistência a meio da ligação. É o contrato do passo 2, escrito nos limites do [`lobby.md`](lobby.md).
-- **`lose` acaba a sala como uma queda** (passo 3b da #19). O ecrã da partida em rede chama-o quando a partida fica 3 s sem ouvir o outro PC ([`screens.md`](../screens.md)). O lobby fecha sem `Leave` (`drop`, [`lobby.md`](lobby.md)), e o fim guardado é o `CONNECTION_LOST`: este PC mostra «A ligação caiu.», e o outro, se ainda lá estiver, lê o fim da ligação e mostra o mesmo.
+- **`lose` acaba a sala como uma queda** (passo 3b da #19). O ecrã da partida em rede chama-o quando a partida fica 3 s sem ouvir o outro PC ([`room_match.md`](../screens/room_match.md)). O lobby fecha sem `Leave` (`drop`, [`lobby.md`](lobby.md)), e o fim guardado é o `CONNECTION_LOST`: este PC mostra «A ligação caiu.», e o outro, se ainda lá estiver, lê o fim da ligação e mostra o mesmo.
 - **O `lose` não fecha a porta, nem esquece a sala.** Fica como depois de qualquer fim: o lobby mostra a mensagem, e só o Esc limpa tudo com o `leave`.
 - **O primeiro fim fica.** Se a sala já acabou (o outro saiu, por exemplo), o `lose` não faz nada, e o motivo que o ecrã mostra continua a ser o primeiro.
 
@@ -299,7 +299,7 @@ class RoomSession:
 
 - **Uma sala de cada vez.** A sessão guarda um lobby e uma porta. Um PC não pode ser anfitrião de uma sala e convidado de outra ao mesmo tempo.
 - **O minijogo é fixo.** A sessão recebe-o quando é criada, e hoje é o hóquei. Escolher o minijogo da sala entra com os outros minijogos (M3).
-- **A sala dá a porta à partida.** A partida em rede que manda e recebe por ela está em [`remote_match.md`](remote_match.md); quem a cria, com a porta da sala, é a `app.py` ([`app.md`](../app.md)).
+- **A sala dá a porta à partida.** A partida em rede que manda e recebe por ela está em [`remote_match.md`](remote_match.md); quem a cria, com a porta da sala, é o `matches.py` ([`matches.md`](../matches.md)).
 - **A sessão não sabe se há uma partida a decorrer.** Só passa as chamadas ao lobby. Quem decide quando o «sim» se pode dar é o ecrã.
 
 ## Matéria usada

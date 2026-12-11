@@ -11,7 +11,8 @@ party_game/
 ├── party/                    o jogo
 │   ├── __main__.py           o arranque: python -m party começa aqui
 │   ├── app.py                monta todas as peças e tem o ciclo principal
-│   ├── screens.py            um objeto por ecrã: menus, jogo, pausa, fim, salas
+│   ├── matches.py            a partida de cada minijogo: a IA, o desenho, o som, a sala
+│   ├── screens/              um objeto por ecrã, um ficheiro por família: menus, salas, jogo
 │   ├── core/                 o motor partilhado pelos três minijogos
 │   ├── physics/              a física: corpos, mundo, colisões
 │   ├── minigames/
@@ -26,20 +27,20 @@ party_game/
 ├── docs/
 │   ├── design.md             o jogo: os três minijogos e onde entra cada tópico da matéria
 │   ├── ROADMAP.md            marcos, datas e regras de trabalho
-│   └── decisoes/             62 ADR, uma decisão por ficheiro
+│   └── decisoes/             63 ADR, uma decisão por ficheiro
 ├── README.md                 a montra: o que é, como correr, arquitetura, medições, créditos
 └── requirements.txt          a biblioteca de que o jogo precisa: pygame-ce 2.5.8
 ```
 
 <a id="p2-arrumacao"></a>
-**Dizer:** «O projeto tem três partes. O jogo está todo em `party`. As ferramentas, que medem o jogo e geram as imagens e os sons, estão em `tools`, e a documentação em `docs`. Dentro de `party`, o `core` é o motor que os três minijogos partilham: o ciclo de jogo, os comandos, o formato do estado, o teclado, os eventos, o som. A física está à parte, em `physics`, e a rede em `net`. Cada minijogo tem a sua pasta, e as três pastas têm a mesma forma: um `state.py` com a fotografia de cada tick, um `simulation.py` com as regras, um `renderer.py` que desenha e um `ai.py` com a IA. Os tipos de coisas, como os obstáculos ou as pedras, estão em ficheiros `.json` ao lado. Por isso, se quiserem mudar uma regra do hóquei, está em `hockey/simulation.py`; se for o desenho, em `hockey/renderer.py`. O `app.py` é o único sítio que conhece todas as peças e as liga; as outras pastas não se conhecem umas às outras.»
+**Dizer:** «O projeto tem três partes. O jogo está todo em `party`. As ferramentas, que medem o jogo e geram as imagens e os sons, estão em `tools`, e a documentação em `docs`. Dentro de `party`, o `core` é o motor que os três minijogos partilham: o ciclo de jogo, os comandos, o formato do estado, o teclado, os eventos, o som. A física está à parte, em `physics`, e a rede em `net`. Cada minijogo tem a sua pasta, e as três pastas têm a mesma forma: um `state.py` com a fotografia de cada tick, um `simulation.py` com as regras, um `renderer.py` que desenha e um `ai.py` com a IA. Os tipos de coisas, como os obstáculos ou as pedras, estão em ficheiros `.json` ao lado. Por isso, se quiserem mudar uma regra do hóquei, está em `hockey/simulation.py`; se for o desenho, em `hockey/renderer.py`. O `app.py` é o único sítio que liga todas as peças, e o `matches.py`, ao lado, diz que peças leva a partida de cada minijogo; as outras pastas não se conhecem umas às outras.»
 
 **Perceber:**
 
 - Uma **pasta com código Python** chama-se **pacote**, e cada ficheiro `.py` é um **módulo** ([bases.md, Módulos e imports](../../bases.md#módulos-e-imports)). `party.core.loop` quer dizer «o ficheiro `loop.py`, na pasta `core`, dentro de `party`».
 - Os ficheiros `__init__.py` vazios marcam uma pasta como pacote. Não têm código.
 - **Quem importa quem:** os minijogos usam o `core` e a `physics`; o `core`, a `physics` e a `ui` nunca importam um minijogo, a rede nem o `app.py`. A física só importa a própria física. É isto que deixa juntar um minijogo sem mexer no motor.
-- O `app.py` é a **raiz de composição**: o sítio onde se criam os objetos e se ligam uns aos outros (o teclado ao ecrã do jogo, os renderers aos minijogos, o som aos eventos). Por isso é comprido (592 linhas) e importa quase tudo.
+- O `app.py` é a **raiz de composição**: o sítio onde se criam os objetos e se ligam uns aos outros (o teclado ao ecrã do jogo, os renderers aos minijogos, o som aos eventos). Por isso importa quase tudo. O que cada minijogo leva para uma partida (a IA, o desenho, o som, a partida em rede) está à parte, no `matches.py` (pergunta 5).
 
 ## As pastas dos minijogos
 
@@ -59,9 +60,9 @@ Os ficheiros próprios são onde está a matéria que só esse minijogo usa: o b
 
 **Abrir:** Ctrl+Shift+F e procurar `import pygame`.
 
-**Dizer:** «O pygame só aparece no desenho, no teclado, no som e nas imagens: os `renderer.py`, o `keyboard.py`, o `app.py`, o `screens.py`. As regras, a física, a IA e a rede são Python puro, sem pygame. Isto deixa a IA correr a física para prever onde o disco vai, sem desenhar nada. A procura da petanca simula centenas de lançamentos por jogada: com o desenho misturado nas regras, isso não era possível.»
+**Dizer:** «O pygame só aparece no desenho, no teclado, no som e nas imagens: os `renderer.py`, o `keyboard.py`, o `app.py`, o `matches.py` e os ecrãs, em `screens/`. As regras, a física, a IA e a rede são Python puro, sem pygame. Isto deixa a IA correr a física para prever onde o disco vai, sem desenhar nada. A procura da petanca simula centenas de lançamentos por jogada: com o desenho misturado nas regras, isso não era possível.»
 
-**Perceber:** a procura mostra 14 ficheiros. Treze usam o pygame: o arranque, o `app.py`, o `screens.py`, os três renderers, o debug do hóquei, o teclado, os eventos, o HUD, as imagens, o som e a árvore da interface. O 14.º, o `services.py`, só o nomeia: na docstring e para o verificador de tipos, dentro de um `if TYPE_CHECKING`, que não corre a jogar. Nenhum `simulation.py`, `state.py`, `ai.py`, nenhum ficheiro da física nem da rede.
+**Perceber:** a procura mostra 20 ficheiros. Dezanove usam o pygame: o arranque, o `app.py`, o `matches.py`, seis dos sete ficheiros de `screens/` (o `texts.py` só tem textos), os três renderers, o debug do hóquei, o teclado, os eventos, o HUD, as imagens, o som e a árvore da interface. O 20.º, o `services.py`, só o nomeia: na docstring e para o verificador de tipos, dentro de um `if TYPE_CHECKING`, que não corre a jogar. Nenhum `simulation.py`, `state.py`, `ai.py`, nenhum ficheiro da física nem da rede.
 
 <a id="p2-json"></a>
 ## Os dados em JSON
@@ -82,7 +83,7 @@ Os ficheiros próprios são onde está a matéria que só esse minijogo usa: o b
 
 ## Experimenta
 
-1. **Mudar o título da janela.** Em `party/app.py`, linha 74: `WINDOW_TITLE: str = "Party game TPJ"`. Corre o jogo: o título da janela muda.
+1. **Mudar o título da janela.** Em `party/app.py`, linha 58: `WINDOW_TITLE: str = "Party game TPJ"`. Corre o jogo: o título da janela muda.
 2. **Tirar as imagens.** Em `party/core/images.py`, linha 10, muda `"images"` para `"imagens"` (uma pasta que não existe). Corre o jogo: aparece um aviso no terminal, o menu fica sem a imagem de fundo e o jogo corre na mesma.
 3. **Tirar os sons.** Em `party/core/mixer_audio.py`, linha 11, muda `"sounds"` para `"sons"`. O jogo corre em silêncio, com um aviso.
 
@@ -120,15 +121,15 @@ Guardam os tipos de coisas como dados: os obstáculos e os power-ups do hóquei,
 
 <details><summary>Resposta</summary>
 
-Cria-se uma pasta em `party/minigames/` com a mesma forma das outras: um `state.py` (a fotografia), um `simulation.py` com uma classe que herda de `Minigame` e escreve as regras no `_play` (Subclass Sandbox, P4 pp.28–29), um `renderer.py` e um `ai.py`. Depois liga-se em três ficheiros: um valor novo em `MinigameId` (`party/core/state.py`, linha 27), o nome no menu (`party/screens.py`, linha 45) e, no `app.py`, a IA (`AGAINST_AI`, linha 153), o renderer (linha 549) e, para a rede, `NETWORKED` e `ROOM_MATCHES` (linhas 158 e 341). Para encontrar todos os sítios ao vivo: Ctrl+Shift+F com `MinigameId.PETANQUE`. O motor, a física e a rede não mudam.
+Cria-se uma pasta em `party/minigames/` com a mesma forma das outras: um `state.py` (a fotografia), um `simulation.py` com uma classe que herda de `Minigame` e escreve as regras no `_play` (Subclass Sandbox, P4 pp.28–29), um `renderer.py` e um `ai.py`. Depois liga-se em quatro ficheiros: um valor novo em `MinigameId` (`party/core/state.py`, linha 27), o nome no menu (`party/screens/texts.py`, linha 9), a IA e a partida em rede no `party/matches.py` (`AGAINST_AI`, linha 92, e `ROOM_MATCHES`, linha 271) e o renderer no `party/app.py` (linha 270). Para encontrar todos os sítios ao vivo: Ctrl+Shift+F com `MinigameId.PETANQUE`. O motor, a física e a rede não mudam.
 
 </details>
 
-**5. O que é o `app.py`, e porque é tão grande?**
+**5. O que é o `app.py`, e porque está o `matches.py` à parte?**
 
 <details><summary>Resposta</summary>
 
-É o sítio onde se criam as peças e se ligam umas às outras: a janela, o teclado, os renderers, os ecrãs, o som, as salas da rede. Também tem o ciclo principal (a função `run`, linha 529). Como conhece tudo, é o ficheiro que importa quase todos os outros; em troca, os outros não precisam de se conhecer. As peças recebem o que precisam de fora, pelo construtor, em vez de o irem buscar sozinhas.
+É o sítio onde se criam as peças e se ligam umas às outras: a janela, o teclado, os renderers, os ecrãs, o som, as salas da rede. Também tem o ciclo principal (a função `run`, linha 250). Como conhece tudo, é o ficheiro que importa quase todos os outros; em troca, os outros não precisam de se conhecer. As peças recebem o que precisam de fora, pelo construtor, em vez de o irem buscar sozinhas. Até à #165, o `app.py` também dizia que IA, que desenho e que som leva a partida de cada minijogo, e como se monta a partida em rede. Isso muda com os minijogos, e a janela e o ciclo não; por isso passou para o `matches.py`, e quem junta um minijogo mexe lá (pergunta 4).
 
 </details>
 
@@ -152,7 +153,7 @@ Um módulo é um ficheiro `.py`. Um pacote é uma pasta de módulos, marcada por
 
 <details><summary>Resposta</summary>
 
-O jogo continua. As imagens e o som chegam por um Service Locator (`party/core/services.py`). Se carregar os ficheiros falhar, o `app.py` deixa ficar o serviço nulo, que não faz nada (`start_images` e `start_audio`, linhas 455 a 478), e escreve um aviso no terminal. Sem imagens, desenha-se tudo por código (ADR 0060); sem som, joga-se em silêncio (ADR 0055).
+O jogo continua. As imagens e o som chegam por um Service Locator (`party/core/services.py`). Se carregar os ficheiros falhar, o `app.py` deixa ficar o serviço nulo, que não faz nada (`start_images` e `start_audio`, linhas 176 a 199), e escreve um aviso no terminal. Sem imagens, desenha-se tudo por código (ADR 0060); sem som, joga-se em silêncio (ADR 0055).
 
 </details>
 
@@ -184,7 +185,7 @@ Foram gerados por scripts nossos: `tools/make_images.py` faz os PNG e `tools/mak
 
 <details><summary>Resposta</summary>
 
-Architecture Decision Record: um ficheiro curto por decisão, com o contexto, as opções, a escolha, as consequências, a data e quem decidiu. Estão em `docs/decisoes/`, 62 ao todo. Exemplo: o ADR 0008 decide que o minijogo é uma simulação pura, que recebe comandos e publica um estado imutável, lido pelo desenho, pela IA e pela rede.
+Architecture Decision Record: um ficheiro curto por decisão, com o contexto, as opções, a escolha, as consequências, a data e quem decidiu. Estão em `docs/decisoes/`, 63 ao todo. Exemplo: o ADR 0008 decide que o minijogo é uma simulação pura, que recebe comandos e publica um estado imutável, lido pelo desenho, pela IA e pela rede.
 
 </details>
 
@@ -212,11 +213,11 @@ O primeiro protótipo da rede, feito no arranque do projeto: dois PCs encontram-
 
 </details>
 
-**16. Porque é que o `screens.py` é tão comprido?**
+**16. Porque é que os ecrãs estão em sete ficheiros, na pasta `screens/`?**
 
 <details><summary>Resposta</summary>
 
-Porque tem um objeto por ecrã: menu principal, escolher minijogo, escolher modo, criar sala, procurar sala, entrar, lobby, jogo, pausa, fim, partida em rede, menu da sala e fim em rede. Cada ecrã sabe o que as teclas querem dizer nele e o que desenhar. A paragem 4 mostra como o fluxo passa de um para o outro.
+Há um objeto por ecrã: menu principal, escolher minijogo, escolher modo, criar sala, procurar sala, entrar, lobby, jogo, pausa, fim, partida em rede, menu da sala e fim em rede. Cada ecrã sabe o que as teclas querem dizer nele e o que desenhar. Até à #165 estavam todos num só ficheiro, o `screens.py`, com 1200 linhas e 25 classes juntas só por serem ecrãs: é a coesão lógica, a segunda pior das seis da P3 (p.7). Agora cada ficheiro junta o que muda junto: a base (`screen.py`), os textos (`texts.py`), o painel dos menus (`menu_panel.py`), os menus (`menus.py`), as salas antes da partida (`rooms.py`), a partida contra a IA (`match.py`) e a partida em rede (`room_match.py`). Quem procura a pausa abre o `match.py` (ADR 0063). A paragem 4 mostra como o fluxo passa de um ecrã para o outro.
 
 </details>
 
@@ -264,7 +265,7 @@ Três (P9 p.4): atores feitos de componentes, Singletons que todos leem, e middl
 
 <details><summary>Resposta</summary>
 
-É quanto cada peça faz uma só coisa (P3 pp.5–7). A P3 dá seis tipos, do mais desejável ao menos: funcional, informacional, procedimental, temporal, lógica e coincidental. O `landing_point` da Pinta, que só calcula onde a bola cai, é funcional. O `PhysicsWorld`, que junta os corpos e as operações sobre eles, é informacional. A `run`, no `app.py`, que arranca, corre e fecha o jogo, tem duas. É procedimental, porque os passos têm uma ordem obrigatória: o mixer pede-se antes do `pygame.init` (linhas 537 e 538), e as imagens só depois da janela, porque o `convert` precisa do formato dela (linha 542). E é temporal, porque junta o que tem de acontecer à mesma altura: o arranque e a limpeza no `finally` (linha 588). Coincidental, não há.
+É quanto cada peça faz uma só coisa (P3 pp.5–7). A P3 dá seis tipos, do mais desejável ao menos: funcional, informacional, procedimental, temporal, lógica e coincidental. O `landing_point` da Pinta, que só calcula onde a bola cai, é funcional. O `PhysicsWorld`, que junta os corpos e as operações sobre eles, é informacional. A `run`, no `app.py`, que arranca, corre e fecha o jogo, tem duas. É procedimental, porque os passos têm uma ordem obrigatória: o mixer pede-se antes do `pygame.init` (linhas 258 e 259), e as imagens só depois da janela, porque o `convert` precisa do formato dela (linha 263). E é temporal, porque junta o que tem de acontecer à mesma altura: o arranque e a limpeza no `finally` (linha 307). Lógica havia no antigo `screens.py`, que a #165 dividiu (pergunta 16). Coincidental, não há.
 
 </details>
 

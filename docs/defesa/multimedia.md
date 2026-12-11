@@ -75,7 +75,7 @@ UI_CHANNEL: int = 0  # kept for the interface: the next menu sound cuts the last
 - **O canal da interface** fica guardado (`set_reserved`): os sons do menu tocam sempre nele, e o seguinte corta o anterior. Correr o menu depressa nunca tira canais aos sons do jogo.
 - **O volume da interface:** os quatro sons de `UI_SOUNDS` tocam a 0,6, para um golo nunca ficar tapado por um menu.
 
-3. **`party/app.py`** e **`party/screens.py`**: quem pede os sons. O arranque dá o `MixerAudio` ao Service Locator; o golo, o fim e os menus pedem o seu som com `services.get_audio().play(...)`, sem saber quem toca ([`p04_padroes.md`](p04_padroes.md#service-locator-pp3637)).
+3. **`party/app.py`** e **`party/screens/screen.py`**: quem pede os sons. O arranque dá o `MixerAudio` ao Service Locator; o golo, o fim e os menus pedem o seu som com `services.get_audio().play(...)`, sem saber quem toca ([`p04_padroes.md`](p04_padroes.md#service-locator-pp3637)).
 
 ### Os sons do hóquei (#42)
 
@@ -252,7 +252,7 @@ Excerto sem a docstring da classe nem o `__slots__`. O corpo de cada método é 
 - O `frame_at` diz que frame mostrar ao fim de um tempo: o tempo a dividir pela duração de um frame (25 ms), arredondado para baixo, ou `None` antes de começar e depois do último.
 
 4. **`party/app.py`**: o `run` dá as imagens ao locator logo depois de abrir a janela, porque o `convert` precisa do formato dela, e põe o serviço nulo de volta no fim, como faz com o áudio. Se um PNG faltar ou estiver estragado, o `start_images` avisa no terminal e deixa o serviço nulo, e o jogo desenha por código ([`codigo/party/app.md`](codigo/party/app.md)).
-5. **O fundo dos menus**, no `draw_menu_background` de `party/screens.py`: os menus fora da partida colam o fundo no canto da janela, sem escalar, porque já tem o tamanho dela. Com o serviço nulo, pintam a cor lisa de antes ([`codigo/party/screens.md`](codigo/party/screens.md)).
+5. **O fundo dos menus**, no `draw_menu_background` de `party/screens/screen.py`: os menus fora da partida colam o fundo no canto da janela, sem escalar, porque já tem o tamanho dela. Com o serviço nulo, pintam a cor lisa de antes ([`codigo/party/screens/screen.md`](codigo/party/screens/screen.md)).
 6. **A faísca**, no renderer do hóquei ([`codigo/party/minigames/hockey/renderer.md`](codigo/party/minigames/hockey/renderer.md)):
 
 **Problema:** a faísca tem de passar os seus frames ao ritmo do jogo, a qualquer taxa do ecrã, e desaparecer no fim; o `update` escolhe o frame pelo tempo desde o toque, e o `kill` tira-a do grupo.

@@ -8,7 +8,7 @@ Imagina que alguém te soletra uma palavra, letra a letra, e tu queres saber se 
 
 Essa lista de hipóteses é o **conjunto dos estados ativos**. A máquina que funciona assim é um **NDFA**, um autómato finito não determinístico (P5 pp.11–13): para o mesmo estado e a mesma letra, pode haver vários próximos estados. A matéria toda está em [`p05_fsm.md`](../../../p05_fsm.md), na secção dos códigos. A decisão está no [ADR 0061](../../../../decisoes/adr_0061_codigos_do_menu.md).
 
-Quem usa este ficheiro é o ecrã do menu principal ([`screens.md`](../screens.md), `MainMenuScreen`), que lhe passa cada tecla. O que cada código faz decide-o a `app.py` ([`app.md`](../app.md), `paint_codes`).
+Quem usa este ficheiro é o ecrã do menu principal ([`menus.md`](../screens/menus.md), `MainMenuScreen`), que lhe passa cada tecla. O que cada código faz decide-o a `matches.py` ([`matches.md`](../matches.md), `paint_codes`).
 
 ## O código, bloco a bloco
 

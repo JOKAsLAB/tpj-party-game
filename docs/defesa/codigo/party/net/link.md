@@ -330,8 +330,8 @@ Os tamanhos das mensagens estão no [`p08_rede.md`](../../../p08_rede.md), na se
 
 ## Limites conhecidos
 
-- **Um anfitrião por PC.** A porta 50001 é fixa, e um segundo jogo a criar sala no mesmo PC recebe `OSError`. O ecrã de criar sala diz «Este PC já tem uma sala.» e não anuncia nada ([`screens.md`](../screens.md)).
-- **Uma ligação de cada vez.** Depois da primeira ligação, o anfitrião deixa de escutar. Se o primeiro a ligar não for um convidado deste jogo, a ligação acaba: logo, se ele mandar um byte sem sentido; ao fim de 5 s, se ficar calado (o prazo do lobby, [explicação](lobby.md)). Aí, o ecrã da sala abre uma espera nova e aceita outro convidado ([`screens.md`](../screens.md)). Enquanto isso, um convidado a sério que tente ligar-se é recusado e tem de tentar outra vez.
+- **Um anfitrião por PC.** A porta 50001 é fixa, e um segundo jogo a criar sala no mesmo PC recebe `OSError`. O ecrã de criar sala diz «Este PC já tem uma sala.» e não anuncia nada ([`rooms.md`](../screens/rooms.md)).
+- **Uma ligação de cada vez.** Depois da primeira ligação, o anfitrião deixa de escutar. Se o primeiro a ligar não for um convidado deste jogo, a ligação acaba: logo, se ele mandar um byte sem sentido; ao fim de 5 s, se ficar calado (o prazo do lobby, [explicação](lobby.md)). Aí, o ecrã da sala abre uma espera nova e aceita outro convidado ([`rooms.md`](../screens/rooms.md)). Enquanto isso, um convidado a sério que tente ligar-se é recusado e tem de tentar outra vez.
 - **Uma queda sem aviso não se vê logo.** Depois de os dois se conhecerem, o `recv` não tem prazo, e o fim só chega quando um envio esgota os reenvios do TCP ([explicação](lobby.md)). Durante a partida, quem a vê é o silêncio da porta UDP: 3 s sem datagramas ([`remote_match.md`](remote_match.md)).
 - **Linux e macOS não se testaram.** O `SO_REUSEADDR` segue o que esses sistemas documentam, mas os nossos PCs são Windows.
 - **O firewall do Windows** pode bloquear a porta 50001 no anfitrião. Não se testou; o ensaio em dois PCs vai dizer.

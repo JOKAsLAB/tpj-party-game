@@ -136,7 +136,7 @@ def encode_throw(aim: float, charge: float) -> tuple[float, float]:
 - **O lançamento:** a mira em relação a «em frente», dividida pelo limite da mira; a carga passada de 0..1 para −1..1. Assim todas as saídas têm o mesmo peso no erro.
 - **`decode_throw`** faz o contrário, e prende a carga entre 0 e 1.
 - **`NetInverse`** junta tudo: um ponto entra, a mira e a carga saem. Tem a mesma forma da `formula_inverse` da procura ([`search.md`](search.md)), por isso a procura usa uma ou outra sem saber qual.
-- **`NET_INVERSE`** é a rede do `net.json`, a que os três níveis do menu usam ([`app.md`](../../app.md)).
+- **`NET_INVERSE`** é a rede do `net.json`, a que os três níveis do menu usam ([`matches.md`](../../matches.md)).
 
 ## Números
 

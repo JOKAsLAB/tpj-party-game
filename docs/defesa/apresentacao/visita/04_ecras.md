@@ -36,7 +36,7 @@ def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
 
 ## 2. Um objeto por ecrã
 
-**Abrir:** `party/core/flow.py`, linhas 155 a 166; depois `party/screens.py` (Ctrl+P, `screens`), linhas 96 a 122.
+**Abrir:** `party/core/flow.py`, linhas 155 a 166; depois `party/screens/screen.py` (Ctrl+P, `screens`), linhas 36 a 62.
 
 ```python
     def fire(self, event: FlowEvent) -> None:
@@ -53,19 +53,19 @@ def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
         self._screens[target].enter()
 ```
 
-**Dizer:** «A tabela diz para onde se vai; o que cada ecrã faz está num objeto. É o padrão **State**, da P4. A classe `Screen`, em `screens.py`, linha 96, tem os métodos que todos os ecrãs têm: `enter`, `exit`, `key_down`, `update` e `draw`. Cada ecrã reescreve só os que precisa. O ciclo da janela chama sempre os mesmos métodos no ecrã que está ligado, sem perguntar qual é. Uma tecla vai para o ecrã ligado, que diz o que ela quer dizer ali: no menu principal, o Enter em «Jogar» dá `PLAY`. O `fire` procura o ecrã seguinte na tabela, e o `_change` faz a troca: chama o `exit` do ecrã que sai e o `enter` do que entra. Os objetos de todos os ecrãs criam-se em `app.py`, linhas 398 a 416.»
+**Dizer:** «A tabela diz para onde se vai; o que cada ecrã faz está num objeto. É o padrão **State**, da P4. A classe `Screen`, em `screens/screen.py`, linha 36, tem os métodos que todos os ecrãs têm: `enter`, `exit`, `key_down`, `update` e `draw`. Cada ecrã reescreve só os que precisa. O ciclo da janela chama sempre os mesmos métodos no ecrã que está ligado, sem perguntar qual é. Uma tecla vai para o ecrã ligado, que diz o que ela quer dizer ali: no menu principal, o Enter em «Jogar» dá `PLAY`. O `fire` procura o ecrã seguinte na tabela, e o `_change` faz a troca: chama o `exit` do ecrã que sai e o `enter` do que entra. Os objetos de todos os ecrãs criam-se em `app.py`, linhas 126 a 144.»
 
 **Perceber:**
 
 - `enter` e `exit` são o ciclo de vida de um estado (P5 p.19). O `enter` prepara o ecrã cada vez que se chega a ele: o menu volta à primeira opção, o ecrã do jogo começa a ouvir os golos. O `exit` arruma ao sair.
 - Uma entrada que o ecrã ignora não o reinicia: se o ecrã seguinte é o mesmo, o `_change` sai logo (linha 162), sem chamar o `exit` nem o `enter`.
-- Os menus leem as teclas por um caminho próprio: setas ou W e S para mudar de opção, Enter ou Espaço para escolher, Esc para voltar (`screens.py`, linhas 28 a 30 e 235 a 248). É por isso que mudar as teclas do jogador (paragem 1) não mexe nos menus.
-- Os menus que só diferem nas opções são objetos da mesma classe, `MenuScreen`. Cada opção é um `MenuItem` (`screens.py`, linhas 196 a 203): o texto, a entrada que dá ao fluxo e, às vezes, uma ação, como começar uma partida nova.
-- O fim da partida chega ao fluxo por um evento. Quando a partida acaba, o ecrã do jogo publica `MATCH_OVER`, e o `end_match` (`app.py`, linha 418) passa-o ao fluxo como a entrada `MATCH_ENDED`. Se o golo da vitória e o Esc caírem no mesmo frame, o fim chega já com a pausa aberta, e a tabela leva-o na mesma ao ecrã do fim (`flow.py`, linha 78; ADR 0033).
+- Os menus leem as teclas por um caminho próprio: setas ou W e S para mudar de opção, Enter ou Espaço para escolher, Esc para voltar (`screens/screen.py`, linhas 13 a 15, e `screens/menus.py`, linhas 58 a 71). É por isso que mudar as teclas do jogador (paragem 1) não mexe nos menus.
+- Os menus que só diferem nas opções são objetos da mesma classe, `MenuScreen`. Cada opção é um `MenuItem` (`screens/menus.py`, linhas 19 a 26): o texto, a entrada que dá ao fluxo e, às vezes, uma ação, como começar uma partida nova.
+- O fim da partida chega ao fluxo por um evento. Quando a partida acaba, o ecrã do jogo publica `MATCH_OVER`, e o `end_match` (`app.py`, linha 146) passa-o ao fluxo como a entrada `MATCH_ENDED`. Se o golo da vitória e o Esc caírem no mesmo frame, o fim chega já com a pausa aberta, e a tabela leva-o na mesma ao ecrã do fim (`flow.py`, linha 78; ADR 0033).
 
 ## 3. Os códigos do menu
 
-**Abrir:** `party/core/codes.py` (Ctrl+P, `codes`), linhas 80 a 87; depois `party/screens.py`, linhas 332 a 337.
+**Abrir:** `party/core/codes.py` (Ctrl+P, `codes`), linhas 80 a 87; depois `party/screens/menus.py`, linhas 155 a 160.
 
 ```python
     def read(self, symbol: str) -> tuple[str, ...]:
@@ -96,7 +96,7 @@ def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
 - O início fica sempre no conjunto, porque um código pode começar em qualquer tecla. Por isso uma letra errada não obriga a recomeçar: o ramo que falhou morre e os outros continuam.
 - O `build_transitions` (linhas 24 a 39) escreve a tabela a partir das palavras. No `read`, o `frozenset().union(...)` junta os conjuntos de chegada de todos os estados ativos. Um `frozenset` é um conjunto que não muda depois de criado.
 - Uma tecla que não é letra (Esc, setas, Enter) vale o símbolo `?` (linha 9), que não aparece em código nenhum.
-- `app.py`, linhas 428 a 432, liga cada código à paleta com o mesmo nome. Um código não deve ter W nem S: nada o impede, mas, ao escrevê-lo no menu principal, essas letras também mudavam a opção escolhida.
+- `matches.py`, linhas 287 a 291, liga cada código à paleta com o mesmo nome. Um código não deve ter W nem S: nada o impede, mas, ao escrevê-lo no menu principal, essas letras também mudavam a opção escolhida.
 
 ## 4. O marcador
 
@@ -124,14 +124,14 @@ def next_screen(screen: ScreenId, event: FlowEvent) -> ScreenId:
 
 **Perceber:**
 
-- O golo chega ao HUD como evento, e não como estado. O ecrã do jogo inscreve o `goal` do HUD no evento `GOAL_SCORED` quando entra (`screens.py`, linha 769) e tira-o quando sai. É o Observer com a Event Queue, que a paragem 3 mostrou.
-- O **scene graph** (P9 p.16) está em `party/ui/node.py`. Cada nó guarda a sua posição em relação ao pai, por isso mexer num nó mexe em tudo o que está pendurado nele. Os menus usam a mesma árvore (`MenuPanel`, `screens.py`, linha 125): mudar de opção passa o `>` para outra linha, sem escrever texto novo.
+- O golo chega ao HUD como evento, e não como estado. O ecrã do jogo inscreve o `goal` do HUD no evento `GOAL_SCORED` quando entra (`screens/match.py`, linha 114) e tira-o quando sai. É o Observer com a Event Queue, que a paragem 3 mostrou.
+- O **scene graph** (P9 p.16) está em `party/ui/node.py`. Cada nó guarda a sua posição em relação ao pai, por isso mexer num nó mexe em tudo o que está pendurado nele. Os menus usam a mesma árvore (`MenuPanel`, `screens/menu_panel.py`, linha 21): mudar de opção passa o `>` para outra linha, sem escrever texto novo.
 - Os números são meio transparentes (`SCORE_ALPHA`, linha 18), para se ver o disco por baixo. Cada um fica do lado do seu jogador: o lugar diz de quem é, sem depender da cor.
-- Os textos que o jogador lê são constantes em MAIÚSCULAS: os do fim em `hud.py`, linhas 29 a 35; os dos menus no topo do `screens.py`, linhas 42 a 76.
+- Os textos que o jogador lê são constantes em MAIÚSCULAS: os do fim em `hud.py`, linhas 29 a 35; os dos menus e das salas no `screens/texts.py`, linhas 6 a 31.
 
 ## 5. O som e as imagens
 
-**Abrir:** `party/screens.py`, linhas 79 a 82; depois `party/core/services.py` (Ctrl+P, `services`), linhas 91 a 124, e `party/app.py`, linhas 455 a 466.
+**Abrir:** `party/screens/screen.py`, linhas 19 a 22; depois `party/core/services.py` (Ctrl+P, `services`), linhas 91 a 124, e `party/app.py`, linhas 176 a 187.
 
 ```python
 def interface_sound(sound: Sound) -> None:
@@ -161,7 +161,7 @@ def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
 
 - O **serviço nulo** (`NullAudio`, `services.py`, linha 44) é uma classe com os mesmos métodos, que não fazem nada. Vem do capítulo do Service Locator do livro em que a P4 se baseia (Nystrom), e não dos slides. Os testes correm com ele, por isso não fazem barulho.
 - Não é um **Singleton** (P4 pp.18-19): a classe deixa criar outro locator, e o que ele entrega é uma interface, cujo fornecedor se troca com o jogo a correr. Continua a ser estado global, por isso guarda só o som e as imagens (ADR 0060).
-- Quem toca o quê: os menus tocam pelo `interface_sound`; o golo e o fim, pelos eventos do jogo (`app.py`, linhas 435 a 452); os toques do disco, o serviço e o power-up do hóquei saem de `hockey/sounds.py`, que lê os estados como o desenho; a IA do hóquei toca quando muda de modo (paragem 5).
+- Quem toca o quê: os menus tocam pelo `interface_sound`; o golo e o fim, pelos eventos do jogo (`app.py`, linhas 156 a 173); os toques do disco, o serviço e o power-up do hóquei saem de `hockey/sounds.py`, que lê os estados como o desenho; a IA do hóquei toca quando muda de modo (paragem 5).
 - O ficheiro de cada som tem o nome do som em minúsculas: `Sound.GOAL` toca `goal.wav` (`mixer_audio.py`, linha 24). Os sons e as imagens foram gerados por `tools/make_sounds.py` e `tools/make_images.py`.
 - A faísca dos toques é uma folha de sprites: seis imagens lado a lado num só PNG, cortadas ao carregar (`images.py`, linha 22). Cada imagem dura 25 ms, contados em tempo e não em frames, por isso a faísca dura o mesmo num ecrã de 60 Hz ou de 240 Hz (`SPARK_FRAME_SECONDS`, linha 15; a conta é feita no `frame_at`, linha 30).
 
@@ -169,7 +169,7 @@ def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
 
 Cada mudança faz-se, corre-se o jogo (`.venv\Scripts\python -m party`), vê-se e desfaz-se, como na paragem 1.
 
-1. **Mudar o texto de um menu.** Em `party/screens.py`, linha 317, troca `"Jogar"` por `"Começar"`. O menu principal mostra «Começar». O fluxo não muda, porque a opção continua a dar `PLAY`.
+1. **Mudar o texto de um menu.** Em `party/screens/menus.py`, linha 140, troca `"Jogar"` por `"Começar"`. O menu principal mostra «Começar». O fluxo não muda, porque a opção continua a dar `PLAY`.
 2. **Mudar o fluxo.** Em `party/core/flow.py`, linha 81, troca `ScreenId.MAIN_MENU` por `ScreenId.CHOOSE_MINIGAME`. No fim de uma partida contra a IA, o Esc leva à escolha do minijogo em vez do menu principal. Falham dois testes do `tests/test_flow.py`: o que confirma o fim da partida e o que confere a tabela inteira, as 51 regras uma a uma. O jogo corre na mesma.
 3. **Um código novo.** Em `party/minigames/paint/renderer.py`, depois da linha 56 (a do `"ciano"`), junta esta linha:
 
@@ -223,7 +223,7 @@ Está em `party/core/codes.py`. Cada estado é «este código, com tantas letras
 
 <details><summary>Resposta</summary>
 
-Três passos. Junta-se o nome ao `ScreenId` (`flow.py`, linha 10). Escreve-se a classe do ecrã em `screens.py`, a partir de `Screen` ou de `MenuScreen`, só com os métodos que mudam. Dá-se-lhe um objeto em `build_flow` (`app.py`, linhas 398 a 416) e juntam-se à tabela as linhas que entram e saem dele. Se faltar o objeto, o jogo nem arranca: o `Flow` verifica que todos os ecrãs têm um (`flow.py`, linhas 127 a 129).
+Três passos. Junta-se o nome ao `ScreenId` (`flow.py`, linha 10). Escreve-se a classe do ecrã no ficheiro de `screens/` da sua família (um menu em `menus.py`, um ecrã de sala em `rooms.py`), a partir de `Screen` ou de `MenuScreen`, só com os métodos que mudam. Dá-se-lhe um objeto em `build_flow` (`app.py`, linhas 126 a 144) e juntam-se à tabela as linhas que entram e saem dele. Se faltar o objeto, o jogo nem arranca: o `Flow` verifica que todos os ecrãs têm um (`flow.py`, linhas 127 a 129).
 
 </details>
 
@@ -231,7 +231,7 @@ Três passos. Junta-se o nome ao `ScreenId` (`flow.py`, linha 10). Escreve-se a 
 
 <details><summary>Resposta</summary>
 
-Cada estado é um objeto com os mesmos métodos, e quem o usa chama sempre esses métodos, sem perguntar em que estado está (P4 pp.20-22; P5 pp.20-24). No jogo, cada ecrã é um objeto de uma subclasse de `Screen` (`screens.py`, linha 96), e o ciclo da janela chama `key_down`, `update` e `draw` no ecrã ligado. A alternativa era um `if` por ecrã em cada um desses sítios, que crescia com cada ecrã novo.
+Cada estado é um objeto com os mesmos métodos, e quem o usa chama sempre esses métodos, sem perguntar em que estado está (P4 pp.20-22; P5 pp.20-24). No jogo, cada ecrã é um objeto de uma subclasse de `Screen` (`screens/screen.py`, linha 36), e o ciclo da janela chama `key_down`, `update` e `draw` no ecrã ligado. A alternativa era um `if` por ecrã em cada um desses sítios, que crescia com cada ecrã novo.
 
 </details>
 
@@ -239,7 +239,7 @@ Cada estado é um objeto com os mesmos métodos, e quem o usa chama sempre esses
 
 <details><summary>Resposta</summary>
 
-Para dois Esc rápidos nunca fecharem o jogo sem querer. No menu principal, o Esc só leva a escolha para «Sair», e é preciso carregar no Enter para sair (`MainMenuScreen.back`, `screens.py`, linhas 345 a 350).
+Para dois Esc rápidos nunca fecharem o jogo sem querer. No menu principal, o Esc só leva a escolha para «Sair», e é preciso carregar no Enter para sair (`MainMenuScreen.back`, `screens/menus.py`, linhas 168 a 173).
 
 </details>
 
@@ -247,7 +247,7 @@ Para dois Esc rápidos nunca fecharem o jogo sem querer. No menu principal, o Es
 
 <details><summary>Resposta</summary>
 
-O pygame avisa, e o `handle_event` (`app.py`, linha 492) passa ao fluxo a entrada `FOCUS_LOST`. A tabela diz o resto: contra a IA, o jogo vai para a pausa (`flow.py`, linha 72); em rede, abre o menu da sala e a partida continua (linha 87). Nos menus não há linha para essa entrada, por isso fica-se no mesmo ecrã. É uma entrada à parte do Esc para que perder o foco num menu não volte um ecrã atrás.
+O pygame avisa, e o `handle_event` (`app.py`, linha 213) passa ao fluxo a entrada `FOCUS_LOST`. A tabela diz o resto: contra a IA, o jogo vai para a pausa (`flow.py`, linha 72); em rede, abre o menu da sala e a partida continua (linha 87). Nos menus não há linha para essa entrada, por isso fica-se no mesmo ecrã. É uma entrada à parte do Esc para que perder o foco num menu não volte um ecrã atrás.
 
 </details>
 
@@ -255,7 +255,7 @@ O pygame avisa, e o `handle_event` (`app.py`, linha 492) passa ao fluxo a entrad
 
 <details><summary>Resposta</summary>
 
-Junta-se uma paleta ao `PALETTES` em `party/minigames/paint/renderer.py` (linha 53): o nome da paleta é o código. O `paint_codes` (`app.py`, linha 428) liga cada nome à sua paleta, e o `build_transitions` escreve a tabela da máquina a partir das palavras. O código só pode ter letras minúsculas, e não deve ter W nem S, que mudam a opção do menu.
+Junta-se uma paleta ao `PALETTES` em `party/minigames/paint/renderer.py` (linha 53): o nome da paleta é o código. O `paint_codes` (`matches.py`, linha 287) liga cada nome à sua paleta, e o `build_transitions` escreve a tabela da máquina a partir das palavras. O código só pode ter letras minúsculas, e não deve ter W nem S, que mudam a opção do menu.
 
 </details>
 
@@ -303,7 +303,7 @@ Porque escrever texto no pygame cria uma imagem nova de cada vez, e isso a 120 f
 
 <details><summary>Resposta</summary>
 
-São constantes no topo dos ficheiros que os mostram. Os dos menus e das salas em `party/screens.py`, linhas 42 a 76 (`GAME_TITLE`, `WAITING`, `LOBBY_TITLE`…); as opções de cada menu, onde o menu é criado (`app.py`, linhas 398 a 416, e `MainMenuScreen`, `screens.py`, linha 317). Os do fim da partida em `party/core/hud.py`, linhas 29 a 35 (`GANHA A ESQUERDA`, `EMPATE`, `GANHASTE`).
+São constantes no topo dos ficheiros que os mostram. Os dos menus e das salas em `party/screens/texts.py`, linhas 6 a 31 (`GAME_TITLE`, `WAITING`, `LOBBY_TITLE`…); as opções de cada menu, onde o menu é criado (`app.py`, linhas 126 a 144, e `MainMenuScreen`, `screens/menus.py`, linha 140). Os do fim da partida em `party/core/hud.py`, linhas 29 a 35 (`GANHA A ESQUERDA`, `EMPATE`, `GANHASTE`).
 
 </details>
 
