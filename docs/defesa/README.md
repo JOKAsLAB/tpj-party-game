@@ -6,7 +6,7 @@
 
 - **O que é:** um party game 2D para dois jogadores, com três minijogos de arena vista de cima: hóquei, Pinta a arena e petanca. Escolhe-se o minijogo e o modo (contra a IA ou em rede, entre dois PCs), joga-se, e no fim há revanche ou sair (`docs/design.md`).
 - **Para que serve, na cadeira:** cada minijogo carrega tópicos diferentes da matéria, sem repetir. O hóquei monta o motor e a física, a Pinta leva ECS, A* e geração procedural, a petanca leva GJK, MINIMAX e MCTS. As listas por aula, abaixo, dizem onde está cada tópico.
-- **Onde está:** os três minijogos jogam-se contra a IA e em rede, entre dois PCs, com revanche; a petanca tem três níveis de IA. Falta ensaiar a rede em dois PCs a sério (#23). O que falta são as issues do GitHub, por milestone; os marcos estão no `docs/ROADMAP.md`.
+- **Onde está:** os três minijogos jogam-se contra a IA e em rede, entre dois PCs, com revanche; a petanca tem três níveis de IA. A rede foi ensaiada em dois PCs, no hotspot de um telemóvel, a 7 dez: os três minijogos jogaram-se até ao fim, com revanche (#23). O que falta são as issues do GitHub, por milestone; os marcos estão no `docs/ROADMAP.md`.
 - **Como está dividido:** ninguém é dono de nada. Cada tarefa é uma issue do GitHub, e quem tem tempo pega na seguinte (ADR 0023). Na defesa, os dois explicam tudo, também o que não escreveram.
 
 ## O caminho de um tick
@@ -149,7 +149,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/screens/menus.py` | os menus; o dos modos, cujas opções dependem do minijogo; os códigos do menu principal, lidos pelo NDFA | State (P4); DFA, NDFA, ciclo de vida (P5) |
 | `party/screens/rooms.py` | criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby | ciclo de vida (P5); sockets UDP e multicast, timeouts (P8) |
 | `party/screens/match.py` | o jogo (que guarda a partida, publica o golo e o fim, inscreve o HUD enquanto está no ecrã e dá os estados de cada frame aos sons do minijogo, por defeito o `Silent`), a pausa e o fim | Command, Event Queue, Game Loop, Observer (P4); ciclo de vida (P5); produtor, vida de um listener (P7) |
-| `party/screens/room_match.py` | a partida em rede, o menu da sala, que não a para, e o fim, com a revanche | Observer (P4); DFA (P5); produtor, vida de um listener (P7); cliente e servidor, timeouts (P8) |
+| `party/screens/room_match.py` | a partida em rede, o menu da sala, que não a para, e o fim, com a revanche; no convidado, com o F3, o painel dos contadores da rede | Observer (P4); DFA (P5); produtor, vida de um listener (P7); cliente e servidor, timeouts (P8); scene graph (P9) |
 | `party/ui/node.py` | a árvore da interface: nós com a posição em relação ao pai, desenhados da raiz para baixo, cada um antes dos filhos; nós que mostram uma imagem ou pintam um retângulo | scene graph (P9); herança (P3) |
 | `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 
@@ -195,7 +195,7 @@ Fora do mapa: os testes (`tests/`) e as ferramentas (`tools/`), que medem o jogo
 
 - [X] Leis de Newton: disco, tacos e bolas (inércia, atrito, impulsos); na petanca, onde a bola para (v²/2f) e o bolim mais leve que foge
 - [X] Balística e gravidade: voo em arco no módulo da física, z'' = −g pela fórmula exata (ADR 0036); o ponto de queda prevê-se em cada minijogo, antes do lançamento (`landing_point`); a sombra desenha-se com a Pinta e a petanca
-- [X] Broad phase, AABB e grelha uniforme: no mundo da física, para os contactos e a deteção contínua, medida antes e depois com 10 a 1000 bolas (ADR 0044), e no modo de debug do hóquei; falta medir com as gotas da Pinta
+- [X] Broad phase, AABB e grelha uniforme: no mundo da física, para os contactos e a deteção contínua, medida antes e depois com 10 a 1000 bolas (ADR 0044), e no modo de debug do hóquei; as gotas da Pinta ficaram fora da grelha, em arrays (nota do ADR 0044)
 - [X] Narrow phase: disco contra taco e barras
 - [X] SAT: polígono contra polígono, na física e nos testes. Desde os tacos redondos (ADR 0020), não corre durante a partida; volta ao jogo na petanca, comparado com o GJK
 - [X] Convexo e côncavo, convex hull e decomposição: a peça em L do hóquei
@@ -210,7 +210,7 @@ Fora do mapa: os testes (`tests/`) e as ferramentas (`tools/`), que medem o jogo
 
 ## P8 Rede: `p08_rede.md`
 
-- [X] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs (falta o ensaio em dois PCs no hotspot)
+- [X] IP, multicast (classe D) e TTL: as salas anunciam-se com o minijogo e ninguém escreve IPs (ensaiado em dois PCs no hotspot a 7 dez)
 - [X] Sockets e TCP: lobby, revanche e lançamentos da petanca: o lobby por TCP, com o framing, a thread, o prazo, o anfitrião árbitro, os ecrãs, a partida e a revanche em rede; e o lançamento do convidado da petanca, numa mensagem `Throw` pelo lobby, com a mira e a força que ele viu (ADR 0054); cinco testes do `LobbyTest` provam que o `Throw` da partida chega à caixa do anfitrião e que um `Throw` fora de sítio cai ou fecha o lobby (`tests/test_lobby.py`)
 - [X] UDP: o estado dos três minijogos, um por tick, que o convidado desenha 3 ticks atrás (ADR 0027); a Pinta manda só as casas que mudaram (ADR 0048), e a petanca roda a mira por UDP e manda o lançamento por TCP (ADR 0054)
 - [X] Perdas, repetidos e ordem trocada do UDP: os comandos do convidado repetem-se em cada datagrama, e o anfitrião filtra-os pelo tick (ADR 0026); o convidado desenha o estado 3 ticks atrás, e um estado perdido não se nota (ADR 0027); a partida em rede lê a porta da sala uma vez por frame, só do outro PC, e vê a queda pelo silêncio (ADR 0031); o silêncio fecha a sala, e o lobby diz que a ligação caiu (ADR 0032)

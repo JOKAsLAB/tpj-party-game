@@ -221,8 +221,8 @@ Na grelha, um par que partilha várias células conta só numa, a do canto onde 
 
 ### Porquê assim, e o que ficou de fora
 
-- **Grelha, e não quadtree nem sweep and prune** (ADR 0044). As outras duas servem melhor peças de tamanhos muito diferentes ou juntas num canto. As gotas da Pinta são iguais e espalham-se pela arena, que é o caso ideal da grelha.
-- **A grelha só conhece caixas**, em quatro listas paralelas, e não corpos. As gotas da Pinta vão viver em arrays (P9, ECS), e entram assim sem virar objetos.
+- **Grelha, e não quadtree nem sweep and prune** (ADR 0044). As outras duas servem melhor peças de tamanhos muito diferentes ou juntas num canto. A escolha foi feita a pensar nas gotas da Pinta, iguais e espalhadas pela arena, que é o caso ideal da grelha. As gotas acabaram por ficar em arrays sem passar pela grelha (#25): hoje ela serve os corpos do mundo da física, nos três minijogos, e o modo de debug do hóquei.
+- **A grelha só conhece caixas**, em quatro listas paralelas, e não corpos. Assim, as gotas da Pinta, em arrays (P9, ECS), podiam entrar sem virar objetos; acabaram por não a usar.
 - **Também na deteção contínua.** Antes, cada círculo perguntava a todos os outros corpos se ia bater, o que também era O(n²). Agora a caixa de cada corpo cresce o que ele pode andar no passo, e só se pergunta aos pares cujas caixas alargadas se tocam.
 - **A mesma ordem de antes**, para os resultados não mudarem. Há um teste que compara com um ciclo duplo, em 20 cenas ao acaso, e 10 partidas de hóquei deram os mesmos estados, tick a tick.
 - **Células de 64**, um pouco mais do que um taco. Mediu-se de 8 a 256 (abaixo).
@@ -240,7 +240,7 @@ Medido com `python -m tools.measure_broadphase` a 2026-11-30, no PC do António:
 | 500 | 208 ms | 3,4 ms | 126 756 → 151 |
 | 1000 | 784 ms | 9,1 ms | 503 506 → 614 |
 
-- Um frame a 60 FPS tem 16,7 ms. Com todos os pares, 100 bolas já não cabiam; com a grelha, 1000 cabem.
+- Um frame a 60 FPS tem 16,7 ms. Com todos os pares, 100 bolas ainda cabem (10,8 ms), mas 200 já não (35,9 ms); com a grelha, 1000 cabem (9,1 ms).
 - Com o dobro das bolas, todos os pares custam cerca do quádruplo (O(n²)); a grelha custa entre 1,9 e 2,7 vezes mais (perto de O(n); sobe um pouco mais do que o dobro porque, com mais bolas na mesma arena, cada célula tem mais).
 
 O tamanho da célula, com 500 bolas (só a grelha: encher e achar os pares, a mediana de 5):
@@ -275,7 +275,7 @@ O hóquei, com os seus 15 corpos, paga a grelha sem precisar dela. Medido com `p
 1. **O que é uma AABB?** A caixa mais pequena, com os lados paralelos aos eixos, que contém a forma. Testar duas são quatro comparações.
 2. **A broad phase pode dar pares que não se tocam?** Pode, porque as caixas são maiores do que as formas. A narrow phase confirma. Perder um par é que era um erro, e por isso as caixas têm uma margem de arredondamento.
 3. **Como não repetem um par que partilha várias células?** Conta só na célula do canto onde as caixas começam a sobrepor-se.
-4. **Porque grelha e não quadtree?** As gotas são todas do mesmo tamanho e espalhadas, que é o caso ideal da grelha. A quadtree compensa com tamanhos muito diferentes.
+4. **Porque grelha e não quadtree?** Foi escolhida para as gotas da Pinta, todas do mesmo tamanho e espalhadas, que é o caso ideal da grelha; a quadtree compensa com tamanhos muito diferentes. As gotas acabaram por não a usar. Hoje serve os corpos do mundo, que são poucos, e com poucos corpos testar todos os pares também cabia no frame (tabela acima).
 5. **Qual é o pior caso?** Tudo na mesma célula: volta a O(n²). Numa arena de jogo, com peças espalhadas, não acontece.
 6. **Como sabem que a física não mudou?** Os pares saem pela ordem do ciclo duplo, e um teste compara os contactos com os de um ciclo duplo em 20 cenas ao acaso. E 10 partidas de hóquei, com os tacos ao acaso, deram os mesmos estados antes e depois.
 
@@ -331,7 +331,7 @@ O teste círculo-polígono pede ao GJK a distância do centro ao polígono (sec�
 
 - **Um módulo só para a narrow phase** (ADR 0013). O mundo não sabe de formas; o `collide` não sabe de impulsos. O GJK da petanca entra no mesmo módulo.
 - **No referencial do polígono**, e não com os cantos rodados para o mundo, que criava uma lista de cantos por par e por tick.
-- **A broad phase veio depois** (#26). Com os 15 corpos do hóquei, testar todos os pares chegava; a grelha entrou para a Pinta (secção abaixo).
+- **A broad phase veio depois** (#26). Com os 15 corpos do hóquei, testar todos os pares chegava; a grelha entrou a pensar nas gotas da Pinta, que acabaram por não a usar (secção da broad phase, acima).
 - **Paredes como corpos**, e não uma regra que prende o disco à arena: o mesmo impulso serve para paredes e tacos, e as balizas são aberturas entre retângulos (ADR 0022).
 
 ### Números

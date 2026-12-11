@@ -32,7 +32,7 @@ HOST_SEAT: int = 0  # the host's keyboard plays seat 0, the left paddle
 GUEST_SEAT: int = 1  # the guest's player, through the network, seat 1, the right paddle
 ```
 
-- As importações dizem de onde vem cada peça: o loop de passo fixo ([`loop.md`](../core/loop.md)), os dois lados dos comandos ([`remote_commands.md`](remote_commands.md)), os dois lados do estado e o `StateCodec`, que diz como cada estado vira bytes ([`remote_state.md`](remote_state.md)), e o número da partida ([`match.md`](match.md)). O `PlayoutCounts` (#146) é o tipo da propriedade `counters`, que dá ao painel do F3 do convidado os contadores do desenho; o painel sai com a #152 (ADR 0062), e por isso não se explica aqui.
+- As importações dizem de onde vem cada peça: o loop de passo fixo ([`loop.md`](../core/loop.md)), os dois lados dos comandos ([`remote_commands.md`](remote_commands.md)), os dois lados do estado e o `StateCodec`, que diz como cada estado vira bytes ([`remote_state.md`](remote_state.md)), e o número da partida ([`match.md`](match.md)). O `PlayoutCounts` (#146) é o tipo da propriedade `counters`, que dá ao painel do F3 do convidado os contadores do desenho ([`remote_state.md`](remote_state.md), [`room_match.md`](../screens/room_match.md)).
 - `PEER_SILENCE_NS` é o prazo, em nanossegundos, como todo o tempo do loop ([`loop.md`](../core/loop.md)). Os dois PCs mandam um datagrama por tick, 60 por segundo. Em 3 s, perder 180 seguidos por azar não acontece numa rede que funcione; o mais certo é o outro PC ter saído.
 - `HOST_SEAT` e `GUEST_SEAT` dão nome aos dois lugares: o anfitrião joga no 0, à esquerda, e o convidado no 1, à direita. O `HostMatch` monta o loop por essa ordem, e o ecrã da partida em rede usa os mesmos nomes para pôr o «TU» do HUD no lado certo ([`room_match.md`](../screens/room_match.md)). Com os nomes num só sítio, os dois não se podem desencontrar.
 - **O prazo é uma escolha nossa.** A P8 Expanded p.43 diz que o silêncio pode ser perda, congestão, um processo que caiu ou um caminho cortado, e que um timeout é uma decisão de política. Mais curto, um soluço do Wi-Fi acabava a partida; mais longo, o jogador ficava mais tempo a olhar para um jogo parado.
@@ -146,10 +146,16 @@ class HostMatch[S: State[Any]]:
     def peer_silent(self) -> bool:
         """Whether the guest sent nothing for PEER_SILENCE_NS: the connection fell. It stays so."""
         return self._silence.fell
+
+    @property
+    def counters(self) -> None:
+        """None: the host draws the states it makes, so it has no playout to count."""
+        return None
 ```
 
 - Os quatro primeiros têm os mesmos nomes que no `GameLoop` ([`loop.md`](../core/loop.md)) e passam-lhe a pergunta. Assim, o ecrã da partida desenha o `HostMatch`, o `GuestMatch` ou o `GameLoop` da mesma maneira: o desenho entre os dois últimos estados (Double Buffer, P4 p.23) e os eventos de cada tick do frame. O `RoomMatch` de [`room_match.md`](../screens/room_match.md) junta-os numa interface comum, um `Protocol`.
 - `peer_silent` é a pergunta nova: o convidado ainda está lá?
+- `counters` é `None`: o anfitrião desenha os estados que ele próprio faz, sem reserva, e por isso não tem paragens nem saltos para contar. O ecrã da partida em rede vê o `None` e não desenha o painel do F3 ([`room_match.md`](../screens/room_match.md)). O tipo de retorno `None` cumpre o `PlayoutCounts | None` do contrato.
 
 **Problema:** em cada frame o anfitrião tem de ler o que o convidado mandou, correr os ticks e mandar ao convidado cada estado novo, por esta ordem.
 
@@ -243,10 +249,16 @@ class GuestMatch[S: State[Any]]:
     def peer_silent(self) -> bool:
         """Whether the host sent nothing for PEER_SILENCE_NS: the connection fell. It stays so."""
         return self._silence.fell
+
+    @property
+    def counters(self) -> PlayoutCounts:
+        """The playout's counters, for the debug view: how this PC drew the host's states."""
+        return self._states
 ```
 
 - Os mesmos nomes do `HostMatch` e do `GameLoop`. Aqui, `previous` e `current` são os dois estados entre os quais o momento desenhado está, e `alpha` diz onde, de 0 a 1 (Double Buffer, P4 p.23). Vêm do `frame` do buffer ([`remote_state.md`](remote_state.md)).
 - `frame_states` são os estados do anfitrião que o momento desenhado passou neste frame, cada um uma vez e por ordem, para os eventos (um golo, por exemplo) se ouvirem no convidado também.
+- `counters` devolve o próprio `RemoteStates`, visto pelo contrato `PlayoutCounts`: o ecrã lê os seis números, e o Pyright, o verificador de tipos, recusa a escrita; o Python, a correr, não ([`remote_state.md`](remote_state.md)). Não cria nada: é sempre o mesmo objeto, e os números que o ecrã lê são os de agora.
 
 **Problema:** em cada frame o convidado tem de ler o que veio do anfitrião, mandar os comandos do jogador a cada tick, mesmo que não haja nenhum, e avançar o desenho.
 
@@ -283,9 +295,9 @@ class GuestMatch[S: State[Any]]:
 ## Limites conhecidos
 
 - **Quem as usa.** O `match_in_room` de [`matches.md`](../matches.md) faz um `HostMatch` ou um `GuestMatch`, conforme o PC criou a sala ou entrou nela, e o `RoomMatchScreen` de [`room_match.md`](../screens/room_match.md) corre-o e desenha-o (ADR 0032). Os testes deste ficheiro jogam as duas pontas uma contra a outra, sem socket (`tests/test_remote_match.py`); os de `tests/test_app.py` jogam dois PCs inteiros, do lobby ao fim.
-- **Um PC parado mais de 3 s** (a janela a ser arrastada no Windows, que para o loop) deixa de mandar, e o outro conta-o como queda. O ensaio da #23 diz se acontece na prática.
-- **O convidado vê o seu taco atrasado:** a ida dos comandos, o tick do anfitrião, a volta do estado e os 3 ticks do buffer (ADR 0026 e 0027). Sem previsão no cliente; o ensaio da #23 diz se se aceita.
-- **Só testado no PC, com uma porta de mentira.** As perdas e as trocas dos testes são regulares (um em três, aos pares); a rede real perde aos bocados. O ensaio da #23 mede-a.
+- **Um PC parado mais de 3 s** (a janela a ser arrastada no Windows, que para o loop) deixa de mandar, e o outro conta-o como queda. No ensaio de 7 dez, as partidas e as revanches dos passos 3.1 a 3.3 acabaram nos dois PCs; do passo 4 em diante não ficou registo no PC 1 (#23).
+- **O convidado vê o seu taco atrasado:** a ida dos comandos, o tick do anfitrião, a volta do estado e os 3 ticks do buffer (ADR 0026 e 0027). Sem previsão no cliente; no ensaio de 7 dez jogou-se até ao fim, mas o atraso não se mediu ponto a ponto (#23).
+- **Testado no PC com uma porta de mentira.** As perdas e as trocas dos testes são regulares (um em três, aos pares); a rede real perde aos bocados. No ensaio de 7 dez, no hotspot, não houve paragens à vista; os contadores ficaram no registo do PC 2 (#23).
 
 ## Matéria usada
 

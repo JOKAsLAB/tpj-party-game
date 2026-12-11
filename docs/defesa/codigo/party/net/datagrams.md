@@ -210,8 +210,8 @@ def open_port(ip: str = ANY_ADDRESS) -> UdpPort:
 
 - **O filtro confia no endereço de origem.** Um PC da mesma rede que finja ser o outro (que escreva o IP e a porta dele como origem) passa o filtro. Para um jogo numa rede de casa ou da universidade, chega; contra quem ataca de propósito, era preciso autenticar os datagramas, e isso não está nos slides.
 - **Um PC que mande sem parar para esta porta** gasta as 30 leituras de cada frame. Os datagramas do outro jogador ficam atrás dos dele na fila do sistema, e se não chegarem a ser lidos durante 3 s a partida dá a ligação por caída. O filtro só impede que entrem no jogo; não impede que gastem a leitura. Contra isto era preciso autenticar e limitar cada remetente, que não está nos slides.
-- **Duas placas de rede.** No anfitrião resolveu-se com o `bind` ao IP da ligação. Testou-se num só PC, com o 127.0.0.2 no papel da segunda placa; o ensaio da #23 confirma em dois.
-- **O firewall do Windows** pode bloquear a porta. Não se testou; o ensaio em dois PCs (#23) vai dizer.
+- **Duas placas de rede.** No anfitrião resolveu-se com o `bind` ao IP da ligação. Testou-se num só PC, com o 127.0.0.2 no papel da segunda placa; no ensaio de 7 dez, entre dois PCs, a ligação funcionou (#23).
+- **O firewall do Windows** pode bloquear a porta. No ensaio de 7 dez não bloqueou: a rede do hotspot estava marcada como Privada nos dois PCs (#23).
 - **Só se correu no Windows.** Os testes usam sockets verdadeiros, nos nossos PCs. O do datagrama grande demais só corre no Windows: noutros sistemas, o `recvfrom` corta o datagrama em vez de dar erro, e o pedaço é deitado fora mais à frente, quando não se consegue ler.
 
 ## Matéria usada

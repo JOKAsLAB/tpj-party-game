@@ -1,8 +1,8 @@
 # `party/ui/panel.py`
 
-**Em resumo:** os menus e o resultado do fim da partida têm o mesmo aspeto: linhas de texto, umas por baixo das outras, centradas num fundo escuro. Este ficheiro monta esse aspeto uma vez, como um ramo da árvore da interface, e os dois usam-no. Também diz como centrar uma coisa em píxeis inteiros.
+**Em resumo:** os menus, o resultado do fim da partida e os contadores da rede no modo de debug têm o mesmo aspeto: linhas de texto, umas por baixo das outras, centradas num fundo escuro. Este ficheiro monta esse aspeto uma vez, como um ramo da árvore da interface, e os três usam-no. Também diz como centrar uma coisa em píxeis inteiros.
 
-O ramo é feito de nós de [`node.md`](node.md), o scene graph da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md)). Quem o usa: o painel dos menus, `MenuPanel` ([`menu_panel.md`](../screens/menu_panel.md)), e o resultado do HUD ([`hud.md`](../core/hud.md)). Antes da #17, o menu e o HUD tinham cada um a sua cópia desta conta. Ao segundo uso real, a conta passou a viver num sítio só (ADR 0035).
+O ramo é feito de nós de [`node.md`](node.md), o scene graph da P9 p.16 ([`p09_engines.md`](../../../p09_engines.md)). Quem o usa: o painel dos menus, `MenuPanel` ([`menu_panel.md`](../screens/menu_panel.md)), o resultado do HUD ([`hud.md`](../core/hud.md)) e o painel dos contadores da rede, no modo de debug do convidado, `PlayoutCountsPanel` ([`room_match.md`](../screens/room_match.md)). Antes da #17, o menu e o HUD tinham cada um a sua cópia desta conta. Ao segundo uso real, a conta passou a viver num sítio só (ADR 0035).
 
 ## O código, bloco a bloco
 
@@ -72,14 +72,14 @@ def column(lines: Sequence[ImageNode], gap: int, padding: int, colour: Colour, m
 | Tópico | Slides | No código |
 |---|---|---|
 | Scene graph: os objetos agrupados numa hierarquia | P9 p.16 | `column`: as linhas são filhas do fundo e mexem-se com ele |
-| Coesão | P3 | a conta da disposição vive num sítio só, partilhada pelo menu e pelo HUD |
+| Coesão | P3 | a conta da disposição vive num sítio só, partilhada pelo menu, pelo HUD e pelo painel dos contadores da rede |
 
 Fora dos slides: as posições relativas ao pai, o arredondamento para baixo da divisão inteira e a regra de só partilhar código no segundo uso real.
 
 ## O que dizer na defesa
 
 - "O painel é um ramo da árvore: o fundo é o pai, e as linhas são filhas, cada uma centrada em relação ao fundo. O ecrã só põe o fundo no sítio."
-- "O menu e o resultado do HUD usam a mesma `column`. Antes, cada um tinha a sua cópia da conta."
+- "O menu, o resultado do HUD e o painel dos contadores da rede usam a mesma `column`. Antes, o menu e o HUD tinham cada um a sua cópia da conta."
 - "Centramos em píxeis inteiros, com divisão inteira, porque o pygame deita fora a parte decimal. Assim os menus ficaram iguais, píxel a píxel, ao que eram antes."
 
 ## Perguntas que o docente pode fazer

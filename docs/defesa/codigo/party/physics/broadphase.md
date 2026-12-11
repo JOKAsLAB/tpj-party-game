@@ -1,6 +1,6 @@
 # `party/physics/broadphase.py`
 
-**Em resumo:** antes de perguntar se duas peças se tocam, convém deitar fora depressa os pares que estão longe um do outro. Este ficheiro põe uma caixa à volta de cada peça e arruma as caixas numa grelha, como as casas de um tabuleiro de xadrez. Só se comparam peças que caem na mesma casa. Com mil gotas espalhadas, isto troca meio milhão de comparações por umas poucas centenas.
+**Em resumo:** antes de perguntar se duas peças se tocam, convém deitar fora depressa os pares que estão longe um do outro. Este ficheiro põe uma caixa à volta de cada peça e arruma as caixas numa grelha, como as casas de um tabuleiro de xadrez. Só se comparam peças que caem na mesma casa. Com mil bolas espalhadas, isto troca meio milhão de comparações por umas poucas centenas.
 
 ## A ideia, sem código
 
@@ -76,7 +76,7 @@ class UniformGrid:
 
 - **Uniforme** quer dizer que as células são todas do mesmo tamanho. A alternativa são árvores (quadtree), com células que se dividem onde há muita coisa; ficaram de lado (abaixo, "Porquê assim").
 - O tamanho da célula tem de ser positivo e finito. Com 0, cada caixa caía em infinitas células.
-- As caixas guardam-se em **quatro listas paralelas**, uma por número (mínimo x, mínimo y, máximo x, máximo y), e não num objeto por caixa. A caixa 7 é `_min_x[7]`, `_min_y[7]`, e assim por diante. É o mesmo arranjo das gotas da Pinta (P9, ECS e data oriented design), e assim as gotas da #25, que vivem em arrays, entram na grelha sem virar objetos.
+- As caixas guardam-se em **quatro listas paralelas**, uma por número (mínimo x, mínimo y, máximo x, máximo y), e não num objeto por caixa. A caixa 7 é `_min_x[7]`, `_min_y[7]`, e assim por diante. É o mesmo arranjo das gotas da Pinta (P9, ECS e data oriented design), e assim as gotas, que vivem em arrays, podiam entrar na grelha sem virar objetos. Acabaram por não a usar (nota do ADR 0044).
 - `_cells` é um dicionário do número da célula para a lista das caixas que lá estão ([bases: Variáveis e type hints](../../../bases.md#variáveis-e-type-hints)). Só existem as células que alguma vez tiveram caixas. Numa arena isso é um número fixo. Num mundo infinito crescia sempre; não é o nosso caso.
 - `_used`, `_used_x` e `_used_y` dizem que células têm caixas agora, com a coluna e a linha de cada uma. Servem para esvaziar só essas no passo seguinte, e para o modo de debug as desenhar.
 - `_keys`, `_first` e `_second` são para os pares (abaixo).
@@ -280,8 +280,8 @@ Linha a linha:
 
 ## Porquê assim, e o que ficou de fora
 
-- **Grelha uniforme, e não quadtree nem sweep and prune.** A quadtree divide as células onde há muita coisa; o sweep and prune ordena as caixas por x e percorre-as. As duas são boas quando as peças têm tamanhos muito diferentes ou se juntam num canto. Na Pinta, as gotas são todas do mesmo tamanho e espalham-se pela arena, que é o caso ideal da grelha. E a grelha é a da P6.
-- **Caixas em arrays, e não um objeto por caixa.** Para as gotas da Pinta entrarem sem virar objetos (P9, data oriented design), e para não criar objetos em cada passo.
+- **Grelha uniforme, e não quadtree nem sweep and prune.** A quadtree divide as células onde há muita coisa; o sweep and prune ordena as caixas por x e percorre-as. As duas são boas quando as peças têm tamanhos muito diferentes ou se juntam num canto. A escolha pensou nas gotas da Pinta, todas do mesmo tamanho e espalhadas pela arena, que é o caso ideal da grelha. As gotas acabaram por ficar fora do mundo da física, em arrays, sem passar pela grelha (nota do ADR 0044): a grelha serve os corpos do mundo nos três minijogos e o debug do hóquei. E a grelha é a da P6.
+- **Caixas em arrays, e não um objeto por caixa.** Para não criar objetos em cada passo (P9, data oriented design). Pensou-se também nas gotas da Pinta, que vivem em arrays, mas não chegaram a entrar na grelha (nota do ADR 0044).
 - **Uma célula dona por par, e não um conjunto de pares vistos.** O conjunto criava um tuplo por par e por célula em cada passo; a célula dona não cria nada.
 - **Pares ordenados.** Para o resultado ser igual ao de testar todos os pares, choque a choque (ADR 0044).
 - **O tamanho da célula** está no `world.py` (`CELL_SIZE`, 64) e mediu-se com `tools/measure_broadphase.py` (números em [`p06_fisica.md`](../../../p06_fisica.md#números-1)).
@@ -310,5 +310,5 @@ Fora dos slides: a célula dona de cada par, a ordenação dos pares pelo númer
 3. **Como evitam testar o mesmo par em duas células?** Cada par só conta na célula onde está o canto de cima à esquerda da zona em que as caixas se sobrepõem.
 4. **Qual é a complexidade?** Encher a grelha é O(n) se cada caixa cobrir poucas células. Os pares dependem de quantas caixas há por célula: com peças pequenas e espalhadas, são poucas, e o total fica perto de O(n). No pior caso, tudo na mesma célula, volta a O(n²).
 5. **Como escolheram o tamanho da célula?** Medindo. Células muito pequenas põem cada caixa em muitas células; muito grandes juntam caixas que estão longe. Os números estão em [`p06_fisica.md`](../../../p06_fisica.md#números-1).
-6. **Porque é que a grelha não conhece corpos?** Para servir também as gotas da Pinta, que vivem em arrays e não são `Body`. Quem tem corpos usa o `add_shape`; quem tem arrays usa o `add`.
+6. **Porque é que a grelha não conhece corpos?** Foi pensada para servir também as gotas da Pinta, que vivem em arrays e não são `Body`: quem tem corpos usa o `add_shape`, quem tem arrays usa o `add`. As gotas acabaram por não passar pela grelha (nota do ADR 0044). Hoje, no jogo, só se chama o `add_shape`, no mundo da física e no debug do hóquei, e ele acaba no `add`.
 7. **O que acontece a uma peça fora da arena?** Entra na célula dela como as outras. As células são contadas a partir de (0, 0) para os dois lados, também com números negativos.

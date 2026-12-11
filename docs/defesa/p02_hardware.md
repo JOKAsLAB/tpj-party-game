@@ -132,7 +132,7 @@ MAX_PAYLOAD: int = MAX_UDP_PAYLOAD - MATCH_HEADER.size  # what a state may take 
 ### Porquê assim, e o que ficou de fora
 
 - O nosso limite real é o tempo, não a memória: 64 GB chegam para tudo. Fizemos o Flyweight e o ECS por serem matéria (P4, P9) e medimos o que pouparam, mas não eram precisos neste PC.
-- Não medimos num ecrã de 60 Hz, o mais comum; essa medição está prevista antes da entrega (ADR 0059). A IA da petanca a pensar a 240 Hz mediu-se só no início de cada partida (ver acima).
+- Não medimos num ecrã de 60 Hz, o mais comum. Essa medição chegou a estar prevista antes da entrega e caiu a 11 dez (ADR 0059): só servia para decidir a flag `--no-vsync`, e com o código fechado nesse dia nenhum resultado a podia mudar. A IA da petanca a pensar a 240 Hz mediu-se só no início de cada partida (ver acima).
 - O PC mais lento em que medimos foi o dos tacos redondos, a 9 nov: um tick de 340 a 366 µs, cerca de 2% do frame a 60 Hz. As características dele não ficaram registadas, e não procurámos de propósito um PC fraco.
 - Não fazemos previsão no cliente para esconder o atraso da rede: o convidado mostra o estado do anfitrião com um pequeno atraso (ADR 0027).
 

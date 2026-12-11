@@ -2,7 +2,7 @@
 
 Party game 2D em rede, em Python com pygame-ce, para a cadeira de Tópicos de Programação para Jogos do Mestrado em Desenvolvimento de Jogos Digitais da Universidade de Aveiro (2026/27). Tem três minijogos de arena vista de cima, hóquei no gelo, Pinta a arena e petanca, que se jogam contra outro PC na rede ou contra a IA.
 
-Estado: em acabamento (M4). Os três minijogos jogam-se contra a IA e em rede. Faltam o ensaio em dois PCs (#23), a medição num ecrã de 60 Hz (ADR 0059) e a preparação da defesa (milestone Defesa). Os marcos estão no [docs/ROADMAP.md](docs/ROADMAP.md) e as tarefas nas issues.
+Estado: em acabamento (M4). Os três minijogos jogam-se contra a IA e em rede, ensaiados em dois PCs a 7 dez. A #23 continua aberta, à espera do RTT medido no PC 2. Falta a preparação da defesa (milestone Defesa). Os marcos estão no [docs/ROADMAP.md](docs/ROADMAP.md) e as tarefas nas issues.
 
 ## Grupo
 
@@ -67,7 +67,7 @@ No jogo:
 | Q, E | rodar a pontaria (Pinta e petanca); no hóquei não fazem nada, porque o taco é redondo |
 | Espaço | carregar a força enquanto está premido e lançar ao largar (Pinta e petanca) |
 | U | na petanca contra a IA, desfazer o último lançamento, e a resposta da IA com ele |
-| F3 | ligar e desligar o modo de debug: no hóquei, hitboxes, hull e partes do L, normais das arestas, velocidade do disco; na Pinta, a grelha do chão, o alvo de cada jogador e o caminho que a IA planeia; na petanca, onde a bola cai, mesmo sem carga, e, contra a IA difícil, os pontos que a última procura experimentou, maiores quanto mais vezes, e um anel no que jogou |
+| F3 | ligar e desligar o modo de debug: no hóquei, hitboxes, hull e partes do L, normais das arestas, velocidade do disco; na Pinta, a grelha do chão, o alvo de cada jogador e o caminho que a IA planeia; na petanca, onde a bola cai, mesmo sem carga, e, contra a IA difícil, os pontos que a última procura experimentou, maiores quanto mais vezes, e um anel no que jogou; em rede, no convidado, os contadores do desenho (paragens, esperas, saltos e estados atrasados, e as paragens do primeiro segundo) |
 | Esc | pausa; em rede, o menu por cima, sem pausa: a partida continua |
 
 Para quem não consegue segurar uma tecla, `python -m party --tap-to-charge` muda o Espaço: o primeiro toque começa a carregar e o segundo lança.
