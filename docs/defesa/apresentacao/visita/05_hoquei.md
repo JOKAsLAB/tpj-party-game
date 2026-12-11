@@ -21,7 +21,7 @@ GOAL_TOP: float = (ARENA_HEIGHT - GOAL_WIDTH) / 2  # each goal's mouth is centre
 GOAL_PAUSE: float = 1.0  # seconds the world stands still after a goal, for both players to see it
 ```
 
-**Dizer:** «As medidas da pista e as regras estão no topo do `simulation.py`, em constantes. A pista tem 800 por 600 unidades, e uma unidade é um píxel: a janela tira o tamanho daqui (`app.py`, linha 75). O taco anda a 400 unidades por segundo, ganha quem marcar primeiro 5 golos, e a baliza tem 200 de largura, um terço da parede curta. Para uma partida mais curta, `GOALS_TO_WIN = 3`. Para uma baliza maior, sobe-se o `GOAL_WIDTH`: as paredes, o desenho e a IA acompanham, porque todos leem esta constante. Estão aqui, no topo, porque é a regra do projeto: nada de números soltos no meio do código.»
+**Dizer:** «As medidas da pista e as regras estão no topo do `simulation.py`, em constantes. A pista tem 800 por 600 unidades, e uma unidade é um píxel: a janela tira o tamanho daqui (`app.py`, linha 59). O taco anda a 400 unidades por segundo, ganha quem marcar primeiro 5 golos, e a baliza tem 200 de largura, um terço da parede curta. Para uma partida mais curta, `GOALS_TO_WIN = 3`. Para uma baliza maior, sobe-se o `GOAL_WIDTH`: as paredes, o desenho e a IA acompanham, porque todos leem esta constante. Estão aqui, no topo, porque é a regra do projeto: nada de números soltos no meio do código.»
 
 **Perceber:**
 
@@ -175,7 +175,7 @@ OUTPUTS: dict[tuple[Mode, Cue], Sound] = {  # the output function λ of a Mealy 
 - Os acontecimentos vêm por ordem de prioridade (`_cues`, linha 225), com o remate primeiro. O `step` (linha 99) usa o primeiro que tem regra no modo atual. Assim há uma só decisão por tick.
 - Para defender, a IA prevê onde o disco vai passar: corre a física à frente, com o disco sozinho na pista, até 1,5 s (`LookAhead`, linha 115; `LOOK_AHEAD_SECONDS`, linha 51). Usa as paredes e os obstáculos do jogo (`add_arena`), por isso um mapa novo entra na previsão sem mudar nada. A IA faz de adversário, um dos papéis de NPC da P10 (pp.4–5); prever correndo a física é ideia nossa e não vem nos slides.
 - Para atacar, verifica se o caminho até cada poste está livre de obstáculos, com a deteção de colisão contínua da física (`shot_is_clear`, linha 129; P6 pp.17-18).
-- A IA joga com o taco da direita: `HockeyAI(seat=1)`, em `app.py`, linha 104.
+- A IA joga com o taco da direita: `HockeyAI(seat=1)`, em `matches.py`, linha 43.
 
 ## Experimenta
 
@@ -212,7 +212,7 @@ Em `party/minigames/hockey/obstacles.json`. A lista `arena` diz onde está cada 
 
 <details><summary>Resposta</summary>
 
-Sobe-se o `ARENA_WIDTH` ou o `ARENA_HEIGHT` em `simulation.py` (linhas 24 e 25). A janela acompanha, porque o `app.py` tira dali o seu tamanho (linha 75), e as paredes, as balizas e a IA também. O que não acompanha são as posições escritas nos JSON: os obstáculos e os sítios dos power-ups estão em unidades fixas e têm de se mudar à mão. E a Pinta e a petanca têm as suas próprias medidas, por isso a janela deixa de lhes servir. O jogo corre, mas falham 7 testes. É a única medida do hóquei que mexe no resto do jogo.
+Sobe-se o `ARENA_WIDTH` ou o `ARENA_HEIGHT` em `simulation.py` (linhas 24 e 25). A janela acompanha, porque o `app.py` tira dali o seu tamanho (linha 59), e as paredes, as balizas e a IA também. O que não acompanha são as posições escritas nos JSON: os obstáculos e os sítios dos power-ups estão em unidades fixas e têm de se mudar à mão. E a Pinta e a petanca têm as suas próprias medidas, por isso a janela deixa de lhes servir. O jogo corre, mas falham 7 testes. É a única medida do hóquei que mexe no resto do jogo.
 
 </details>
 

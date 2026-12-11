@@ -66,7 +66,7 @@ print(line.position())  # (310, 70): the line went with it
 - O nó desenha-se a si próprio (`_draw_self`) e só depois os filhos, pela ordem da lista: o algoritmo do pintor. Um `Node` simples não desenha nada, só agrupa; o `ImageNode` e o `BoxNode` redefinem o `_draw_self` (herança, P3).
 
 - **`party/ui/panel.py`:** a `column` faz um painel, um `BoxNode` de fundo com as linhas por cima, umas por baixo das outras e cada uma centrada. As linhas são filhas do fundo, por isso mexer o fundo leva-as. Serve o painel dos menus e o resultado do HUD. Explicação em [`codigo/party/ui/panel.md`](codigo/party/ui/panel.md).
-- **`party/screens.py`:** o `MenuPanel` é o painel dos menus. O marcador «>» é filho da linha escolhida, com um deslocamento fixo à esquerda dela. Escolher outra linha muda-o de pai e troca a imagem das duas linhas (a cor da escolha), sem escrever texto. O `draw_panel` só põe a raiz do painel no sítio; a árvore põe o resto. Explicação em [`codigo/party/screens.md`](codigo/party/screens.md).
+- **`party/screens/menu_panel.py`:** o `MenuPanel` é o painel dos menus. O marcador «>» é filho da linha escolhida, com um deslocamento fixo à esquerda dela. Escolher outra linha muda-o de pai e troca a imagem das duas linhas (a cor da escolha), sem escrever texto. O `draw_panel` só põe a raiz do painel no sítio; a árvore põe o resto. Explicação em [`codigo/party/screens/menu_panel.md`](codigo/party/screens/menu_panel.md).
 - **`party/core/hud.py`:** o HUD monta a sua árvore uma vez, ao nascer. Explicação em [`codigo/party/core/hud.md`](codigo/party/core/hud.md).
 
 ```text
@@ -79,7 +79,7 @@ raiz
 
 - Quando o número da esquerda fica mais largo, o HUD volta a pôr o lado esquerdo no sítio, e o número e o «TU» vão com ele.
 - O pulso do golo é um nó escondido ao lado do número. Durante o pulso, troca-se qual dos dois está visível.
-- **Os testes:** o `tests/test_node.py` prova as posições e a ordem do desenho com árvores de dois ou três nós; o `tests/test_panel.py`, o tamanho e as linhas do painel; o `MenuPanelTest`, no `tests/test_screens.py`, que o marcador segue a escolha; e o `HudPlacesTest`, no `tests/test_hud.py`, onde fica cada peça do HUD.
+- **Os testes:** o `tests/test_node.py` prova as posições e a ordem do desenho com árvores de dois ou três nós; o `tests/test_panel.py`, o tamanho e as linhas do painel; o `MenuPanelTest`, no `tests/test_screens_menu_panel.py`, que o marcador segue a escolha; e o `HudPlacesTest`, no `tests/test_hud.py`, onde fica cada peça do HUD.
 
 ### Porquê assim, e o que ficou de fora
 

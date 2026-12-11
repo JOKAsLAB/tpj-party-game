@@ -133,7 +133,7 @@ class FixedStep:
 
 - **Em pausa**, o `advance` devolve sempre 0: o jogo congela, mas o desenho continua.
 - **No regresso, o mealheiro vai a zero.** Sem isso, a primeira chamada depois da pausa traria o tempo todo da pausa (cortado a 0,25 s, mas mesmo assim uma rajada de 15 ou 16 ticks).
-- **Um `resume` sem pausa antes não faz nada.** Sem esta guarda, apagava o resto do acumulador. E acontece: o ecrã do jogo chama o `resume` sempre que entra, também numa partida nova, que nunca esteve em pausa ([`screens.md`](../screens.md)). Assim, o `enter` do jogo faz sempre o mesmo, venha de onde vier. A proteção fica no próprio loop, e não em quem o chama.
+- **Um `resume` sem pausa antes não faz nada.** Sem esta guarda, apagava o resto do acumulador. E acontece: o ecrã do jogo chama o `resume` sempre que entra, também numa partida nova, que nunca esteve em pausa ([`match.md`](../screens/match.md)). Assim, o `enter` do jogo faz sempre o mesmo, venha de onde vier. A proteção fica no próprio loop, e não em quem o chama.
 
 ### `Simulation`: o contrato do Update Method
 

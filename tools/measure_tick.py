@@ -12,10 +12,11 @@ from array import array
 
 import pygame
 
-from party.app import WINDOW_SIZE, hockey_against_ai
+from party.app import WINDOW_SIZE
 from party.core.hud import Hud
 from party.core.keyboard import KeyboardController
 from party.core.loop import TICK_NS, GameLoop
+from party.matches import hockey_against_ai
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.state import HockeyState
 

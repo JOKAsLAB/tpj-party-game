@@ -70,7 +70,7 @@ PALETTES: dict[str, PaintPalette] = {
 
 - **Uma paleta** junta as duas listas de cores numa dataclass imutável ([bases: dataclasses](../../../../bases.md#dataclasses)): `players`, a cor de cada lugar, e `paints`, pela ordem do byte da casa, como o `PAINT_COLOURS`. O chão é sempre o mesmo, `FLOOR_COLOUR`.
 - **A paleta de sempre** é a `DEFAULT_PALETTE`, feita das constantes de cima. Por isso o desenho sem códigos é igual ao de antes, e os testes antigos não mudaram.
-- **As três paletas dos códigos**, pelo nome do código que as desbloqueia: coral contra azul-lavanda, cobre contra violeta, ciano contra magenta. A chave do dicionário é o código que se escreve no menu ([`app.md`](../../app.md), `paint_codes`).
+- **As três paletas dos códigos**, pelo nome do código que as desbloqueia: coral contra azul-lavanda, cobre contra violeta, ciano contra magenta. A chave do dicionário é o código que se escreve no menu ([`matches.md`](../../matches.md), `paint_codes`).
 - **As tintas são ~0,65 da cor do jogador**, como na paleta de sempre: o jogador vê-se por cima da sua tinta.
 - **Contraste:** o ponto claro da carga cheia tem de ter 3:1 contra todas as tintas (WCAG 1.4.11). Um teste verifica-o em todas as paletas. As cores dos jogadores também evitam as dos disparos apanhados (amarelo e verde), para o anel desses continuar a ver-se.
 - **Só o desenho muda.** A simulação e a rede não sabem de cores: o chão leva um byte por casa, o dono, e cada PC pinta esse byte com a sua paleta (ADR 0042 e 0061).

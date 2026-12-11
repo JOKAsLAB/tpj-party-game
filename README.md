@@ -107,7 +107,7 @@ Os menus, os painéis e o HUD são árvores de nós (scene graph, P9). Cada nó 
 
 A IA da petanca é um agente que resolve problemas (P10 p.9, [ADR 0050](docs/decisoes/adr_0050_minimax_da_petanca.md)). O **estado** é a mesa parada: o bolim, as bolas, quem lança e com que mira, as bolas que faltam e quem começou a ronda. Os **operadores** são dez lançamentos: nove para parar à volta do bolim e um tiro à bola do adversário mais perto dele. O **sucessor** é a mesa depois do lançamento, numa cópia da petanca com a física, as pedras e as regras verdadeiras. O **custo** são os lançamentos simulados: 10 por jogada no fácil, 79 em média no médio. O fácil escolhe o lançamento que deixa a melhor mesa; o médio faz MINIMAX com a resposta do adversário. Uma mesa vale o resultado da ronda se todas as bolas que faltam forem bem lançadas. O difícil faz MCTS com os mesmos operadores e o mesmo sucessor: 60 vezes por jogada, desce a árvore pelo UCB1, experimenta um lançamento novo, joga a ronda até ao fim com lançamentos ao acaso perto do bolim e soma o resultado de volta ([ADR 0051](docs/decisoes/adr_0051_mcts_da_petanca.md)). A procura é um gerador, e a IA dá-lhe um passo por tick, para o jogo não parar enquanto ela pensa. A procura escolhe onde pôr a bola, e uma rede neuronal escrita à mão (2 → 12 → 12 → 2, treinada com 3000 lançamentos simulados) diz com que mira e força ([ADR 0052](docs/decisoes/adr_0052_rede_neuronal_da_petanca.md)).
 
-O pygame só entra na janela, no input, nos eventos, no desenho e no som (`party/__main__.py`, `party/app.py`, `party/screens.py`, `party/core/keyboard.py`, `party/core/events.py`, `party/core/hud.py`, `party/core/images.py`, `party/core/mixer_audio.py`, a árvore da interface em `party/ui/`, os `renderer.py` de cada minijogo e o `debug.py` do hóquei). As regras, a física, o game loop e a tabela do fluxo testam-se sem ele. A explicação de cada parte, ficheiro a ficheiro, está em [docs/defesa/](docs/defesa/README.md).
+O pygame só entra na janela, no input, nos eventos, no desenho e no som (`party/__main__.py`, `party/app.py`, `party/matches.py`, os ecrãs em `party/screens/`, `party/core/keyboard.py`, `party/core/events.py`, `party/core/hud.py`, `party/core/images.py`, `party/core/mixer_audio.py`, a árvore da interface em `party/ui/`, os `renderer.py` de cada minijogo e o `debug.py` do hóquei). As regras, a física, o game loop e a tabela do fluxo testam-se sem ele. A explicação de cada parte, ficheiro a ficheiro, está em [docs/defesa/](docs/defesa/README.md).
 
 ### Pacotes, dependências e subsistemas
 
@@ -117,12 +117,19 @@ Cada seta diz que um pacote importa o outro: é o diagrama de relações da P3 p
 flowchart TD
     main["__main__.py: linha de comandos, smoke test"] --> app
     main --> core
-    app["app.py: janela, montagem, ciclo"] --> screens["screens.py: um ecrã por estado do fluxo"]
+    app["app.py: janela, montagem, ciclo"] --> screens["screens/: um ecrã por estado do fluxo"]
+    app --> matches["matches.py: a partida de cada minijogo"]
     app --> hockey["minigames/hockey"]
     app --> paint["minigames/paint"]
     app --> petanque["minigames/petanque"]
     app --> net
     app --> core
+    matches --> screens
+    matches --> hockey
+    matches --> paint
+    matches --> petanque
+    matches --> net
+    matches --> core
     screens --> net
     screens --> ui
     screens --> core
@@ -141,7 +148,7 @@ flowchart TD
 - A `physics` e a `ui` não importam nada do jogo: a física serve os três minijogos, e a árvore de nós serve os menus e o HUD. A `net` só importa o `core`, os comandos e os estados que leva.
 - Os minijogos não se importam uns aos outros. Cada um importa o `core` (a base `Minigame`, os comandos, o estado) e a física. A exceção é o `codec.py` da Pinta, que põe o estado dela no formato da rede.
 - O `core` importa a física num só ficheiro, o `minigame.py`, a base que a dá aos minijogos (Subclass Sandbox, P4 pp.28–29), e a `ui` noutro, o `hud.py`.
-- A `app.py` é a única que conhece tudo: cria os objetos e entrega-os a quem precisa (injeção de dependências). Tem coesão temporal (P3 p.7): junta o que se faz ao arrancar e ao fechar.
+- A `app.py` cria os objetos e entrega-os a quem precisa (injeção de dependências). Tem coesão temporal (P3 p.7): junta o que se faz ao arrancar e ao fechar. O `matches.py` diz como se monta a partida de cada minijogo, contra a IA e em rede; os renderers e os sons de cada um continua a dá-los o `run`, da `app.py`. Estava na `app.py` até à #165; saiu porque muda com os minijogos, e a janela e o ciclo não (ADR 0063).
 - A herança (P3) está nas bases e nas interfaces: `Minigame`, `Screen`, `Audio`, `Images`. A cadeia mais funda é a dos ecrãs das salas: `Screen` → `PanelScreen` → `RoomScreen` → `HostRoomScreen`. Os controladores não herdam de nada: o `Controller` é um `Protocol`, e serve qualquer classe que tenha o método certo.
 
 Os subsistemas de uma engine (P9 pp.9–16), no nosso código, com a coesão e o acoplamento de cada um (P3 pp.7 e 9):

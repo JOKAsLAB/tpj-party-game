@@ -69,7 +69,7 @@ class WonAtOnce:
 
 
 def won_at_once(keyboard: KeyboardController) -> GameLoop[HockeyState]:
-    """A match against the AI, made as `party.app` makes one, that the left seat wins on its first
+    """A match against the AI, made as `party.matches` makes one, that the left seat wins on its first
     tick."""
     return GameLoop(WonAtOnce(), (keyboard, HockeyAI(seat=1)), FixedStep())
 

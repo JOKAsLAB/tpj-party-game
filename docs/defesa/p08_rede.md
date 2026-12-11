@@ -58,7 +58,7 @@ E quem procura entra no grupo em cada placa:
 - O anúncio são 6 bytes em `struct`: a marca `TPJR`, a versão e o minijogo. O IP do anfitrião não vai no anúncio: vem no próprio datagrama, de onde ele chegou.
 - **O `bind` é na porta, sem endereço.** A P8 p.18 faz `bind` ao endereço do grupo, mas no Windows isso dá `WinError 10049`. Na porta sem endereço funciona nos dois sistemas.
 - **Por cada placa** (`IP_MULTICAST_IF` e a entrada no grupo com o IP da placa): um PC com placas virtuais (WSL, Hyper-V, VPN) pode mandar o multicast por uma delas, onde o outro PC não está. Isto também não vem dos slides; o protótipo do M0 resolvia-o com uma opção na linha de comandos, que o jogo não tem.
-- Os sockets não bloqueiam e leem-se uma vez por frame, no ecrã da sala, sem thread. Abrem-se no `enter` do ecrã e fecham-se no `exit` ([`screens.md`](codigo/party/screens.md)).
+- Os sockets não bloqueiam e leem-se uma vez por frame, no ecrã da sala, sem thread. Abrem-se no `enter` do ecrã e fecham-se no `exit` ([`rooms.md`](codigo/party/screens/rooms.md)).
 - A lista de salas é Python puro: uma sala calada há 5 s sai, e a ordem não salta ([`rooms.md`](codigo/party/net/rooms.md)).
 
 ### Porquê assim, e a alternativa
@@ -225,7 +225,7 @@ E o anfitrião é o árbitro:
 - Antes de os dois se conhecerem, o outro lado tem 5 s para dizer quem é (`JOIN_TIMEOUT_NS`). Um programa que se ligue e fique calado não prende a sala. Depois, não há prazo: um jogador pode levar o tempo que quiser a dizer sim. É a política de timeout da P8 Expanded p.43, e vive no lobby, que recebe a duração de cada frame.
 - A fila entre a thread e o loop tem teto, como a P8 Expanded p.28 pede («Bound receive and send queues»). Um PC com este jogo deixa no máximo 5 coisas entre dois frames; acima de 16 (`MAX_QUEUED`), a thread acaba a ligação.
 - O anfitrião espera pelo convidado com um socket que não bloqueia, lido uma vez por frame, como as salas. Com o convidado na fila do `listen`, o `accept` não tem nada a esperar.
-- **Os ecrãs e a sala** (passo 2 da #19): o anfitrião espera na sua sala, o convidado escolhe uma da lista e espera pela ligação, e os dois passam ao lobby, onde cada um diz que sim ([`screens.md`](codigo/party/screens.md)). A ligação e o lobby vivem num objeto só, a sala (`RoomSession`, em `party/net/session.py`), que os quatro ecrãs partilham ([`session.md`](codigo/party/net/session.md)).
+- **Os ecrãs e a sala** (passo 2 da #19): o anfitrião espera na sua sala, o convidado escolhe uma da lista e espera pela ligação, e os dois passam ao lobby, onde cada um diz que sim ([`rooms.md`](codigo/party/screens/rooms.md)). A ligação e o lobby vivem num objeto só, a sala (`RoomSession`, em `party/net/session.py`), que os quatro ecrãs partilham ([`session.md`](codigo/party/net/session.md)).
 - **A porta UDP abre com a sala**, em `party/net/datagrams.py` ([explicação](codigo/party/net/datagrams.md)), porque o `Join` e o `Welcome` levam o número dela. O sistema escolhe uma porta livre:
 
 **Problema:** dois jogos no mesmo PC não podem disputar a mesma porta UDP, e o outro PC tem de saber qual é; pede-se uma porta livre ao sistema e lê-se qual foi.
@@ -237,7 +237,7 @@ E o anfitrião é o árbitro:
 
 - O `ip` é, por omissão, `ANY_ADDRESS` (todas as placas). O anfitrião liga a sua porta ao IP que o convidado marcou, para os datagramas saírem do IP de onde o convidado os espera, mesmo num PC com duas placas na mesma rede.
 - O `ANY_PORT` é 0: o `bind` à porta 0 pede ao sistema uma porta livre, e o `getsockname` diz qual. Assim, dois jogos no mesmo PC não disputam a mesma porta UDP. O UDP não tem ligação (p.11): para mandar para esta porta, o outro PC só precisa do IP, que já tem, e deste número, que o lobby lhe dá.
-- **Do lobby à partida:** quando o anfitrião tem os dois sins, o lobby passa à partida, que manda os comandos e o estado pela porta UDP (secção "Partida em rede", abaixo). No fim, a revanche volta a pedir os dois sins pelo mesmo lobby TCP, sem sair do ecrã de fim (ADR 0032; [`screens.md`](codigo/party/screens.md)).
+- **Do lobby à partida:** quando o anfitrião tem os dois sins, o lobby passa à partida, que manda os comandos e o estado pela porta UDP (secção "Partida em rede", abaixo). No fim, a revanche volta a pedir os dois sins pelo mesmo lobby TCP, sem sair do ecrã de fim (ADR 0032; [`room_match.md`](codigo/party/screens/room_match.md)).
 
 ### Porquê assim, e a alternativa
 
@@ -618,7 +618,7 @@ Dez frames de um tick. As portas de mentira (`tests/doubles.py`) fazem de rede s
 
 - O `or` devolve o primeiro valor verdadeiro: se o `CommandSender` devolver `b""` (nada a dizer), manda o `_alive`, só com o número da partida.
 - **O silêncio**, no `PeerSilence` do mesmo ficheiro: soma a duração de cada frame sem datagramas e põe a zero quando chega algum. Aos 3 s (`PEER_SILENCE_NS`), a ligação caiu, e fica caída.
-- Os dois lados leem como o `GameLoop`: `previous`, `current`, `alpha` e `frame_states`. O ecrã que desenha uma partida não precisa de saber qual das três tem: o `RoomMatchScreen` só conhece o `RoomMatch`, um `Protocol` com estas perguntas ([`screens.md`](codigo/party/screens.md)).
+- Os dois lados leem como o `GameLoop`: `previous`, `current`, `alpha` e `frame_states`. O ecrã que desenha uma partida não precisa de saber qual das três tem: o `RoomMatchScreen` só conhece o `RoomMatch`, um `Protocol` com estas perguntas ([`room_match.md`](codigo/party/screens/room_match.md)).
 
 ### Porquê assim, e a alternativa
 

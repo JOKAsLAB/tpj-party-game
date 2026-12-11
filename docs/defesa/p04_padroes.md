@@ -180,7 +180,7 @@ A terceira tem duas soluções. Com passo variável, cada frame multiplica as ve
 
 - `party/core/loop.py`: o `FixedStep` (o acumulador) e o `GameLoop` (input e update, tick a tick). Explicação em [`codigo/party/core/loop.md`](codigo/party/core/loop.md).
 - `party/app.py`: a janela, a fila de eventos, o relógio e o render, uma vez por frame. Explicação em [`codigo/party/app.md`](codigo/party/app.md).
-- `party/screens.py`: o ecrã do jogo, que entrega cada frame à partida. Explicação em [`codigo/party/screens.md`](codigo/party/screens.md).
+- `party/screens/match.py`: o ecrã do jogo, que entrega cada frame à partida. Explicação em [`codigo/party/screens/match.md`](codigo/party/screens/match.md).
 
 **Problema:** o jogo tem de andar à mesma velocidade num PC lento e num rápido, por isso o tempo real de cada frame tem de virar ticks inteiros de tamanho fixo, e um frame muito longo não pode juntar segundos de jogo.
 
@@ -401,7 +401,7 @@ O `GameEvents`, em `party/core/events.py` ([explicação](codigo/party/core/even
         handlers.append(handler)
 ```
 
-Os ouvintes: o `goal` do HUD, inscrito pelo ecrã da partida enquanto ela está no ecrã ([`screens.md`](codigo/party/screens.md)), e o handler do fim, que a `build_flow` inscreve e que passa o fluxo ao ecrã de fim ([`app.md`](codigo/party/app.md)).
+Os ouvintes: o `goal` do HUD, inscrito pelo ecrã da partida enquanto ela está no ecrã ([`match.md`](codigo/party/screens/match.md)), e o handler do fim, que a `build_flow` inscreve e que passa o fluxo ao ecrã de fim ([`app.md`](codigo/party/app.md)).
 
 ### Porquê assim
 
@@ -1071,7 +1071,7 @@ print([ghost.health for ghost in spawned], fast_ghost.health)  # [6, 10, 10] 10
 
 ### Onde está no nosso código
 
-- `party/screens.py`: a base `Screen`, com os métodos vazios, e um objeto por ecrã do fluxo. Explicação em [`codigo/party/screens.md`](codigo/party/screens.md).
+- `party/screens/`: a base `Screen`, com os métodos vazios, no `screen.py`, e um objeto por ecrã do fluxo, nos outros ficheiros da pasta. Explicação em [`codigo/party/screens/screen.md`](codigo/party/screens/screen.md).
 - `party/app.py`: o `handle_event` entrega cada tecla ao ecrã aberto, sem perguntar qual é ([`codigo/party/app.md`](codigo/party/app.md)):
 
 **Problema:** a janela recebe uma tecla sem saber que ecrã está aberto, e o Esc faz coisas diferentes em cada um; entrega-a ao ecrã aberto, que decide.
@@ -1223,7 +1223,7 @@ def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
 
 - Sem mixer não há aviso: é um PC sem placa de som, e o jogo foi feito para correr assim. Um ficheiro em falta já é um erro de instalação, e o terminal diz como refazer os sons.
 
-- `party/screens.py`: os menus pedem os seus sons pelo mesmo caminho, com o `interface_sound`, que é só `services.get_audio().play(sound)`. Os ecrãs não sabem se toca o `MixerAudio`, o nulo ou o que anota ([`codigo/party/screens.md`](codigo/party/screens.md)).
+- `party/screens/screen.py`: os menus pedem os seus sons pelo mesmo caminho, com o `interface_sound`, que é só `services.get_audio().play(sound)`. Os ecrãs não sabem se toca o `MixerAudio`, o nulo ou o que anota ([`codigo/party/screens/screen.md`](codigo/party/screens/screen.md)).
 - **Os handlers não mudaram** quando o provider verdadeiro entrou. O golo pedia o seu som desde a #16; só passou a ouvir-se.
 - **Nos testes:** um provider que anota os sons (`RecordingAudio`) prova que o golo pede o som do golo; à saída, cada teste repõe o nulo, e um teste confirma que a suite corre com ele (`tests/test_services.py`).
 
@@ -1244,7 +1244,7 @@ def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
 
 ### Perguntas que o júri pode fazer
 
-1. **Onde está o Service Locator?** No `party/core/services.py`. O golo e o fim, na `app.py`, e os menus, no `screens.py`, pedem lá o som com `services.get_audio().play(...)`. O provider verdadeiro é o `MixerAudio`, em `party/core/mixer_audio.py`.
+1. **Onde está o Service Locator?** No `party/core/services.py`. O golo e o fim, na `app.py`, e os menus, no `screens/screen.py`, pedem lá o som com `services.get_audio().play(...)`. O provider verdadeiro é o `MixerAudio`, em `party/core/mixer_audio.py`.
 2. **Que diferença há para uma variável global com o objeto do som?** A variável global prende quem toca à classe concreta. O locator entrega uma interface, e o provider troca-se (nulo, verdadeiro, um que anota) sem mexer em quem toca.
 3. **Porque não está a rede no locator, como dizia o plano?** Porque a rede das salas abre e fecha com o seu ecrã, e só quatro ecrãs a usam. A `app.py` entrega-a pelo construtor (ADR 0028). O locator é global, e por isso fica só com o que é mesmo de todos.
 4. **O que acontece se ninguém der o provider?** O locator devolve o `NullAudio`, e os sons não tocam. É o que acontece nos testes e num PC sem placa de som. É também o custo do nulo: um esquecimento no arranque não dá erro, só silêncio. Por isso, um teste corre o `run` até à janela e prova que o locator já tem o `MixerAudio`.

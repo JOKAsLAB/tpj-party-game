@@ -33,7 +33,7 @@ MAX_TRIES: int = 200  # blocks tried for one side; a seed that places fewer has 
     blocks = tuple(left) + tuple(block.mirrored() for block in left)
 ```
 
-**Dizer:** «A Pinta não tem um ficheiro de mapa: a arena é gerada por código a partir de um número, a semente. Está aqui, no `generate_arena`. Um gerador de números ao acaso começa na semente e sorteia blocos para a metade esquerda: a largura, a altura e o sítio. Fica com os que guardam distância às bordas, à linha do meio, aos blocos que já ficaram e aos sítios onde os jogadores começam e onde aparecem as marcas. Cada bloco que fica ganha um espelho na metade direita, para a arena ser igual para os dois. A mesma semente dá sempre a mesma arena, em qualquer PC. Para mudar a arena, mudam-se estas constantes: `BLOCKS_PER_SIDE = 5` põe cinco blocos de cada lado, e o `MAX_BLOCK_CELLS` deixa-os maiores. Contra a IA, a semente é sorteada em cada partida, no `app.py`, linha 111; para jogar sempre na mesma arena, põe-se lá um número fixo. Na matéria, é geração procedural, PCG, da P10. Está feito assim por causa da rede: em vez de mandar os blocos, manda-se a semente, que são 4 bytes, e cada PC gera a mesma arena.»
+**Dizer:** «A Pinta não tem um ficheiro de mapa: a arena é gerada por código a partir de um número, a semente. Está aqui, no `generate_arena`. Um gerador de números ao acaso começa na semente e sorteia blocos para a metade esquerda: a largura, a altura e o sítio. Fica com os que guardam distância às bordas, à linha do meio, aos blocos que já ficaram e aos sítios onde os jogadores começam e onde aparecem as marcas. Cada bloco que fica ganha um espelho na metade direita, para a arena ser igual para os dois. A mesma semente dá sempre a mesma arena, em qualquer PC. Para mudar a arena, mudam-se estas constantes: `BLOCKS_PER_SIDE = 5` põe cinco blocos de cada lado, e o `MAX_BLOCK_CELLS` deixa-os maiores. Contra a IA, a semente é sorteada em cada partida, no `matches.py`, linha 50; para jogar sempre na mesma arena, põe-se lá um número fixo. Na matéria, é geração procedural, PCG, da P10. Está feito assim por causa da rede: em vez de mandar os blocos, manda-se a semente, que são 4 bytes, e cada PC gera a mesma arena.»
 
 **Perceber:**
 
@@ -43,7 +43,7 @@ MAX_TRIES: int = 200  # blocks tried for one side; a seed that places fewer has 
 - O sorteio tenta 200 vezes no máximo (`MAX_TRIES`). Uma semente com azar pode ficar com menos blocos, mas sempre os mesmos.
 - A semente 0 (`OPEN_SEED`, `state.py`, linha 20) é o chão sem blocos. É o dos testes.
 - Na simulação, cada bloco é um corpo parado da física (`_block_body`, `simulation.py`, linha 67): os jogadores param nele. As bolas voam por cima, porque a física não testa choques com o que está no ar (`physics/world.py`, linha 171). As casas debaixo de um bloco não se pintam e não contam para a percentagem.
-- Em rede, quem cria a sala sorteia a semente e manda-a quando a partida começa (`app.py`, linha 322). A fotografia de cada tick leva-a também, e o desenho e a IA geram a arena a partir dela. Mandar os blocos em cada fotografia custava mais 1200 bytes, e a fotografia deixava de caber num datagrama (ADR 0046; a rede é a paragem 8).
+- Em rede, quem cria a sala sorteia a semente e manda-a quando a partida começa (`matches.py`, linha 252). A fotografia de cada tick leva-a também, e o desenho e a IA geram a arena a partir dela. Mandar os blocos em cada fotografia custava mais 1200 bytes, e a fotografia deixava de caber num datagrama (ADR 0046; a rede é a paragem 8).
 
 <a id="p6-astar"></a>
 ## 2. O caminho da IA: A\*
@@ -185,7 +185,7 @@ MAX_TRIES: int = 200  # blocks tried for one side; a seed that places fewer has 
 Cada mudança faz-se, corre-se o jogo, joga-se a Pinta contra a IA e desfaz-se, como na paragem 1.
 
 1. **Partidas de 30 s.** Em `simulation.py`, linha 34: `MATCH_SECONDS: int = 30`. O relógio começa nos 30. O tempo conta-se em ticks, e o `MATCH_TICKS` da linha 35 acompanha sozinho. Falha 1 teste, o que confirma os 60 s.
-2. **Sempre a mesma arena.** Em `app.py`, linha 111: `seed = 7`. Todas as partidas contra a IA têm os mesmos seis blocos: volta ao menu, entra outra vez, e a arena repete-se. Todos os testes passam.
+2. **Sempre a mesma arena.** Em `matches.py`, linha 50: `seed = 7`. Todas as partidas contra a IA têm os mesmos seis blocos: volta ao menu, entra outra vez, e a arena repete-se. Todos os testes passam.
 3. **Mais blocos.** Em `arena.py`, linha 18: `BLOCKS_PER_SIDE: int = 5`. A arena passa a ter dez blocos, cinco de cada lado, em espelho. Com o F3, vê-se a IA a contorná-los. Falha 1 teste da IA, que conta com o sítio dos blocos de uma semente.
 4. **Um disparo novo.** Em `shots.json`, põe uma vírgula no fim da linha 8 e junta por baixo:
 
@@ -206,7 +206,7 @@ Cada mudança faz-se, corre-se o jogo, joga-se a Pinta contra a IA e desfaz-se, 
 
 <details><summary>Resposta</summary>
 
-A Pinta não tem um ficheiro de mapa: a arena é gerada a partir de uma semente, em `party/minigames/paint/arena.py`, no `generate_arena` (linha 74). Muda-se de duas maneiras. Para mudar o tipo de arena, mudam-se as constantes do topo (linhas 18 a 23): quantos blocos de cada lado, de que tamanho e com que folgas. Para jogar sempre na mesma arena, fixa-se a semente em `app.py`, linha 111, que hoje sorteia uma em cada partida. A semente 0 dá o chão sem blocos. As marcas e os disparos estão no `shots.json`.
+A Pinta não tem um ficheiro de mapa: a arena é gerada a partir de uma semente, em `party/minigames/paint/arena.py`, no `generate_arena` (linha 74). Muda-se de duas maneiras. Para mudar o tipo de arena, mudam-se as constantes do topo (linhas 18 a 23): quantos blocos de cada lado, de que tamanho e com que folgas. Para jogar sempre na mesma arena, fixa-se a semente em `matches.py`, linha 50, que hoje sorteia uma em cada partida. A semente 0 dá o chão sem blocos. As marcas e os disparos estão no `shots.json`.
 
 </details>
 

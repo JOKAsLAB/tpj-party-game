@@ -17,7 +17,7 @@ Tudo no jogo acontece num ciclo que se repete 60 vezes por segundo (`TICK_RATE`)
  tecla premida
      │   o pygame põe-na na sua fila de eventos
      ▼
- ecrã aberto (o do jogo)     party/screens.py            (State; P4. DFA; P5)
+ ecrã aberto (o do jogo)     party/screens/match.py      (State; P4. DFA; P5)
      │   o Esc abre a pausa; as outras teclas vão para o teclado
      ▼
  KeyboardController          party/core/keyboard.py      (Command, Event Queue; P4)
@@ -82,7 +82,8 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | Módulo | O que faz | Tópicos |
 |---|---|---|
 | `party/__main__.py` | ponto de entrada: jogar e o smoke test | — |
-| `party/app.py` | monta a partida e um objeto por ecrã; o fim da partida muda o ecrã; dá o som verdadeiro ao arrancar, ou o nulo num PC sem placa; o golo e o fim pedem o seu som; os sons de cada minijogo (`MinigameSounds`, só o hóquei tem); a procura do MCTS para o modo de debug da petanca (`MctsTargets`); janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer, Service Locator (P4); DFA (P5); event loop (P7) |
+| `party/app.py` | monta um objeto por ecrã e o fluxo; o fim da partida muda o ecrã; dá o som verdadeiro ao arrancar, ou o nulo num PC sem placa; o golo e o fim pedem o seu som; a procura do MCTS para o modo de debug da petanca (`MctsTargets`); janela, eventos (os de jogo vão para quem os ouve, as teclas para o ecrã aberto), relógio e desenho de cada frame | Game Loop, Double Buffer (`flip`), State, Observer, Service Locator (P4); DFA (P5); event loop (P7) |
+| `party/matches.py` | a partida de cada minijogo, contra a IA (com os níveis da petanca) e em rede (o anfitrião corre a simulação, o convidado desenha); o minijogo e o nível escolhidos; os objetos que escolhem o desenho e os sons pelo minijogo do estado (`MinigameRenderers`, `MinigameSounds`; os de cada minijogo dá-os o `run` da `app.py`); os códigos que trocam a paleta da Pinta | DFA, NDFA (P5); cliente e servidor (P8) |
 | `party/core/commands.py` | comandos dos jogadores e o seu formato binário; o `Undo`, que pede para desfazer | Command, desfazer (P4), protocolo binário (P8) |
 | `party/core/controller.py` | contrato de quem produz comandos: teclado, IA, rede | Command (P4) |
 | `party/core/events.py` | eventos de jogo: o golo e o fim da partida, tirados da comparação de cada estado com o anterior, metidos na fila do pygame e entregues no início do frame seguinte a quem se inscreveu | Observer, Event Queue (P4); produtor e handler, `custom_type`, fila e ordem no frame (P7) |
@@ -142,7 +143,13 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/physics/gjk.py` | GJK: a distância entre dois convexos e o ponto mais próximo, pela função de suporte da diferença de Minkowski e um simplex de 1 a 3 pontos (ADR 0049) | GJK, convexo (P6) |
 | `party/physics/concave.py` | peças côncavas: convex hull (quickhull) e decomposição convexa | convexo e côncavo, hull, decomposição (P6) |
 | `party/physics/outline.py` | formas no mundo (rotação 2D) e normais das arestas, para desenhar | SAT: as normais das arestas (P6) |
-| `party/screens.py` | um objeto por ecrã: os menus, criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby, o jogo (que guarda a partida, publica o golo e o fim, inscreve o HUD enquanto está no ecrã e dá os estados de cada frame aos sons do minijogo, por defeito o `Silent`), a pausa e o fim; o painel dos menus, com o marcador filho da linha escolhida; o som de cada tecla que muda alguma coisa num menu; a imagem de fundo dos menus fora da partida; os códigos do menu principal, lidos pelo NDFA | State, Observer, Service Locator (P4); objetos de estado, ciclo de vida, NDFA (P5); produtor, vida de um listener (P7); scene graph (P9) |
+| `party/screens/screen.py` | a base de todos os ecrãs, com os métodos vazios; as teclas dos menus; o som de cada tecla que muda alguma coisa num menu; a imagem de fundo dos menus fora da partida | State, Service Locator (P4); objetos de estado (P5); herança, coesão (P3) |
+| `party/screens/texts.py` | os textos que os ecrãs mostram, em português | — |
+| `party/screens/menu_panel.py` | o painel dos menus, com o marcador filho da linha escolhida | scene graph (P9) |
+| `party/screens/menus.py` | os menus; o dos modos, cujas opções dependem do minijogo; os códigos do menu principal, lidos pelo NDFA | State (P4); DFA, NDFA, ciclo de vida (P5) |
+| `party/screens/rooms.py` | criar e procurar sala (que abrem a rede ao entrar e a fecham ao sair), a entrada na sala e o lobby | ciclo de vida (P5); sockets UDP e multicast, timeouts (P8) |
+| `party/screens/match.py` | o jogo (que guarda a partida, publica o golo e o fim, inscreve o HUD enquanto está no ecrã e dá os estados de cada frame aos sons do minijogo, por defeito o `Silent`), a pausa e o fim | Command, Event Queue, Game Loop, Observer (P4); ciclo de vida (P5); produtor, vida de um listener (P7) |
+| `party/screens/room_match.py` | a partida em rede, o menu da sala, que não a para, e o fim, com a revanche | Observer (P4); DFA (P5); produtor, vida de um listener (P7); cliente e servidor, timeouts (P8) |
 | `party/ui/node.py` | a árvore da interface: nós com a posição em relação ao pai, desenhados da raiz para baixo, cada um antes dos filhos; nós que mostram uma imagem ou pintam um retângulo | scene graph (P9); herança (P3) |
 | `party/ui/panel.py` | centrar em píxeis inteiros, e o painel: um fundo com as linhas por cima, centradas, umas por baixo das outras | scene graph (P9) |
 

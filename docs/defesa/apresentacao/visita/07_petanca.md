@@ -39,7 +39,7 @@ JACK_SPOTS: tuple[tuple[float, float], ...] = (
 <a id="p7-minimax"></a>
 ## 2. A procura: MINIMAX, no fácil e no médio
 
-**Abrir:** `party/app.py`, linhas 136 a 138; depois `party/minigames/petanque/search.py` (Ctrl+P, `petanque/search`), linhas 168 a 185.
+**Abrir:** `party/matches.py`, linhas 75 a 77; depois `party/minigames/petanque/search.py` (Ctrl+P, `petanque/search`), linhas 168 a 185.
 
 ```python
 def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[None, None, float]:
@@ -62,7 +62,7 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
     return max(values) if table.thrower == seat else min(values)
 ```
 
-**Dizer:** «Os três níveis da petanca estão no `app.py`, linhas 136 a 138: o fácil e o médio são MINIMAX, o difícil é MCTS. O MINIMAX está aqui, em `search.py`. Numa mesa, a IA experimenta dez lançamentos: nove à volta do bolim, mais perto, em cima e mais longe, à esquerda, ao meio e à direita; e, se o outro tem uma bola em jogo, um tiro contra a melhor dele. Cada lançamento corre na física verdadeira, numa simulação à parte, e dá a mesa seguinte. A profundidade diz quantos lançamentos olha à frente: o fácil vê só os seus, o médio vê também a resposta do outro a cada um. Nas folhas da árvore, uma função de avaliação dá o valor da mesa. Depois sobe-se: nos lançamentos da IA fica o maior valor, MAX; nos do outro, o menor, MIN, porque o outro escolhe o que é pior para ela. Para mudar a força, muda-se a profundidade, `MEDIUM_DEPTH`, linha 28, ou os pontos que experimenta, `DRAW_ALONG` e `DRAW_ACROSS`, linhas 36 e 37. É a procura da P10, pp.9 a 11.»
+**Dizer:** «Os três níveis da petanca estão no `matches.py`, linhas 75 a 77: o fácil e o médio são MINIMAX, o difícil é MCTS. O MINIMAX está aqui, em `search.py`. Numa mesa, a IA experimenta dez lançamentos: nove à volta do bolim, mais perto, em cima e mais longe, à esquerda, ao meio e à direita; e, se o outro tem uma bola em jogo, um tiro contra a melhor dele. Cada lançamento corre na física verdadeira, numa simulação à parte, e dá a mesa seguinte. A profundidade diz quantos lançamentos olha à frente: o fácil vê só os seus, o médio vê também a resposta do outro a cada um. Nas folhas da árvore, uma função de avaliação dá o valor da mesa. Depois sobe-se: nos lançamentos da IA fica o maior valor, MAX; nos do outro, o menor, MIN, porque o outro escolhe o que é pior para ela. Para mudar a força, muda-se a profundidade, `MEDIUM_DEPTH`, linha 28, ou os pontos que experimenta, `DRAW_ALONG` e `DRAW_ACROSS`, linhas 36 e 37. É a procura da P10, pp.9 a 11.»
 
 **Perceber:**
 
@@ -115,7 +115,7 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
 - **Escolhe o mais visitado** (linha 166), e não o de melhor média: uma média alta pode vir de um ou dois rollouts com sorte.
 - **Semente fixa** (`SEED`, linha 29): o acaso do MCTS começa sempre no mesmo número, por isso a mesma partida joga-se da mesma maneira, e um teste pode repeti-la.
 - **Custo** (ADR 0051): 153 lançamentos simulados por jogada em média, até 307, e 3,2 s a pensar em média, até 6,7 s.
-- **O F3** desenha o `MctsTargets` (linha 79): os pontos que a última procura experimentou a partir da raiz, as visitas de cada um e o escolhido. Como o caminho da Pinta, vai num objeto à parte, e não na fotografia (`app.py`, linha 548; `renderer.py`, linha 123).
+- **O F3** desenha o `MctsTargets` (linha 79): os pontos que a última procura experimentou a partir da raiz, as visitas de cada um e o escolhido. Como o caminho da Pinta, vai num objeto à parte, e não na fotografia (`app.py`, linha 269; `renderer.py`, linha 123).
 
 <a id="p7-rede"></a>
 ## 4. A rede neuronal
@@ -169,7 +169,7 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
         self.set_table(history.pop())
 ```
 
-**Dizer:** «Contra a IA, o U desfaz o último lançamento do jogador. Antes de cada lançamento, a simulação guarda a mesa como estava, numa lista (linha 315). O U pede-lhe para repor a do último lançamento desse jogador, e a resposta da IA vai com ele. É o desfazer do padrão Command, da P4 p.7. No slide, cada comando tem um `undo` que desfaz o seu `execute`. Aqui isso não chegava, porque o que se desfaz não é uma tecla: é tudo o que a física fez depois do lançamento, os choques e as bolas que saíram. Por isso guarda-se a mesa inteira, que é o padrão Memento e não vem nos slides. Para o desligar, tira-se o `undo_seat=0` do `app.py`, linha 120.»
+**Dizer:** «Contra a IA, o U desfaz o último lançamento do jogador. Antes de cada lançamento, a simulação guarda a mesa como estava, numa lista (linha 315). O U pede-lhe para repor a do último lançamento desse jogador, e a resposta da IA vai com ele. É o desfazer do padrão Command, da P4 p.7. No slide, cada comando tem um `undo` que desfaz o seu `execute`. Aqui isso não chegava, porque o que se desfaz não é uma tecla: é tudo o que a física fez depois do lançamento, os choques e as bolas que saíram. Por isso guarda-se a mesa inteira, que é o padrão Memento e não vem nos slides. Para o desligar, tira-se o `undo_seat=0` do `matches.py`, linha 59.»
 
 **Perceber:**
 
@@ -195,7 +195,7 @@ Cada mudança faz-se, corre-se o jogo, joga-se a petanca contra a IA e desfaz-se
 5. **Uma pedra côncava (o jogo não arranca, de propósito).** Na linha 4, troca `[28, -4]` por `[0, 0]`. O contorno fica com um canto para dentro. O jogo para logo ao arrancar com `ValueError: polygon must be strictly convex, with no repeated or collinear points`, porque o GJK só funciona com formas convexas e as pedras leem-se quando o jogo carrega.
 6. **Uma pedra em cima do círculo (a petanca não arranca, de propósito).** Na linha 4, troca `"x": 660, "y": 380` por `"x": 400, "y": 480`. O jogo abre, e o hóquei e a Pinta jogam-se. Ao entrar na petanca, para com `ValueError: a stone must keep 48.0 from the circle and the jack spots`. Esta verificação é do `_place_stones` (`simulation.py`, linha 263), que precisa do círculo e dos sítios do bolim, por isso só corre quando a partida se cria.
 7. **Duas bolas por jogador.** Em `state.py`, linha 11: `BALLS_PER_SEAT: int = 2`. As rondas ficam mais curtas. O jogo corre, mas falham 5 testes. Um deles lembra uma regra da rede: mudar o tamanho da fotografia obriga a mudar a versão do protocolo. Com a mesma versão, um jogo antigo entrava na sala e deitava fora todas as fotografias do tamanho novo (paragem 8).
-8. **O médio com a fórmula em vez da rede.** Em `app.py`, linha 137, tira `, inverse=NET_INVERSE`. O médio passa a usar a conta exata, um pouco mais certeira: 1,17 unidades de erro em média, contra 1,61 da rede (ADR 0052). Todos os testes passam.
+8. **O médio com a fórmula em vez da rede.** Em `matches.py`, linha 76, tira `, inverse=NET_INVERSE`. O médio passa a usar a conta exata, um pouco mais certeira: 1,17 unidades de erro em média, contra 1,61 da rede (ADR 0052). Todos os testes passam.
 
 ## Perguntas
 

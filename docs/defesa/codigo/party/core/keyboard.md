@@ -21,7 +21,7 @@ from party.core.commands import Aim, Charge, Command, Move, Neutral, Release, Un
 from party.core.state import State
 ```
 
-- O `pygame` só entra pelos códigos das teclas (`pygame.K_w` e companhia), que são inteiros. O controlador não lê eventos nem o estado do teclado: quem lhe passa as teclas é o ecrã do jogo ([`screens.md`](../screens.md)), e quem lhe diz que teclas já estavam premidas também (o `hold_pressed`, mais abaixo). A regra do `CLAUDE.md` deixa o pygame no desenho, no input e no som, e isto é input.
+- O `pygame` só entra pelos códigos das teclas (`pygame.K_w` e companhia), que são inteiros. O controlador não lê eventos nem o estado do teclado: quem lhe passa as teclas é o ecrã do jogo ([`match.md`](../screens/match.md)), e quem lhe diz que teclas já estavam premidas também (o `hold_pressed`, mais abaixo). A regra do `CLAUDE.md` deixa o pygame no desenho, no input e no som, e isto é input.
 - Depende dos comandos e do `State`, e nenhum deles depende dele.
 
 ### `KeyBindings`: que tecla faz o quê
@@ -191,7 +191,7 @@ class KeyboardController:
         self._move_x = self._move_y = self._turn = 0
 ```
 
-- O ecrã da partida chama-o no seu `exit`, sempre que o jogo sai dele: o `PlayingScreen` na pausa (que perder o foco também abre), no fim da partida e ao fechar a janela a meio; o `RoomMatchScreen` no menu da sala, no fim e ao sair ([`screens.md`](../screens.md)). Fora do ecrã da partida, as teclas largadas não chegam ao teclado. Há dois casos:
+- O ecrã da partida chama-o no seu `exit`, sempre que o jogo sai dele: o `PlayingScreen` na pausa (que perder o foco também abre), no fim da partida e ao fechar a janela a meio; o `RoomMatchScreen` no menu da sala, no fim e ao sair ([`match.md`](../screens/match.md), [`room_match.md`](../screens/room_match.md)). Fora do ecrã da partida, as teclas largadas não chegam ao teclado. Há dois casos:
   - **A mão larga a tecla noutra janela.** Esse `KEYUP` não chega ao jogo, porque o sistema o manda à janela que tem o foco.
   - **O jogo está num menu.** O `KEYUP` chega ao menu, que não o passa ao teclado.
 - Por isso o controlador esquece as teclas premidas e manda um `Neutral`, que repõe a intenção neutra.
@@ -215,7 +215,7 @@ class KeyboardController:
         self._held.update(key for key in self._keys if key not in once and is_down(key))
 ```
 
-- O ecrã do jogo chama-o no seu `enter`: quando a partida começa, quando volta da pausa e na revanche ([`screens.md`](../screens.md)). Recebe uma função que diz, para uma tecla, se está em baixo. No jogo, essa função pergunta ao SDL, que guarda o estado de todas as teclas, mesmo das que um menu usou. Nos testes, é um conjunto de teclas.
+- O ecrã do jogo chama-o no seu `enter`: quando a partida começa, quando volta da pausa e na revanche ([`match.md`](../screens/match.md)). Recebe uma função que diz, para uma tecla, se está em baixo. No jogo, essa função pergunta ao SDL, que guarda o estado de todas as teclas, mesmo das que um menu usou. Nos testes, é um conjunto de teclas.
 - Há uma exceção: numa perda de foco, o SDL dá todas as teclas como largadas (#48). Com teclas simuladas, quem voltou de um alt-tab com o D premido encontrou-o largado. Com a mão, não sabemos. O Windows só repete a última tecla premida, que num alt-tab é o Tab ou o Alt, por isso o mais provável é o D ficar largado até ser premido outra vez, e o `hold_pressed` não o ver. Num clique para fora, sem outra tecla, a repetição pode trazê-lo de volta. Fica para o teste à mão no PC 2.
 - Percorre as teclas deste jogador e junta ao `_held` as que estão em baixo. No tick seguinte, o `poll` vê-as e manda o `Move` ou o `Aim`, e o taco anda logo. Uma tecla destas que suba depois é largada como as outras, porque está no `_held`.
 - **As teclas de carregar e de desfazer ficam de fora.** Se o Espaço contasse ao voltar, a pausa podia acabar com um carregamento que o jogador não começou. O U igual: um U premido ao voltar não desfaz nada, e só o próximo toque conta. Fica de fora do `_held`, e o `release` ignora-a quando sobe, como qualquer tecla que não se viu descer.

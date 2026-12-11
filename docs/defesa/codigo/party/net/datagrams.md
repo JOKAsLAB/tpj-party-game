@@ -203,7 +203,7 @@ def open_port(ip: str = ANY_ADDRESS) -> UdpPort:
 - `AF_INET` é IPv4. `SOCK_DGRAM` é o tipo de socket do UDP; o `SOCK_STREAM` é o do TCP (P8 p.14).
 - `ip` diz em que placa fica a porta. O anfitrião passa o IP da ligação TCP; o convidado passa `ANY_ADDRESS` ([`session.md`](session.md)). O valor por omissão, todas as placas, é o que os testes usam.
 - Se o `bind` falhar, o `except` fecha o socket e o `raise` sozinho passa o mesmo erro a quem chamou ([bases: Erros](../../../bases.md#erros-raise-try-e-with)). Sem isto, ficava um socket aberto que ninguém guardava.
-- Um `OSError` aqui quer dizer que o sistema não deu socket ou porta. Quem chamou decide o que fazer: a sala fecha o que já tinha aberto, e o ecrã diz «Sem rede» ([`session.md`](session.md), [`screens.md`](../screens.md)).
+- Um `OSError` aqui quer dizer que o sistema não deu socket ou porta. Quem chamou decide o que fazer: a sala fecha o que já tinha aberto, e o ecrã diz «Sem rede» ([`session.md`](session.md), [`rooms.md`](../screens/rooms.md)).
 - **A sala não chama esta função pelo nome.** A `app.py` entrega-a à `RoomSession` ([`app.md`](../app.md)), e os testes entregam outra, que dá portas de mentira (`tests/doubles.py`).
 
 ## Limites conhecidos

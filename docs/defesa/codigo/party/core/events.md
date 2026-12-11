@@ -94,7 +94,7 @@ class GameEvents:
 ```
 
 - **O bug comum da P7 p.25:** abrir um menu duas vezes inscreve a mesma função duas vezes, e a reação corre a dobrar. Aqui, inscrever um handler que já está na lista dá `ValueError`.
-- **Quem se inscreve é quem sai (P7 p.25):** o ecrã da partida inscreve o HUD no `enter` e tira-o no `exit` ([`screens.md`](../screens.md)). Tirar um handler que não está na lista dá erro (o `remove` das listas do Python dá `ValueError`). Assim, um ecrã que sai sem ter entrado aparece num teste.
+- **Quem se inscreve é quem sai (P7 p.25):** o ecrã da partida inscreve o HUD no `enter` e tira-o no `exit` ([`match.md`](../screens/match.md)). Tirar um handler que não está na lista dá erro (o `remove` das listas do Python dá `ValueError`). Assim, um ecrã que sai sem ter entrado aparece num teste.
 - **Um método serve de handler:** `hud.goal` cria um objeto novo de cada vez que se escreve, mas dois deles são iguais (`==`) quando são o mesmo método do mesmo objeto. Por isso o `in` e o `remove`, que comparam com `==`, encontram-no.
 - `{handler!r}` põe na mensagem a representação do handler, para se saber qual era ([bases: Erros](../../../bases.md#erros-raise-try-e-with)).
 

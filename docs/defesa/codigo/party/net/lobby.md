@@ -378,7 +378,7 @@ class LobbyEvent(Enum):
 - `LinkEvent` é o que a ligação conta sobre si própria: o `connect` do convidado passou, foi recusado, ou a ligação acabou. `auto()` dá um valor a cada nome; aqui o valor não interessa, porque estes eventos nunca vão para a rede.
 - Os eventos vão na mesma fila das mensagens, por isso chegam pela ordem em que aconteceram. Um `CLOSED` nunca passa à frente da última mensagem que veio antes dele.
 - `Link` é o contrato da ligação: mandar, ver o que chegou e fechar. O `TcpLink`, em `link.py`, cumpre-o sem herdar dele, e os testes dão ao lobby uma ligação falsa que também o cumpre (`tests/test_lobby.py`). É o mesmo truque do `Controller`: o lobby não sabe se fala com um socket ou com um teste.
-- `LobbyEvent` é o que o lobby conta ao ecrã: os dois já se conhecem, o outro disse sim, a partida começou, o outro saiu, a ligação perdeu-se, ou não se conseguiu entrar. O ecrã decide o que mostrar ([`screens.md`](../screens.md)).
+- `LobbyEvent` é o que o lobby conta ao ecrã: os dois já se conhecem, o outro disse sim, a partida começou, o outro saiu, a ligação perdeu-se, ou não se conseguiu entrar. O ecrã decide o que mostrar ([`rooms.md`](../screens/rooms.md)).
 - `FAILED` é o fim antes de os dois se conhecerem: a sala já não existe, está ocupada, é de outra versão, ou o outro lado não disse nada a tempo.
 - Depois de se conhecerem, há dois fins, e o ecrã pode dizer qual foi:
   - `OTHER_LEFT`: o outro jogador escolheu sair, e disse-o com um `Leave`;
@@ -562,7 +562,7 @@ class Lobby(ABC):
 - Só conta com os dois já juntos, com o lobby aberto e se o jogador ainda não tiver dito sim. Um segundo sim não manda um segundo `Ready`, e um sim antes do `Welcome` não faz nada.
 - Manda o `Ready`, para o outro ecrã mostrar que este jogador está pronto. Se o envio passou, chama o `_after_ready`: no anfitrião, é aí que a partida pode começar.
 - Devolve o que aconteceu, numa lista nova: no anfitrião, pode ser o `STARTED`; se o envio falhar, o `CONNECTION_LOST`. A lista do `update` desse frame e a de um sim anterior ficam como estavam. Antes da correção, o `ready` reutilizava uma lista sua, e um segundo sim no mesmo frame esvaziava o `[STARTED]` do primeiro; o teste `test_a_second_yes_keeps_the_events_of_the_first` prova a correção.
-- Esse segundo sim não é repetido: a partida que começou pôs os dois sins a falso, por isso já é o sim à revanche, e o outro ecrã mostra-o. O lobby não tem como distinguir uma tecla a mais de um sim a sério. Quem o evita é o ecrã do lobby, que deixa de ler as teclas do lobby assim que a partida começa ([`screens.md`](../screens.md); ver os limites).
+- Esse segundo sim não é repetido: a partida que começou pôs os dois sins a falso, por isso já é o sim à revanche, e o outro ecrã mostra-o. O lobby não tem como distinguir uma tecla a mais de um sim a sério. Quem o evita é o ecrã do lobby, que deixa de ler as teclas do lobby assim que a partida começa ([`rooms.md`](../screens/rooms.md); ver os limites).
 
 **Problema:** quem sai tem de avisar o outro lado, se já se conhecem, e fechar a ligação, sem esperar por uma ligação ainda a meio e sem falhar se a rede já caiu.
 
@@ -735,7 +735,7 @@ class HostLobby(Lobby):
 - O lobby do anfitrião nasce com a ligação já feita, logo a seguir ao `accept`. Por isso o relógio do prazo começa aqui, a zero, como a base o deixa.
 - **`_draw_seed`** sorteia a semente de cada partida (#32): de 1 a 2³²−1, nunca a 0 (a arena sem blocos). Um teste pode dar a sua função, para saber a semente.
 - `_room` é o minijogo da sala, que vai no `Welcome`. Fica guardado à parte com o tipo `MinigameId`, sem o `None` do atributo da base.
-- **`throws`** é a caixa dos lançamentos do convidado (#39), um `ThrowInbox` que a petanca do anfitrião lê ([`app.md`](../app.md)). Não tem o `_` à frente porque quem a lê é a petanca, de fora do lobby.
+- **`throws`** é a caixa dos lançamentos do convidado (#39), um `ThrowInbox` que a petanca do anfitrião lê ([`matches.md`](../matches.md)). Não tem o `_` à frente porque quem a lê é a petanca, de fora do lobby.
 
 **Problema:** o anfitrião tem de reagir a cada mensagem do convidado conforme a fase em que está, e acabar a sala se vier uma que não faz sentido naquele momento.
 
@@ -851,9 +851,9 @@ class GuestLobby(Lobby):
 ## Limites conhecidos
 
 - **Depois de se conhecerem, uma queda sem aviso não se vê logo.** Se o Wi-Fi do outro PC cair, nenhum lado recebe o fim da ligação. Enquanto ninguém mandar nada, o lobby continua à espera. Só quando um envio esgota os reenvios do TCP é que a ligação dá erro e o lobby acaba; isto não se mediu. O prazo de 5 s só vale antes de os dois se conhecerem, porque à espera do sim o silêncio é normal (P8 Expanded p.43: um timeout é uma decisão de política). Durante a partida, os datagramas param, e a partida dá por isso ao fim de 3 s de silêncio; aí, o `drop` fecha a ligação, e o outro lado, se ainda lá estiver, lê o fim dela ([explicação](remote_match.md)).
-- **O lobby não sabe se há uma partida a decorrer.** Um `Ready` que chegue a meio da partida conta para a revanche. O jogo só manda o sim no fim da partida, na opção «Revanche» do ecrã de fim em rede ([`screens.md`](../screens.md)); a partida não tem tecla que o mande.
+- **O lobby não sabe se há uma partida a decorrer.** Um `Ready` que chegue a meio da partida conta para a revanche. O jogo só manda o sim no fim da partida, na opção «Revanche» do ecrã de fim em rede ([`room_match.md`](../screens/room_match.md)); a partida não tem tecla que o mande.
 - **O sim não se retira.** Quem se arrepende sai da sala (ADR 0029).
-- **Quem o usa:** a sala (`RoomSession`) e os ecrãs das salas, do lobby e da partida em rede chamam o `update`, o `ready`, o `leave` e o `drop`, e a `app.py` sorteia o primeiro número ([`session.md`](session.md), [`screens.md`](../screens.md)). A partida em rede usa as portas UDP e o número ([`remote_match.md`](remote_match.md)).
+- **Quem o usa:** a sala (`RoomSession`) e os ecrãs das salas, do lobby e da partida em rede chamam o `update`, o `ready`, o `leave` e o `drop`, e a `app.py` sorteia o primeiro número ([`session.md`](session.md), [`rooms.md`](../screens/rooms.md), [`room_match.md`](../screens/room_match.md)). A partida em rede usa as portas UDP e o número ([`remote_match.md`](remote_match.md)).
 - **O contrato, e onde os ecrãs o cumprem.** Todas as maneiras de sair da sala chamam o `leave`. Sem ele, a ligação e a thread ficam abertas, e o outro lado só dá por isso quando um envio falhar. O Esc no lobby chama-o no próprio ecrã; a saída da sala do anfitrião e do ecrã de entrada chama-o no `exit`, se os dois ainda não se conheciam; e fechar a janela no lobby chama-o no `finally` do `run` ([`app.md`](../app.md)). Na partida em rede, «Sair da sala» chama-o no menu por cima e no fim, e o Esc no fim; fechar a janela chama-o no `finally`. Num lobby já fechado, o `leave` não faz nada, por isso chamá-lo sempre é seguro. Com uma partida começada que o ecrã ainda não mostra, nem o lobby nem o fim em rede leem o Enter: um segundo sim já é o sim à revanche (ver o `ready`). Por fim, o `HostLobby` que nasce no frame do `accept` só recebe o primeiro `update` no frame seguinte; o ecrã da sala do anfitrião é que o garante. No mesmo frame, o tempo desse frame, que passou quase todo antes de a ligação existir, contava para o prazo do convidado: o mesmo erro que o convidado tinha com o `CONNECTED`, do lado do anfitrião.
 
 ## Matéria usada

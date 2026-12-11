@@ -221,7 +221,7 @@ def run(code: Sequence[float], target: PowerUpTarget) -> None:
         renderer.debug = not renderer.debug
 ```
 
-- A `app.py` muda uma bandeira, o `debug` ([`app.md`](codigo/party/app.md)). O `MinigameRenderers` passa-a aos renderers dos três minijogos.
+- A `app.py` muda uma bandeira, o `debug` ([`app.md`](codigo/party/app.md)). O `MinigameRenderers` passa-a aos renderers dos três minijogos ([`matches.md`](codigo/party/matches.md)).
 
 **Problema:** desenhar a física só quando a vista de debug está ligada.
 
@@ -393,7 +393,7 @@ print(clock.text)  # 1:29
             renderer.debug = on
 ```
 
-- Um getter e um setter, como os da p.10, no `MinigameRenderers` ([`app.md`](codigo/party/app.md)). Quem escreve `renderer.debug = True` não sabe que há três renderers por trás.
+- Um getter e um setter, como os da p.10, no `MinigameRenderers` ([`matches.md`](codigo/party/matches.md)). Quem escreve `renderer.debug = True` não sabe que há três renderers por trás.
 - O setter faz mais do que guardar: passa o valor a todos. Assim, o F3 fica ligado de um minijogo para o seguinte.
 
 Mais três formas de encapsular que o código usa:
@@ -480,7 +480,7 @@ class ImageNode(Node):
 As outras hierarquias do jogo:
 
 - **Os minijogos.** O hóquei, a Pinta e a petanca herdam do `Minigame`, que lhes dá a física, os eventos e o marcador como operações (Subclass Sandbox, [P4 pp.28–29](p04_padroes.md#subclass-sandbox-pp2829)).
-- **Os ecrãs.** A cadeia mais funda: `Screen` → `PanelScreen` → `RoomScreen` → `HostRoomScreen` ([`screens.md`](codigo/party/screens.md)).
+- **Os ecrãs.** A cadeia mais funda: `Screen` → `PanelScreen` → `RoomScreen` → `HostRoomScreen` ([`screen.md`](codigo/party/screens/screen.md), [`rooms.md`](codigo/party/screens/rooms.md)).
 - **Herança múltipla**, a da p.12: `PanelScreen(Screen, ABC)` herda de um ecrã e marca-se abstrata; `DebugRenderer(MatchRenderer, Debuggable, Protocol)` junta dois contratos num.
 
 Um exemplo pequeno: a MRO do ecrã da sala do anfitrião. Corre na raiz do repositório, com o `.venv`.
@@ -488,7 +488,7 @@ Um exemplo pequeno: a MRO do ecrã da sala do anfitrião. Corre na raiz do repos
 **Problema:** ver por que ordem o Python procura um método nas mães de uma classe com herança múltipla na cadeia.
 
 ```python
-from party.screens import HostRoomScreen
+from party.screens.rooms import HostRoomScreen
 
 print([cls.__name__ for cls in HostRoomScreen.__mro__])
 # ['HostRoomScreen', 'RoomScreen', 'PanelScreen', 'Screen', 'ABC', 'Generic', 'object']

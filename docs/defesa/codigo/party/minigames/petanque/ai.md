@@ -111,7 +111,7 @@ class ThrowPlanner(Protocol):
 
 - É um **controlador** (Command, P4 pp.3–7): o game loop pede-lhe os comandos de cada tick, como ao teclado. O minijogo não sabe se joga uma pessoa ou a IA.
 - É um **NPC** (P10 pp.4–5): percebe o mundo (o estado), decide (o planeador) e age (os comandos).
-- **O planeador entra pelo construtor.** Sem nenhum, é o `PointingPlanner`. A app dá-lhe um `MinimaxPlanner` com a profundidade do nível, ou um `MctsPlanner` no difícil ([`app.md`](../../app.md)).
+- **O planeador entra pelo construtor.** Sem nenhum, é o `PointingPlanner`. O `matches.py` dá-lhe um `MinimaxPlanner` com a profundidade do nível, ou um `MctsPlanner` no difícil ([`matches.md`](../../matches.md)).
 - Guarda o plano a ser pensado, o plano pronto, o tick a partir do qual joga, se está a carregar e o último `Aim` que mandou.
 
 ### `poll`: os comandos de um tick

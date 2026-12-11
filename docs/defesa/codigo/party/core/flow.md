@@ -8,7 +8,7 @@ Pensa nas placas de um edifício. Em cada sala há placas que dizem para onde le
 
 Aqui, as salas são os ecrãs (`ScreenId`), as portas são os acontecimentos (`FlowEvent`) e a folha das placas é a tabela `TRANSITIONS`. Quem anda pelo edifício é o `Flow`: sabe em que sala está e, a cada acontecimento, lê a folha e muda de sala.
 
-Na matéria, é um **DFA**, um autómato finito determinístico (P5 pp.7–10): um conjunto de estados Q, um alfabeto de entrada Σ, uma função de transição δ, um estado inicial q₀ e um conjunto F de estados de aceitação. O `Flow` junta-lhe **objetos de estado**, um por ecrã, como nas pp.20–24 da P5 e no padrão **State** da P4 (pp.20–22). A decisão está no [ADR 0024](../../../../decisoes/adr_0024_fluxo_do_jogo.md). Os objetos de cada ecrã explicam-se em [`screens.md`](../screens.md).
+Na matéria, é um **DFA**, um autómato finito determinístico (P5 pp.7–10): um conjunto de estados Q, um alfabeto de entrada Σ, uma função de transição δ, um estado inicial q₀ e um conjunto F de estados de aceitação. O `Flow` junta-lhe **objetos de estado**, um por ecrã, como nas pp.20–24 da P5 e no padrão **State** da P4 (pp.20–22). A decisão está no [ADR 0024](../../../../decisoes/adr_0024_fluxo_do_jogo.md). Os objetos de cada ecrã explicam-se nos ficheiros de `screens/`, a começar pela base, em [`screen.md`](../screens/screen.md).
 
 ## O código, bloco a bloco
 
@@ -22,7 +22,7 @@ from enum import Enum, auto
 from typing import Protocol
 ```
 
-- Não há `import pygame`. O fluxo decide para onde se vai e não desenha nada, por isso testa-se sem janela (`tests/test_flow.py`). O que precisa do pygame, os ecrãs, está em `party/screens.py`.
+- Não há `import pygame`. O fluxo decide para onde se vai e não desenha nada, por isso testa-se sem janela (`tests/test_flow.py`). O que precisa do pygame, os ecrãs, está no pacote `party/screens/`.
 - `Enum` e `auto` dão nomes a um conjunto fechado de valores ([bases: Enum, IntEnum e IntFlag](../../../bases.md#enum-intenum-e-intflag)). O `auto()` dá a cada nome um número diferente, que nunca usamos: só importa o nome.
 - `Protocol` é um contrato sem herança ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)). `Mapping` é o tipo de qualquer dicionário que só se lê.
 
@@ -92,7 +92,7 @@ class FlowEvent(Enum):
 - Cada símbolo é uma coisa que acontece. O jogador escolhe uma opção (`PLAY`, `PICKED`, `VS_AI`, `HOST`, `FIND`, `JOIN`, `LEAVE`, `RESUME`, `REMATCH`, `TO_MENU`, `QUIT`), carrega no Esc (`BACK`), a janela perde o foco (`FOCUS_LOST`), o lobby diz que os dois PCs já se conhecem (`JOINED`), que uma partida começou (`STARTED`) ou que a sala acabou (`ROOM_ENDED`), ou a partida acaba (`MATCH_ENDED`). São 17 símbolos, o Σ do 5-tuplo (P5 p.7).
 - **Os três símbolos da partida em rede** (ADR 0032). O `STARTED` vem do lobby: os dois disseram que sim, e o anfitrião começou uma partida, a primeira ou uma revanche. O `ROOM_ENDED` também vem da rede: o outro saiu, a ligação caiu, ou o outro PC ficou 3 s calado. O `LEAVE` é a opção «Sair da sala». Não se usou o `TO_MENU`, porque sair da sala não leva ao menu principal, e sim à escolha do modo, como o Esc do lobby.
 - **O `JOIN` e o `JOINED` são coisas diferentes.** O `JOIN` é do jogador: escolheu uma sala da lista. O `JOINED` vem da rede, como o `MATCH_ENDED` vem da partida: nenhuma tecla o dá. Quem o diz é o `update` do ecrã, quando o lobby confirma que os dois trocaram o `Join` e o `Welcome`.
-- Os símbolos dizem o que aconteceu, e não que tecla foi. Quem traduz a tecla em símbolo é o ecrã que está aberto (o padrão State, em [`screens.md`](../screens.md)), e a tabela só vê símbolos.
+- Os símbolos dizem o que aconteceu, e não que tecla foi. Quem traduz a tecla em símbolo é o ecrã que está aberto (o padrão State, em [`screen.md`](../screens/screen.md)), e a tabela só vê símbolos.
 - **O `FOCUS_LOST` é um símbolo à parte,** e não o `BACK`. Se perder o foco fosse «voltar», um alt-tab no ecrã do modo levava-te ao ecrã anterior. Com um símbolo próprio, só o jogo tem regra para ele, e nos outros ecrãs não faz nada (bloco seguinte).
 - O `QUIT` tem duas origens: a opção «Sair» e o fechar da janela.
 
@@ -207,7 +207,7 @@ TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {  # δ as a table (P5
 - **A revanche em rede é um laço até o anfitrião a começar.** «Revanche» devolve `REMATCH`, e o fim em rede não tem regra para ele: o ecrã fica, à espera do «sim» do outro. Quem muda o ecrã é o `STARTED`, quando o anfitrião junta os dois «sim». Contra a IA, `(MATCH_OVER, REMATCH)` vai logo para o jogo, porque não há ninguém por quem esperar.
 - **Uma sala que acaba, onde quer que acabe, vai para o lobby** (`ROOM_ENDED`). O lobby já sabe dizer «O outro jogador saiu.» ou «A ligação caiu.», e o Esc leva daí à escolha do modo. Assim, não foi preciso outro ecrã só para dar a notícia.
 - **Sair da sala leva à escolha do modo,** tal como o Esc do lobby: «Sair da sala» (`LEAVE`) no menu ou no fim, e o Esc no fim. No menu por cima, o Esc volta à partida, como na pausa.
-- O menu principal não tem regra para o `BACK`: lá, o Esc não sai do jogo (explicado em [`screens.md`](../screens.md)).
+- O menu principal não tem regra para o `BACK`: lá, o Esc não sai do jogo (explicado em [`menus.md`](../screens/menus.md)).
 
 ### δ completa: o que falta na tabela
 
@@ -262,7 +262,7 @@ class Flow[S: Lifecycle]:
         self._screens[START].enter()
 ```
 
-- `Flow[S: Lifecycle]` é uma classe genérica ([bases: Genéricos](../../../bases.md#genéricos)). O `S` é o tipo dos objetos dos ecrãs e tem de cumprir o `Lifecycle`. No jogo, o `S` é o `Screen` de `screens.py`, e por isso o `flow.screen` devolve um `Screen`, com todos os seus métodos.
+- `Flow[S: Lifecycle]` é uma classe genérica ([bases: Genéricos](../../../bases.md#genéricos)). O `S` é o tipo dos objetos dos ecrãs e tem de cumprir o `Lifecycle`. No jogo, o `S` é o `Screen` de `screens/screen.py`, e por isso o `flow.screen` devolve um `Screen`, com todos os seus métodos.
 - O construtor recebe um objeto para cada estado, num dicionário `ScreenId → objeto`. Se faltar algum, rebenta logo com `ValueError`, em vez de rebentar a meio do jogo, quando se chegasse a esse ecrã.
 - Começa no q₀ e chama logo o `enter` do menu principal, como a FSM da P5 p.22 faz no construtor.
 - O `__slots__` fixa os atributos do objeto ([bases: Classes e objetos](../../../bases.md#classes-e-objetos)).
@@ -345,7 +345,7 @@ Fora dos slides: o `Protocol`, as classes genéricas, o `|` entre dicionários e
 4. **Se usam objetos de estado, para que querem a tabela?** A P5 p.16 apresenta as duas formas e as pp.20–24 juntam-nas. A tabela diz para onde se vai e os objetos dizem o que se faz em cada estado. Com a tabela, todas as transições leem-se num sítio e testam-se sem janela.
 5. **Porque é que os estados são um `Enum` e não os próprios objetos, como na p.24?** Para a tabela ser só dados, sem pygame, e se testar sem janela. Cada `ScreenId` tem o seu objeto no `Flow`.
 6. **O que acontece se um ecrã disparar um evento que não tem regra lá?** Nada: é um laço, e não corre nem o `exit` nem o `enter`.
-7. **Onde fica a partida, se o DFA só se lembra do estado?** No objeto do ecrã do jogo, fora de Q ([`screens.md`](../screens.md)). O DFA decide os ecrãs; os dados da partida são outra coisa e sobrevivem à pausa. Em rede, a partida fica no objeto do ecrã da partida em rede, e o menu e o fim leem-na por ele.
+7. **Onde fica a partida, se o DFA só se lembra do estado?** No objeto do ecrã do jogo, fora de Q ([`match.md`](../screens/match.md)). O DFA decide os ecrãs; os dados da partida são outra coisa e sobrevivem à pausa. Em rede, a partida fica no objeto do ecrã da partida em rede, e o menu e o fim leem-na por ele.
 8. **Porque é que «a entrar numa sala» é um estado do fluxo?** Porque demora, e nesse tempo o jogo porta-se de outra maneira: o Esc desiste, o ecrã diz «A ligar à sala…», e a procura de salas já fechou. Com um estado próprio, isso está na tabela e testa-se sem janela. A alternativa era uma variável dentro do ecrã de procurar, com um `if` em cada método (P5 p.21).
 9. **Quem dispara o `JOINED`, se nenhuma tecla o dá?** O `update` do ecrã que está aberto, quando o lobby confirma que os dois PCs se conhecem. É como o `MATCH_ENDED`, que vem da partida. O fluxo não distingue: lê símbolos, venham do jogador, da janela ou da rede.
 10. **A IA do hóquei também é uma máquina de estados. Porque é que não usa objetos?** Porque os três estados dela só mudam o alvo do taco, e uma tabela chega (ADR 0019). Os ecrãs do fluxo fazem coisas muito diferentes (desenhar menus, correr a partida), e aí os objetos pagam-se.
