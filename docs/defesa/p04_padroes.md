@@ -330,7 +330,7 @@ O desenho usa os dois para interpolar: desenha `previous + (current − previous
 
 ### Porquê assim, e a diferença para o slide
 
-- No slide, os dois buffers reutilizam-se e trocam. Aqui, cada tick faz um `State` novo, porque o estado também vai para a rede e para a IA, e um objeto imutável pode ser lido por todos sem cuidados. O custo está medido: 648 bytes temporários por tick, sem fuga.
+- No slide, os dois buffers reutilizam-se e trocam. Aqui, cada tick faz um `State` novo, porque o estado também vai para a rede e para a IA, e um objeto imutável pode ser lido por todos sem cuidados. O custo está medido: 712 bytes temporários por tick, sem fuga (tabela abaixo).
 - A interpolação deixa o movimento suave a qualquer ritmo de desenho, com a simulação a 60: a 240 FPS num ecrã de 240 Hz, cada frame mostra o disco num ponto novo. Sem ela, o disco parava em alguns frames e saltava noutros. O preço é ver o jogo até um tick atrás (cerca de 17 ms). A interpolação não resolve tudo: o ecrã também tem de receber os frames a ritmo certo. A 120 FPS sem vsync, num ecrã de 240 Hz, os frames chegavam com intervalos de 7,4 a 9,9 ms e ficavam no ecrã 2 ou 3 refreshes. Por isso o `flip` espera pelo fim do refresh (o **vsync**, que não vem nos slides): um frame por refresh, a ritmo certo ([ADR 0059](../decisoes/adr_0059_vsync.md), medido com o `measure_vsync`). Em rede, o PC que não é anfitrião interpola da mesma maneira os estados que recebe, 3 ticks atrás do mais recente, para um estado perdido não se notar (ADR 0027, [explicação](codigo/party/net/remote_state.md)).
 - Num frame com vários ticks, o golo de um tick do meio não está no `current`. Por isso o loop entrega os estados de todos os ticks do frame (`frame_states`), e o som percorre-os todos.
 
