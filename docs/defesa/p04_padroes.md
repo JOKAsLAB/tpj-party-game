@@ -56,7 +56,7 @@ class Move(Command):
 
 O `TYPE_ID` e o `PAYLOAD` dizem como o `Move` vai pela rede, em bytes ([`p08_rede.md`](p08_rede.md)). O `_validate` recusa logo ao criar o comando um eixo fora de [-1, 1], e também um NaN, que falha a comparação.
 
-Em cada tick, o minijogo pede comandos aos dois controladores (`poll`) e executa-os. O teclado, a IA e a rede dão os mesmos objetos. O teclado faz-se assim:
+Em cada tick, o loop (`GameLoop._run_tick`) pede comandos aos dois controladores (`poll`) e executa-os. O teclado, a IA e a rede dão os mesmos objetos. O teclado faz-se assim:
 
 **Problema:** as teclas premidas são só um estado, e alguém tem de o transformar num pedido de movimento, e só quando a direção muda, para não mandar 600 pedidos iguais em dez segundos.
 
@@ -115,7 +115,7 @@ O teclado e a IA juntos acrescentaram 0,4 µs a cada tick (de 4,0 para 4,4 µs, 
 
 ### O conceito
 
-- **Desfazer** é voltar ao estado de antes de uma ação. A P4 p.7 fá-lo com o Command: cada comando sabe desfazer-se (`undo()`), e uma pilha guarda os que se executaram. Desfazer é tirar o último da pilha e chamar-lhe o `undo()`.
+- **Desfazer** é voltar ao estado de antes de uma ação. A P4 p.7 fá-lo com o Command: cada comando sabe desfazer-se. O `Up` guarda a posição anterior (`self.prev`) antes de mexer no ator, e o `undo()` repõe-na. O slide não tem pilha: para desfazer mais do que um passo, guardam-se os comandos executados e tira-se sempre o último (fora dos slides).
 - Isto funciona quando cada comando sabe o seu contrário (mover para a direita ↔ mover para a esquerda). Quando a ação tem consequências que o comando não controla, como uma bola que bate noutras, o contrário não existe. Então guarda-se o estado de antes e repõe-se: é o padrão **Memento**, que não está nos slides.
 
 Um exemplo pequeno, fora do nosso código (testado):
@@ -149,7 +149,7 @@ print(field)                                   # [1, 2, 3]
 
 - **A pilha** é o `_history`: antes de cada lançamento da ronda, a simulação guarda a `Table` (a mesa parada: bolim, bolas, quem lança, bolas que faltam). É a mesma mesa que a procura da IA usa (P10).
 - **Desfazer** tira da pilha até à última mesa em que o jogador lançou, e repõe-na. As mesas de cima são as respostas da IA, e vão com ela: desfazer o lançamento do jogador desfaz também o que a IA fez depois.
-- Só contra a IA (`undo_seat=0`, na `app.py`), só enquanto se aponta, e só na ronda em curso.
+- Só contra a IA (`undo_seat=0`, na `matches.py`), só enquanto se aponta, e só na ronda em curso.
 
 ### Porquê assim, e o que ficou de fora
 
@@ -160,7 +160,7 @@ print(field)                                   # [1, 2, 3]
 
 ### Perguntas que o júri pode fazer
 
-1. **Onde está a pilha do Command da p.7?** É o `_history`, mas guarda mesas e não comandos. Desfazer é repor a mesa, e não chamar um `undo()`.
+1. **Onde guardam o que se desfaz?** No `_history`, uma pilha de mesas. Na p.7 não há pilha: cada comando guarda o seu antes (`self.prev`). Aqui guarda-se a mesa inteira, e desfazer é repô-la, e não chamar um `undo()`.
 2. **Porque não um `undo()` em cada comando, como no slide?** Porque o comando só escreve na intenção («larga a carga»). O que importa desfazer é o que a física fez depois, e isso nenhum comando sabe.
 3. **E a jogada da IA?** Sai com o desfazer: a pilha tira as mesas até à do último lançamento do jogador. Se a IA estava a meio de uma carga, manda um `Neutral` para a largar.
 
@@ -238,7 +238,7 @@ As três exigências: o `event.get()` não bloqueia; o `clock.tick(frame_cap)` c
 
 ### Porquê assim, e o que ficou de fora
 
-- **Passo fixo, e não variável.** Com passo variável, um PC lento dava passos maiores: o disco atravessava paredes mais vezes, a deteção contínua (P6 pp.17–18) trabalhava com intervalos diferentes, e em rede os dois PCs simulavam coisas diferentes. Com passo fixo, o resultado é o mesmo a 30 ou a 144 FPS.
+- **Passo fixo, e não variável.** Com passo variável, um PC lento dava passos maiores: o disco atravessava paredes mais vezes, a deteção contínua (P6 pp.17–18) trabalhava com intervalos diferentes, e o mesmo lance dava resultados diferentes conforme o PC. Com passo fixo, o resultado é o mesmo a 30 ou a 144 FPS. Em rede, só o anfitrião simula, mas o convidado também tem um passo fixo: os dois contam os ticks ao mesmo ritmo, e os comandos e os estados levam o número do tick ([`p08_rede.md`](p08_rede.md)).
 - **Tempo em nanossegundos inteiros.** Somar 1/60 em `float` acumula erro de arredondamento; com inteiros, a soma é exata.
 - **Limite de 0,25 s por frame.** A "espiral da morte" acontece quando um tick custa mais tempo real do que o tempo que simula: cada frame deixa mais tempo por simular do que o anterior, o loop corre cada vez mais ticks e o jogo congela. O limite corta essa dívida: nunca entram mais de 0,25 s por frame (15 ou 16 ticks, conforme o resto do acumulador), e um PC lento demais vê o jogo abrandar em vez de congelar. Com 140 µs por tick, menos de 1% do frame, estamos longe disso. Aqui, o limite serve sobretudo para uma janela parada (arrastada, num breakpoint, num engasgo do PC) não avançar segundos de jogo num só frame. O alt-tab já é tratado pela pausa.
 - **Ficou de fora:** um tick por frame preso aos 60 FPS (`clock.tick(60)`, como no snake da aula 1). É o mais simples, mas o jogo abranda quando o PC não chega aos 60 (ADR 0009).
@@ -296,7 +296,7 @@ O `Paddle.update` transforma a intenção do jogador em velocidade; a física mo
 
 ### Porquê assim, e a diferença para o slide
 
-- O `update` do minijogo recebe o tick, as intenções e o dt, e devolve o `State`: os dados entram por argumento e saem pelo retorno (data coupling, P3 p.9), e o loop não precisa de saber como o minijogo guarda as coisas.
+- O `update` do minijogo recebe o tick, as intenções e o dt, e devolve o `State`: os dados entram por argumento e saem pelo retorno, e o loop não precisa de saber como o minijogo guarda as coisas. É stamp coupling (P3 p.9): o minijogo recebe as intenções inteiras e usa só uma parte (o hóquei lê 2 dos 6 campos da `PlayerIntent`).
 - O taco muda a velocidade, não a posição. Mover corpos é trabalho da física, que vai precisar da velocidade do taco para os choques.
 - **Ficou de fora:** o `pygame.sprite.Group.update` que o `design.md` previa. Os objetos do jogo são Python puro, sem pygame, para se testarem sem janela (regra do `CLAUDE.md`).
 - Os componentes (P4 pp.32–33) ficaram para o jogador da Pinta (ADR 0021 e 0041; secção Component, abaixo). No hóquei, o segundo nível continua a ser o `update` de cada taco; na Pinta, o `update` do jogador chama o de cada componente.
@@ -330,7 +330,7 @@ O desenho usa os dois para interpolar: desenha `previous + (current − previous
 
 ### Porquê assim, e a diferença para o slide
 
-- No slide, os dois buffers reutilizam-se e trocam. Aqui, cada tick faz um `State` novo, porque o estado também vai para a rede e para a IA, e um objeto imutável pode ser lido por todos sem cuidados. O custo está medido: 648 bytes temporários por tick, sem fuga.
+- No slide, os dois buffers reutilizam-se e trocam. Aqui, cada tick faz um `State` novo, porque o estado também vai para a rede e para a IA, e um objeto imutável pode ser lido por todos sem cuidados. O custo está medido: 712 bytes temporários por tick, sem fuga (tabela abaixo).
 - A interpolação deixa o movimento suave a qualquer ritmo de desenho, com a simulação a 60: a 240 FPS num ecrã de 240 Hz, cada frame mostra o disco num ponto novo. Sem ela, o disco parava em alguns frames e saltava noutros. O preço é ver o jogo até um tick atrás (cerca de 17 ms). A interpolação não resolve tudo: o ecrã também tem de receber os frames a ritmo certo. A 120 FPS sem vsync, num ecrã de 240 Hz, os frames chegavam com intervalos de 7,4 a 9,9 ms e ficavam no ecrã 2 ou 3 refreshes. Por isso o `flip` espera pelo fim do refresh (o **vsync**, que não vem nos slides): um frame por refresh, a ritmo certo ([ADR 0059](../decisoes/adr_0059_vsync.md), medido com o `measure_vsync`). Em rede, o PC que não é anfitrião interpola da mesma maneira os estados que recebe, 3 ticks atrás do mais recente, para um estado perdido não se notar (ADR 0027, [explicação](codigo/party/net/remote_state.md)).
 - Num frame com vários ticks, o golo de um tick do meio não está no `current`. Por isso o loop entrega os estados de todos os ticks do frame (`frame_states`), e o som percorre-os todos.
 
@@ -1231,7 +1231,7 @@ def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
 
 ### Porquê assim, e o que ficou de fora
 
-- **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som é pedido da transição da FSM da IA, dos sons do hóquei (#42) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala ficou entregue, porque só quatro ecrãs a usam e abre e fecha com eles (ADR 0028).
+- **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som é pedido da transição da FSM da IA, dos sons do hóquei (#42) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala ficou entregue, porque só sete dos 14 ecrãs a usam, os da sala e os da partida em rede, e abre e fecha com eles (ADR 0028).
 - **Ficou de fora a rede no locator**, que a issue #16 também pedia: a rede das salas não vive o jogo todo (ADR 0028). Como o locator é estado global, fica só com o áudio e as imagens (ADR 0060).
 - **O locator começa no nulo.** Por isso, os testes não fazem nada para correrem sem placa de som, e um PC sem som recua para o nulo (o `start_audio`). O custo: se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo sem aviso (Nystrom aponta-o no mesmo capítulo). Por isso, um teste corre o `run` até à janela e vê que o locator já tem o `MixerAudio`, e que o nulo volta no fim; outros quatro provam que o `start_audio` dá o `MixerAudio` com mixer, e nada sem mixer ou com um WAV em falta ou estragado (`tests/test_app.py`).
 - **Ficou de fora o middleware da P9 p.6**, a outra alternativa ao Singleton nos slides: os atores inscrevem-se num middleware e leem dele o que é partilhado, sem nada global. Para o som, era um segundo mecanismo de inscrição ao lado do `GameEvents`, e os atores teriam de guardar o que subscrevem. O locator faz o mesmo com uma linha, pelo preço de um ponto global (P9 ainda não dada; sai explicada no `p09_engines.md`).
@@ -1248,7 +1248,7 @@ def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
 
 1. **Onde está o Service Locator?** No `party/core/services.py`. O golo e o fim, na `app.py`, e os menus, no `screens/screen.py`, pedem lá o som com `services.get_audio().play(...)`. O provider verdadeiro é o `MixerAudio`, em `party/core/mixer_audio.py`.
 2. **Que diferença há para uma variável global com o objeto do som?** A variável global prende quem toca à classe concreta. O locator entrega uma interface, e o provider troca-se (nulo, verdadeiro, um que anota) sem mexer em quem toca.
-3. **Porque não está a rede no locator, como dizia o plano?** Porque a rede das salas abre e fecha com o seu ecrã, e só quatro ecrãs a usam. A `app.py` entrega-a pelo construtor (ADR 0028). O locator é global, e por isso fica só com o que é mesmo de todos.
+3. **Porque não está a rede no locator, como dizia o plano?** Porque a rede das salas abre e fecha com os seus ecrãs, e só sete dos 14 a usam, os da sala e os da partida em rede. A `app.py` entrega-a pelo construtor (ADR 0028). O locator é global, e por isso fica só com o que é mesmo de todos.
 4. **O que acontece se ninguém der o provider?** O locator devolve o `NullAudio`, e os sons não tocam. É o que acontece nos testes e num PC sem placa de som. É também o custo do nulo: um esquecimento no arranque não dá erro, só silêncio. Por isso, um teste corre o `run` até à janela e prova que o locator já tem o `MixerAudio`.
 
 ## Singleton (pp.18–19)
@@ -1291,7 +1291,7 @@ O `CLAUDE.md` do projeto proíbe Singletons. Há objetos de que o jogo só tem u
 
 | Objeto | Só há um porque | Como chega a quem precisa |
 |---|---|---|
-| `RoomSession`, a sala | a `app.py` só cria uma | pelo construtor dos quatro ecrãs da sala ([`codigo/party/net/session.md`](codigo/party/net/session.md)) |
+| `RoomSession`, a sala | a `app.py` só cria uma | pelo construtor dos sete ecrãs da sala e da partida em rede ([`codigo/party/net/session.md`](codigo/party/net/session.md)) |
 | `GameEvents`, os eventos de jogo | a `app.py` só cria um | pelo construtor dos ecrãs da partida e do `build_flow` ([`codigo/party/app.md`](codigo/party/app.md)) |
 | `services`, o locator | o módulo só cria um | por importação; entrega uma interface, e o provider troca-se (secção anterior) |
 
