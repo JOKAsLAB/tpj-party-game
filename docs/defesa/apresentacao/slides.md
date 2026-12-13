@@ -6,7 +6,7 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 
 ## Antes de tudo
 
-- **Para que serve.** Para estudar, sobretudo. O docente não pediu slides: a defesa é jogar e depois abrir o projeto (visita guiada em [`visita/`](visita/README.md)). Se houver tempo, o deck mostra os padrões em 10 min, ou em 5 com os slides marcados com ★.
+- **Para que serve.** Para estudar, sobretudo. O docente não pediu slides: a defesa é jogar e depois abrir o projeto (visita guiada em [`visita/`](visita/README.md)). Se houver tempo, o deck mostra os padrões em 11 min, ou em 6 com os slides marcados com ★.
 - **Ordem.** A do caminho de um tick: o motor primeiro (loop, comandos, eventos, ecrãs, serviços), depois a base dos minijogos, e por fim o que é de cada minijogo.
 - **Cada slide de padrão** tem o nome e a página da P4, uma frase-título, a definição numa linha, um excerto curto do código (copiado do ficheiro: pode saltar linhas, mas não muda nenhuma), onde está e porque ficou assim. À direita, um GIF do jogo onde o padrão se vê.
 - **Os GIFs** são gravados do jogo, sem janela: a IA contra a IA, ou o jogo inteiro com teclas carregadas a frames certos. Os excertos conferem-se com o código antes de cada versão do deck.
@@ -49,7 +49,7 @@ return ticks
 ```
 
 - **Onde:** `party/core/loop.py` (`FixedStep`, o acumulador, e `GameLoop`); `party/app.py` (`run`: a janela, o relógio e o desenho, uma vez por frame).
-- **Porquê:** com passo variável, um PC lento dava passos maiores, e a física e a rede davam resultados diferentes em PCs diferentes.
+- **Porquê:** com passo variável, um PC lento dava passos maiores, e a física dava resultados diferentes conforme o PC. Em rede, só o anfitrião simula, mas os dois PCs contam os ticks ao mesmo ritmo, e os comandos e os estados levam o número do tick.
 - **Visual:** hóquei, IA contra IA.
 
 ## 5. Update Method (P4 pp.25–26) · ~30 s
@@ -66,7 +66,7 @@ return self._snapshot(tick, self._events)
 ```
 
 - **Onde:** `party/core/loop.py` (o contrato `Simulation`); `party/core/minigame.py` (o `update` da base, igual nos três); `party/minigames/hockey/simulation.py` (o `update` de cada taco).
-- **Porquê:** o `update` recebe tudo por argumento e devolve o `State`: data coupling (P3 p.9), e o loop não sabe como o minijogo guarda as coisas.
+- **Porquê:** o `update` recebe tudo por argumento e devolve o `State`, e o loop não sabe como o minijogo guarda as coisas. É stamp coupling (P3 p.9): cada minijogo usa só uma parte das intenções (o hóquei lê 2 dos 6 campos).
 - **Visual:** Pinta, IA contra IA.
 
 ## 6. Double Buffer (P4 p.23) · ~35 s
@@ -111,7 +111,7 @@ for command in controller.poll(tick, self._current):
 ## 8. Desfazer (P4 p.7) · ~35 s
 
 - **Título:** «O U desfaz o último lançamento, e a resposta da IA vai com ele».
-- **Definição:** desfazer é voltar ao estado de antes de uma ação. Na P4, cada comando sabe desfazer-se e uma pilha guarda os que se executaram.
+- **Definição:** desfazer é voltar ao estado de antes de uma ação. Na P4, cada comando sabe desfazer-se: o `Up` guarda a posição anterior (`self.prev`), e o `undo()` repõe-na.
 - **Código** (`party/minigames/petanque/simulation.py`, `PetanqueSimulation._undo`):
 
 ```python
@@ -129,7 +129,7 @@ self.set_table(history.pop())
 
 ## 9. Event Queue (P4 pp.34–35) · ~35 s
 
-- **Título:** «Um toque mais curto do que um tick não se perde».
+- **Título:** «Um toque no Espaço entre dois ticks não se perde».
 - **Definição:** separar o momento em que se envia do momento em que se processa: quem envia põe na fila e volta, quem processa tira mais tarde, pela ordem (FIFO).
 - **Código** (`party/core/keyboard.py`, `KeyboardController.press` e `poll`):
 
@@ -145,7 +145,7 @@ self._queue.clear()
 
 - **Onde:** em três sítios. A fila do teclado (`party/core/keyboard.py`); a ligação TCP do lobby, com uma thread e uma `SimpleQueue`, a forma da p.35 (`party/net/link.py`); a caixa de entrada dos comandos da rede (`party/net/remote_commands.py`).
 - **Porquê:** as teclas chegam ao ritmo dos frames e os comandos aplicam-se ao ritmo dos ticks. A 120 FPS, metade dos frames não corre nenhum tick: sem a fila, um toque no espaço entre dois ticks perdia o lançamento.
-- **Visual:** os menus e o início de uma partida, com teclas.
+- **Visual:** a Pinta: teclas a meio da partida, a pausa e o regresso.
 
 ## 10. Observer (P4 pp.12–14) ★ · ~40 s
 
@@ -165,7 +165,7 @@ for handler in tuple(handlers):
 
 - **Onde:** `party/core/events.py` (`GameEvents`: `subscribe`, `unsubscribe`, `dispatch`; o `MatchEvents` publica o golo e o fim); `party/screens/match.py` (o HUD inscreve-se no golo enquanto a partida está no ecrã); `party/app.py` (os sons do golo e do fim).
 - **Porquê:** a forma funcional da p.14: o ouvinte é uma função, sem herdar de uma classe `Observer`.
-- **Visual:** hóquei: a IA marca, aparece «GOLO» e o marcador pulsa.
+- **Visual:** hóquei: a IA marca e o marcador pulsa. O «GOLO» no meio vem do estado, e não do evento.
 
 ## 11. State (P4 pp.20–22) ★ · ~35 s
 
@@ -182,7 +182,7 @@ elif event.type == pygame.KEYDOWN:
 
 - **Onde:** `party/screens/screen.py` (a base `Screen`: `enter`, `exit`, `key_down`, `key_up`, `update`, `draw`); um objeto por ecrã em `party/screens/` (`menus.py`, `match.py`, `rooms.py`, `room_match.py`); `party/core/flow.py` (as transições, a DFA da P5).
 - **Porquê:** sem o `if/elif` da p.22. Com 14 ecrãs e seis métodos, cada método teria 14 ramos. Um ecrã novo é uma classe nova, sem mexer nos outros.
-- **Visual:** os menus: o mesmo Enter escolhe o minijogo num ecrã e o modo noutro.
+- **Visual:** os menus, de ecrã em ecrã. O S desce a escolha num menu e, numa partida, mexe o jogador.
 
 ## 12. Service Locator (P4 pp.36–37) · ~35 s
 
@@ -212,13 +212,13 @@ self._audio = NullAudio() if audio is None else audio
 services: ServiceLocator = ServiceLocator()
 ```
 
-- **No jogo:** há uma sala (`RoomSession`), uma fila de eventos (`GameEvents`) e um locator, mas nenhum é Singleton. A sala e os eventos chegam pelo construtor; os testes criam os seus.
+- **No jogo:** há uma sala (`RoomSession`), um objeto dos eventos de jogo (`GameEvents`) e um locator, mas nenhum é Singleton. A sala e os eventos chegam pelo construtor; os testes criam os seus.
 - **Porquê:** com um Singleton, os testes partilhavam o mesmo objeto, e os testes de dois PCs precisam de duas salas no mesmo processo. A dependência escondida é o custo da P9 p.5.
 - **Visual:** petanca, IA contra IA.
 
 ## 14. Subclass Sandbox (P4 pp.28–29) · ~35 s
 
-- **Título:** «Os três minijogos escrevem as regras com as mesmas oito operações».
+- **Título:** «Os três minijogos escrevem as regras só com as operações da base».
 - **Definição:** a base dá operações protegidas, e cada subclasse escreve o seu comportamento num método sandbox, só com elas.
 - **Código** (`party/core/minigame.py`, `Minigame`):
 

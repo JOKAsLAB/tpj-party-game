@@ -155,7 +155,7 @@ class Simulation[S: State[Any]](Protocol):
 
 - **Update Method (P4 p.25):** cada objeto tem um `update` que simula um passo do seu comportamento, e o loop chama-o em todos sem saber o que cada um faz. Como um maestro que dá a entrada a cada músico sem saber tocar os instrumentos.
 - **Dois níveis do mesmo padrão:** o loop chama o `update` do minijogo, e o minijogo chama o `update` de cada taco (ver `../minigames/hockey/simulation.md`).
-- **O que entra e o que sai:** o `update` recebe o tick, as intenções dos jogadores (uma por lugar, pela ordem dos controladores) e o `dt`, e devolve o `State` desse tick. Os dados entram por argumento e o estado sai pelo retorno. Pela P3 p.9, é **data coupling** (acoplamento por dados); o slide não ordena os tipos, mas na ordem clássica é dos mais fracos, logo a seguir ao message coupling. O loop é dono das intenções; o minijogo só as lê.
+- **O que entra e o que sai:** o `update` recebe o tick, as intenções dos jogadores (uma por lugar, pela ordem dos controladores) e o `dt`, e devolve o `State` desse tick. Os dados entram por argumento e o estado sai pelo retorno. Pela P3 p.9, é **stamp coupling**: o minijogo recebe as intenções inteiras e usa só uma parte (o hóquei lê 2 dos 6 campos), e o loop, do `State` que volta, só lê o `tick` para o conferir. O slide não ordena os tipos; na ordem clássica, o stamp vem logo a seguir ao data coupling, ainda entre os mais fracos. O loop é dono das intenções; o minijogo só as lê.
 - **`initial_state`** dá a fotografia do tick 0, para os controladores terem um estado no primeiro `poll`, como promete o `Controller`.
 - **`[S: State[Any]]`** torna o contrato genérico ([bases: Genéricos](../../../bases.md#genéricos)): o `HockeySimulation` é um `Simulation[HockeyState]`, e o loop sabe que lhe sai um `HockeyState`.
 - É um **`Protocol`**, como o `Controller`: o minijogo cumpre-o sem herdar de nada ([bases: Protocol](../../../bases.md#protocol-contrato-sem-herança)).
@@ -293,11 +293,12 @@ O `zip` e as listas que o `poll` devolve são objetos novos por tick. Estão med
 
 ## Números
 
-Com `python -m tools.measure_tick`, no portátil do Joaquim, sem pygame:
+Com `python -m tools.measure_tick`, no portátil do Joaquim, sem pygame, a 1 nov, com o hóquei de então:
 
-- Um tick do hóquei, com o loop, os controladores (teclado e IA), a simulação e o `State`, demora **4,4 µs** (microssegundos, milionésimos de segundo). É 0,03% dos 16,6 ms de um frame a 60 FPS. A 2026-10-31, antes dos controladores, eram 4,0 µs.
-- O pico de memória temporária é de **648 bytes** por tick.
-- Depois de 10 000 ticks ficam retidos **0,5 KiB**: não há fuga de memória.
+- Um tick do hóquei, com o loop, os controladores (teclado e IA), a simulação e o `State`, demorava **4,4 µs** (microssegundos, milionésimos de segundo). Era 0,03% dos 16,6 ms de um frame a 60 FPS. A 2026-10-31, antes dos controladores, eram 4,0 µs.
+- O pico de memória temporária era de **648 bytes** por tick.
+- Depois de 10 000 ticks ficavam retidos **0,5 KiB**: não há fuga de memória.
+- Hoje, com os três minijogos completos, os números estão na tabela do README («O jogo hoje»): o tick do hóquei leva 139,6 a 143,2 µs (até 0,86% do frame), com 712 bytes temporários, e ficam retidos 15,2 KiB, que não crescem com o número de ticks.
 - Conclusão: a cópia de um `State` por tick não precisa de ser otimizada.
 
 ## Matéria usada
@@ -308,7 +309,7 @@ Com `python -m tools.measure_tick`, no portátil do Joaquim, sem pygame:
 | Update Method | P4 pp.25–26 | `Simulation.update`, chamado uma vez por tick |
 | Double Buffer | P4 p.23 | `previous` e `current`, trocados por referência |
 | Command | P4 pp.3–7 | `poll` e `execute` em cada tick |
-| Data coupling | P3 p.9 | intenções por argumento, estado por retorno |
+| Stamp coupling | P3 p.9 | as intenções inteiras por argumento, e o minijogo usa uma parte |
 
 Fora dos slides: as três exigências do game loop (não bloquear, ritmo, tempo de jogo separado do real), o acumulador e a interpolação, do livro que a P4 segue (Nystrom, capítulo "Game Loop") e de Fiedler ("Fix Your Timestep!", 2004); a espiral da morte, o tempo em inteiros, a injeção de dependências, os genéricos (PEP 695) e o `Protocol` (PEP 544).
 
