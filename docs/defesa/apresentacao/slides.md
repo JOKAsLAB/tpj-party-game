@@ -8,7 +8,7 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 
 - **Para quem.** Para quem nunca ouviu falar de padrões: tudo se explica do zero, com um exemplo do dia a dia, que fica na fala do `guiao.md`. Serve também para estudar.
 - **Só o jogo.** O deck mostra só a pasta `party/`, o código do jogo. Os testes só aparecem nas listas «No jogo», quando também usam o padrão.
-- **Ordem.** O jogo, as pastas e o caminho de uma tecla; depois os padrões, pela ordem em que a tecla passa por eles. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype).
+- **Ordem.** O jogo, as pastas e o caminho de uma tecla; depois os padrões, mais ou menos pela ordem em que a tecla passa por eles: o State, a primeira paragem, fica para depois do Observer. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype).
 - **Dois slides por padrão.** O primeiro (tipo `problema`) tem o problema, a ideia, um diagrama animado e, em «No jogo», todos os sítios do jogo onde o padrão trabalha (minijogos, ecrãs, menus, sons, rede, testes), cada um com o ficheiro. Os sítios procuram-se no código, não de memória. O ★ marca o sítio que o slide seguinte mostra, e um `*` num caminho quer dizer «cada um dos três minijogos». O segundo (tipo `codigo`) tem o ficheiro, a árvore de `party/` com esse ficheiro aceso, um excerto curto, cada linha explicada e o jogo a mexer. O excerto copia-se do ficheiro: pode saltar linhas, marcadas com `...`, mas não muda nenhuma.
 - **Os GIFs.** Os do jogo são gravados do próprio jogo; os diagramas são desenhados por código. Num PDF ficam parados: para os ver a mexer, abre-se o `.pptx` em modo de apresentação.
 - **Como se lê este ficheiro.** Cada `##` com o campo **Tipo** é um slide, pela ordem do ficheiro, e o `guiao.md` tem um `##` com o mesmo nome. Um campo sem texto à frente, como «No jogo» ou «Árvore», tem a lista por baixo; na «Árvore», o recuo diz em que pasta está cada ficheiro. Os excertos conferem-se com o código antes de cada versão do deck.
@@ -102,7 +102,7 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 
 - **Tipo:** pastas
 - **Título:** «As pastas (2/2): os minijogos, as imagens e os sons»
-- **Legenda:** cada `.json` guarda tipos de coisas em dados, e o `.py` com o mesmo nome lê-o e verifica-o ao arrancar.
+- **Legenda:** cada `.json` guarda dados: tipos, o mapa, as pedras, os pesos da rede. O `.py` com o mesmo nome lê-o e verifica-o.
 - **Árvore:**
   - `party/`: o código do jogo, e só ele
     - `minigames/`: um pacote por minijogo, com a mesma forma
@@ -119,7 +119,7 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
         - `sounds.py`: os sons do hóquei, lidos dos estados
         - `state.py`: a fotografia de um tick do hóquei
       - `paint/`: a Pinta a arena
-        - `ai.py`: a IA: vai ao chão mais perto, por A*
+        - `ai.py`: a IA: vai ao chão mais perto que não é seu, por A*
         - `arena.py`: o tamanho, o início e os blocos
         - `codec.py`: os estados da Pinta pela rede
         - `drops.py`: as gotas de tinta, em ECS
@@ -172,7 +172,7 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 | `state.py` | A fotografia de um tick: onde está cada coisa. Depois de feita, já não muda. |
 | `renderer.py` | O desenho: lê a fotografia e pinta o ecrã. |
 | `ai.py` | A IA: joga como se fosse mais um jogador. |
-| `.json` | Os tipos de coisas, em dados: obstáculos, power-ups, disparos, pedras. |
+| `.json` | Em dados, o que seria código: os obstáculos e o mapa, os power-ups, os disparos, as pedras, os pesos da rede neuronal. |
 | os outros | O que só esse minijogo tem: o bytecode dos power-ups no hóquei, o caminho mais curto da IA na Pinta, a IA que pensa jogadas à frente na petanca. |
 
 ## Se eu quiser mudar
@@ -262,7 +262,7 @@ def advance(self, frame_ns: int) -> int:
 ```
 
 - **Linha 1:** o ciclo do jogo: cada volta faz uma imagem, até o jogador sair.
-- **Linha 2:** entrega ao ecrã aberto as teclas carregadas desde a volta anterior.
+- **Linha 2:** entrega os eventos de jogo a quem os ouve e as teclas ao ecrã aberto.
 - **Linhas 3–5:** mede o tempo desta volta e passa-o ao ecrã. Numa partida, é aqui que o jogo avança.
 - **Linhas 6–7:** desenha a imagem toda e mostra-a de uma vez.
 - **Linha 9:** junta ao acumulador o tempo desta volta, no máximo 0,25 s: se o PC parar, o jogo abranda.
@@ -280,11 +280,13 @@ def advance(self, frame_ns: int) -> int:
 - **No jogo:**
   - os comandos `Move`, `Aim`, `Charge`, `Release`, `Neutral` e `Undo`: `party/core/commands.py` ★
   - o ciclo, que os executa sem saber de onde vêm: `party/core/loop.py` (`GameLoop`) ★
+  - o contrato de quem dá comandos, que o ciclo pede a todos da mesma maneira: `party/core/controller.py` (`Controller`)
   - o teclado: `party/core/keyboard.py` (`KeyboardController`)
   - a IA dos três minijogos: `party/minigames/*/ai.py`
   - a rede: o convidado manda os seus em bytes, e o anfitrião lê-os como um controlador: `party/net/remote_commands.py` (`CommandSender`, `NetworkController`)
+  - a petanca em rede: o teclado do convidado, embrulhado num controlador que também manda o lançamento: `party/minigames/petanque/room.py` (`ThrowSender`)
   - o desfazer da petanca, com o `Undo`: `party/minigames/petanque/simulation.py`
-  - testes: um controlador com os comandos escritos à mão: `tests/test_loop.py` (`ScriptedController`)
+  - testes: os comandos e o teclado: `tests/test_commands.py` e `tests/test_keyboard.py`; um controlador com os comandos escritos à mão: `tests/test_loop.py` (`ScriptedController`)
 - **Diagrama:** `command`
 - **Legenda:** O teclado, a IA e a rede mandam o mesmo `Move`. O hóquei só lê a intenção que o comando escreveu.
 
@@ -318,7 +320,7 @@ state = self._simulation.update(tick, self._intents, self._step.dt)
 - **Linhas 4–6:** o `execute` só escreve a direção na intenção do jogador. Não mexe no taco.
 - **Linha 7:** em cada tick, o ciclo passa por cada jogador e pelo seu controlador: o teclado, a IA ou a rede.
 - **Linhas 8–9:** pede ao controlador os comandos deste tick e executa-os, sem saber de onde vêm.
-- **Linha 10:** só depois o minijogo avança e lê as intenções. A velocidade decide-a ele: `move_x × 400`.
+- **Linha 10:** só depois o minijogo avança e lê as intenções. A velocidade decide-a ele: `move_x × PADDLE_SPEED`, 400 a direito e sem power-ups.
 - **Porquê:** uma fonte nova de comandos, como a rede, não obriga a mudar o minijogo. E como cada comando é um objeto com dados, viaja pela rede tal como é: sabe converter-se em bytes.
 
 ## Desfazer: o problema
@@ -334,8 +336,7 @@ state = self._simulation.update(tick, self._intents, self._step.dt)
   - a pilha de mesas, que cresce a cada lançamento, e o desfazer: `party/minigames/petanque/simulation.py` (`_aim`, `_undo`) ★
   - só contra a IA: a partida dá o desfazer ao lugar do teclado, e em rede não há: `party/matches.py` (`petanque_against_ai`)
   - a IA larga a carga quando a vez lhe sai a meio do lançamento, como quando o jogador desfaz: `party/minigames/petanque/ai.py` (`PetanqueAI`)
-  - a mesma mesa serve à procura da IA, que joga um lançamento a partir dela e volta a pô-la: `party/minigames/petanque/search.py` (`set_table`)
-  - testes: `tests/test_petanque_undo.py`
+  - testes: `tests/test_petanque_undo.py`; a tecla U e o `Undo`: `tests/test_keyboard.py` e `tests/test_commands.py`
 - **Diagrama:** `undo`
 - **Legenda:** Antes de cada lançamento, a mesa vai para a pilha. O U tira da pilha até à mesa de antes do lançamento do jogador, e a resposta da IA sai com ela.
 
@@ -344,7 +345,7 @@ state = self._simulation.update(tick, self._intents, self._step.dt)
 - **Tipo:** codigo
 - **Padrão:** Desfazer (Command)
 - **Título:** «Antes de cada lançamento, a mesa vai para a pilha; o U tira-a de lá»
-- **Ficheiro:** `party/minigames/petanque/simulation.py` (`PetanqueSimulation._undo`)
+- **Ficheiro:** `party/minigames/petanque/simulation.py` (`PetanqueSimulation._aim` e `_undo`)
 - **No jogo:** `petanque_undo`: Petanca contra a IA: o jogador lança, a IA responde, e o U repõe a mesa de antes.
 
 ```python
@@ -364,11 +365,11 @@ def _undo(self, seat: int) -> None:
     self.set_table(history.pop())
 ```
 
-- **Linhas 1–2:** ao largar a tecla, se a partida tem desfazer, a mesa de agora vai para o topo da pilha `_history`: o bolim, as bolas, quem lança e a pontaria.
+- **Linhas 1–2:** quando o jogador ou a IA larga a carga, e se a partida tem desfazer, a mesa de agora vai para o topo da pilha `_history`.
 - **Linha 3:** só depois sai a bola. A mesa guardada é a de antes do lançamento.
 - **Linhas 4–7:** o `_undo` corre quando chega o `Undo`, só enquanto se aponta. Se o jogador ainda não lançou nesta ronda, não faz nada.
 - **Linhas 8–9:** tira do topo as mesas dos lançamentos que não são dele: os da IA.
-- **Linha 10:** tira a mesa de antes do último lançamento dele e põe-na no campo, com tudo como estava.
+- **Linha 10:** tira a mesa de antes do último lançamento dele e põe-na no campo.
 - **Porquê:** o nosso comando só diz «larga a carga». O que importa desfazer é o que a física fez depois, os choques e as bolas fora, e nenhum comando o sabe. Guardar a mesa desfaz tudo de uma vez (ADR 0053).
 
 ## Update Method: o problema
@@ -380,13 +381,13 @@ def _undo(self, seat: int) -> None:
 - **A ideia:** cada minijogo sabe avançar sozinho um tick, num método `update`. O ciclo só chama esse método, em cada tick, sem saber que minijogo está a correr. Lá dentro, o minijogo faz o mesmo com as suas peças: cada taco do hóquei tem o seu `update`.
 - **No jogo:**
   - o ciclo chama o `update` do minijogo, em cada tick: `party/core/loop.py` (`Simulation`) ★
-  - os tacos do hóquei, cada um com o seu `update`: `party/minigames/hockey/simulation.py` (`Paddle`) ★
+  - os tacos do hóquei: o `_play` chama o `update` de cada um: `party/minigames/hockey/simulation.py` (`HockeySimulation`, `Paddle`) ★
   - a base dos minijogos: o `update` é dela e chama o `_play` de cada um: `party/core/minigame.py` (`Minigame`)
   - o jogador da Pinta chama o `update` de cada componente: `party/minigames/paint/player.py` (`Painter`)
   - as faíscas do hóquei: cada uma escolhe a sua imagem: `party/minigames/hockey/renderer.py` (`SparkSprite`)
   - os ecrãs: a cada imagem, a janela chama o `update` do aberto: `party/app.py` (`update_screen`)
   - as salas e o lobby avançam no `update` dos seus ecrãs: `party/net/rooms.py` e `party/net/session.py`
-  - testes: um minijogo falso, só com o `update`: `tests/test_loop.py` (`FakeSimulation`)
+  - testes: um minijogo falso, só com o estado inicial e o `update`: `tests/test_loop.py` (`FakeSimulation`)
 - **Diagrama:** `update_method`
 - **Legenda:** O ciclo faz sempre a mesma chamada. Cada minijogo, e cada taco dentro do hóquei, dá o seu passo.
 
@@ -395,7 +396,7 @@ def _undo(self, seat: int) -> None:
 - **Tipo:** codigo
 - **Padrão:** Update Method
 - **Título:** «O ciclo só conhece o `update`»
-- **Ficheiro:** `party/core/loop.py` (`Simulation`) e `party/minigames/hockey/simulation.py` (`HockeySimulation._play`)
+- **Ficheiro:** `party/core/loop.py` (`Simulation` e `GameLoop._run_tick`) e `party/minigames/hockey/simulation.py` (`HockeySimulation._play`)
 - **No jogo:** `paint_mid`: Pinta a arena, IA contra IA: o ciclo que a corre é o mesmo do hóquei.
 
 ```python
@@ -426,14 +427,14 @@ self._emit(self._puck_hits(self._step_physics(dt)))
 - **Tipo:** problema
 - **Padrão:** Subclass Sandbox
 - **Título:** «Como é que três minijogos partilham a física e o marcador sem os estragar?»
-- **O problema:** os três minijogos mexem na física, nos eventos e no marcador. Se cada um mexesse nessas peças diretamente, a regra «quem chega aos pontos ganha» ficava escrita três vezes, e uma mudança na física obrigava a mexer nos três.
-- **A ideia:** a base dos minijogos dá um conjunto de operações, como «junta um corpo», «avança a física» ou «dá um ponto». Cada minijogo escreve as suas regras num só método, o `_play`, usando só essas operações. Só a base mexe nas peças.
+- **O problema:** os três minijogos mexem na física, nos eventos e no marcador. Se cada um mexesse nessas peças diretamente, a regra de quem ganha ficava escrita três vezes, e uma mudança na física obrigava a mexer nos três.
+- **A ideia:** a base dos minijogos dá um conjunto de operações, como «junta um corpo», «avança a física» ou «dá um ponto». Cada minijogo escreve as suas regras num só método, o `_play`, usando só essas operações. Só a base mexe no mundo da física, nos eventos e no marcador; os corpos são de cada minijogo (ADR 0008).
 - **No jogo:**
   - a base: oito operações e o `_play`, que cada minijogo escreve: `party/core/minigame.py` (`Minigame`) ★
   - o hóquei: corpos, física, eventos e o ponto de cada golo: `party/minigames/hockey/simulation.py` (`HockeySimulation`) ★
   - a Pinta: corpos, física, o que aterrou, eventos, o marcador em % e o fim do tempo: `party/minigames/paint/simulation.py` (`PaintSimulation`)
   - a petanca: corpos, física, o que aterrou e os pontos de cada ronda: `party/minigames/petanque/simulation.py` (`PetanqueSimulation`)
-  - testes: o minijogo mais pequeno que usa as oito operações: `tests/test_minigame.py` (`Tally`)
+  - testes: um minijogo mínimo, com que os testes experimentam as oito operações: `tests/test_minigame.py` (`Tally`)
 - **Diagrama:** `subclass_sandbox`
 - **Legenda:** A base guarda o mundo da física, os eventos e o marcador, e dá oito operações. Cada minijogo usa as de que precisa.
 
@@ -516,7 +517,7 @@ self._previous, self._current = self._current, state
 - **Linhas 3–4:** o `State` é a fotografia de um tick. O `frozen=True` faz dele um objeto que não muda depois de feito: mudar um campo dá erro.
 - **Linha 5:** o minijogo faz o estado do tick novo, à parte. O atual fica intacto para quem o estiver a ler.
 - **Linha 6:** a troca: o atual passa a anterior e o novo passa a atual. Só mudam os nomes; nada se copia.
-- **Porquê:** o desenho, a IA e a rede nunca veem um tick a meio. Com o anterior e o atual, o desenho mistura os dois, e o movimento fica suave a qualquer número de imagens por segundo. Custo medido: 712 bytes por tick, que o Python liberta logo.
+- **Porquê:** o desenho, a IA e a rede nunca veem um tick a meio. Com o anterior e o atual, o desenho mistura os dois, e o movimento fica suave a qualquer número de imagens por segundo. Custo medido: um tick do hóquei inteiro, estado novo incluído, usa no pico 712 bytes temporários, e a memória retida não cresce.
 
 ## Event Queue: o problema
 
@@ -558,7 +559,7 @@ for make in self._queue:
 self._queue.clear()
 ```
 
-- **Linha 1:** no `press`, quando o Espaço desce, a meio de uma imagem: põe na fila `Charge`, começar a carregar. Põe a classe, ainda sem o número do tick.
+- **Linha 1:** no `press`, quando o Espaço desce, entre dois ticks: põe na fila `Charge`, começar a carregar. Põe a classe, ainda sem o número do tick.
 - **Linhas 2–3:** no `release`, quando o Espaço sobe: põe na fila `Release`, lançar.
 - **Linhas 4–5:** no `poll`, que corre no tick: tira da fila tudo o que lá está, pela ordem, e faz cada comando com o número deste tick.
 - **Linha 6:** esvazia a fila para o tick seguinte.
@@ -629,7 +630,7 @@ for handler in tuple(handlers):
   - as salas: criar, procurar, entrar e o lobby: `party/screens/rooms.py` (`HostRoomScreen`, `FindRoomScreen`, `JoiningScreen`, `LobbyScreen`)
   - a partida em rede, o seu menu e o fim: `party/screens/room_match.py` (`RoomMatchScreen`, `RoomMenuScreen`, `RoomMatchOverScreen`)
   - parecido, sem o padrão: a IA do hóquei muda de modo por uma tabela, sem um objeto por modo: `party/minigames/hockey/ai.py` (`TRANSITIONS`)
-  - testes: `tests/test_flow.py` e `tests/test_screens_screen.py`
+  - testes: a tabela e a troca de ecrã: `tests/test_flow.py`; a tecla entregue ao ecrã aberto: `tests/test_app.py`; cada ecrã: `tests/test_screens_menus.py`, `tests/test_screens_match.py`, `tests/test_screens_rooms.py` e `tests/test_screens_room_match.py`
 - **Diagrama:** `state`
 - **Legenda:** A janela dá o S ao ecrã aberto. No menu desce a escolha; na partida mexe o jogador; na pausa desce a escolha.
 
@@ -661,7 +662,7 @@ self._screens[target].enter()
 ```
 
 - **Linha 1:** a base de todos os ecrãs: o menu, a partida, a pausa e o fim são subclasses dela.
-- **Linha 2:** o que uma tecla faz neste ecrã. Na base não faz nada; cada ecrã escreve o seu.
+- **Linha 2:** o que uma tecla faz neste ecrã. Na base não faz nada; cada ecrã que reage a teclas reescreve-o.
 - **Linhas 3–4:** a janela recebe uma tecla e dá-a ao ecrã aberto, sem perguntar qual é.
 - **Linhas 5–6:** se a tecla quer dizer mudar de ecrã, como «Jogar», o `fire` procura o seguinte numa tabela.
 - **Linhas 7–9:** no `_change`, o ecrã que sai corre o `exit`, e o novo passa a atual e corre o `enter`.
@@ -683,7 +684,7 @@ self._screens[target].enter()
   - os sons da IA do hóquei, ao atacar e ao voltar a defender: `party/minigames/hockey/ai.py` (`HockeyAI`)
   - a faísca do disco, em imagens: `party/minigames/hockey/renderer.py` (`get_images`)
   - os fornecedores verdadeiros: `party/core/mixer_audio.py` (`MixerAudio`) e `party/core/images.py` (`LoadedImages`)
-  - testes: um áudio que só anota os sons pedidos: `tests/doubles.py` (`RecordingAudio`)
+  - testes: o próprio locator: `tests/test_services.py`; um áudio que só anota os sons pedidos e umas imagens de teste: `tests/doubles.py` (`RecordingAudio`, `StubImages`)
 - **Diagrama:** `service_locator`
 - **Legenda:** O locator começa com um áudio que não faz nada. O arranque dá-lhe o verdadeiro; num PC sem som, fica o mudo, e o jogo corre na mesma.
 
@@ -919,13 +920,12 @@ def update(self, intent: PlayerIntent, dt: float) -> None:
 - **Padrão:** Flyweight
 - **Título:** «Como é que 1200 casas de chão partilham só 3 tintas?»
 - **O problema:** o chão da Pinta é uma grelha de 40 × 30 = 1200 casas, e cada uma está limpa, vermelha ou azul. Um objeto por casa, com o dono e o desenho, repetia 1200 vezes as mesmas três coisas, e o chão ainda tem de ir pela rede.
-- **A ideia:** separar o que se repete do que é de cada casa. O que uma tinta tem de comum, o dono e o ladrilho, guarda-se uma vez, num `Ink`. Cada casa guarda só um byte: qual das três tintas tem.
+- **A ideia:** separar o que se repete do que é de cada casa. O que uma tinta tem de comum guarda-se uma vez: o dono num `Ink`, nas regras, e o ladrilho no desenho, um por tinta. Cada casa guarda só um byte: qual das três tintas tem.
 - **No jogo:**
   - as três tintas, uma por byte: `party/minigames/paint/state.py` (`Ink`, `INKS`) ★
   - um ladrilho por tinta, feito uma vez e partilhado por todas as casas dessa tinta: `party/minigames/paint/renderer.py` (`ink_tile`, `use_palette`) ★
   - os pontos: uma casa pintada por cima é uma a menos para o dono da tinta que lá estava: `party/minigames/paint/simulation.py` (`_splat`) ★
   - pela rede, o chão vai em bytes: o chão todo uma vez por segundo e, no resto, só as casas que mudaram: `party/minigames/paint/codec.py` (`PaintCodec`)
-  - no hóquei, os dois tacos partilham a mesma forma da física: `party/minigames/hockey/simulation.py` (`PADDLE_SHAPE`)
   - testes: uma tinta partilhada por byte: `tests/test_paint_state.py`
 - **Diagrama:** `flyweight`
 - **Legenda:** Cada casa guarda só um byte. As setas levam à tinta que esse byte indica, uma das três, que existem uma vez.
@@ -935,7 +935,7 @@ def update(self, intent: PlayerIntent, dt: float) -> None:
 - **Tipo:** codigo
 - **Padrão:** Flyweight
 - **Título:** «Cada casa guarda um byte, e o byte aponta para a tinta»
-- **Ficheiro:** `party/minigames/paint/state.py` (`Ink`), `party/minigames/paint/renderer.py` (`PaintRenderer.use_palette`) e `party/minigames/paint/simulation.py` (`PaintSimulation._splat`)
+- **Ficheiro:** `party/minigames/paint/state.py` (`Ink`), `party/minigames/paint/renderer.py` (`PaintRenderer.use_palette` e `_paint_floor`) e `party/minigames/paint/simulation.py` (`PaintSimulation._splat`)
 - **No jogo:** `paint_late`: Pinta, IA contra IA: o chão a encher-se de tinta.
 
 ```python
@@ -963,7 +963,7 @@ if owner is not None:
 - **Linha 4:** o desenho faz um ladrilho por tinta, uma vez, com a cor e os salpicos.
 - **Linha 5:** cada casa que mudou desenha-se com o ladrilho do seu byte. A posição vem do lugar da casa na grelha, não da tinta.
 - **Linhas 6–8:** ao pintar por cima de uma casa, o byte dela diz de quem era a tinta, e esse dono perde uma casa.
-- **Porquê:** o chão fica em 1200 bytes, que é o que já tinha de ir pela rede (ADR 0038), e os salpicos desenham-se uma vez por tinta, não uma vez por casa. O que é de todas as casas de uma tinta, o intrínseco, está no `Ink` e no ladrilho; o que é de cada casa, o extrínseco, é a posição, e vem da grelha.
+- **Porquê:** o chão fica em 1200 bytes, que é o que já tinha de ir pela rede (ADR 0038), e os salpicos desenham-se uma vez por tinta, não uma vez por casa. O que é de todas as casas de uma tinta, o intrínseco, está no `Ink` e no ladrilho; o que é de cada casa, o extrínseco, é a posição, e vem da grelha. A decisão é o ADR 0042.
 
 ## Prototype: o problema
 
@@ -1011,8 +1011,8 @@ def shoot(self, seat: int) -> Shot:
 - **Linhas 1–2:** o `clone` copia o protótipo com o `copy.copy`: o tempo de voo, os raios e as direções das gotas, já calculados.
 - **Linhas 3–4:** a cópia só muda o lugar de quem atirou. O protótipo fica com o lugar -1, de ninguém.
 - **Linhas 5–7:** a apanha dá ao `Launcher` outro protótipo, por uns segundos; depois volta o normal.
-- **Linhas 8–9:** cada bola nova é um clone do protótipo que o jogador tem. O `Launcher` faz de `Spawner` da p.17.
-- **Porquê:** os três tipos só diferem nos números, por isso não há uma classe por tipo, a versão ingénua da p.16. O que custa calcular faz-se uma vez, ao ler o `shots.json`.
+- **Linhas 8–9:** cada bola nova é um clone do protótipo que o jogador tem. O `Launcher` faz de `Spawner` da p.17, mas guarda o protótipo em vez de o receber em cada chamada.
+- **Porquê:** na p.17 ainda há uma classe por monstro. Os nossos disparos só diferem nos números: são três objetos da classe `Shot`, lidos do `shots.json`, com o que custa calcular feito uma vez.
 
 ## Fecho
 

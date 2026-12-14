@@ -30,12 +30,12 @@
 «Antes dos padrões, onde está cada coisa. O jogo está todo na pasta `party`, e aqui está cada ficheiro, com o que faz. O `__main__.py` é por onde o jogo arranca; o `app.py` abre a janela, liga as peças e tem o ciclo principal; o `matches.py` monta cada partida. O `core` é o motor que os três minijogos partilham: o ciclo de jogo, os comandos, o teclado, os eventos, o som e a base dos minijogos. A física está em `physics`, sem pygame: os corpos, o mundo e as colisões. A rede está em `net`: as salas por multicast, o lobby por TCP e a partida por UDP. Os ecrãs estão em `screens`, um objeto por ecrã, e os painéis da interface em `ui`.»
 
 **Se perguntarem:**
-- *O `core` sabe que minijogos há?* Não. O `core` nunca importa um minijogo, porque tem de servir qualquer um: um minijogo novo não obriga a mudar o motor.
+- *O `core` sabe que minijogos há?* Só pelo número. O `core` nunca importa um minijogo; conhece apenas o número de cada um, o `MinigameId` em `core/state.py`, que vai no cabeçalho de cada estado pela rede. Um minijogo novo acrescenta lá uma linha, e o resto do motor fica igual.
 - *O que é um pacote?* Uma pasta com ficheiros de Python e um `__init__.py`, que aqui está vazio. Cada ficheiro `.py` é um módulo.
 
 ## As pastas: os minijogos
 
-«Cada minijogo tem a sua pasta dentro de `minigames`, e as três têm a mesma forma, como vamos ver a seguir. Cada uma tem também o que só ela usa: no hóquei, a máquina virtual dos power-ups e o modo de debug; na Pinta, o A\*, as gotas em ECS e o jogador feito de componentes; na petanca, o MINIMAX, o MCTS e a rede neuronal. Os ficheiros `.json` guardam os tipos de coisas em dados, e o `.py` com o mesmo nome lê-os e verifica-os ao arrancar. Em `assets` estão as duas imagens e os doze sons, gerados por scripts nossos.»
+«Cada minijogo tem a sua pasta dentro de `minigames`, e as três têm a mesma forma, como vamos ver a seguir. Cada uma tem também o que só ela usa: no hóquei, a máquina virtual dos power-ups e o modo de debug; na Pinta, o A\*, as gotas em ECS e o jogador feito de componentes; na petanca, o MINIMAX, o MCTS e a rede neuronal. Os ficheiros `.json` guardam em dados o que seria código: os tipos de coisas, o mapa, as pedras e os pesos da rede neuronal. O `.py` com o mesmo nome lê-os e verifica-os ao arrancar. Em `assets` estão as duas imagens e os doze sons, gerados por scripts nossos.»
 
 **Se perguntarem:**
 - *E se faltar um som ou uma imagem?* O jogo não para: sem as imagens desenha tudo por código, e sem os sons fica em silêncio, com um aviso no terminal.
@@ -55,14 +55,15 @@
 
 **Se perguntarem:**
 - *E se o JSON tiver um erro?* Cada JSON é lido e verificado quando o jogo arranca, pelo `.py` com o mesmo nome. Um erro aparece logo, com a explicação.
-- *Porquê JSON e não código?* Um obstáculo novo é uma linha nova, sem classe nova. É o padrão Type Object, que vem mais à frente.
+- *Porquê JSON e não código?* Um tipo de obstáculo novo é uma entrada nova em `types`, sem classe nova. É o padrão Type Object, que vem mais à frente.
+- *O jogador pode mudar as teclas?* No jogo, não. No código, sim: uma `KeyBindings` nova, que recusa teclas repetidas e as que o jogo guarda, o Esc e o F3. Para quem não consegue segurar uma tecla, há o `--tap-to-charge`: dois toques em vez de segurar o Espaço.
 
 ## O caminho de uma tecla
 
 «Vamos seguir uma tecla. O jogador carrega no A. A tecla vai para o ecrã que está aberto, aqui a partida, que a passa ao teclado do jogador. No tick seguinte, o teclado transforma-a num comando, um `Move` para a esquerda. O ciclo do jogo executa esse comando e chama as regras do hóquei, que mexem o taco. Sai uma fotografia nova do jogo, o desenho pinta-a, e o ecrã mostra a imagem toda de uma vez. Se o disco entrar na baliza, os eventos veem o golo na fotografia e avisam quem está a ouvir, e o som do golo pede-se a um serviço. Cada paragem é um ficheiro, e a amarelo está o padrão que lá trabalha.»
 
 **Se perguntarem:**
-- *Quem chama quem?* Quem manda é o ciclo, no `loop.py`: em cada tick, pede os comandos ao teclado, executa-os e chama o `update` do minijogo.
+- *Quem chama quem?* A janela, no `app.py`, chama o `update` do ecrã aberto. O ecrã da partida chama o `advance` do ciclo, no `loop.py`, que corre os ticks. Em cada tick, o ciclo pede os comandos aos controladores, executa-os e chama o `update` do minijogo.
 - *Porque é que o teclado não mexe o taco diretamente?* Porque o taco também pode ser mexido pela IA ou pela rede. O teclado só diz o que o jogador quer; o hóquei decide o que isso faz.
 
 ## Onde vive cada padrão
@@ -71,7 +72,7 @@
 
 ## Game Loop: o problema
 
-«Um jogo é um ciclo que nunca para: lê as teclas, mexe as coisas, desenha. Cada volta é uma imagem. Um PC rápido dá 144 voltas por segundo; um lento, 30. Se cada volta mexesse o disco um bocadinho, no PC rápido o disco andava quase cinco vezes mais depressa. A solução é separar os dois relógios. O jogo anda sempre em passos iguais, de 1/60 de segundo, a que se chama ticks. Em cada volta, o ciclo junta o tempo que passou e corre os ticks que cabem nele. O que sobra fica para a volta seguinte. É como um mealheiro: cada volta mete lá o tempo que passou, por cada 1/60 de segundo inteiro o jogo dá um passo, e o troco fica guardado. No diagrama, o PC rápido corre um tick de vez em quando, e o lento corre dois de cada vez. Ao fim de 1/6 de segundo, os dois correram 10. Este padrão chama-se Game Loop: o ciclo do jogo. No jogo há um só ciclo: a janela dá uma volta por imagem, e cada partida, contra a IA ou em rede, corre os seus ticks com o mesmo passo fixo. Até o teste de fumo conta os ticks que o ciclo fez.»
+«Um jogo é um ciclo que nunca para: lê as teclas, mexe as coisas, desenha. Cada volta é uma imagem. Um PC rápido dá 144 voltas por segundo; um lento, 30. Se cada volta mexesse o disco um bocadinho, no PC rápido o disco andava quase cinco vezes mais depressa. A solução é separar os dois relógios. O jogo anda sempre em passos iguais, de 1/60 de segundo, a que se chama ticks. Em cada volta, o ciclo junta o tempo que passou e corre os ticks que cabem nele. O que sobra fica para a volta seguinte. É como um mealheiro: cada volta mete lá o tempo que passou, por cada 1/60 de segundo inteiro o jogo dá um passo, e o troco fica guardado. No diagrama, o PC rápido corre um tick de vez em quando, e o lento corre dois de cada vez. Ao fim de 1/6 de segundo, os dois correram 10. Este padrão chama-se Game Loop: o ciclo do jogo. No jogo há um só ciclo de jogo: a janela dá uma volta por imagem, e cada partida, contra a IA ou em rede, corre os seus ticks com o mesmo passo fixo. Até o teste de fumo conta os ticks que o ciclo fez.»
 
 **Se perguntarem:**
 - *Porque não passos de tamanho variável?* Um PC lento dava passos maiores: o disco podia atravessar paredes, e o mesmo lance dava resultados diferentes conforme o PC.
@@ -79,12 +80,13 @@
 
 ## Game Loop: no código
 
-«O ciclo está no `app.py`. Enquanto o jogo não acaba, cada volta entrega as teclas ao ecrã aberto, mede o tempo que passou e passa-o ao ecrã, desenha e mostra a imagem. Numa partida, esse tempo vai para o acumulador, no `loop.py`, mas nunca mais de 0,25 s por volta: se o PC parar, o jogo abranda em vez de tentar recuperar tudo de uma vez. A linha do `divmod` é o coração do padrão: divide o tempo juntado pelo tamanho de um tick e dá duas coisas, quantos ticks correr e o resto, que fica guardado. No GIF, o hóquei corre a 60 ticks por segundo, seja o PC rápido ou lento.»
+«O ciclo está no `app.py`. Enquanto o jogo não acaba, cada volta entrega os eventos de jogo a quem os ouve e as teclas ao ecrã aberto, mede o tempo que passou e passa-o ao ecrã, desenha e mostra a imagem. Numa partida, esse tempo vai para o acumulador, no `loop.py`, mas nunca mais de 0,25 s por volta: se o PC parar, o jogo abranda em vez de tentar recuperar tudo de uma vez. A linha do `divmod` é o coração do padrão: divide o tempo juntado pelo tamanho de um tick e dá duas coisas, quantos ticks correr e o resto, que fica guardado. No GIF, o hóquei corre a 60 ticks por segundo, seja o PC rápido ou lento.»
 
 **Se perguntarem:**
-- *Onde se muda a velocidade do jogo?* No `TICK_RATE`, no topo do `loop.py`: 60 ticks por segundo.
+- *O que muda o `TICK_RATE`?* Quantas vezes por segundo se simula, 60, no topo do `loop.py`: muda a precisão e o custo, não a velocidade. Cada tick avança 1/`TICK_RATE` de segundo, e as velocidades estão em unidades por segundo, como o `PADDLE_SPEED`.
 - *E em rede?* Só o anfitrião simula, mas os dois PCs contam os ticks ao mesmo ritmo, e cada comando e cada estado levam o número do seu tick.
 - *Se o jogo só muda de tick a tick, porque é que o movimento é suave a 144 imagens por segundo?* O desenho mistura os dois últimos estados conforme o que sobrou no acumulador. Chama-se interpolação.
+- *Como controlam o ritmo das imagens?* Com o `clock.tick`, logo a seguir ao `flip`: no máximo 120 imagens por segundo sem vsync; com vsync, o ritmo do ecrã (ADR 0059).
 
 ## Command: o problema
 
@@ -92,7 +94,7 @@
 
 **Se perguntarem:**
 - *Que problema resolve?* Há três fontes de pedidos e um só minijogo. Sem o padrão, o minijogo tinha de saber de onde vem cada pedido.
-- *Que mais se ganha por o pedido ser um objeto?* Pode guardar-se, mandar-se pela rede ou desfazer-se. O desfazer está na petanca.
+- *Que mais se ganha por o pedido ser um objeto?* Pode guardar-se, pôr-se numa fila ou mandar-se pela rede, e a P4 mostra que também se pode desfazer (p.7). Na petanca, o pedido de desfazer é um comando, o `Undo`, mas o que se repõe é a mesa, e não o comando.
 
 ## Command: no código
 
@@ -104,15 +106,16 @@
 
 ## Desfazer: o problema
 
-«Na petanca contra a IA, o jogador lança e pode arrepender-se: carrega no U, e a mesa volta a como estava antes do lançamento dele. Mas uma bola mexe muita coisa: choca com outras, empurra o bolim, tira bolas do campo, e a IA pode já ter respondido. Na P4, o desfazer faz parte do Command: cada comando tem um `undo`, que repõe o que o `execute` mudou. Nós fizemos de outra maneira: antes de cada lançamento, a mesa toda vai para uma pilha. É como tirar uma fotografia ao tabuleiro antes de cada jogada: para voltar atrás, não se desfaz jogada a jogada, põe-se tudo como estava na fotografia. No diagrama, a mesa vai para a pilha antes do lançamento do jogador e antes do da IA. O U tira as duas, e a mesa volta a ser a de antes do lançamento do jogador. No jogo, a tecla U cria o comando `Undo`, como qualquer outro, e só a petanca contra a IA o usa. A IA larga a carga se a vez lhe sair a meio, e a procura da IA usa a mesma mesa para experimentar lançamentos.»
+«Na petanca contra a IA, o jogador lança e pode arrepender-se: carrega no U, e a mesa volta a como estava antes do lançamento dele. Mas uma bola mexe muita coisa: choca com outras, empurra o bolim, tira bolas do campo, e a IA pode já ter respondido. Na P4, o desfazer faz parte do Command: cada comando tem um `undo`, que repõe o que o `execute` mudou. Nós fizemos de outra maneira: antes de cada lançamento, a mesa toda vai para uma pilha. É como tirar uma fotografia ao tabuleiro antes de cada jogada: para voltar atrás, não se desfaz jogada a jogada, põe-se tudo como estava na fotografia. No diagrama, a mesa vai para a pilha antes do lançamento do jogador e antes do da IA. O U tira as duas, e a mesa volta a ser a de antes do lançamento do jogador. No jogo, a tecla U cria o comando `Undo`, como qualquer outro, e só a petanca contra a IA o usa. A IA larga a carga se a vez lhe sair a meio.»
 
 **Se perguntarem:**
 - *Porque não um `undo` em cada comando, como na P4?* Porque o nosso comando só diz «larga a carga». O que importa desfazer é o que a física fez depois, os choques e as bolas fora, e isso nenhum comando sabe (ADR 0053).
 - *Porque só contra a IA?* Em rede, os dois PCs tinham de concordar em desfazer. Contra a IA, só há um jogador a decidir.
+- *De onde vem a mesa?* Da procura da IA (P10, ADR 0050). A `Table` e o `set_table` já existiam para a IA experimentar lançamentos numa simulação à parte, sem tocar na partida; o desfazer reaproveitou-os.
 
 ## Desfazer: no código
 
-«Quando o jogador larga a tecla, e se a partida tem desfazer, a mesa de agora vai para o topo da pilha `_history`, e só depois sai a bola. A mesa é o bolim, as bolas, quem lança e a pontaria. Quando chega o `Undo`, o `_undo` vê primeiro se o jogador já lançou nesta ronda; se não lançou, não faz nada. Depois tira do topo as mesas dos lançamentos da IA, até chegar à do último lançamento dele, e põe-na no campo. No GIF, o jogador lança, a IA responde, e o U repõe a mesa de antes.»
+«Quando alguém larga a carga, o jogador ou a IA, e se a partida tem desfazer, a mesa de agora vai para o topo da pilha `_history`, e só depois sai a bola. A mesa é o bolim, as bolas, as que faltam a cada um, quem lança e a pontaria. Quando chega o `Undo`, o `_undo` vê primeiro se o jogador já lançou nesta ronda; se não lançou, não faz nada. Depois tira do topo as mesas dos lançamentos da IA, até chegar à do último lançamento dele, e põe-na no campo; só a pontaria da IA não volta, fica ao centro. No GIF, o jogador lança, a IA responde, e o U repõe a mesa de antes.»
 
 **Se perguntarem:**
 - *Onde guardam o que se desfaz?* No `_history`, uma pilha de mesas, que se esvazia a cada ronda nova. Na P4 não há pilha: é o próprio comando que guarda o antes, como o `self.prev` do `Up`.
@@ -125,6 +128,7 @@
 **Se perguntarem:**
 - *Porque é que o ciclo não chama os tacos diretamente?* Porque o ciclo serve os três minijogos e só sabe que cada um tem um `update`. Os tacos são coisa do hóquei.
 - *Qual é a diferença para o Game Loop?* O Game Loop decide quando corre um tick; o Update Method diz o que cada objeto faz nesse tick.
+- *E o `Group.update` do pygame, da P4 p.26?* Usamo-lo no desenho: cada faísca do hóquei é um `Sprite`, e o `Group` chama o `update` de todas. Nas regras não, porque não usam o pygame.
 
 ## Update Method: no código
 
@@ -133,11 +137,11 @@
 **Se perguntarem:**
 - *Que acoplamento é este?* Stamp coupling, acoplamento por estrutura. Os dados entram por argumento e saem pelo retorno, mas o minijogo recebe as intenções inteiras e usa só uma parte: o hóquei lê 2 dos 6 campos.
 - *O que é um `Protocol`?* A lista dos métodos que uma classe tem de ter. Serve qualquer classe que os tenha, sem herdar de nada.
-- *Quem escreve o `update` de cada minijogo?* A base, `Minigame`, igual nos três: enquanto ninguém ganhou, chama o `_play` do minijogo e devolve o estado. Os minijogos só escrevem o `_play`.
+- *Quem escreve o `update` de cada minijogo?* A base, `Minigame`, igual nos três: enquanto a partida não acabou, chama o `_play` do minijogo e devolve o estado. Os minijogos só escrevem o `_play`.
 
 ## Subclass Sandbox: o problema
 
-«Os três minijogos mexem na física, nos eventos e no marcador. Se cada um mexesse nessas peças diretamente, a regra de quem ganha ficava escrita três vezes. A ideia do Subclass Sandbox é a base dar um conjunto de operações, como juntar um corpo, avançar a física ou dar um ponto, e cada minijogo escrever as suas regras num só método, só com essas operações. É como uma caixa de LEGO: cada um constrói o que quer, mas só com as peças que vêm na caixa. No diagrama, a base guarda o mundo, os eventos e o marcador, e dá oito operações. Cada minijogo usa as de que precisa. No jogo, os três minijogos são subclasses da mesma base: o hóquei dá o ponto de cada golo, a Pinta põe o marcador em percentagem e acaba a partida quando o tempo acaba, e a petanca dá os pontos de cada ronda. Nos testes, um minijogo pequeno usa as oito operações, para as testar sem nenhum dos três.»
+«Os três minijogos mexem na física, nos eventos e no marcador. Se cada um mexesse nessas peças diretamente, a regra de quem ganha ficava escrita três vezes. A ideia do Subclass Sandbox é a base dar um conjunto de operações, como juntar um corpo, avançar a física ou dar um ponto, e cada minijogo escrever as suas regras num só método, só com essas operações. É como uma caixa de LEGO: cada um constrói o que quer, mas só com as peças que vêm na caixa. No diagrama, a base guarda o mundo, os eventos e o marcador, e dá oito operações. Cada minijogo usa as de que precisa. No jogo, os três minijogos são subclasses da mesma base: o hóquei dá o ponto de cada golo, a Pinta põe o marcador em percentagem e acaba a partida quando o tempo acaba, e a petanca dá os pontos de cada ronda. Nos testes, um minijogo mínimo serve para experimentar as oito operações sem nenhum dos três.»
 
 **Se perguntarem:**
 - *Qual é a diferença para o Template Method?* No Template Method, a base tem o algoritmo e a subclasse preenche passos. No Sandbox, a subclasse escreve o algoritmo, com as peças da base. O nosso `update` tem um pouco dos dois: é da base e chama o `_play`, mas o `_play` é todo do minijogo.
@@ -145,7 +149,7 @@
 
 ## Subclass Sandbox: no código
 
-«Em `minigame.py`, o `_play` é abstrato: a base não o escreve, e cada minijogo tem de o escrever. É o método sandbox, um tick das regras do minijogo. As operações levam `@final`: nenhum minijogo as deve reescrever. O `_award_point` é uma delas, e só ela mexe no marcador: dá o ponto, vê se ganha a partida e ignora pontos depois do fim. No hóquei, quando o disco entra numa baliza, o minijogo dá o ponto ao outro jogador e levanta o evento do golo, só com operações da base. No GIF, cada golo passa por esse `_award_point`.»
+«Em `minigame.py`, o `_play` é abstrato: a base não o escreve, e cada minijogo tem de o escrever. É o método sandbox, um tick das regras do minijogo. As operações levam `@final`: nenhum minijogo as deve reescrever. O `_award_point` é uma delas. Só a base mexe no marcador, por esta operação e pelo `_set_score`, o da Pinta. O `_award_point` dá o ponto, vê se ganha a partida e ignora pontos depois do fim. No hóquei, quando o disco entra numa baliza, o minijogo dá o ponto ao outro jogador e levanta o evento do golo, só com operações da base. No GIF, cada golo passa por esse `_award_point`.»
 
 **Se perguntarem:**
 - *O `@final` impede mesmo que se reescreva?* Não em Python: o programa corre na mesma. Quem o apanha é o verificador de tipos, que dá erro.
@@ -164,9 +168,10 @@
 «No `app.py`, cada volta desenha a imagem inteira na janela, e só depois o `flip` a mostra, de uma vez. No estado, fazemos o mesmo de outra forma. O `State` é `frozen`: depois de feito, não muda. Em cada tick, o minijogo faz um estado novo enquanto o atual continua intacto, e a troca só muda os nomes: o atual passa a anterior e o novo passa a atual. O ciclo guarda os dois, e o desenho mistura-os para o movimento ser suave. No GIF, a Pinta tem centenas de gotas, e nunca se vê uma imagem a meio.»
 
 **Se perguntarem:**
-- *É Double Buffer, se fazem um estado novo por tick?* No ecrã, é o padrão tal como foi dado. Nos estados, é a intenção do padrão, ninguém lê um estado a meio, com um objeto novo em vez de reutilizar o mesmo buffer. Custa 712 bytes por tick, que o Python liberta logo.
+- *É Double Buffer, se fazem um estado novo por tick?* No ecrã, é o padrão tal como foi dado. Nos estados, é a intenção do padrão, ninguém lê um estado a meio, com um objeto novo em vez de reutilizar o mesmo buffer. Um tick do hóquei inteiro, estado novo incluído, usa no pico 712 bytes temporários, e a memória retida não cresce.
 - *Porque não reutilizar dois estados fixos?* Porque o estado também vai para a rede e para a IA. Um estado que nunca muda pode passar-se a quem for, sem cópias.
 - *Para que servem o anterior e o atual?* Para o desenho interpolar entre eles, a qualquer número de imagens por segundo.
+- *Só há uma thread: quem leria um estado a meio?* Ninguém ao mesmo tempo. O perigo é guardar uma referência: o desenho usa o anterior e o atual, e a rede e a IA guardam estados. Como os estados não mudam, guardam-se sem cópias.
 
 ## Event Queue: o problema
 
@@ -174,12 +179,12 @@
 
 **Se perguntarem:**
 - *Qual é a diferença para o Observer?* No Observer, os interessados correm na hora. Na Event Queue, o pedido espera numa fila e trata-se mais tarde. O golo usa os dois: vai pela fila do pygame e, na imagem seguinte, avisa os inscritos.
-- *Porque é que o teclado não usa uma fila para threads?* Porque no teclado quem põe e quem tira é o mesmo ciclo do jogo. No lobby, quem põe é a thread da ligação TCP, e aí a fila é uma `SimpleQueue`.
-- *Há mais filas?* Sim: a da ligação TCP do lobby e a caixa de entrada dos comandos que chegam do outro PC.
+- *Porque é que o teclado não usa uma fila para threads?* Porque no teclado quem põe e quem tira é o mesmo ciclo do jogo. No lobby, quem põe é a thread da ligação TCP, e aí a fila é uma `SimpleQueue`. As caixas dos datagramas também são `SimpleQueue`, mas sem thread: a porta UDP lê-se no ciclo do jogo (ADR 0031), e ali bastava uma lista.
+- *Há mais filas?* Sim: a da ligação TCP do lobby, as caixas dos comandos e dos estados que chegam do outro PC, e os lançamentos do convidado na petanca.
 
 ## Event Queue: no código
 
-«No `keyboard.py`, o `press` corre quando uma tecla desce, a meio de uma imagem. Se for o Espaço, a tecla de carregar, põe na fila o `Charge`. Põe a classe, ainda sem o número do tick, porque ainda não se sabe em que tick vai correr. O `release` faz o mesmo com o `Release`, quando a tecla sobe. No tick, o ciclo chama o `poll`, que tira tudo da fila, pela ordem, faz cada comando com o número deste tick e esvazia a fila. As teclas de andar não passam pela fila: conta a tecla que está carregada quando o tick corre. No GIF, entra-se na partida pelo teclado, vai-se à pausa e volta-se.»
+«No `keyboard.py`, o `press` corre quando uma tecla desce, entre dois ticks. Se for o Espaço, a tecla de carregar, põe na fila o `Charge`. Põe a classe, ainda sem o número do tick, porque ainda não se sabe em que tick vai correr. O `release` faz o mesmo com o `Release`, quando a tecla sobe. No tick, o ciclo chama o `poll`, que tira tudo da fila, pela ordem, faz cada comando com o número deste tick e esvazia a fila. As teclas de andar não passam pela fila: conta a tecla que está carregada quando o tick corre. No GIF, entra-se na partida pelo teclado, vai-se à pausa e volta-se.»
 
 **Se perguntarem:**
 - *Porque é que o movimento não vai pela fila?* Porque no movimento conta a tecla que está em baixo agora, e não cada toque. Enquanto o jogador segura a seta, o jogador anda.
@@ -201,6 +206,7 @@
 **Se perguntarem:**
 - *Porque não a forma com classes, com uma classe `Observer`?* Porque obrigava o marcador a herdar de uma classe só para ter um método. Em Python, um método já serve de função e guarda-se numa lista.
 - *E se o mesmo ouvinte se inscrever duas vezes?* O `subscribe` dá erro, porque senão o som tocava duas vezes.
+- *Algum inscrito sai a meio da volta?* Hoje, não: o fim da partida tira o marcador da lista do golo, e não da do fim. A cópia é uma guarda para quando isso acontecer.
 - *Quem vê o golo?* O `MatchEvents`: compara o marcador do estado novo com o do anterior e publica o golo quando ele sobe.
 
 ## State: o problema
@@ -213,7 +219,7 @@
 
 ## State: no código
 
-«Em `screen.py`, a classe `Screen` é a base de todos os ecrãs. Tem seis métodos, e na base nenhum faz nada: cada ecrã escreve os seus. No `app.py`, quando chega uma tecla, a janela dá-a ao ecrã aberto, sem perguntar qual é. Se a tecla quer dizer mudar de ecrã, como «Jogar», o ecrã devolve isso, e o `fire` procura numa tabela o ecrã seguinte. Mudar de ecrã é o `_change`: o que sai corre o `exit`, o novo corre o `enter`. É no `enter` que a partida inscreve o marcador no golo. No GIF, vai-se do menu principal à Pinta, sempre com as mesmas teclas.»
+«Em `screen.py`, a classe `Screen` é a base de todos os ecrãs. Tem seis métodos, e na base nenhum faz nada: cada ecrã reescreve só os de que precisa. No `app.py`, quando chega uma tecla, a janela dá-a ao ecrã aberto, sem perguntar qual é. Se a tecla quer dizer mudar de ecrã, como «Jogar», o ecrã devolve isso, e o `fire` procura numa tabela o ecrã seguinte. Mudar de ecrã é o `_change`: o que sai corre o `exit`, o novo corre o `enter`. É no `enter` que a partida inscreve o marcador no golo. No GIF, vai-se do menu principal à Pinta, sempre com as mesmas teclas.»
 
 **Se perguntarem:**
 - *Os ecrãs devolvem o ecrã seguinte?* Não. Devolvem o que aconteceu, e a tabela de transições do `flow.py` decide. Essa tabela é uma máquina de estados finitos.
@@ -232,15 +238,15 @@
 «Em `services.py`, o locator nasce com o `NullAudio`, o áudio mudo. O `provide_audio` troca o fornecedor e, se receber `None`, volta a pôr o mudo. O `get_audio` devolve o que lá estiver. No `app.py`, o arranque dá ao locator o áudio verdadeiro; num PC sem placa de som, o `start_audio` devolve `None`, e fica o mudo. Nos menus, quem toca um som pede o áudio ao locator e chama o `play`, sem saber que classe o faz. Nos testes, ninguém dá áudio nenhum, e tudo corre em silêncio. No GIF, cada choque do disco pede o seu som ao locator.»
 
 **Se perguntarem:**
-- *Porque não a rede no locator?* A sala abre e fecha com os seus ecrãs, e só sete dos 14 a usam: vai pelo construtor.
+- *Porque não a rede no locator?* O objeto da sala vive o jogo todo, mas só os ecrãs da sala e da partida em rede o usam, e são montados no `build_flow`. Pelo construtor, chega lá sem passar por quem não o usa, e a dependência fica à vista. E os testes de dois PCs precisam de duas salas.
 - *Como se testa que o golo toca o som?* Dá-se ao locator um fornecedor de teste que anota os sons pedidos, e vê-se se o do golo lá está.
 
 ## Singleton: o problema
 
-«Há coisas de que o jogo só precisa de uma: a sala onde se joga em rede, o áudio, os eventos. O Singleton é o padrão que garante isso na própria classe: só deixa criar um objeto e dá um ponto global para o ir buscar. Não o usamos, de propósito. O custo é que quem usa um Singleton esconde essa dependência, e nunca pode haver dois. É como uma loja que, por regra, só pode ter uma caixa: no dia em que se quer treinar alguém numa segunda, não dá. No diagrama, à esquerda, um teste pede outra sala e recebe a mesma. À direita, o nosso jogo: um teste de dois PCs cria duas salas, que falam por uma rede falsa. No jogo, há três coisas de que só existe uma, e nenhuma é Singleton: o locator, que é global mas deixa criar outro; a sala e os eventos de jogo, que chegam pelo construtor a quem os usa.»
+«Há coisas de que o jogo só precisa de uma: a sala onde se joga em rede, o áudio, os eventos. O Singleton é o padrão que garante isso na própria classe: só deixa criar um objeto e dá um ponto global para o ir buscar. Não o usamos, de propósito. O custo é que quem usa um Singleton esconde essa dependência, e nunca pode haver dois. É como uma loja que, por regra, só pode ter uma caixa: no dia em que se quer treinar alguém numa segunda, não dá. No diagrama, à esquerda, um teste pede outra sala e recebe a mesma. À direita, o nosso jogo: um teste de dois PCs cria duas salas, que falam por uma rede falsa. No jogo, há várias coisas de que só existe uma, e nenhuma é Singleton. Três exemplos: o locator, que é global mas deixa criar outro; a sala e os eventos de jogo, que chegam pelo construtor a quem os usa.»
 
 **Se perguntarem:**
-- *Quando faria sentido um Singleton?* Quando é mesmo impossível haver dois e o acesso global não esconde nada importante. No nosso jogo, nem a janela precisa.
+- *Quando faria sentido um Singleton?* Quando é mesmo impossível haver dois e o acesso global não esconde nada importante. A janela do pygame é única por natureza, mas o nosso código recebe-a como argumento no `draw`, e não a vai buscar.
 - *Então como chega a sala a quem a usa?* Pelo construtor: cada ecrã da sala recebe-a quando é criado.
 
 ## Singleton: no código
@@ -258,6 +264,7 @@
 **Se perguntarem:**
 - *O que guarda o tipo e o que guarda o objeto?* O tipo guarda o que todos partilham: forma, ressalto e cor. O objeto guarda o que é só seu: posição e ângulo.
 - *Qual é a diferença para uma subclasse por tipo?* Uma subclasse é código: um tipo novo pedia um programador e um ficheiro `.py`. Um `ObstacleType` é dados: um tipo novo são umas linhas de JSON (ADR 0017).
+- *Qual é a diferença para o Flyweight?* Os dois partilham um objeto. No Flyweight, a partilha serve para poupar memória em muitos objetos iguais. No Type Object, serve para os tipos viverem nos dados, sem uma classe por tipo. O `ObstacleType` também poupa, porque a forma se calcula uma vez, mas o que o faz Type Object é vir do JSON.
 
 ## Type Object: no código
 
@@ -265,7 +272,7 @@
 
 **Se perguntarem:**
 - *Como provam que as barras partilham o tipo?* Um teste confirma com `assertIs` que as duas barras têm o mesmo objeto `ObstacleType`, e não dois iguais.
-- *E um ficheiro errado?* O `load_obstacles` recusa-o ao carregar, com um `ValueError`: um tipo que não existe, um campo em falta, um ressalto fora dos limites ou um contorno que se cruza. O erro aparece ao abrir o jogo, não a meio de uma partida.
+- *E um ficheiro errado?* O `load_obstacles` recusa-o ao carregar, com um `ValueError`: um tipo que não existe, um campo em falta, um ressalto ou uma cor fora dos limites, ou um contorno que se cruza. O erro aparece ao abrir o jogo, não a meio de uma partida.
 
 ## Bytecode: o problema
 
@@ -277,7 +284,7 @@
 
 ## Bytecode: no código
 
-«A VM lê o programa do princípio ao fim, uma instrução de cada vez. O `match` escolhe o que fazer com cada uma. O `MUL` tira dois números do topo da pilha e põe lá o produto. O `SET_PUCK_VELOCITY` tira a velocidade da pilha e entrega-a ao alvo, sem saber o que ele é. O alvo é o `_Effects`, a porta da VM para o jogo: muda a velocidade do disco e mais nada. No GIF, o disco apanha um power-up, e o programa dele corre.»
+«A VM lê o programa do princípio ao fim, uma instrução de cada vez. O `match` escolhe o que fazer com cada uma. O `MUL` tira dois números do topo da pilha e põe lá o produto. O `SET_PUCK_VELOCITY` tira a velocidade da pilha e entrega-a ao alvo, sem saber o que ele é. O alvo é o `_Effects`, a única porta da VM para o jogo: neste programa muda só a velocidade do disco; no `quick` e no `freeze`, a de um taco. No GIF, o disco apanha um power-up, e o programa dele corre.»
 
 **Se perguntarem:**
 - *Como impedem um programa de partir o jogo?* O montador conta a pilha e recusa, ao carregar, um programa que tirasse de uma pilha vazia ou deixasse números para trás. E a VM só mexe no jogo pelas operações do `PowerUpTarget`.
@@ -301,18 +308,19 @@
 
 ## Flyweight: o problema
 
-«O chão da Pinta tem 1200 casas, e cada uma está limpa, vermelha ou azul. Um objeto por casa repetia 1200 vezes as mesmas três coisas. O Flyweight separa o que se repete do que é de cada casa. O que uma tinta tem de comum, o dono e o ladrilho, guarda-se uma vez, num `Ink`. Cada casa guarda só um byte: qual das três tintas tem. É como uma caixa de lápis: para pintar um desenho com mil partes vermelhas, não se compram mil lápis vermelhos, usa-se o mesmo. No diagrama, cada casa aponta para uma das três tintas. No jogo, o desenho usa um ladrilho por tinta, os pontos contam pelo dono da tinta, e o chão vai pela rede nesses mesmos bytes. No hóquei, os dois tacos partilham a mesma forma da física.»
+«O chão da Pinta tem 1200 casas, e cada uma está limpa, vermelha ou azul. Um objeto por casa repetia 1200 vezes as mesmas três coisas. O Flyweight separa o que se repete do que é de cada casa. O que uma tinta tem de comum guarda-se uma vez: o dono num `Ink`, nas regras, e o ladrilho no desenho, um por tinta. Cada casa guarda só um byte: qual das três tintas tem. É como uma caixa de lápis: para pintar um desenho com mil partes vermelhas, não se compram mil lápis vermelhos, usa-se o mesmo. No diagrama, cada casa aponta para uma das três tintas. No jogo, o desenho usa um ladrilho por tinta, os pontos contam pelo dono da tinta, e o chão vai pela rede nesses mesmos bytes.»
 
 **Se perguntarem:**
 - *O que é intrínseco e o que é extrínseco?* Intrínseco é o que todas as casas de uma tinta têm igual: o dono e o ladrilho. Extrínseco é a posição de cada casa, que vem do lugar dela na grelha.
-- *O que se poupa?* Contra um objeto e um ladrilho por casa: 4,7 KiB de píxeis em vez de 1875 KiB. Contra desenhar os salpicos outra vez em cada casa: o chão desenha-se em 2,2 ms em vez de 5,3 ms (medido com `tools/measure_floor.py`).
+- *O que se poupa?* Contra um objeto e um ladrilho por casa: 4,7 KiB de píxeis em vez de 1875 KiB. Contra desenhar os salpicos outra vez em cada casa, o chão desenha-se mais depressa: 2,2 ms em vez de 5,3 ms no ADR 0042. O tempo muda de PC para PC; se pedirem, corre-se ali o `python -m tools.measure_floor`.
+- *Os dois tacos do hóquei partilham a mesma forma da física: é um Flyweight?* Só na aparência. É um objeto imutável partilhado, mas por dois corpos, e é só um raio. O Flyweight serve para muitos objetos, onde partilhar poupa.
 
 ## Flyweight: no código
 
 «O `Ink` é a tinta: o seu byte e o dono, o lugar a quem ela dá pontos, ou nenhum, no chão limpo. Há três, na tabela `INKS`. O desenho faz um ladrilho por tinta, uma vez, e cada casa que mudou desenha-se com o ladrilho do seu byte, na posição que vem da grelha. Ao pintar por cima de uma casa, o byte dela diz de quem era a tinta, e esse dono perde uma casa. No GIF, o chão enche-se de tinta.»
 
 **Se perguntarem:**
-- *Porque um byte e não uma referência ao `Ink`?* O chão já tinha de ir em bytes pela rede, e 1200 bytes ocupam menos do que 1200 referências: 1,3 KiB contra 9,7 KiB (ADR 0038).
+- *Porque um byte e não uma referência ao `Ink`?* O chão já tinha de ir em bytes pela rede, e 1200 bytes ocupam menos do que 1200 referências: 1,3 KiB contra 9,7 KiB (ADR 0042; o chão em bytes na rede é o ADR 0038).
 - *Onde está a partilha no desenho?* Os 3 ladrilhos fazem-se uma vez, e cada casa usa o da sua tinta. Ao trocar a paleta, fazem-se outros 3, e o chão desenha-se outra vez.
 
 ## Prototype: o problema
@@ -321,15 +329,15 @@
 
 **Se perguntarem:**
 - *Diferença entre Prototype e Type Object?* No Type Object, os objetos apontam para um tipo partilhado. No Prototype, cada objeto novo é uma cópia do modelo e pode ter valores seus.
-- *Porque não uma classe por tipo?* `NormalShot`, `FastShot` e `WideShot` só difeririam nos números: é a versão ingénua da p.16.
+- *Porque não uma classe por tipo?* `NormalShot`, `FastShot` e `WideShot` só difeririam nos números. Na p.16, cada monstro tem a sua classe e a sua classe de spawner; a p.17 tira os spawners, mas mantém uma classe por monstro. Nós temos três objetos da mesma classe `Shot`, lidos do `shots.json`.
 
 ## Prototype: no código
 
-«O `clone` é o método do protótipo que faz a cópia: o `copy.copy` copia os valores já calculados, e a cópia só muda o lugar de quem atirou. O protótipo fica com o lugar -1, de ninguém. O `Launcher` guarda o protótipo que o jogador tem: a apanha dá-lhe outro, por uns segundos, e depois volta o normal. Cada bola nova é um clone desse protótipo. O `Launcher` faz de `Spawner` da p.17: não sabe que tipos há. No GIF, o anel à volta de um jogador é o disparo que apanhou.»
+«O `clone` é o método do protótipo que faz a cópia: o `copy.copy` copia os valores já calculados, e a cópia só muda o lugar de quem atirou. O protótipo fica com o lugar -1, de ninguém. O `Launcher` guarda o protótipo que o jogador tem: a apanha dá-lhe outro, por uns segundos, e depois volta o normal. Cada bola nova é um clone desse protótipo. O `Launcher` faz o papel do `Spawner` da p.17: não sabe que tipos há. A diferença é que o da p.17 recebe o protótipo em cada chamada, e o nosso guarda-o e troca-o na apanha. No GIF, o anel à volta de um jogador é o disparo que apanhou.»
 
 **Se perguntarem:**
 - *A cópia é rasa. Não é perigoso?* As direções das gotas são um tuplo, que não muda, e o clone só muda o lugar, que é dele. Um teste confirma que mudar um clone não mexe no protótipo.
-- *O que se poupa por copiar?* O tempo de voo e as direções das gotas calculam-se uma vez, ao ler o ficheiro. Um teste confirma que o `clone` não calcula nada outra vez.
+- *O que se poupa por copiar?* O tempo de voo e as direções das gotas calculam-se uma vez, ao ler o ficheiro. Um teste confirma que o clone usa as mesmas direções do protótipo, sem as calcular outra vez.
 
 ## Fecho
 
