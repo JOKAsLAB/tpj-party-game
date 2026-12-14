@@ -1,32 +1,106 @@
 # Deck dos padrões: o que dizer
 
-**Em resumo:** o que se diz em cada slide do deck dos padrões, em voz alta, e as perguntas que o docente pode fazer a seguir, com uma resposta curta. Cada fala começa pelo que se vê no jogo e só depois dá o nome da matéria. O que cada slide mostra está no [`slides.md`](slides.md); a explicação completa de cada padrão, no [`p04_padroes.md`](../p04_padroes.md).
+**Em resumo:** o que se diz em cada slide do deck dos padrões, em voz alta, para quem nunca ouviu falar de padrões, e as perguntas que podem vir a seguir, com uma resposta curta. Cada fala começa pelo que se vê no ecrã e só depois dá o nome da matéria. O que cada slide mostra está no [`slides.md`](slides.md); a explicação completa de cada padrão, no [`p04_padroes.md`](../p04_padroes.md).
 
 ## Como usar
 
 - **Para estudar:** lê a fala em voz alta com o slide à frente e, sem olhar, responde às perguntas. Depois confere. Se a resposta ficou fraca, a secção do padrão no `p04_padroes.md` tem a explicação toda e mais perguntas.
-- **Para apresentar:** 11 min com os 20 slides, ou 6 min só com os marcados com ★ no `slides.md` (1, 2, 3, 7, 10, 11, 13, 15, 16, 18 e 20). Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
-- **Termos:** os nomes dos padrões ficam em inglês, como nos slides das aulas.
+- **Para apresentar:** cerca de 30 min com o deck todo. Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
+- **Termos:** os nomes dos padrões ficam em inglês, como nas aulas. Na primeira vez, diz-se também o que o nome quer dizer.
+- Cada `##` tem o nome do slide no `slides.md`.
 
-## 1. Capa
+## Capa
 
-«Este é o nosso party game: três minijogos para dois jogadores. Vamos mostrar os 15 padrões da aula 4 tal como estão no código.»
+«Este é o nosso party game: três minijogos para dois jogadores. Vamos explicar como está feito por dentro: primeiro como o projeto está arrumado, depois os padrões de programação que usámos, um a um, a partir do zero.»
 
-## 2. O jogo
+## O jogo
 
-«São três minijogos vistos de cima. O hóquei e a Pinta a arena jogam-se em tempo real. A petanca joga-se por turnos. Qualquer um dá para jogar contra a IA ou em rede, entre dois PCs. Os três correm no mesmo motor, e é nesse motor que está a maior parte dos padrões.»
+«São três minijogos vistos de cima. O hóquei e a Pinta a arena jogam-se em tempo real; a petanca joga-se por turnos. Qualquer um dá para jogar contra a IA ou em rede, entre dois PCs. Os três correm no mesmo motor, o código que têm em comum.»
 
-## 3. O mapa dos padrões
+## O que é um padrão
 
-«Dos 15 padrões da P4, usamos 14. Oito estão no motor e servem os três minijogos. O Subclass Sandbox é a base dos minijogos. Os outros ficam no minijogo onde faziam falta: o Type Object e o Bytecode no hóquei, o Component, o Flyweight e o Prototype na Pinta, e o desfazer do Command na petanca. O Singleton ficou de fora, de propósito, e explicamos porquê.»
-
-## 4. Game Loop
-
-«O jogo avança sempre em ticks de 1/60 de segundo, seja o PC rápido ou lento. Cada frame junta o tempo real que passou num acumulador, e o loop corre um tick por cada 1/60 s que lá cabe. O que sobra fica para o frame seguinte. Assim, a física dá o mesmo resultado a 30 ou a 144 FPS. Em rede, só o anfitrião simula, mas os dois PCs contam os ticks ao mesmo ritmo, e cada comando e cada estado levam o número do seu tick.»
+«Quem faz jogos encontra sempre os mesmos problemas: pôr o jogo a andar à mesma velocidade em qualquer PC, deixar a IA jogar com os controlos do jogador, avisar o som de que houve um golo. Para cada um há uma solução que já se provou, com um nome. A isso chama-se um padrão. É como uma receita: diz os passos, e cada jogo põe os seus ingredientes. Vamos ver 15, cada um em dois slides: primeiro o problema e a ideia, depois o nosso código.»
 
 **Se perguntarem:**
-- *Porque não passo variável?* Porque um PC lento dava passos maiores: o disco podia atravessar paredes, e o mesmo lance dava resultados diferentes conforme o PC.
-- *O que é a espiral da morte?* Quando um tick custa mais tempo do que simula, o loop nunca recupera. O limite de 0,25 s por frame corta essa dívida: o jogo abranda em vez de congelar.
+- *Um padrão é uma biblioteca?* Não se instala: é uma forma de escrever o código, que cada jogo adapta ao seu.
+- *Para que serve saber o nome?* Para falar depressa. Dizer «aqui usamos um Observer» poupa uma explicação inteira a quem conhece o padrão.
+
+## As pastas
+
+«Antes dos padrões, onde está cada coisa. O jogo está todo na pasta `party`. O `__main__.py` é por onde o jogo arranca; o `app.py` abre a janela, liga as peças e tem o ciclo principal; o `matches.py` monta cada partida. O `core` é o motor que os três minijogos partilham. A física está em `physics`, a rede em `net`, os ecrãs em `screens` e os painéis da interface em `ui`. Cada minijogo tem a sua pasta dentro de `minigames`. Em `assets` estão as imagens e os sons.»
+
+**Se perguntarem:**
+- *O `core` sabe que minijogos há?* Não. O `core` nunca importa um minijogo, porque tem de servir qualquer um: um minijogo novo não obriga a mudar o motor.
+- *O que é um pacote?* Uma pasta com ficheiros de Python. Cada ficheiro `.py` é um módulo.
+
+## A forma de um minijogo
+
+«Os três minijogos têm a mesma forma. As regras estão sempre no `simulation.py`, que avança o jogo um passo de cada vez. Cada passo deixa uma fotografia, o `state.py`, com o sítio de cada coisa. O `renderer.py` desenha essa fotografia, e o `ai.py` é a IA, que joga como se fosse mais um jogador. Os tipos de coisas, como os obstáculos ou as pedras, estão em ficheiros JSON. Quem sabe onde está uma coisa num minijogo sabe onde está nos outros dois.»
+
+**Se perguntarem:**
+- *Porque é que as regras não usam o pygame?* Para correrem sem janela. A IA pode simular a física para prever o futuro, e o anfitrião de uma partida em rede corre as mesmas regras.
+- *O que é preciso para um quarto minijogo?* Uma pasta nova com a mesma forma, ligada em quatro ficheiros: `core/state.py`, `screens/texts.py`, `matches.py` e `app.py`.
+
+## Se eu quiser mudar
+
+«Uma pergunta prática: se eu quiser mudar alguma coisa, onde vou? Os tipos de coisas estão em JSON. O mapa do hóquei, por exemplo, é a lista `arena` do `obstacles.json`: mudar uma linha muda a pista, sem tocar no código. Os números têm nome e estão no topo do ficheiro que os usa: a velocidade do taco é o `PADDLE_SPEED` do hóquei, e as teclas estão no `keyboard.py`.»
+
+**Se perguntarem:**
+- *E se o JSON tiver um erro?* Cada JSON é lido e verificado quando o jogo arranca, pelo `.py` com o mesmo nome. Um erro aparece logo, com a explicação.
+- *Porquê JSON e não código?* Um obstáculo novo é uma linha nova, sem classe nova. É o padrão Type Object, que vem mais à frente.
+
+## O caminho de uma tecla
+
+«Vamos seguir uma tecla. O jogador carrega no A. A tecla vai para o ecrã que está aberto, aqui a partida, que a passa ao teclado do jogador. No tick seguinte, o teclado transforma-a num comando, um `Move` para a esquerda. O ciclo do jogo executa esse comando e chama as regras do hóquei, que mexem o taco. Sai uma fotografia nova do jogo, o desenho pinta-a, e o ecrã mostra a imagem toda de uma vez. Se o disco entrar na baliza, os eventos veem o golo na fotografia e avisam quem está a ouvir, e o som do golo pede-se a um serviço. Cada paragem é um ficheiro, e a amarelo está o padrão que lá trabalha.»
+
+**Se perguntarem:**
+- *Quem chama quem?* Quem manda é o ciclo, no `loop.py`: em cada tick, pede os comandos ao teclado, executa-os e chama o `update` do minijogo.
+- *Porque é que o teclado não mexe o taco diretamente?* Porque o taco também pode ser mexido pela IA ou pela rede. O teclado só diz o que o jogador quer; o hóquei decide o que isso faz.
+
+## Onde vive cada padrão
+
+«Dos 15 padrões, 14 estão no código. Sete estão no motor e servem os três minijogos. O State está nos ecrãs. O Subclass Sandbox é a base dos minijogos. Os outros estão no minijogo onde faziam falta: dois no hóquei, três na Pinta e o desfazer na petanca. O Singleton ficou de fora, de propósito, e vamos explicar porquê.»
+
+## Game Loop: o problema
+
+«Um jogo é um ciclo que nunca para: lê as teclas, mexe as coisas, desenha. Cada volta é uma imagem. Um PC rápido dá 144 voltas por segundo; um lento, 30. Se cada volta mexesse o disco um bocadinho, no PC rápido o disco andava quase cinco vezes mais depressa. A solução é separar os dois relógios. O jogo anda sempre em passos iguais, de 1/60 de segundo, a que se chama ticks. Em cada volta, o ciclo junta o tempo que passou e corre os ticks que cabem nele. O que sobra fica para a volta seguinte, como o troco num mealheiro. No diagrama, o PC rápido corre um tick de vez em quando, e o lento corre dois de cada vez. Ao fim de 1/6 de segundo, os dois correram 10. Este padrão chama-se Game Loop: o ciclo do jogo.»
+
+**Se perguntarem:**
+- *Porque não passos de tamanho variável?* Um PC lento dava passos maiores: o disco podia atravessar paredes, e o mesmo lance dava resultados diferentes conforme o PC.
+- *O que é a espiral da morte?* Quando um tick custa mais tempo do que simula, o ciclo nunca recupera. O limite de 0,25 s por volta corta essa dívida: o jogo abranda em vez de congelar.
+
+## Game Loop: no código
+
+«O ciclo está no `app.py`. Enquanto o jogo não acaba, cada volta entrega as teclas ao ecrã aberto, mede o tempo que passou e passa-o ao ecrã, desenha e mostra a imagem. Numa partida, esse tempo vai para o acumulador, no `loop.py`, mas nunca mais de 0,25 s por volta: se o PC parar, o jogo abranda em vez de tentar recuperar tudo de uma vez. A linha do `divmod` é o coração do padrão: divide o tempo juntado pelo tamanho de um tick e dá duas coisas, quantos ticks correr e o resto, que fica guardado. No GIF, o hóquei corre a 60 ticks por segundo, seja o PC rápido ou lento.»
+
+**Se perguntarem:**
+- *Onde se muda a velocidade do jogo?* No `TICK_RATE`, no topo do `loop.py`: 60 ticks por segundo.
+- *E em rede?* Só o anfitrião simula, mas os dois PCs contam os ticks ao mesmo ritmo, e cada comando e cada estado levam o número do seu tick.
+- *Se o jogo só muda de tick a tick, porque é que o movimento é suave a 144 imagens por segundo?* O desenho mistura os dois últimos estados conforme o que sobrou no acumulador. Chama-se interpolação.
+
+## Command: o problema
+
+«Quem mexe o taco? Pode ser o jogador, com o teclado, a IA, ou o outro PC, pela rede. Se o hóquei tivesse de saber de onde vem cada pedido, cada regra ficava escrita três vezes. A ideia do Command é transformar o pedido num objeto. Quem pede só cria o objeto; quem executa só chama o `execute`, sem saber quem o criou. É como o talão de um restaurante: o empregado escreve o pedido, e a cozinha faz o que lá está sem saber a que mesa vai. No diagrama, o teclado, a IA e a rede mandam o mesmo `Move`, e o hóquei só vê a intenção que ele escreve.»
+
+**Se perguntarem:**
+- *Que problema resolve?* Há três fontes de pedidos e um só minijogo. Sem o padrão, o minijogo tinha de saber de onde vem cada pedido.
+- *Que mais se ganha por o pedido ser um objeto?* Pode guardar-se, mandar-se pela rede ou desfazer-se. O desfazer está na petanca.
+
+## Command: no código
+
+«O `Move` é um comando: guarda a direção e tem um `execute`, que a escreve na intenção do jogador. Não mexe no taco. Em cada tick, o ciclo passa por cada jogador, pede os comandos ao seu controlador, seja o teclado, a IA ou a rede, e executa-os. Só depois chama as regras do minijogo, que leem as intenções e decidem a velocidade. No GIF, as duas IA jogam hóquei com os mesmos comandos que o teclado dá.»
+
+**Se perguntarem:**
+- *Qual é a diferença para o exemplo das aulas?* No exemplo das aulas, o comando mexe o boneco diretamente. Aqui escreve a intenção, por isso o comando não depende da física.
+- *Onde estão os outros comandos?* No mesmo ficheiro, `commands.py`: `Aim`, `Charge`, `Release`, `Neutral` e `Undo`.
+
+## Fecho
+
+«Isto é o que os padrões fazem no jogo. Agora abrimos o projeto: por que minijogo querem começar?»
+
+# Por converter
+
+As falas abaixo são da versão anterior do deck. Passam para o formato novo nas próximas fases.
 
 ## 5. Update Method
 
@@ -43,14 +117,6 @@
 **Se perguntarem:**
 - *Isto é Double Buffer, se fazem um estado novo por tick?* No ecrã é o padrão do slide. Nos estados é a intenção do padrão, ninguém lê um estado a meio, com uma cópia nova em vez de reutilizar o buffer. Custa 712 bytes por tick.
 - *Para que servem dois estados?* Para interpolar entre eles a qualquer frequência de ecrã.
-
-## 7. Command
-
-«Aqui a IA está a jogar hóquei. Não carrega em teclas: dá comandos, os mesmos que o teclado dá e que chegam pela rede. Cada pedido é um objeto com um `execute`. Em cada tick, o loop pede os comandos a cada controlador e executa-os. O comando não mexe no taco: escreve a intenção do jogador, e o minijogo decide o que isso dá na física.»
-
-**Se perguntarem:**
-- *Que problema resolve?* Há três fontes de comandos, o teclado, a IA e a rede, e um só minijogo. Sem o padrão, o minijogo tinha de saber de onde vem cada pedido.
-- *Qual é a diferença para o slide?* O recetor. No slide é o ator; aqui é a intenção do jogador, por isso o comando não depende da física.
 
 ## 8. Desfazer
 
@@ -148,7 +214,3 @@
 **Se perguntarem:**
 - *Diferença entre Prototype e Type Object?* No Type Object, os objetos apontam para um tipo partilhado. No Prototype, cada objeto novo é uma cópia do modelo e pode ter valores seus.
 - *A cópia é rasa. Não é perigoso?* As direções das gotas são um tuplo, que não muda, e o clone só muda o lugar, que é dele. Um teste confirma que mudar um clone não mexe no protótipo.
-
-## 20. Fecho
-
-«Isto é o que os padrões fazem no jogo. Agora abrimos o projeto: por que minijogo quer começar?»

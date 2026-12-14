@@ -1,56 +1,210 @@
 # Deck dos padrões: o que tem cada slide
 
-**Em resumo:** um deck de 20 slides sobre os 15 padrões da P4 tal como estão no party game: 14 no código e o Singleton, que ficou de fora de propósito. Serve para estudar e, se houver tempo na defesa, para apresentar. Cada slide mostra o jogo a mexer, a definição, o código e onde ele está. O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado.
+**Em resumo:** um deck para quem nunca ouviu falar de padrões de programação. Primeiro mostra como o projeto está arrumado, pasta a pasta, e o caminho de uma tecla pelos ficheiros. Depois ensina os 15 padrões, cada um em dois slides: o problema e a ideia, com um diagrama animado; e onde está no nosso código, linha a linha, com o jogo a mexer. O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado.
 
-A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padroes.md). Este ficheiro só diz o que vai no slide e aponta para lá.
+A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padroes.md). Este ficheiro só diz o que vai no slide.
 
 ## Antes de tudo
 
-- **Para que serve.** Para estudar, sobretudo. O docente não pediu slides: a defesa é jogar e depois abrir o projeto (visita guiada em [`visita/`](visita/README.md)). Se houver tempo, o deck mostra os padrões em 11 min, ou em 6 com os slides marcados com ★.
-- **Ordem.** A do caminho de um tick: o motor primeiro (loop, comandos, eventos, ecrãs, serviços), depois a base dos minijogos, e por fim o que é de cada minijogo.
-- **Cada slide de padrão** tem o nome e a página da P4, uma frase-título, a definição numa linha, um excerto curto do código (copiado do ficheiro: pode saltar linhas, mas não muda nenhuma), onde está e porque ficou assim. À direita, um GIF do jogo onde o padrão se vê.
-- **Os GIFs** são gravados do jogo, sem janela: a IA contra a IA, ou o jogo inteiro com teclas carregadas a frames certos. Os excertos conferem-se com o código antes de cada versão do deck.
+- **Para quem.** Para quem nunca ouviu falar de padrões: tudo se explica do zero, com um exemplo do dia a dia. Serve também para estudar.
+- **Só o jogo.** O deck mostra só a pasta `party/`, o código do jogo.
+- **Ordem.** O jogo, as pastas e o caminho de uma tecla; depois os padrões, pela ordem em que a tecla passa por eles.
+- **Dois slides por padrão.** O primeiro (tipo `problema`) tem o problema, a ideia, um exemplo do dia a dia e um diagrama animado. O segundo (tipo `codigo`) tem o ficheiro, a árvore de `party/` com esse ficheiro aceso, um excerto curto, cada linha explicada e o jogo a mexer. O excerto copia-se do ficheiro: pode saltar linhas, marcadas com `...`, mas não muda nenhuma.
+- **Os GIFs.** Os do jogo são gravados do próprio jogo; os diagramas são desenhados por código. Num PDF ficam parados: para os ver a mexer, abre-se o `.pptx` em modo de apresentação.
+- **Como se lê este ficheiro.** Cada `##` com o campo **Tipo** é um slide, pela ordem do ficheiro, e o `guiao.md` tem um `##` com o mesmo nome. Os excertos conferem-se com o código antes de cada versão do deck.
 
-## 1. Capa ★ · ~15 s
+## Capa
 
-- **No slide:** «Party game», «Os 15 padrões da P4 no nosso código», Tópicos de Programação para Jogos, 2026/27, e os dois nomes, como no README.
-- **Visual:** a Pinta, IA contra IA, a ocupar o slide todo.
+- **Tipo:** capa
+- **Título:** Party game
+- **Subtítulo:** Padrões de programação de jogos, explicados no nosso código
+- **Rodapé:** Tópicos de Programação para Jogos · 2026/27
+- **Autores:** Joaquim Martins · @AntoniovonHafe
+- **Visual:** `cover_paint`
 
-## 2. O jogo ★ · ~30 s
+## O jogo
 
-- **Título:** «Três minijogos, o mesmo motor».
-- **No slide:** hóquei (tempo real, ganha quem marca 5 golos), Pinta a arena (tempo real, ganha quem pinta mais chão em 60 s) e petanca (por turnos, ganha quem chega a 5 pontos). Cada um joga-se contra a IA ou em rede, entre dois PCs.
-- **Visual:** os três minijogos lado a lado, a mexer.
+- **Tipo:** jogo
+- **Título:** «Três minijogos, o mesmo motor»
+- **Nota:** Cada um joga-se contra a IA ou em rede, entre dois PCs.
 
-## 3. O mapa dos padrões ★ · ~30 s
+| GIF | Minijogo | Como se joga |
+|---|---|---|
+| `hockey_powerup` | Hóquei | Tempo real. Ganha quem marca 5 golos. |
+| `paint_late` | Pinta a arena | Tempo real. Ganha quem pinta mais chão em 60 s. |
+| `petanque_b` | Petanca | Por turnos. Ganha quem chega a 5 pontos. |
 
-- **Título:** «15 padrões: 14 no código, 1 de fora de propósito».
-- **No slide:** uma tabela.
+## O que é um padrão
+
+- **Tipo:** texto
+- **Título:** «Antes de tudo: o que é um padrão?»
+- **O que é:** uma forma de arrumar o código que resolve um problema que aparece em muitos jogos. Cada padrão tem um nome, e quem o conhece percebe logo o que o código faz.
+- **No dia a dia:** é como uma receita de cozinha: diz os passos que funcionam, e cada prato põe os seus ingredientes. Um padrão também não se instala nem se copia: escreve-se à medida, no código de cada jogo.
+- **Como vamos ver cada um:** em dois slides. No primeiro, o problema e a ideia, com um desenho animado. No segundo, onde está no nosso projeto, o código linha a linha e o jogo a mexer.
+
+## As pastas
+
+- **Tipo:** diagrama
+- **Título:** «O projeto por dentro: o jogo está todo na pasta `party/`»
+- **Diagrama:** `pastas`
+- **Legenda:** Cada pasta tem um trabalho. O motor, em `core/`, serve os três minijogos; cada minijogo tem a sua pasta.
+
+## A forma de um minijogo
+
+- **Tipo:** tabela
+- **Título:** «Os três minijogos têm a mesma forma»
+- **Legenda:** Quem sabe onde está uma coisa no hóquei sabe onde ela está na Pinta e na petanca.
+
+| Ficheiro | O que faz |
+|---|---|
+| `simulation.py` | As regras: recebe o que cada jogador quer fazer e avança o jogo um passo, a que chamamos tick. |
+| `state.py` | A fotografia de um tick: onde está cada coisa. Depois de feita, já não muda. |
+| `renderer.py` | O desenho: lê a fotografia e pinta o ecrã. |
+| `ai.py` | A IA: joga como se fosse mais um jogador. |
+| `.json` | Os tipos de coisas, em dados: obstáculos, power-ups, disparos, pedras. |
+| os outros | O que só esse minijogo tem: o bytecode dos power-ups no hóquei, o caminho mais curto da IA na Pinta, a IA que pensa jogadas à frente na petanca. |
+
+## Se eu quiser mudar
+
+- **Tipo:** tabela
+- **Título:** «Se eu quiser mudar isto, onde vou?»
+- **Legenda:** Os tipos de coisas estão em JSON: muda-se o ficheiro e o código fica igual. Os números têm nome e estão no topo do ficheiro que os usa.
+
+| Quero mudar | Ficheiro | O quê |
+|---|---|---|
+| o mapa do hóquei | `party/minigames/hockey/obstacles.json` | a lista `"arena"`: o tipo, a posição e o ângulo de cada obstáculo |
+| o que faz um power-up | `party/minigames/hockey/powerups.json` | o `"program"` de cada um |
+| os disparos da Pinta | `party/minigames/paint/shots.json` | os `"types"`: velocidade, tamanho da bola e do salpico |
+| as pedras da petanca | `party/minigames/petanque/stones.json` | a lista `"stones"`: posição e contorno |
+| os blocos da Pinta | `party/minigames/paint/arena.py` | `BLOCKS_PER_SIDE: int = 3` |
+| a velocidade do taco | `party/minigames/hockey/simulation.py` | `PADDLE_SPEED: float = 400.0` |
+| os golos para ganhar | `party/minigames/hockey/simulation.py` | `GOALS_TO_WIN: int = 5` |
+| as teclas | `party/core/keyboard.py` | a `KeyBindings`: `up: int = pygame.K_w`, … |
+| os ticks por segundo | `party/core/loop.py` | `TICK_RATE: int = 60` |
+| um som ou uma imagem | `party/assets/` | troca-se o ficheiro, com o mesmo nome |
+
+## O caminho de uma tecla
+
+- **Tipo:** diagrama
+- **Título:** «O caminho de uma tecla, ficheiro a ficheiro»
+- **Diagrama:** `caminho_tecla`
+- **Legenda:** A amarelo, o padrão que trabalha em cada paragem. São os primeiros que vamos ver.
+
+## Onde vive cada padrão
+
+- **Tipo:** tabela
+- **Título:** «Os 15 padrões, e onde vive cada um»
+- **Legenda:** 14 estão no código. O Singleton ficou de fora, de propósito.
 
 | Onde | Padrões |
 |---|---|
-| Motor, os três minijogos usam-no | Game Loop, Update Method, Double Buffer, Command, Event Queue, Observer, State, Service Locator |
-| Base dos minijogos | Subclass Sandbox |
-| Hóquei | Type Object, Bytecode |
-| Pinta a arena | Component, Flyweight, Prototype |
-| Petanca | o desfazer do Command |
-| De fora | Singleton |
+| `core/`, `net/` e `app.py`: o motor | Game Loop, Update Method, Double Buffer, Command, Event Queue, Observer, Service Locator |
+| `screens/`: os ecrãs | State |
+| `core/minigame.py`: a base dos minijogos | Subclass Sandbox |
+| `minigames/hockey/` | Type Object, Bytecode |
+| `minigames/paint/` | Component, Flyweight, Prototype |
+| `minigames/petanque/` | o desfazer do Command |
+| em lado nenhum | Singleton |
 
-## 4. Game Loop (P4 p.24) · ~35 s
+## Game Loop: o problema
 
-- **Título:** «O jogo avança em ticks de 1/60 s, a 30 ou a 144 FPS».
-- **Definição:** o ciclo ler o input → atualizar → desenhar, com um relógio que separa o tempo do jogo da velocidade do PC.
-- **Código** (`party/core/loop.py`, `FixedStep.advance`):
+- **Tipo:** problema
+- **Padrão:** Game Loop
+- **Título:** «Como é que o jogo anda à mesma velocidade num PC rápido e num lento?»
+- **O problema:** um jogo é um ciclo que nunca para: lê as teclas, mexe as coisas, desenha. Um PC rápido dá 144 voltas por segundo, um lento só 30. Se cada volta mexesse o disco um bocadinho, no PC rápido o disco andava quase cinco vezes mais depressa.
+- **A ideia:** separar o relógio do jogo do relógio do PC. O jogo avança sempre em passos iguais de 1/60 de segundo, os ticks. Em cada volta, o ciclo junta o tempo real que passou e corre os ticks que cabem nele. O que sobra fica para a volta seguinte.
+- **No dia a dia:** um mealheiro. Cada volta mete lá o tempo que passou; por cada 1/60 s inteiro, o jogo dá um passo. O troco fica guardado.
+- **Diagrama:** `game_loop`
+- **Legenda:** Em cima, um PC rápido; em baixo, um lento. As imagens têm tamanhos diferentes, mas os ticks saem ao mesmo ritmo.
+
+## Game Loop: no código
+
+- **Tipo:** codigo
+- **Padrão:** Game Loop
+- **Título:** «O ciclo mede o tempo real, e o acumulador transforma-o em ticks»
+- **Ficheiro:** `party/app.py` (`run`) e `party/core/loop.py` (`FixedStep.advance`)
+- **No jogo:** `hockey_serve`: Hóquei, IA contra IA: 60 ticks por segundo, em qualquer PC.
 
 ```python
-self._accumulator_ns += min(frame_ns, self._max_frame_ns)
-ticks, self._accumulator_ns = divmod(self._accumulator_ns, self._tick_ns)
-return ticks
+while not flow.finished:
+    deliver_events(pygame.event.get(), events, flow, renderer)
+    now = time.perf_counter_ns()
+    update_screen(flow, now - last)
+    last = now
+    flow.screen.draw(window)
+    pygame.display.flip()
 ```
 
-- **Onde:** `party/core/loop.py` (`FixedStep`, o acumulador, e `GameLoop`); `party/app.py` (`run`: a janela, o relógio e o desenho, uma vez por frame).
-- **Porquê:** com passo variável, um PC lento dava passos maiores, e a física dava resultados diferentes conforme o PC. Em rede, só o anfitrião simula, mas os dois PCs contam os ticks ao mesmo ritmo, e os comandos e os estados levam o número do tick.
-- **Visual:** hóquei, IA contra IA.
+```python
+def advance(self, frame_ns: int) -> int:
+    ...
+    self._accumulator_ns += min(frame_ns, self._max_frame_ns)
+    ticks, self._accumulator_ns = divmod(self._accumulator_ns, self._tick_ns)
+    return ticks
+```
+
+- **Linha 1:** o ciclo do jogo: cada volta faz uma imagem, até o jogador sair.
+- **Linha 2:** entrega ao ecrã aberto as teclas carregadas desde a volta anterior.
+- **Linhas 3–5:** mede o tempo desta volta e passa-o ao ecrã. Numa partida, é aqui que o jogo avança.
+- **Linhas 6–7:** desenha a imagem toda e mostra-a de uma vez.
+- **Linha 9:** junta ao acumulador o tempo desta volta, no máximo 0,25 s: se o PC parar, o jogo abranda.
+- **Linha 10:** o `divmod` dá os ticks inteiros que cabem no tempo juntado; o resto fica para a volta seguinte.
+- **Linha 11:** devolve quantos ticks correr agora. O `GameLoop` corre-os um a um.
+- **Porquê:** com passos sempre iguais, a física dá o mesmo resultado em qualquer PC. Em rede, os dois PCs contam os ticks ao mesmo ritmo, e cada comando leva o número do seu tick.
+
+## Command: o problema
+
+- **Tipo:** problema
+- **Padrão:** Command
+- **Título:** «Como é que o teclado, a IA e a rede mexem o mesmo taco?»
+- **O problema:** o taco pode ser mexido pelo jogador, com o teclado, pela IA ou pelo outro PC, pela rede. Se o hóquei tivesse de saber de onde vem cada pedido, cada regra ficava escrita três vezes, e uma fonte nova obrigava a mexer em todas.
+- **A ideia:** transformar cada pedido num objeto, um comando. Quem pede só cria o comando. Quem o executa chama o seu método `execute` e não sabe quem o criou.
+- **No dia a dia:** o talão de um restaurante. O empregado escreve o pedido no talão, e a cozinha faz o que lá está sem saber a que mesa vai.
+- **Diagrama:** `command`
+- **Legenda:** O teclado, a IA e a rede mandam o mesmo `Move`. O hóquei só lê a intenção que o comando escreveu.
+
+## Command: no código
+
+- **Tipo:** codigo
+- **Padrão:** Command
+- **Título:** «Um comando é um objeto pequeno, com um `execute`»
+- **Ficheiro:** `party/core/commands.py` (`Move`) e `party/core/loop.py` (`GameLoop._run_tick`)
+- **No jogo:** `hockey_ai`: Hóquei: as duas IA jogam com os mesmos comandos do teclado.
+
+```python
+class Move(Command):
+    x: float
+    y: float
+    ...
+    def execute(self, intent: PlayerIntent) -> None:
+        intent.move_x = self.x
+        intent.move_y = self.y
+```
+
+```python
+for controller, intent in zip(self._controllers, self._intents):
+    for command in controller.poll(tick, self._current):
+        command.execute(intent)
+state = self._simulation.update(tick, self._intents, self._step.dt)
+```
+
+- **Linha 1:** o `Move` é um comando: herda de `Command`, que obriga cada comando a ter um `execute`.
+- **Linhas 2–3:** o pedido em si: a direção, de -1 a 1 em cada eixo. Não diz a velocidade.
+- **Linhas 4–6:** o `execute` só escreve a direção na intenção do jogador. Não mexe no taco.
+- **Linha 7:** em cada tick, o ciclo passa por cada jogador e pelo seu controlador: o teclado, a IA ou a rede.
+- **Linhas 8–9:** pede ao controlador os comandos deste tick e executa-os, sem saber de onde vêm.
+- **Linha 10:** só depois o minijogo avança e lê as intenções. A velocidade decide-a ele: `move_x × 400`.
+- **Porquê:** uma fonte nova de comandos, como a rede, não obriga a mudar o minijogo. E como cada comando é um objeto com dados, viaja pela rede tal como é: sabe converter-se em bytes.
+
+## Fecho
+
+- **Tipo:** fecho
+- **Título:** «Agora abrimos o projeto: por que minijogo começamos?»
+- **Visual:** `closing_hockey`
+
+# Por converter
+
+Os slides abaixo são da versão anterior do deck, com uma página por padrão. Passam para o formato novo, dois slides por padrão, nas próximas fases; até lá, o gerador ignora-os.
 
 ## 5. Update Method (P4 pp.25–26) · ~30 s
 
@@ -86,27 +240,6 @@ pygame.display.flip()
 - **Onde:** em três sítios. No ecrã, o `flip` da `party/app.py`. No estado, o `State` imutável de `party/core/state.py`, que o desenho, a IA e a rede leem. No loop, o `previous` e o `current` do `GameLoop`.
 - **Porquê:** cada tick faz um `State` novo em vez de reutilizar dois buffers, porque o estado também vai para a rede e para a IA. Custo medido: 712 bytes temporários por tick, e 15,2 KiB retidos depois de 10 000 ticks (README, «O jogo hoje»).
 - **Visual:** hóquei, IA contra IA.
-
-## 7. Command (P4 pp.3–6) ★ · ~40 s
-
-- **Título:** «O teclado, a IA e a rede dão os mesmos comandos».
-- **Definição:** um pedido feito objeto, com um `execute`; quem cria o pedido fica separado de quem o executa.
-- **Código** (`party/core/commands.py`, `Move`, e `party/core/loop.py`, `GameLoop._run_tick`):
-
-```python
-def execute(self, intent: PlayerIntent) -> None:
-    intent.move_x = self.x
-    intent.move_y = self.y
-```
-
-```python
-for command in controller.poll(tick, self._current):
-    command.execute(intent)
-```
-
-- **Onde:** `party/core/commands.py` (`Move`, `Aim`, `Charge`, `Release`, `Neutral`, `Undo`); `party/core/controller.py` (o contrato `Controller`); `party/core/keyboard.py` (`KeyboardController`); `party/minigames/hockey/ai.py` (`HockeyAI`).
-- **Porquê:** o comando escreve na `PlayerIntent` («quero ir para a esquerda») e não mexe no taco. As velocidades ficam no minijogo, num sítio só.
-- **Visual:** hóquei contra a IA: a IA joga com comandos, como o teclado.
 
 ## 8. Desfazer (P4 p.7) · ~35 s
 
@@ -322,9 +455,3 @@ return self.prototype.clone(seat)
 - **Onde:** `party/minigames/paint/shots.py` (`Shot`, o protótipo, feito uma vez a partir do `shots.json`); `party/minigames/paint/player.py` (o `Launcher` faz de `Spawner` da p.17: `load` troca o protótipo, `shoot` clona-o).
 - **Porquê:** ficou de lado uma classe por tipo (`NormalShot`, `FastShot`, `WideShot`), a versão ingénua da p.16: os três só diferem nos números.
 - **Visual:** Pinta: o anel à volta de um jogador é o disparo que apanhou.
-
-## 20. Fecho ★ · ~15 s
-
-- **Título:** «Agora abrimos o projeto: por que minijogo começamos?»
-- **No slide:** «Tudo isto, explicado do zero e com perguntas: `docs/defesa/p04_padroes.md`».
-- **Visual:** hóquei, IA contra IA, a ocupar o slide todo.
