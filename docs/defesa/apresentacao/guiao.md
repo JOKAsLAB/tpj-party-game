@@ -94,6 +94,139 @@
 - *Qual é a diferença para o exemplo das aulas?* No exemplo das aulas, o comando mexe o boneco diretamente. Aqui escreve a intenção, por isso o comando não depende da física.
 - *Onde estão os outros comandos?* No mesmo ficheiro, `commands.py`: `Aim`, `Charge`, `Release`, `Neutral` e `Undo`.
 
+## Update Method: o problema
+
+«O ciclo do jogo corre três minijogos com regras diferentes. Se soubesse as regras de cada um, tinha um `if` por minijogo, e um minijogo novo obrigava a mexer nele. A ideia do Update Method é dar a cada minijogo um método, o `update`, que avança um tick sozinho. O ciclo chama-o em cada tick e não sabe qual dos três está a correr, como um maestro que marca o compasso sem saber tocar violino. No diagrama, o ciclo faz sempre a mesma chamada, e só o minijogo muda. Dentro do hóquei, o padrão repete-se: cada taco tem o seu `update`, que faz da intenção do jogador a velocidade do taco.»
+
+**Se perguntarem:**
+- *Porque é que o ciclo não chama os tacos diretamente?* Porque o ciclo serve os três minijogos e só sabe que cada um tem um `update`. Os tacos são coisa do hóquei.
+- *Qual é a diferença para o Game Loop?* O Game Loop decide quando corre um tick; o Update Method diz o que cada objeto faz nesse tick.
+
+## Update Method: no código
+
+«No `loop.py`, o `Simulation` diz tudo o que o ciclo sabe de um minijogo: tem um estado inicial e um `update`, que recebe o tick, as intenções dos jogadores e o tempo do passo, e devolve a fotografia do tick. Em cada tick, o ciclo chama esse `update`, e a linha é a mesma para os três minijogos. Dentro do hóquei, o `_play` passa por cada taco e chama o `update` dele; depois a física mexe tudo, e os choques do disco viram eventos. No GIF, a Pinta corre no mesmo ciclo que o hóquei.»
+
+**Se perguntarem:**
+- *Que acoplamento é este?* Stamp coupling, acoplamento por estrutura. Os dados entram por argumento e saem pelo retorno, mas o minijogo recebe as intenções inteiras e usa só uma parte: o hóquei lê 2 dos 6 campos.
+- *O que é um `Protocol`?* A lista dos métodos que uma classe tem de ter. Serve qualquer classe que os tenha, sem herdar de nada.
+- *Quem escreve o `update` de cada minijogo?* A base, `Minigame`, igual nos três: enquanto ninguém ganhou, chama o `_play` do minijogo e devolve o estado. Os minijogos só escrevem o `_play`.
+
+## Double Buffer: o problema
+
+«Desenhar uma imagem leva tempo: o chão, as gotas, o marcador. Se o ecrã mostrasse a imagem enquanto se desenha, o jogador via-a aos bocados, a piscar. A ideia do Double Buffer é ter duas cópias: escreve-se na de trás, que ninguém vê, e mostra-se a da frente. Quando a de trás está pronta, trocam. É como o cenário de um teatro, que se monta atrás da cortina. No diagrama, em cima, a imagem desenha-se peça a peça atrás, e o `flip` passa-a inteira para a frente. Em baixo, o mesmo com o estado do jogo: o tick seguinte faz-se à parte, e quem lê só vê estados acabados.»
+
+**Se perguntarem:**
+- *O que acontece sem isto?* No ecrã, imagens meio desenhadas e cortes. No estado, a IA ou o desenho podiam ler o disco já mexido e o marcador ainda velho.
+- *Porque duas cópias e não uma?* Com uma só, quem escreve e quem lê usavam a mesma ao mesmo tempo.
+
+## Double Buffer: no código
+
+«No `app.py`, cada volta desenha a imagem inteira na janela, e só depois o `flip` a mostra, de uma vez. No estado, fazemos o mesmo de outra forma. O `State` é `frozen`: depois de feito, não muda. Em cada tick, o minijogo faz um estado novo enquanto o atual continua intacto, e a troca só muda os nomes: o atual passa a anterior e o novo passa a atual. O ciclo guarda os dois, e o desenho mistura-os para o movimento ser suave. No GIF, a Pinta tem centenas de gotas, e nunca se vê uma imagem a meio.»
+
+**Se perguntarem:**
+- *É Double Buffer, se fazem um estado novo por tick?* No ecrã, é o padrão tal como foi dado. Nos estados, é a intenção do padrão, ninguém lê um estado a meio, com um objeto novo em vez de reutilizar o mesmo buffer. Custa 712 bytes por tick, que o Python liberta logo.
+- *Porque não reutilizar dois estados fixos?* Porque o estado também vai para a rede e para a IA. Um estado que nunca muda pode passar-se a quem for, sem cópias.
+- *Para que servem o anterior e o atual?* Para o desenho interpolar entre eles, a qualquer número de imagens por segundo.
+
+## Event Queue: o problema
+
+«As teclas chegam a cada imagem, mas o jogo só avança a cada tick. A 120 imagens por segundo, metade das imagens não corre nenhum tick. Se o jogador der um toque rápido no Espaço, carrega e larga entre dois ticks, e quando o tick corre a tecla já está solta: o lançamento perdia-se. A ideia da Event Queue é pôr uma fila entre quem envia e quem trata. Quem envia põe o pedido na fila e segue; quem trata tira tudo mais tarde, pela ordem. É a caixa do correio. No diagrama, o toque cabe entre o tick 2 e o tick 3. A fila guarda o carregar e o largar, e o tick 3 recebe os dois, pela ordem.»
+
+**Se perguntarem:**
+- *Qual é a diferença para o Observer?* No Observer, os interessados correm na hora. Na Event Queue, o pedido espera numa fila e trata-se mais tarde. O golo usa os dois: vai pela fila do pygame e, na imagem seguinte, avisa os inscritos.
+- *Porque é que o teclado não usa uma fila para threads?* Porque no teclado quem põe e quem tira é o mesmo ciclo do jogo. No lobby, quem põe é a thread da ligação TCP, e aí a fila é uma `SimpleQueue`.
+- *Há mais filas?* Sim: a da ligação TCP do lobby e a caixa de entrada dos comandos que chegam do outro PC.
+
+## Event Queue: no código
+
+«No `keyboard.py`, o `press` corre quando uma tecla desce, a meio de uma imagem. Se for o Espaço, a tecla de carregar, põe na fila o `Charge`. Põe a classe, ainda sem o número do tick, porque ainda não se sabe em que tick vai correr. O `release` faz o mesmo com o `Release`, quando a tecla sobe. No tick, o ciclo chama o `poll`, que tira tudo da fila, pela ordem, faz cada comando com o número deste tick e esvazia a fila. As teclas de andar não passam pela fila: conta a tecla que está carregada quando o tick corre. No GIF, entra-se na partida pelo teclado, vai-se à pausa e volta-se.»
+
+**Se perguntarem:**
+- *Porque é que o movimento não vai pela fila?* Porque no movimento conta a tecla que está em baixo agora, e não cada toque. Enquanto o jogador segura a seta, o jogador anda.
+- *O que acontece à fila na pausa?* Quando o ecrã da partida sai, o teclado esquece as teclas e esvazia a fila. Põe lá só um `Neutral`, que para o jogador, para um toque antigo não disparar ao voltar.
+- *Porque é que o `press` também pode pôr `Release`?* Para quem não consegue segurar uma tecla, há um modo de dois toques: o primeiro carrega e o segundo lança.
+
+## Observer: o problema
+
+«Quando há golo, toca um som e o marcador pulsa. Se a partida chamasse o som e o marcador diretamente, ficava presa a eles, e um aviso novo obrigava a mexer na partida. A ideia do Observer é uma lista de inscritos. Quem quer saber do golo inscreve-se; a partida só publica que houve golo, e quem está na lista é avisado, sem a partida saber quem são. É como subscrever um canal de vídeos. No diagrama, o som inscreve-se primeiro, o marcador depois, e quando há golo o `GameEvents` chama os dois, pela ordem em que se inscreveram.»
+
+**Se perguntarem:**
+- *Quem é o sujeito e quem são os observadores?* O sujeito é o `GameEvents`, com uma lista de inscritos por tipo de evento. Os observadores são o som do golo e o marcador.
+- *O «GOLO» no meio também se inscreve?* Não. O desenho do hóquei escreve-o a partir do estado, enquanto o disco está na baliza. Só o pulso do marcador e o som vêm do evento.
+
+## Observer: no código
+
+«Ao arrancar, o jogo inscreve no golo a função que toca o som, para toda a vida do jogo. O ecrã da partida inscreve o marcador quando abre e tira-o quando fecha: quem se inscreve também sai. Quando há golo, a partida publica um evento na fila do pygame, e na imagem seguinte a janela entrega-o ao `dispatch`. O `dispatch` procura a lista dos inscritos nesse tipo de evento e chama cada um, pela ordem. Percorre uma cópia da lista, para um inscrito poder sair a meio sem baralhar a volta. No GIF, a IA marca e o marcador pulsa; no jogo, ouve-se também o golo.»
+
+**Se perguntarem:**
+- *Porque não a forma com classes, com uma classe `Observer`?* Porque obrigava o marcador a herdar de uma classe só para ter um método. Em Python, um método já serve de função e guarda-se numa lista.
+- *E se o mesmo ouvinte se inscrever duas vezes?* O `subscribe` dá erro, porque senão o som tocava duas vezes.
+- *Quem vê o golo?* O `MatchEvents`: compara o marcador do estado novo com o do anterior e publica o golo quando ele sobe.
+
+## State: o problema
+
+«O S desce a escolha num menu, mexe o jogador numa partida e, na pausa, desce a escolha outra vez. Com um `if` por ecrã, cada tecla tinha um ramo para cada um dos 14 ecrãs. A ideia do State é fazer de cada ecrã um objeto, todos com os mesmos métodos: entrar, sair, tecla carregada, desenhar. A janela guarda só o ecrã aberto e chama o método dele. Mudar de ecrã é trocar de objeto, e o comportamento muda com ele, como o botão «OK» do comando da televisão. No diagrama, a janela dá o S ao ecrã aberto, sem perguntar qual é, e cada ecrã faz a sua coisa.»
+
+**Se perguntarem:**
+- *Qual é a diferença para um `if/elif` com o nome do ecrã?* Com 14 ecrãs e seis métodos, cada método tinha 14 ramos. Com objetos, o código de cada ecrã está num sítio, e um ecrã novo é uma classe nova.
+- *O que é o «estado» aqui?* O ecrã aberto. A janela é o contexto: guarda-o e passa-lhe o trabalho.
+
+## State: no código
+
+«Em `screen.py`, a classe `Screen` é a base de todos os ecrãs. Tem seis métodos, e na base nenhum faz nada: cada ecrã escreve os seus. No `app.py`, quando chega uma tecla, a janela dá-a ao ecrã aberto, sem perguntar qual é. Se a tecla quer dizer mudar de ecrã, como «Jogar», o ecrã devolve isso, e o `fire` procura numa tabela o ecrã seguinte. Mudar de ecrã é o `_change`: o que sai corre o `exit`, o novo corre o `enter`. É no `enter` que a partida inscreve o marcador no golo. No GIF, vai-se do menu principal à Pinta, sempre com as mesmas teclas.»
+
+**Se perguntarem:**
+- *Os ecrãs devolvem o ecrã seguinte?* Não. Devolvem o que aconteceu, e a tabela de transições do `flow.py` decide. Essa tabela é uma máquina de estados finitos.
+- *Para que servem o `enter` e o `exit`?* Para cada ecrã arrumar o que é seu ao entrar e ao sair. A partida, ao sair, para o relógio, esquece as teclas e tira o marcador do golo.
+
+## Service Locator: o problema
+
+«O golo, os menus e a IA do hóquei tocam sons. Se cada um recebesse o áudio pelo construtor, o áudio tinha de passar por objetos que não o usam até lá chegar. A ideia do Service Locator é um sítio conhecido que guarda o serviço. Quem quer tocar um som pede o áudio ao locator; o arranque do jogo diz ao locator quem o faz. É a receção de um hotel: pede-se um táxi, e não interessa que empresa vem. No diagrama, o locator começa com um áudio que não faz nada. O arranque dá-lhe o verdadeiro, e os pedidos vão para ele. Num PC sem placa de som, fica o mudo, e o jogo corre na mesma.»
+
+**Se perguntarem:**
+- *Qual é a diferença para uma variável global com o objeto do som?* A variável prende quem toca à classe concreta. O locator entrega uma interface, e o fornecedor troca-se sem mexer em quem toca.
+- *Porque é que o locator começa com um áudio que não faz nada?* Para nunca estar vazio: quem pede nunca recebe `None` e não precisa de nenhum `if`. Chama-se serviço nulo.
+
+## Service Locator: no código
+
+«Em `services.py`, o locator nasce com o `NullAudio`, o áudio mudo. O `provide_audio` troca o fornecedor e, se receber `None`, volta a pôr o mudo. O `get_audio` devolve o que lá estiver. No `app.py`, o arranque dá ao locator o áudio verdadeiro; num PC sem placa de som, o `start_audio` devolve `None`, e fica o mudo. Nos menus, quem toca um som pede o áudio ao locator e chama o `play`, sem saber que classe o faz. Nos testes, ninguém dá áudio nenhum, e tudo corre em silêncio. No GIF, cada choque do disco pede o seu som ao locator.»
+
+**Se perguntarem:**
+- *Porque não a rede no locator?* A sala abre e fecha com os seus ecrãs, e só sete dos 14 a usam: vai pelo construtor.
+- *Como se testa que o golo toca o som?* Dá-se ao locator um fornecedor de teste que anota os sons pedidos, e vê-se se o do golo lá está.
+
+## Subclass Sandbox: o problema
+
+«Os três minijogos mexem na física, nos eventos e no marcador. Se cada um mexesse nessas peças diretamente, a regra de quem ganha ficava escrita três vezes. A ideia do Subclass Sandbox é a base dar um conjunto de operações, como juntar um corpo, avançar a física ou dar um ponto, e cada minijogo escrever as suas regras num só método, só com essas operações. É uma caixa de LEGO: cada um constrói o que quer, com as peças da caixa. No diagrama, a base guarda o mundo, os eventos e o marcador, e dá oito operações. Cada minijogo usa as de que precisa.»
+
+**Se perguntarem:**
+- *Qual é a diferença para o Template Method?* No Template Method, a base tem o algoritmo e a subclasse preenche passos. No Sandbox, a subclasse escreve o algoritmo, com as peças da base. O nosso `update` tem um pouco dos dois: é da base e chama o `_play`, mas o `_play` é todo do minijogo.
+- *O que se ganha?* Se a física, os eventos ou o marcador mudarem, muda um método da base, e não os três minijogos.
+
+## Subclass Sandbox: no código
+
+«Em `minigame.py`, o `_play` é abstrato: a base não o escreve, e cada minijogo tem de o escrever. É o método sandbox, um tick das regras do minijogo. As operações levam `@final`: nenhum minijogo as deve reescrever. O `_award_point` é uma delas, e só ela mexe no marcador: dá o ponto, vê se ganha a partida e ignora pontos depois do fim. No hóquei, quando o disco entra numa baliza, o minijogo dá o ponto ao outro jogador e levanta o evento do golo, só com operações da base. No GIF, cada golo passa por esse `_award_point`.»
+
+**Se perguntarem:**
+- *O `@final` impede mesmo que se reescreva?* Não em Python: o programa corre na mesma. Quem o apanha é o verificador de tipos, que dá erro.
+- *Quais são as oito operações?* Pôr e tirar corpos, avançar a física, saber o que aterrou, levantar eventos, dar um ponto, pôr o marcador e acabar a partida.
+
+## Singleton: o problema
+
+«Há coisas de que o jogo só precisa de uma: a sala onde se joga em rede, o áudio, os eventos. O Singleton é o padrão que garante isso na própria classe: só deixa criar um objeto e dá um ponto global para o ir buscar. Não o usamos, de propósito. O custo é que quem usa um Singleton esconde essa dependência, e nunca pode haver dois. É como uma loja que, por regra, só pode ter uma caixa: no dia em que se quer treinar alguém numa segunda, não dá. No diagrama, à esquerda, um teste pede outra sala e recebe a mesma. À direita, o nosso jogo: um teste de dois PCs cria duas salas, que falam por uma rede falsa.»
+
+**Se perguntarem:**
+- *Quando faria sentido um Singleton?* Quando é mesmo impossível haver dois e o acesso global não esconde nada importante. No nosso jogo, nem a janela precisa.
+- *Então como chega a sala a quem a usa?* Pelo construtor: cada ecrã da sala recebe-a quando é criado.
+
+## Singleton: no código
+
+«O que mais se parece com um Singleton é o `services`, o locator do jogo. É um objeto global, criado uma vez, mas a classe é normal: qualquer código pode criar outro, e os testes criam. Por ser global, guarda só o áudio e as imagens. A sala é diferente: o `build_flow`, que monta os ecrãs, recebe-a como argumento e passa-a pelo construtor a cada ecrã da sala. Quem lê a classe de um ecrã vê logo que ele precisa de uma sala. Nos testes, dois PCs no mesmo programa têm cada um a sua.»
+
+**Se perguntarem:**
+- *O `services` não é um Singleton com outro nome?* Tem o acesso global, mas não o «só pode haver um». E entrega uma interface, cujo fornecedor se troca com o jogo a correr.
+- *Que custo tem o `services` ser global?* O de qualquer global: quem o usa não o diz na assinatura, e um teste que lhe dá um fornecedor tem de repor o mudo no fim. Por isso guarda só o áudio e as imagens.
+
 ## Fecho
 
 «Isto é o que os padrões fazem no jogo. Agora abrimos o projeto: por que minijogo querem começar?»
@@ -102,22 +235,6 @@
 
 As falas abaixo são da versão anterior do deck. Passam para o formato novo nas próximas fases.
 
-## 5. Update Method
-
-«Em cada tick, o loop chama o `update` do minijogo e não sabe qual dos três está a correr. Esse `update` é da base `Minigame`: enquanto ninguém ganhou, corre as regras do minijogo e devolve o estado do tick. Dentro do hóquei, o mesmo se repete com cada taco.»
-
-**Se perguntarem:**
-- *Porque é que o loop não chama os tacos diretamente?* Porque o loop serve os três minijogos e só sabe que cada um tem um `update`.
-- *Que acoplamento é este?* Stamp coupling (P3 p.9). Os dados entram por argumento e saem pelo retorno, mas o minijogo recebe as intenções inteiras e usa só uma parte: o hóquei lê 2 dos 6 campos.
-
-## 6. Double Buffer
-
-«O que se vê no ecrã nunca está a meio. Desenha-se tudo numa imagem escondida e o `flip` mostra-a de uma vez. Fazemos o mesmo com o estado: no fim de cada tick, o minijogo faz um `State` que já não muda, e o desenho, a IA e a rede leem esse. O loop guarda os dois últimos, o `previous` e o `current`, e o desenho interpola entre eles para o movimento ser suave.»
-
-**Se perguntarem:**
-- *Isto é Double Buffer, se fazem um estado novo por tick?* No ecrã é o padrão do slide. Nos estados é a intenção do padrão, ninguém lê um estado a meio, com uma cópia nova em vez de reutilizar o buffer. Custa 712 bytes por tick.
-- *Para que servem dois estados?* Para interpolar entre eles a qualquer frequência de ecrã.
-
 ## 8. Desfazer
 
 «Na petanca, contra a IA, o jogador lança, a IA responde, e o U põe a mesa como estava antes do lançamento do jogador. A resposta da IA vai com ele. Antes de cada lançamento, a simulação guarda a mesa numa pilha. Desfazer é tirar da pilha até à última mesa de onde o jogador lançou e repô-la.»
@@ -125,55 +242,6 @@ As falas abaixo são da versão anterior do deck. Passam para o formato novo nas
 **Se perguntarem:**
 - *Porque não um `undo()` em cada comando, como no slide?* Porque o comando só diz «larga a carga». O que importa desfazer é o que a física fez depois, os choques e as bolas fora, e isso nenhum comando sabe (ADR 0053).
 - *Onde guardam o que se desfaz?* No `_history`, uma pilha de mesas. Na p.7 não há pilha: é o próprio comando que guarda o antes (o `self.prev` do `Up`).
-
-## 9. Event Queue
-
-«Numa partida, as teclas chegam quando o jogador carrega, mas os comandos só se aplicam no tick. A 120 FPS, metade dos frames não corre tick nenhum. Por isso o teclado põe numa fila o carregar e o largar do Espaço, e o U, e o loop tira-os pela ordem no tick seguinte. Um toque no Espaço mais curto do que um tick não se perde. O movimento não vai pela fila: conta a tecla que está carregada quando o tick corre. Há mais duas filas na rede: a ligação TCP do lobby, com uma thread, como na p.35, e a caixa de entrada dos comandos do outro PC.»
-
-**Se perguntarem:**
-- *Porque é que o teclado não usa uma fila para threads?* Porque no teclado quem põe e quem tira é o mesmo ciclo do jogo. No lobby, quem põe é a thread da ligação, e aí a fila é uma `SimpleQueue`.
-- *Diferença entre Event Queue e Observer?* No Observer, os interessados correm na hora. Na Event Queue, o pedido espera numa fila. O golo usa os dois.
-
-## 10. Observer
-
-«A IA marcou: o marcador pulsa e ouve-se o som. Quem vê o golo é o `MatchEvents`, que o encontra nos estados da partida e publica um evento. Não sabe quem está a ouvir. O HUD inscreveu-se no golo quando a partida abriu, e o som inscreveu-se ao arrancar o jogo. Cada ouvinte é uma função, sem herdar de uma classe `Observer`.»
-
-**Se perguntarem:**
-- *Onde está o Observer?* No `GameEvents`, em `core/events.py`: um dicionário com uma lista de handlers por tipo de evento.
-- *Porque não a forma de classes da p.13?* Porque obrigava o HUD a herdar de uma classe só para ter um método. Em Python, um método já serve de função.
-- *O «GOLO» no meio também se inscreve?* Não. O desenho do hóquei escreve-o a partir do estado, enquanto o disco está na baliza. Só o pulso do marcador e o som vêm do evento.
-
-## 11. State
-
-«Nos menus, o S desce a escolha. Numa partida da Pinta, a mesma tecla mexe o jogador para baixo. A janela não pergunta que ecrã está aberto: entrega a tecla ao ecrã atual, e cada ecrã sabe o que ela quer dizer. O menu trata-a ele próprio; o ecrã da partida passa-a ao teclado do jogador. Cada ecrã é um objeto com os mesmos métodos. É o State da aula 4, e as transições entre ecrãs são a DFA da aula 5.»
-
-**Se perguntarem:**
-- *Qual é a diferença para o `if/elif` da p.22?* Com 14 ecrãs e seis métodos, cada método tinha 14 ramos. Com objetos, cada ecrã tem o seu código num sítio.
-- *Os ecrãs devolvem o ecrã seguinte?* Não. Devolvem o que aconteceu, e a tabela de transições decide.
-
-## 12. Service Locator
-
-«O som do golo pede-se ao locator: `services.get_audio().play`. Quem toca não sabe que classe faz o som. No arranque, o jogo dá ao locator o áudio verdadeiro. Se o PC não tiver placa de som, fica o serviço nulo, e o jogo corre mudo em vez de parar. Nos testes, um provider que anota os sons prova que o golo pede o seu som.»
-
-**Se perguntarem:**
-- *Diferença para uma variável global com o objeto do som?* A variável prende quem toca à classe concreta. O locator entrega uma interface, e o provider troca-se sem mexer em quem toca.
-- *Porque não a rede no locator?* A sala abre e fecha com os seus ecrãs, e só sete dos 14 a usam, os da sala e os da partida em rede: vai pelo construtor (ADR 0028).
-
-## 13. Singleton
-
-«O Singleton junta duas coisas: só pode haver um objeto da classe, e qualquer código lá chega. Não o usamos. Há uma sala, um objeto dos eventos de jogo e um locator, mas as classes deixam criar outros, e os testes criam: dois PCs no mesmo teste precisam de duas salas. O locator é global, e por isso guarda só o áudio e as imagens.»
-
-**Se perguntarem:**
-- *O `services` não é um Singleton com outro nome?* Tem o acesso global, mas não o «só pode haver um». E entrega uma interface, cujo provider se troca com o jogo a correr.
-- *Quando faria sentido um Singleton?* Quando é impossível haver dois e o acesso global não esconde nada importante. No nosso jogo, nem a janela precisa.
-
-## 14. Subclass Sandbox
-
-«Os três minijogos são subclasses da `Minigame`. Cada um escreve as suas regras num só método, o `_play`, e só com as oito operações que a base lhe dá: pôr e tirar corpos, avançar a física, saber o que aterrou, levantar eventos, dar pontos e acabar a partida. O hóquei nunca toca no mundo da física nem no marcador diretamente.»
-
-**Se perguntarem:**
-- *Diferença para o Template Method?* No Template Method, a base tem o algoritmo e a filha preenche passos. No Sandbox, a filha escreve o algoritmo com as peças da base.
-- *O que se ganha?* Se a física, os eventos ou o marcador mudarem, muda um método da base, e não os três minijogos.
 
 ## 15. Type Object
 
