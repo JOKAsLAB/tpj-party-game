@@ -102,6 +102,22 @@
 - *Qual é a diferença para o exemplo das aulas?* No exemplo das aulas, o comando mexe o boneco diretamente. Aqui escreve a intenção, por isso o comando não depende da física.
 - *Onde estão os outros comandos?* No mesmo ficheiro, `commands.py`: `Aim`, `Charge`, `Release`, `Neutral` e `Undo`.
 
+## Desfazer: o problema
+
+«Na petanca contra a IA, o jogador lança e pode arrepender-se: carrega no U, e a mesa volta a como estava antes do lançamento dele. Mas uma bola mexe muita coisa: choca com outras, empurra o bolim, tira bolas do campo, e a IA pode já ter respondido. Na P4, o desfazer faz parte do Command: cada comando tem um `undo`, que repõe o que o `execute` mudou. Nós fizemos de outra maneira: antes de cada lançamento, a mesa toda vai para uma pilha. É como tirar uma fotografia ao tabuleiro antes de cada jogada: para voltar atrás, não se desfaz jogada a jogada, põe-se tudo como estava na fotografia. No diagrama, a mesa vai para a pilha antes do lançamento do jogador e antes do da IA. O U tira as duas, e a mesa volta a ser a de antes do lançamento do jogador. No jogo, a tecla U cria o comando `Undo`, como qualquer outro, e só a petanca contra a IA o usa. A IA larga a carga se a vez lhe sair a meio, e a procura da IA usa a mesma mesa para experimentar lançamentos.»
+
+**Se perguntarem:**
+- *Porque não um `undo` em cada comando, como na P4?* Porque o nosso comando só diz «larga a carga». O que importa desfazer é o que a física fez depois, os choques e as bolas fora, e isso nenhum comando sabe (ADR 0053).
+- *Porque só contra a IA?* Em rede, os dois PCs tinham de concordar em desfazer. Contra a IA, só há um jogador a decidir.
+
+## Desfazer: no código
+
+«Quando o jogador larga a tecla, e se a partida tem desfazer, a mesa de agora vai para o topo da pilha `_history`, e só depois sai a bola. A mesa é o bolim, as bolas, quem lança e a pontaria. Quando chega o `Undo`, o `_undo` vê primeiro se o jogador já lançou nesta ronda; se não lançou, não faz nada. Depois tira do topo as mesas dos lançamentos da IA, até chegar à do último lançamento dele, e põe-na no campo. No GIF, o jogador lança, a IA responde, e o U repõe a mesa de antes.»
+
+**Se perguntarem:**
+- *Onde guardam o que se desfaz?* No `_history`, uma pilha de mesas, que se esvazia a cada ronda nova. Na P4 não há pilha: é o próprio comando que guarda o antes, como o `self.prev` do `Up`.
+- *E se o jogador carregar no U com a bola ainda a rolar?* Nada acontece: o `_undo` só corre enquanto se aponta. Uma ronda acabada também não se desfaz, porque já deu os pontos.
+
 ## Update Method: o problema
 
 «O ciclo do jogo corre três minijogos com regras diferentes. Se soubesse as regras de cada um, tinha um `if` por minijogo, e um minijogo novo obrigava a mexer nele. A ideia do Update Method é dar a cada minijogo um método, o `update`, que avança um tick sozinho. O ciclo chama-o em cada tick e não sabe qual dos três está a correr. É como um maestro: marca o compasso, e cada músico toca a sua parte; o maestro não precisa de saber tocar violino. No diagrama, o ciclo faz sempre a mesma chamada, e só o minijogo muda. Dentro do hóquei, o padrão repete-se: cada taco tem o seu `update`, que faz da intenção do jogador a velocidade do taco. No jogo, o padrão aparece a vários níveis: o jogador da Pinta chama o `update` de cada componente, cada faísca do hóquei escolhe a sua imagem no seu, e a janela chama, a cada imagem, o `update` do ecrã aberto, que nas salas faz avançar a rede.»
@@ -235,58 +251,86 @@
 - *O `services` não é um Singleton com outro nome?* Tem o acesso global, mas não o «só pode haver um». E entrega uma interface, cujo fornecedor se troca com o jogo a correr.
 - *Que custo tem o `services` ser global?* O de qualquer global: quem o usa não o diz na assinatura, e um teste que lhe dá um fornecedor tem de repor o mudo no fim. Por isso guarda só o áudio e as imagens.
 
-## Fecho
+## Type Object: o problema
 
-«Isto é o que os padrões fazem no jogo. Agora abrimos o projeto: por que minijogo querem começar?»
-
-# Por converter
-
-As falas abaixo são da versão anterior do deck. Passam para o formato novo nas próximas fases.
-
-## 8. Desfazer
-
-«Na petanca, contra a IA, o jogador lança, a IA responde, e o U põe a mesa como estava antes do lançamento do jogador. A resposta da IA vai com ele. Antes de cada lançamento, a simulação guarda a mesa numa pilha. Desfazer é tirar da pilha até à última mesa de onde o jogador lançou e repô-la.»
+«A pista do hóquei tem obstáculos: um L e duas barras. Cada tipo tem a sua forma, o seu ressalto e a sua cor. Com uma subclasse por tipo, cada obstáculo novo era código novo. O Type Object faz do tipo um objeto, lido dos dados: o `ObstacleType` guarda o que todos os obstáculos desse tipo partilham, e cada `Obstacle` guarda só onde está e aponta para o seu tipo. É como as fichas de uma biblioteca: a ficha do livro, com o título e o autor, existe uma vez, e cada exemplar na estante só diz onde está e qual é a sua ficha. No diagrama, cada obstáculo aparece com uma seta para o seu tipo, e as duas barras apontam para o mesmo objeto. No jogo, a física, o desenho e o modo de debug leem a forma, o ressalto e a cor do tipo. Os power-ups do hóquei também são um Type Object: cada um aponta para o seu tipo, com a cor e o programa.»
 
 **Se perguntarem:**
-- *Porque não um `undo()` em cada comando, como no slide?* Porque o comando só diz «larga a carga». O que importa desfazer é o que a física fez depois, os choques e as bolas fora, e isso nenhum comando sabe (ADR 0053).
-- *Onde guardam o que se desfaz?* No `_history`, uma pilha de mesas. Na p.7 não há pilha: é o próprio comando que guarda o antes (o `self.prev` do `Up`).
+- *O que guarda o tipo e o que guarda o objeto?* O tipo guarda o que todos partilham: forma, ressalto e cor. O objeto guarda o que é só seu: posição e ângulo.
+- *Qual é a diferença para uma subclasse por tipo?* Uma subclasse é código: um tipo novo pedia um programador e um ficheiro `.py`. Um `ObstacleType` é dados: um tipo novo são umas linhas de JSON (ADR 0017).
 
-## 15. Type Object
+## Type Object: no código
 
-«Os obstáculos do hóquei, o L e as duas barras, não são classes. São dados. O `obstacles.json` diz que tipos há, com a forma, o ressalto e a cor, e onde fica cada obstáculo. Cada obstáculo guarda a posição, o ângulo e uma referência para o seu tipo. As duas barras apontam para o mesmo objeto. Um obstáculo novo é uma linha no JSON.»
+«O `ObstacleType` tem a forma que a física testa, o ressalto e a cor. O `Obstacle` tem o tipo, a posição e o ângulo, e mais nada. Ao ler o JSON, o `load_obstacles` faz um `ObstacleType` por tipo, num dicionário, e cada obstáculo recebe o do seu tipo, sem cópia. No `obstacles.json`, as duas barras são duas linhas com o mesmo tipo, em sítios e ângulos diferentes. No GIF, o disco joga entre o L e as duas barras.»
 
 **Se perguntarem:**
-- *O que guarda o tipo e o que guarda o objeto?* O tipo guarda o que todos partilham: forma, restituição e cor. O objeto guarda o que é só seu: posição e ângulo.
-- *Como provam a partilha?* Um teste confirma com `assertIs` que as duas barras têm o mesmo objeto tipo.
+- *Como provam que as barras partilham o tipo?* Um teste confirma com `assertIs` que as duas barras têm o mesmo objeto `ObstacleType`, e não dois iguais.
+- *E um ficheiro errado?* O `load_obstacles` recusa-o ao carregar, com um `ValueError`: um tipo que não existe, um campo em falta, um ressalto fora dos limites ou um contorno que se cruza. O erro aparece ao abrir o jogo, não a meio de uma partida.
 
-## 16. Bytecode
+## Bytecode: o problema
 
-«O disco apanhou um power-up. O que ele faz não está escrito em Python: é um programa no `powerups.json`, que uma máquina virtual pequena corre. O `boost` lê a velocidade do disco, multiplica-a por 1,5 e escreve-a de volta. A VM tem oito instruções e uma pilha de números, e não sabe o que é um boost.»
+«O disco apanha power-ups: um acelera-o, outro trava-o, outro acelera o taco de quem lhe bateu e outro abranda o do adversário. Com uma função Python por power-up, cada efeito novo era código novo dentro das regras. O Bytecode faz do efeito um dado: um programa curto, uma lista de instruções, que uma máquina virtual pequena corre. É como uma receita: a cozinha não precisa de saber que prato é, só segue os passos, um a um. No diagrama, o `boost` corre uma instrução de cada vez: lê a velocidade do disco, multiplica-a por 1,5 e escreve-a de volta. A pilha guarda os números pelo caminho. No jogo, os quatro programas estão no `powerups.json`, montados uma vez ao carregar, e a VM só mexe no jogo pelo `_Effects`.»
 
 **Se perguntarem:**
 - *Porquê uma VM de pilha?* Cada instrução tira do topo o que precisa e põe lá o resultado. Não há variáveis nem registos: é a VM mais simples.
-- *Como impedem um programa de partir o jogo?* O montador conta a pilha e recusa o programa ao carregar, e a VM só mexe no jogo pelas operações do `PowerUpTarget`.
+- *O que é «montar» um programa?* Passar os nomes do JSON a números, uma vez, ao carregar: cada instrução vira o seu número, e o `PUSH` leva o seu valor a seguir. A VM só lê números.
 
-## 17. Component
+## Bytecode: no código
 
-«O jogador da Pinta anda, aponta e dispara. Cada uma destas coisas é um componente: o `Movement`, o `Aim` e o `Launcher`. Não se conhecem. O `update` do jogador passa a intenção a cada um, por ordem. Antes, um só `update` fazia tudo; agora cada componente testa-se sozinho, e o disparo mudou sem tocar no movimento.»
+«A VM lê o programa do princípio ao fim, uma instrução de cada vez. O `match` escolhe o que fazer com cada uma. O `MUL` tira dois números do topo da pilha e põe lá o produto. O `SET_PUCK_VELOCITY` tira a velocidade da pilha e entrega-a ao alvo, sem saber o que ele é. O alvo é o `_Effects`, a porta da VM para o jogo: muda a velocidade do disco e mais nada. No GIF, o disco apanha um power-up, e o programa dele corre.»
+
+**Se perguntarem:**
+- *Como impedem um programa de partir o jogo?* O montador conta a pilha e recusa, ao carregar, um programa que tirasse de uma pilha vazia ou deixasse números para trás. E a VM só mexe no jogo pelas operações do `PowerUpTarget`.
+- *Porque não escrever os power-ups em Python, no JSON?* Correr Python lido de um ficheiro deixava o ficheiro fazer tudo. A VM só sabe 8 instruções, e nenhuma sai do `_Effects`.
+
+## Component: o problema
+
+«O jogador da Pinta anda, roda a pontaria, carrega e dispara. Se uma só classe fizesse tudo, o `update` misturava a física, a pontaria e o disparo. O Component divide a entidade em componentes, um por área, que não se conhecem. O `Painter` tem o corpo e três componentes: o `Movement`, o `Aim` e o `Launcher`. É como um carro: o motor, a direção e os travões são peças à parte, e trocar os travões não mexe no motor. No diagrama, a mesma intenção chega aos três, por ordem, e cada um mexe só na sua parte. No jogo, a partida da Pinta pede a bola ao `Launcher` e a direção ao `Aim`, e a apanha só fala com o `Launcher`.»
 
 **Se perguntarem:**
 - *Diferença para herança?* Com herança, um jogador que anda e dispara seria uma subclasse de um que anda. Aqui, o jogador tem as peças.
 - *Diferença para o ECS das gotas?* Aqui, cada componente tem código. No ECS, a entidade é só um número, os componentes são arrays de dados e o código está nos sistemas.
 
-## 18. Flyweight
+## Component: no código
 
-«O chão da Pinta tem 1200 casas, mas só três tintas: chão limpo, vermelho e azul. O que cada tinta tem de comum, o dono e o desenho, guarda-se uma vez. Cada casa guarda só um byte, o índice da sua tinta. No desenho, todas as casas de uma tinta usam o mesmo ladrilho. E esses bytes são o que vai pela rede.»
+«O `Painter` cria os três componentes com ele, e só o `Movement` recebe o corpo: é o único que mexe nele. O `update` do jogador corre uma vez por tick e só passa a intenção a cada componente, por ordem. O `Launcher` devolve a carga do disparo deste tick, ou nada. Por dentro, um componente é pequeno: o `Aim` só lê o `turn` da intenção e roda o ângulo. No GIF, cada jogador anda, roda a pontaria e dispara.»
+
+**Se perguntarem:**
+- *Porque não há componente de desenho nem de input?* A simulação nunca desenha: o desenho lê o estado. E o input já chega como intenção, escrita pelos comandos.
+- *O que ganharam com a divisão?* Cada componente testa-se sozinho, e o disparo mudou sem tocar no movimento.
+
+## Flyweight: o problema
+
+«O chão da Pinta tem 1200 casas, e cada uma está limpa, vermelha ou azul. Um objeto por casa repetia 1200 vezes as mesmas três coisas. O Flyweight separa o que se repete do que é de cada casa. O que uma tinta tem de comum, o dono e o ladrilho, guarda-se uma vez, num `Ink`. Cada casa guarda só um byte: qual das três tintas tem. É como uma caixa de lápis: para pintar um desenho com mil partes vermelhas, não se compram mil lápis vermelhos, usa-se o mesmo. No diagrama, cada casa aponta para uma das três tintas. No jogo, o desenho usa um ladrilho por tinta, os pontos contam pelo dono da tinta, e o chão vai pela rede nesses mesmos bytes. No hóquei, os dois tacos partilham a mesma forma da física.»
 
 **Se perguntarem:**
 - *O que é intrínseco e o que é extrínseco?* Intrínseco é o que todas as casas de uma tinta têm igual: o dono e o ladrilho. Extrínseco é a posição de cada casa, que vem do lugar dela na grelha.
 - *O que se poupa?* Contra um objeto e um ladrilho por casa: 4,7 KiB de píxeis em vez de 1875 KiB. Contra desenhar os salpicos outra vez em cada casa: o chão desenha-se em 2,2 ms em vez de 5,3 ms (medido com `tools/measure_floor.py`).
 
-## 19. Prototype
+## Flyweight: no código
 
-«No chão aparecem apanhas. Quem passa por cima fica uns segundos com outro tipo de disparo: é o anel à volta do jogador. Cada tipo de disparo é um protótipo, feito uma vez a partir do `shots.json`, já com tudo calculado. Cada bola que sai é um clone desse protótipo, com o lugar de quem a atirou.»
+«O `Ink` é a tinta: o seu byte e o dono, o lugar a quem ela dá pontos, ou nenhum, no chão limpo. Há três, na tabela `INKS`. O desenho faz um ladrilho por tinta, uma vez, e cada casa que mudou desenha-se com o ladrilho do seu byte, na posição que vem da grelha. Ao pintar por cima de uma casa, o byte dela diz de quem era a tinta, e esse dono perde uma casa. No GIF, o chão enche-se de tinta.»
+
+**Se perguntarem:**
+- *Porque um byte e não uma referência ao `Ink`?* O chão já tinha de ir em bytes pela rede, e 1200 bytes ocupam menos do que 1200 referências: 1,3 KiB contra 9,7 KiB (ADR 0038).
+- *Onde está a partilha no desenho?* Os 3 ladrilhos fazem-se uma vez, e cada casa usa o da sua tinta. Ao trocar a paleta, fazem-se outros 3, e o chão desenha-se outra vez.
+
+## Prototype: o problema
+
+«Na Pinta há três tipos de disparo: o normal e, nas apanhas do chão, o rápido e o largo. Cada um tem o seu tempo de voo, o tamanho da bola e as direções das gotas. O Prototype faz de cada tipo um objeto modelo, um protótipo, feito uma vez a partir do `shots.json`, já com tudo calculado. Cada bola nova é uma cópia do protótipo que o jogador tem. É como um carimbo: faz-se uma vez, e cada marca no papel é uma cópia dele. No diagrama, cada bola sai como cópia do protótipo que o `Launcher` tem; depois da apanha, as cópias passam a ser do largo. No jogo, o voo e o salpico de cada bola vêm do seu clone, e o desenho lê o tamanho e a cor dos protótipos.»
 
 **Se perguntarem:**
 - *Diferença entre Prototype e Type Object?* No Type Object, os objetos apontam para um tipo partilhado. No Prototype, cada objeto novo é uma cópia do modelo e pode ter valores seus.
+- *Porque não uma classe por tipo?* `NormalShot`, `FastShot` e `WideShot` só difeririam nos números: é a versão ingénua da p.16.
+
+## Prototype: no código
+
+«O `clone` é o método do protótipo que faz a cópia: o `copy.copy` copia os valores já calculados, e a cópia só muda o lugar de quem atirou. O protótipo fica com o lugar -1, de ninguém. O `Launcher` guarda o protótipo que o jogador tem: a apanha dá-lhe outro, por uns segundos, e depois volta o normal. Cada bola nova é um clone desse protótipo. O `Launcher` faz de `Spawner` da p.17: não sabe que tipos há. No GIF, o anel à volta de um jogador é o disparo que apanhou.»
+
+**Se perguntarem:**
 - *A cópia é rasa. Não é perigoso?* As direções das gotas são um tuplo, que não muda, e o clone só muda o lugar, que é dele. Um teste confirma que mudar um clone não mexe no protótipo.
+- *O que se poupa por copiar?* O tempo de voo e as direções das gotas calculam-se uma vez, ao ler o ficheiro. Um teste confirma que o `clone` não calcula nada outra vez.
+
+## Fecho
+
+«Isto é o que os padrões fazem no jogo. Agora abrimos o projeto: por que minijogo querem começar?»
