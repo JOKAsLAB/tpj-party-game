@@ -1,17 +1,17 @@
 # Deck dos padrões: o que tem cada slide
 
-**Em resumo:** um deck para quem nunca ouviu falar de padrões de programação. Primeiro mostra como o projeto está arrumado, pasta a pasta, e o caminho de uma tecla pelos ficheiros. Depois ensina os 15 padrões, cada um em dois slides: o problema e a ideia, com um diagrama animado; e onde está no nosso código, linha a linha, com o jogo a mexer. O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado.
+**Em resumo:** um deck para quem nunca ouviu falar de padrões de programação. Primeiro mostra como o projeto está arrumado, pasta a pasta e ficheiro a ficheiro, e o caminho de uma tecla pelos ficheiros. Depois ensina os 15 padrões, cada um em dois slides: o problema e a ideia, com um diagrama animado e todos os sítios do jogo onde o padrão trabalha; e um desses sítios no nosso código, linha a linha, com o jogo a mexer. O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado.
 
 A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padroes.md). Este ficheiro só diz o que vai no slide.
 
 ## Antes de tudo
 
-- **Para quem.** Para quem nunca ouviu falar de padrões: tudo se explica do zero, com um exemplo do dia a dia. Serve também para estudar.
-- **Só o jogo.** O deck mostra só a pasta `party/`, o código do jogo.
-- **Ordem.** O jogo, as pastas e o caminho de uma tecla; depois os padrões, pela ordem em que a tecla passa por eles.
-- **Dois slides por padrão.** O primeiro (tipo `problema`) tem o problema, a ideia, um exemplo do dia a dia e um diagrama animado. O segundo (tipo `codigo`) tem o ficheiro, a árvore de `party/` com esse ficheiro aceso, um excerto curto, cada linha explicada e o jogo a mexer. O excerto copia-se do ficheiro: pode saltar linhas, marcadas com `...`, mas não muda nenhuma.
+- **Para quem.** Para quem nunca ouviu falar de padrões: tudo se explica do zero, com um exemplo do dia a dia, que fica na fala do `guiao.md`. Serve também para estudar.
+- **Só o jogo.** O deck mostra só a pasta `party/`, o código do jogo. Os testes só aparecem nas listas «No jogo», quando também usam o padrão.
+- **Ordem.** O jogo, as pastas e o caminho de uma tecla; depois os padrões, pela ordem em que a tecla passa por eles. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele.
+- **Dois slides por padrão.** O primeiro (tipo `problema`) tem o problema, a ideia, um diagrama animado e, em «No jogo», todos os sítios do jogo onde o padrão trabalha (minijogos, ecrãs, menus, sons, rede, testes), cada um com o ficheiro. Os sítios procuram-se no código, não de memória. O ★ marca o sítio que o slide seguinte mostra, e um `*` num caminho quer dizer «cada um dos três minijogos». O segundo (tipo `codigo`) tem o ficheiro, a árvore de `party/` com esse ficheiro aceso, um excerto curto, cada linha explicada e o jogo a mexer. O excerto copia-se do ficheiro: pode saltar linhas, marcadas com `...`, mas não muda nenhuma.
 - **Os GIFs.** Os do jogo são gravados do próprio jogo; os diagramas são desenhados por código. Num PDF ficam parados: para os ver a mexer, abre-se o `.pptx` em modo de apresentação.
-- **Como se lê este ficheiro.** Cada `##` com o campo **Tipo** é um slide, pela ordem do ficheiro, e o `guiao.md` tem um `##` com o mesmo nome. Os excertos conferem-se com o código antes de cada versão do deck.
+- **Como se lê este ficheiro.** Cada `##` com o campo **Tipo** é um slide, pela ordem do ficheiro, e o `guiao.md` tem um `##` com o mesmo nome. Um campo sem texto à frente, como «No jogo» ou «Árvore», tem a lista por baixo; na «Árvore», o recuo diz em que pasta está cada ficheiro. Os excertos conferem-se com o código antes de cada versão do deck.
 
 ## Capa
 
@@ -40,14 +40,125 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 - **Título:** «Antes de tudo: o que é um padrão?»
 - **O que é:** uma forma de arrumar o código que resolve um problema que aparece em muitos jogos. Cada padrão tem um nome, e quem o conhece percebe logo o que o código faz.
 - **No dia a dia:** é como uma receita de cozinha: diz os passos que funcionam, e cada prato põe os seus ingredientes. Um padrão também não se instala nem se copia: escreve-se à medida, no código de cada jogo.
-- **Como vamos ver cada um:** em dois slides. No primeiro, o problema e a ideia, com um desenho animado. No segundo, onde está no nosso projeto, o código linha a linha e o jogo a mexer.
+- **Como vamos ver cada um:** em dois slides. No primeiro, o problema e a ideia, com um desenho animado, e todos os sítios do jogo onde o padrão trabalha. No segundo, um desses sítios: o código linha a linha e o jogo a mexer.
 
-## As pastas
+## As pastas: o motor
 
-- **Tipo:** diagrama
-- **Título:** «O projeto por dentro: o jogo está todo na pasta `party/`»
-- **Diagrama:** `pastas`
-- **Legenda:** Cada pasta tem um trabalho. O motor, em `core/`, serve os três minijogos; cada minijogo tem a sua pasta.
+- **Tipo:** pastas
+- **Título:** «As pastas (1/2): o arranque, o motor, a física, a rede e os ecrãs»
+- **Legenda:** cada pasta tem ainda um `__init__.py` vazio, que faz dela um pacote de Python. Os minijogos, as imagens e os sons vêm no slide seguinte.
+- **Árvore:**
+  - `party/`: o código do jogo, e só ele
+    - `__main__.py`: o arranque e o teste de fumo
+    - `app.py`: a janela, o ciclo e a ligação das peças
+    - `matches.py`: monta a partida de cada minijogo
+    - `core/`: o motor que os três minijogos partilham
+      - `codes.py`: os códigos do menu principal (NDFA)
+      - `commands.py`: os comandos dos jogadores
+      - `controller.py`: quem dá comandos: teclado, IA, rede
+      - `data.py`: o que os ficheiros JSON partilham
+      - `events.py`: os eventos de jogo e quem os ouve
+      - `flow.py`: a tabela que liga os ecrãs (DFA)
+      - `hud.py`: o marcador e, no fim, quem ganhou
+      - `images.py`: as imagens, lidas dos ficheiros
+      - `interpolation.py`: valores entre dois estados
+      - `keyboard.py`: o teclado: as teclas viram comandos
+      - `loop.py`: o ciclo de jogo, em passo fixo
+      - `minigame.py`: a base dos três minijogos
+      - `mixer_audio.py`: o som verdadeiro, pelo pygame
+      - `services.py`: o locator do áudio e das imagens
+      - `state.py`: a forma da fotografia de um tick
+    - `physics/`: a física, sem pygame
+      - `body.py`: os corpos e as suas formas
+      - `broadphase.py`: fase larga: que pares se podem tocar
+      - `collision.py`: fase estreita: se tocam, e quando
+      - `concave.py`: formas côncavas em partes convexas
+      - `gjk.py`: a distância entre formas convexas
+      - `outline.py`: as formas que o modo de debug desenha
+      - `world.py`: o mundo: guarda os corpos e mexe-os
+    - `net/`: a rede entre os dois PCs
+      - `datagrams.py`: a porta UDP da sala
+      - `link.py`: a ligação TCP do lobby, numa thread
+      - `lobby.py`: o lobby: quem é quem e o «sim» dos dois
+      - `match.py`: o número da partida em cada datagrama
+      - `remote_commands.py`: os comandos do convidado, por UDP
+      - `remote_match.py`: a partida entre dois PCs
+      - `remote_state.py`: os estados do anfitrião, por UDP
+      - `rooms.py`: as salas anunciadas por multicast
+      - `session.py`: a sala onde este PC está
+    - `screens/`: os ecrãs, um objeto por ecrã
+      - `match.py`: a partida contra a IA, a pausa e o fim
+      - `menu_panel.py`: o aspeto de todos os menus
+      - `menus.py`: os menus e o menu principal
+      - `room_match.py`: a partida em rede, o seu menu e o fim
+      - `rooms.py`: criar, procurar e entrar numa sala; o lobby
+      - `screen.py`: a base de todos os ecrãs
+      - `texts.py`: as palavras que os ecrãs mostram
+    - `ui/`: a árvore da interface (scene graph)
+      - `node.py`: um nó, posto em relação ao pai
+      - `panel.py`: linhas num fundo: menus e resultado
+
+## As pastas: os minijogos
+
+- **Tipo:** pastas
+- **Título:** «As pastas (2/2): os minijogos, as imagens e os sons»
+- **Legenda:** cada `.json` guarda tipos de coisas em dados, e o `.py` com o mesmo nome lê-o e verifica-o ao arrancar.
+- **Árvore:**
+  - `party/`: o código do jogo, e só ele
+    - `minigames/`: um pacote por minijogo, com a mesma forma
+      - `hockey/`: o hóquei
+        - `ai.py`: a IA: defende, ataca e recupera
+        - `bytecode.py`: a VM de pilha dos power-ups
+        - `debug.py`: o modo de debug: as formas da física
+        - `obstacles.json`: os tipos de obstáculo e onde ficam
+        - `obstacles.py`: lê e verifica o `obstacles.json`
+        - `powerups.json`: os power-ups e o programa de cada um
+        - `powerups.py`: lê e verifica o `powerups.json`
+        - `renderer.py`: o desenho do hóquei
+        - `simulation.py`: as regras do hóquei
+        - `sounds.py`: os sons do hóquei, lidos dos estados
+        - `state.py`: a fotografia de um tick do hóquei
+      - `paint/`: a Pinta a arena
+        - `ai.py`: a IA: vai ao chão mais perto, por A*
+        - `arena.py`: o tamanho, o início e os blocos
+        - `codec.py`: os estados da Pinta pela rede
+        - `drops.py`: as gotas de tinta, em ECS
+        - `pathfinding.py`: o A* na grelha da Pinta
+        - `player.py`: o jogador, feito de componentes
+        - `renderer.py`: o desenho da Pinta
+        - `shots.json`: os tipos de disparo
+        - `shots.py`: os disparos, protótipos para clonar
+        - `simulation.py`: as regras da Pinta
+        - `state.py`: a fotografia de um tick da Pinta
+      - `petanque/`: a petanca
+        - `ai.py`: a IA: planeia, roda, carrega e larga
+        - `mcts.py`: o nível difícil da IA: MCTS
+        - `net.json`: os pesos da rede neuronal
+        - `net.py`: a rede neuronal que aprende a lançar
+        - `renderer.py`: o desenho da petanca
+        - `room.py`: a petanca em rede, do lado do convidado
+        - `search.py`: lançamentos, avaliação e MINIMAX
+        - `simulation.py`: as regras da petanca
+        - `state.py`: a fotografia de um tick da petanca
+        - `stones.json`: as pedras: onde estão e o contorno
+        - `stones.py`: lê e verifica o `stones.json`
+    - `assets/`: as imagens e os sons do jogo
+      - `images/`: duas imagens, em PNG
+        - `menu_background.png`: o fundo dos menus
+        - `spark_sheet.png`: a faísca do disco, imagem a imagem
+      - `sounds/`: doze sons, em WAV
+        - `ai_alarm.wav`: a IA do hóquei volta a defender
+        - `ai_attack.wav`: a IA do hóquei vai ao disco
+        - `code_accepted.wav`: um código do menu foi aceite
+        - `goal.wav`: golo
+        - `match_over.wav`: fim da partida
+        - `menu_back.wav`: Esc: voltar, sair da sala, pausa
+        - `menu_confirm.wav`: escolher uma opção, dizer «sim»
+        - `menu_move.wav`: mudar de opção num menu
+        - `powerup_taken.wav`: o disco apanhou um power-up
+        - `puck_hit_paddle.wav`: o disco bate num taco
+        - `puck_hit_wall.wav`: o disco bate na parede ou num obstáculo
+        - `puck_served.wav`: o disco espera pelo serviço
 
 ## A forma de um minijogo
 
@@ -113,7 +224,14 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 - **Título:** «Como é que o jogo anda à mesma velocidade num PC rápido e num lento?»
 - **O problema:** um jogo é um ciclo que nunca para: lê as teclas, mexe as coisas, desenha. Um PC rápido dá 144 voltas por segundo, um lento só 30. Se cada volta mexesse o disco um bocadinho, no PC rápido o disco andava quase cinco vezes mais depressa.
 - **A ideia:** separar o relógio do jogo do relógio do PC. O jogo avança sempre em passos iguais de 1/60 de segundo, os ticks. Em cada volta, o ciclo junta o tempo real que passou e corre os ticks que cabem nele. O que sobra fica para a volta seguinte.
-- **No dia a dia:** um mealheiro. Cada volta mete lá o tempo que passou; por cada 1/60 s inteiro, o jogo dá um passo. O troco fica guardado.
+- **No jogo:**
+  - a janela: uma volta por imagem, até o jogador sair: `party/app.py` (`run`) ★
+  - o acumulador, que faz do tempo ticks: `party/core/loop.py` (`FixedStep`) ★
+  - cada tick de uma partida: comandos, regras, fotografia: `party/core/loop.py` (`GameLoop`)
+  - a partida contra a IA, nos três minijogos: `party/matches.py` e `party/screens/match.py` (`PlayingScreen`)
+  - em rede, o anfitrião corre os ticks e o convidado conta-os ao mesmo ritmo: `party/net/remote_match.py` (`HostMatch`, `GuestMatch`)
+  - o teste de fumo, que confere os ticks que o tempo vale: `party/__main__.py`
+  - testes: `tests/test_loop.py` (`FixedStepTest`)
 - **Diagrama:** `game_loop`
 - **Legenda:** Em cima, um PC rápido; em baixo, um lento. As imagens têm tamanhos diferentes, mas os ticks saem ao mesmo ritmo.
 
@@ -159,7 +277,14 @@ def advance(self, frame_ns: int) -> int:
 - **Título:** «Como é que o teclado, a IA e a rede mexem o mesmo taco?»
 - **O problema:** o taco pode ser mexido pelo jogador, com o teclado, pela IA ou pelo outro PC, pela rede. Se o hóquei tivesse de saber de onde vem cada pedido, cada regra ficava escrita três vezes, e uma fonte nova obrigava a mexer em todas.
 - **A ideia:** transformar cada pedido num objeto, um comando. Quem pede só cria o comando. Quem o executa chama o seu método `execute` e não sabe quem o criou.
-- **No dia a dia:** o talão de um restaurante. O empregado escreve o pedido no talão, e a cozinha faz o que lá está sem saber a que mesa vai.
+- **No jogo:**
+  - os comandos `Move`, `Aim`, `Charge`, `Release`, `Neutral` e `Undo`: `party/core/commands.py` ★
+  - o ciclo, que os executa sem saber de onde vêm: `party/core/loop.py` (`GameLoop`) ★
+  - o teclado: `party/core/keyboard.py` (`KeyboardController`)
+  - a IA dos três minijogos: `party/minigames/*/ai.py`
+  - a rede: o convidado manda os seus em bytes, e o anfitrião lê-os como um controlador: `party/net/remote_commands.py` (`CommandSender`, `NetworkController`)
+  - o desfazer da petanca, com o `Undo`: `party/minigames/petanque/simulation.py`
+  - testes: um controlador com os comandos escritos à mão: `tests/test_loop.py` (`ScriptedController`)
 - **Diagrama:** `command`
 - **Legenda:** O teclado, a IA e a rede mandam o mesmo `Move`. O hóquei só lê a intenção que o comando escreveu.
 
@@ -203,7 +328,15 @@ state = self._simulation.update(tick, self._intents, self._step.dt)
 - **Título:** «Como é que o mesmo ciclo corre três minijogos diferentes?»
 - **O problema:** o hóquei, a Pinta e a petanca têm regras diferentes. Se o ciclo do jogo soubesse as regras de cada um, tinha um `if` por minijogo, e um minijogo novo obrigava a mexer no ciclo.
 - **A ideia:** cada minijogo sabe avançar sozinho um tick, num método `update`. O ciclo só chama esse método, em cada tick, sem saber que minijogo está a correr. Lá dentro, o minijogo faz o mesmo com as suas peças: cada taco do hóquei tem o seu `update`.
-- **No dia a dia:** um maestro marca o compasso, e cada músico toca a sua parte. O maestro não precisa de saber tocar violino.
+- **No jogo:**
+  - o ciclo chama o `update` do minijogo, em cada tick: `party/core/loop.py` (`Simulation`) ★
+  - os tacos do hóquei, cada um com o seu `update`: `party/minigames/hockey/simulation.py` (`Paddle`) ★
+  - a base dos minijogos: o `update` é dela e chama o `_play` de cada um: `party/core/minigame.py` (`Minigame`)
+  - o jogador da Pinta chama o `update` de cada componente: `party/minigames/paint/player.py` (`Painter`)
+  - as faíscas do hóquei: cada uma escolhe a sua imagem: `party/minigames/hockey/renderer.py` (`SparkSprite`)
+  - os ecrãs: a cada imagem, a janela chama o `update` do aberto: `party/app.py` (`update_screen`)
+  - as salas e o lobby avançam no `update` dos seus ecrãs: `party/net/rooms.py` e `party/net/session.py`
+  - testes: um minijogo falso, só com o `update`: `tests/test_loop.py` (`FakeSimulation`)
 - **Diagrama:** `update_method`
 - **Legenda:** O ciclo faz sempre a mesma chamada. Cada minijogo, e cada taco dentro do hóquei, dá o seu passo.
 
@@ -238,6 +371,55 @@ self._emit(self._puck_hits(self._step_physics(dt)))
 - **Linha 6:** depois, a física mexe tudo o que tem velocidade, e os choques do disco viram eventos.
 - **Porquê:** um minijogo novo só tem de ter um `update`, e o ciclo fica igual. O `update` recebe tudo por argumento, e cada minijogo usa só o que quer: o hóquei lê 2 dos 6 campos da intenção.
 
+## Subclass Sandbox: o problema
+
+- **Tipo:** problema
+- **Padrão:** Subclass Sandbox
+- **Título:** «Como é que três minijogos partilham a física e o marcador sem os estragar?»
+- **O problema:** os três minijogos mexem na física, nos eventos e no marcador. Se cada um mexesse nessas peças diretamente, a regra «quem chega aos pontos ganha» ficava escrita três vezes, e uma mudança na física obrigava a mexer nos três.
+- **A ideia:** a base dos minijogos dá um conjunto de operações, como «junta um corpo», «avança a física» ou «dá um ponto». Cada minijogo escreve as suas regras num só método, o `_play`, usando só essas operações. Só a base mexe nas peças.
+- **No jogo:**
+  - a base: oito operações e o `_play`, que cada minijogo escreve: `party/core/minigame.py` (`Minigame`) ★
+  - o hóquei: corpos, física, eventos e o ponto de cada golo: `party/minigames/hockey/simulation.py` (`HockeySimulation`) ★
+  - a Pinta: corpos, física, o que aterrou, eventos, o marcador em % e o fim do tempo: `party/minigames/paint/simulation.py` (`PaintSimulation`)
+  - a petanca: corpos, física, o que aterrou e os pontos de cada ronda: `party/minigames/petanque/simulation.py` (`PetanqueSimulation`)
+  - testes: o minijogo mais pequeno que usa as oito operações: `tests/test_minigame.py` (`Tally`)
+- **Diagrama:** `subclass_sandbox`
+- **Legenda:** A base guarda o mundo da física, os eventos e o marcador, e dá oito operações. Cada minijogo usa as de que precisa.
+
+## Subclass Sandbox: no código
+
+- **Tipo:** codigo
+- **Padrão:** Subclass Sandbox
+- **Título:** «A base dá as operações, e o `_play` de cada minijogo usa-as»
+- **Ficheiro:** `party/core/minigame.py` (`Minigame`) e `party/minigames/hockey/simulation.py` (`HockeySimulation._score_goal`)
+- **No jogo:** `hockey_obstacles`: Hóquei: cada golo passa pela operação da base que dá o ponto.
+
+```python
+@abstractmethod
+def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
+```
+
+```python
+@final
+def _award_point(self, seat: int) -> None:
+    ...
+    first, second = self._score
+    self._score = (first + 1, second) if seat == 0 else (first, second + 1)
+```
+
+```python
+self._award_point(PLAYERS - 1 - conceded)
+self._emit(HockeyEvent.GOAL)
+```
+
+- **Linha 1:** `@abstractmethod`: a base não escreve este método, e cada minijogo é obrigado a escrevê-lo.
+- **Linha 2:** o `_play` é o método sandbox: um tick das regras deste minijogo. A base chama-o a partir do `update`.
+- **Linha 3:** `@final`: nenhum minijogo deve reescrever esta operação; o verificador de tipos dá erro se o fizer.
+- **Linhas 4–6:** só a base mexe no marcador. Também vê se o ponto ganha a partida, e um ponto depois do fim não conta.
+- **Linhas 7–8:** no hóquei, o golo dá o ponto ao outro jogador e levanta o evento, só com operações da base.
+- **Porquê:** as regras comuns ficam escritas uma vez, na base. Os minijogos só tocam no mundo, nos eventos e no marcador por estas oito operações: mudar uma muda um sítio só.
+
 ## Double Buffer: o problema
 
 - **Tipo:** problema
@@ -245,7 +427,13 @@ self._emit(self._puck_hits(self._step_physics(dt)))
 - **Título:** «Como é que o ecrã nunca mostra uma imagem a meio?»
 - **O problema:** desenhar uma imagem leva tempo: primeiro o chão, depois as gotas, depois o marcador. Se o ecrã a mostrasse enquanto se desenha, o jogador via-a aos bocados, a piscar. Com o estado do jogo é igual: quem o lesse a meio de um tick via o disco já mexido e o marcador ainda por mudar.
 - **A ideia:** ter duas cópias. Escreve-se na de trás, que ninguém vê, e lê-se na da frente. Quando a de trás fica pronta, trocam: a nova passa para a frente de uma vez.
-- **No dia a dia:** no teatro, o cenário seguinte monta-se atrás da cortina, e a cortina só abre com ele pronto.
+- **No jogo:**
+  - o ecrã: a imagem desenha-se inteira, e o `flip` mostra-a: `party/app.py` (`run`) ★
+  - a fotografia de cada tick, que não muda depois de feita: `party/core/state.py` (`State`) ★ e `party/minigames/*/state.py`
+  - a troca da anterior pela atual: `party/core/loop.py` (`GameLoop`) ★
+  - o desenho mistura as duas: `party/core/interpolation.py` (`lerp`) e `party/minigames/*/renderer.py`
+  - em rede, o convidado desenha entre dois estados acabados: `party/net/remote_state.py` (`RemoteStates`)
+  - testes: `tests/test_loop.py` (`test_previous_and_current_are_the_last_two_ticks`)
 - **Diagrama:** `double_buffer`
 - **Legenda:** Em cima, as imagens do ecrã; em baixo, os estados de cada tick. Quem lê só vê coisas acabadas.
 
@@ -285,9 +473,15 @@ self._previous, self._current = self._current, state
 - **Tipo:** problema
 - **Padrão:** Event Queue
 - **Título:** «Como é que um toque rápido no Espaço não se perde?»
-- **O problema:** as teclas chegam a cada imagem, e o jogo só avança a cada tick. A 120 imagens por segundo, metade das imagens não corre nenhum tick. Se o Espaço carrega e larga entre dois ticks, quando o tick seguinte olha para a tecla o toque já acabou, e o lançamento perdia-se.
+- **O problema:** as teclas chegam a cada imagem, e o jogo só avança a cada tick. A 120 imagens por segundo, metade das imagens não corre nenhum tick. Se o Espaço carrega e larga entre dois ticks, quando o tick seguinte olha para a tecla o toque já acabou, e perdia-se o lançamento.
 - **A ideia:** pôr uma fila entre quem envia e quem trata. O teclado põe cada pedido na fila e segue. O tick, quando corre, tira tudo da fila, pela ordem em que entrou.
-- **No dia a dia:** a caixa do correio. O carteiro deixa as cartas quando passa; quem mora na casa lê-as todas quando chega, pela ordem em que chegaram.
+- **No jogo:**
+  - os toques no Espaço e no U, guardados até ao tick: `party/core/keyboard.py` (`KeyboardController`) ★
+  - o golo e o fim da partida, pela fila do pygame: `party/core/events.py` (`GameEvents`)
+  - o lobby: a thread da ligação TCP enche uma fila, e o ciclo esvazia-a: `party/net/link.py` (`TcpLink`)
+  - a partida em rede: os datagramas esperam numa caixa de entrada até o ciclo os tirar: `party/net/remote_commands.py` (`NetworkController`) e `party/net/remote_state.py` (`RemoteStates`)
+  - a petanca em rede: os lançamentos do convidado esperam numa fila: `party/net/lobby.py` (`ThrowInbox`)
+  - testes: toques entre dois ticks: `tests/test_keyboard.py`; a fila do pygame sem janela: `tests/doubles.py` (`EventQueue`)
 - **Diagrama:** `event_queue`
 - **Legenda:** O Espaço carrega e larga entre dois ticks. A fila guarda os dois pedidos, e o tick 3 recebe-os pela ordem.
 
@@ -327,7 +521,14 @@ self._queue.clear()
 - **Título:** «Como é que o golo avisa o som e o marcador sem os conhecer?»
 - **O problema:** quando há golo, toca um som e o marcador pulsa. Se a partida chamasse o som e o marcador diretamente, ficava presa a eles: um aviso novo obrigava a mexer na partida.
 - **A ideia:** quem quer saber do golo inscreve-se numa lista. A partida só publica «houve golo», e quem está na lista é avisado, pela ordem em que se inscreveu. Quem publica não sabe quem ouve.
-- **No dia a dia:** um canal de vídeos. Quem quer saber subscreve; quando sai um vídeo, todos os subscritores são avisados, e o canal não precisa de saber quem são.
+- **No jogo:**
+  - o sujeito: uma lista de inscritos por tipo de evento: `party/core/events.py` (`GameEvents`) ★
+  - o som do golo e do fim da partida: `party/app.py` (`subscribe_sounds`) ★
+  - o marcador que pulsa no golo, contra a IA: `party/screens/match.py` (`PlayingScreen`) ★
+  - quem publica o golo e o fim, ao comparar dois estados: `party/core/events.py` (`MatchEvents`)
+  - o mesmo marcador, em rede: `party/screens/room_match.py` (`RoomMatchScreen`)
+  - o fim da partida, que muda de ecrã: `party/app.py` (`build_flow`)
+  - testes: `tests/test_events.py`
 - **Diagrama:** `observer`
 - **Legenda:** O som e o marcador inscrevem-se no golo. A partida publica-o, e o `GameEvents` avisa cada um, pela ordem.
 
@@ -369,7 +570,16 @@ for handler in tuple(handlers):
 - **Título:** «Como é que a mesma tecla faz coisas diferentes em cada ecrã?»
 - **O problema:** o S desce a escolha num menu, mexe o jogador numa partida e, na pausa, desce a escolha outra vez. Com um `if` por ecrã, cada tecla tinha um ramo para cada um dos 14 ecrãs, e um ecrã novo obrigava a mexer em todos esses `if`.
 - **A ideia:** cada ecrã é um objeto, e todos têm os mesmos métodos: entrar, sair, tecla carregada, desenhar. A janela guarda só o ecrã aberto e chama o método dele. Mudar de ecrã é trocar de objeto, e o comportamento muda com ele.
-- **No dia a dia:** o botão «OK» do comando da televisão: no menu escolhe a opção; a ver um canal, mostra o que está a dar. O botão é o mesmo; quem decide o que faz é o ecrã aberto.
+- **No jogo:**
+  - a base dos ecrãs: `party/screens/screen.py` (`Screen`) ★
+  - a janela dá cada tecla ao ecrã aberto: `party/app.py` (`handle_event`) ★
+  - a troca de ecrã, com o `exit` e o `enter`: `party/core/flow.py` (`Flow`) ★
+  - os menus: o principal, o dos minijogos e o dos modos: `party/screens/menus.py` (`MainMenuScreen`, `MenuScreen`, `ChangingMenuScreen`)
+  - a partida contra a IA, a pausa e o fim: `party/screens/match.py` (`PlayingScreen`, `PauseScreen`, `MatchOverScreen`)
+  - as salas: criar, procurar, entrar e o lobby: `party/screens/rooms.py` (`HostRoomScreen`, `FindRoomScreen`, `JoiningScreen`, `LobbyScreen`)
+  - a partida em rede, o seu menu e o fim: `party/screens/room_match.py` (`RoomMatchScreen`, `RoomMenuScreen`, `RoomMatchOverScreen`)
+  - parecido, sem o padrão: a IA do hóquei muda de modo por uma tabela, sem um objeto por modo: `party/minigames/hockey/ai.py` (`TRANSITIONS`)
+  - testes: `tests/test_flow.py` e `tests/test_screens_screen.py`
 - **Diagrama:** `state`
 - **Legenda:** A janela dá o S ao ecrã aberto. No menu desce a escolha; na partida mexe o jogador; na pausa desce a escolha.
 
@@ -414,7 +624,16 @@ self._screens[target].enter()
 - **Título:** «Como é que quem toca um som o encontra sem saber quem o faz?»
 - **O problema:** o golo, os menus e a IA do hóquei tocam sons. Se cada um recebesse o áudio pelo construtor, ele tinha de passar por objetos que não o usam até lá chegar. E num PC sem placa de som, todos teriam de ver se o áudio existe.
 - **A ideia:** um sítio conhecido, o locator, guarda o serviço de áudio. Quem quer tocar um som pede-o ao locator; quem arranca o jogo diz ao locator quem faz o som. Quem pede não sabe que classe o faz, e o fornecedor troca-se sem mexer em quem pede.
-- **No dia a dia:** a receção de um hotel. O hóspede pede lá um táxi, e não precisa de saber que empresa vem.
+- **No jogo:**
+  - o locator, com o áudio e as imagens: `party/core/services.py` (`ServiceLocator`) ★
+  - o arranque dá-lhe os serviços verdadeiros: `party/app.py` (`run`) ★
+  - os menus: o som de cada tecla e a imagem de fundo: `party/screens/screen.py` (`interface_sound`) ★
+  - o som do golo e do fim da partida: `party/app.py` (`play_goal`, `play_match_over`)
+  - os sons do hóquei: choques, serviço e power-ups: `party/minigames/hockey/sounds.py` (`HockeySounds`)
+  - os sons da IA do hóquei, ao atacar e ao voltar a defender: `party/minigames/hockey/ai.py` (`HockeyAI`)
+  - a faísca do disco, em imagens: `party/minigames/hockey/renderer.py` (`get_images`)
+  - os fornecedores verdadeiros: `party/core/mixer_audio.py` (`MixerAudio`) e `party/core/images.py` (`LoadedImages`)
+  - testes: um áudio que só anota os sons pedidos: `tests/doubles.py` (`RecordingAudio`)
 - **Diagrama:** `service_locator`
 - **Legenda:** O locator começa com um áudio que não faz nada. O arranque dá-lhe o verdadeiro; num PC sem som, fica o mudo, e o jogo corre na mesma.
 
@@ -453,50 +672,6 @@ services.get_audio().play(sound)
 - **Linha 8:** os menus pedem o áudio ao locator e tocam o som, sem saber que classe o faz.
 - **Porquê:** o áudio chega a quem o usa sem passar por construtores que não precisam dele. O serviço nulo deixa o jogo correr mudo num PC sem som, e os testes em silêncio, sem nenhum `if`. A rede não está aqui: vai pelo construtor.
 
-## Subclass Sandbox: o problema
-
-- **Tipo:** problema
-- **Padrão:** Subclass Sandbox
-- **Título:** «Como é que três minijogos partilham a física e o marcador sem os estragar?»
-- **O problema:** os três minijogos mexem na física, nos eventos e no marcador. Se cada um mexesse nessas peças diretamente, a regra «quem chega aos pontos ganha» ficava escrita três vezes, e uma mudança na física obrigava a mexer nos três.
-- **A ideia:** a base dos minijogos dá um conjunto de operações, como «junta um corpo», «avança a física» ou «dá um ponto». Cada minijogo escreve as suas regras num só método, o `_play`, usando só essas operações. Só a base mexe nas peças.
-- **No dia a dia:** uma caixa de LEGO. Cada um constrói o que quiser, mas só com as peças que vêm na caixa.
-- **Diagrama:** `subclass_sandbox`
-- **Legenda:** A base guarda o mundo da física, os eventos e o marcador, e dá oito operações. Cada minijogo usa as de que precisa.
-
-## Subclass Sandbox: no código
-
-- **Tipo:** codigo
-- **Padrão:** Subclass Sandbox
-- **Título:** «A base dá as operações, e o `_play` de cada minijogo usa-as»
-- **Ficheiro:** `party/core/minigame.py` (`Minigame`) e `party/minigames/hockey/simulation.py` (`HockeySimulation._score_goal`)
-- **No jogo:** `hockey_obstacles`: Hóquei: cada golo passa pela operação da base que dá o ponto.
-
-```python
-@abstractmethod
-def _play(self, intents: Sequence[PlayerIntent], dt: float) -> None:
-```
-
-```python
-@final
-def _award_point(self, seat: int) -> None:
-    ...
-    first, second = self._score
-    self._score = (first + 1, second) if seat == 0 else (first, second + 1)
-```
-
-```python
-self._award_point(PLAYERS - 1 - conceded)
-self._emit(HockeyEvent.GOAL)
-```
-
-- **Linha 1:** `@abstractmethod`: a base não escreve este método, e cada minijogo é obrigado a escrevê-lo.
-- **Linha 2:** o `_play` é o método sandbox: um tick das regras deste minijogo. A base chama-o a partir do `update`.
-- **Linha 3:** `@final`: nenhum minijogo deve reescrever esta operação; o verificador de tipos dá erro se o fizer.
-- **Linhas 4–6:** só a base mexe no marcador. Também vê se o ponto ganha a partida, e um ponto depois do fim não conta.
-- **Linhas 7–8:** no hóquei, o golo dá o ponto ao outro jogador e levanta o evento, só com operações da base.
-- **Porquê:** as regras comuns ficam escritas uma vez, na base. Os minijogos só tocam no mundo, nos eventos e no marcador por estas oito operações: mudar uma muda um sítio só.
-
 ## Singleton: o problema
 
 - **Tipo:** problema
@@ -504,7 +679,12 @@ self._emit(HockeyEvent.GOAL)
 - **Título:** «Porque é que o jogo não tem nenhum Singleton?»
 - **O problema:** há coisas de que o jogo só precisa de uma: a sala onde se joga em rede, o áudio, os eventos de jogo. A tentação é a própria classe garantir que só existe uma, e qualquer código ir buscá-la.
 - **A ideia:** é isso o Singleton: a classe só deixa criar um objeto e dá um ponto global para o ir buscar. O custo: quem o usa esconde essa dependência, e nunca pode haver dois. Os nossos testes de rede criam dois PCs no mesmo programa, cada um com a sua sala.
-- **No dia a dia:** uma loja com uma só caixa registadora, por regra. Funciona até ao dia em que se quer treinar um empregado numa segunda caixa, e a regra não deixa.
+- **No jogo:**
+  - o locator: um só e global, mas a classe deixa criar outros: `party/core/services.py` (`services`) ★
+  - a sala: uma por PC, entregue pelo construtor: `party/app.py` (`build_flow`) ★ e `party/net/session.py` (`RoomSession`)
+  - os ecrãs da sala, que a recebem no construtor: `party/screens/rooms.py` e `party/screens/room_match.py`
+  - os eventos de jogo: um só objeto, criado no arranque e entregue pelo construtor: `party/app.py` (`GameEvents`)
+  - testes: dois PCs no mesmo programa, cada um com a sua sala: `tests/test_session.py`; dois locators à parte: `tests/test_services.py`
 - **Diagrama:** `singleton`
 - **Legenda:** À esquerda, com um Singleton: quem pede outra sala recebe a mesma. À direita, o nosso jogo: um teste cria duas salas, e quem usa uma recebe-a pelo construtor.
 
