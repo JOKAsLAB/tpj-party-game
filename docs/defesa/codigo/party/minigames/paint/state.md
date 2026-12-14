@@ -152,7 +152,7 @@ class PaintState(State[PaintEvent]):
 - **O corpo, em bytes:** os dois jogadores (2 × 17), os ticks que faltam (`I`, 4), quantas bolas há (`B`, 1), os 8 lugares das bolas (8 × 14), quantas gotas há (`B`, 1), os 16 lugares das gotas (16 × 6), a marca no chão (5) e o chão (`1200s`, uma fila de 1200 bytes). Depois da marca vem a semente da arena (`I`, 4 bytes). Dá 1457 bytes; com os 10 do cabeçalho, 1467. Antes das gotas (#24) eram 1351; com as gotas (#25), 1460; com os tipos de disparo (#29), 1463.
 - **A semente, e não os blocos:** os blocos saem da semente ([`arena.md`](arena.md)), por isso 4 bytes dizem a arena toda. Mandar os blocos eram 6 retângulos, ou 1200 bytes de casas bloqueadas, que não cabiam (ADR 0046).
 - **A marca vem a seguir às gotas**, antes do chão, e no `PaintState` é o último campo, com `None` por omissão: quem cria um estado sem marca não a tem de escrever.
-- **Cabe num datagrama:** o máximo sem fragmentar é 1472 bytes (MTU de 1500, P8 p.7, menos os cabeçalhos IP e UDP). Um teste confirma-o. Mandar só as casas que mudaram é a #32 (P8 p.20).
+- **Cabe num datagrama:** o máximo sem fragmentar é 1472 bytes (MTU de 1500, P8 p.7, menos os cabeçalhos IP e UDP). Um teste confirma-o. Na rede, o `PaintCodec` manda quase sempre só as casas que mudaram (#32, P8 p.20), mas uma vez por segundo vai o chão inteiro, e por isso o estado inteiro tem de caber ([`codec.md`](codec.md)).
 - **`1200s`** é o campo de bytes que o contrato passou a aceitar (ADR 0038). Com 1200 números `B`, cada estado teria 1200 valores para validar e empacotar um a um; assim, o `struct` copia-os de uma vez.
 - **`SCORE_KIND = ScoreKind.PERCENT`:** o marcador é a parte do chão de cada um, de 0 a 100. Os eventos não tomam a subida por um golo, e o HUD escreve «%» (ADR 0037).
 - **`ticks_left`** são os ticks até ao fim. O desenho mostra-os em segundos.
@@ -277,13 +277,13 @@ Fora dos slides: Template Method (`_body_values` e `_from_body`), `IntFlag`, o c
 
 ## Perguntas que o docente pode fazer
 
-1. **Porque é que o chão vai inteiro em cada estado?** Porque o desenho só lê estados (ADR 0008), e o chão é o que mais se vê. Inteiro tem 1200 bytes e ainda cabe num datagrama. Mandar só as casas que mudaram é a #32, que é onde entra a matéria da P8 p.20.
+1. **Porque é que o chão vai inteiro em cada estado?** Porque o desenho só lê estados (ADR 0008), e o chão é o que mais se vê. Inteiro tem 1200 bytes e ainda cabe num datagrama. Na rede não vai inteiro em cada tick: o `PaintCodec` manda só as casas que mudaram e, uma vez por segundo, o chão inteiro (#32, ADR 0048). É aí que entra a matéria da P8 p.20 ([`codec.md`](codec.md)).
 2. **Porque há lugares vazios para as bolas?** Para o estado ter sempre o mesmo tamanho: valida-se pelo tamanho e lê-se sempre da mesma maneira. Um byte diz quantos lugares estão ocupados.
-3. **Porquê um byte por casa e não bits?** Com três valores (limpa, vermelha, azul), dois bits chegavam, e o chão caía para 300 bytes. Um byte por casa lê-se e escreve-se sem contas de bits, e ainda cabe. Se a #32 precisar de espaço, é aí que se poupa.
+3. **Porquê um byte por casa e não bits?** Com três valores (limpa, vermelha, azul), dois bits chegavam, e o chão caía para 300 bytes. Um byte por casa lê-se e escreve-se sem contas de bits, e ainda cabe. Se um dia faltar espaço no chão inteiro que a rede manda uma vez por segundo, é aí que se poupa.
 4. **Como sabe o HUD que é uma percentagem?** Pelo `SCORE_KIND` da classe, que nunca viaja: os dois PCs têm a mesma classe (ADR 0037).
 5. **E se chegar uma tinta 3 pela rede?** `ValueError`: o `_validate` recusa uma tinta que não existe, e o teste `test_unknown_paint_from_the_network_is_rejected` muda o último byte do datagrama para o provar.
 6. **Porque é que as gotas vão em inteiros e as bolas não?** Por espaço. Em `float`, as 18 gotas eram 234 bytes, e o estado passava os 1472. Em inteiros são 108. Uma gota é um ponto de 3 píxeis, e meio píxel não se vê; uma bola é maior, e a sombra dela segue a física com décimas.
-7. **Porque é que só cabem 18 gotas?** Porque o chão inteiro já ocupa 1200 bytes. Quando a #32 mandar só as casas que mudaram, sobra espaço, e o `MAX_DROPS` pode crescer.
+7. **Porque é que só cabem 16 gotas?** Porque o chão inteiro já ocupa 1200 bytes, e o estado inteiro tem de caber num datagrama: é o que a rede manda uma vez por segundo ([`codec.md`](codec.md)). Mandar só as casas que mudaram (#32) encolheu os outros pacotes, mas não esse.
 8. **Onde está o Flyweight?** No `INKS`: três objetos `Ink`, um por tinta, e o chão guarda em cada casa só o byte que aponta para um deles. No desenho, cada tinta tem também um ladrilho partilhado ([`renderer.md`](renderer.md)).
 9. **Porque baixaram as gotas de 18 para 16?** Para caberem os tipos de disparo (2 jogadores e 8 bolas, 1 byte cada) e a marca no chão (5 bytes). Com 18 gotas, o estado passava 1 byte dos 1472.
 10. **Porque é que o estado leva a semente e não os blocos?** Porque a mesma semente dá a mesma arena em qualquer PC: 4 bytes chegam. Os blocos em casas seriam mais 1200 bytes, e o estado deixava de caber num datagrama (ADR 0046).

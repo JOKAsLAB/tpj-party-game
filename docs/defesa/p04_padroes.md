@@ -147,7 +147,7 @@ print(field)                                   # [1, 2, 3]
         self.set_table(history.pop())
 ```
 
-- **A pilha** é o `_history`: antes de cada lançamento da ronda, a simulação guarda a `Table` (a mesa parada: bolim, bolas, quem lança, bolas que faltam). É a mesma mesa que a procura da IA usa (P10).
+- **A pilha** é o `_history`: antes de cada lançamento da ronda, a simulação guarda a `Table` (a mesa parada: bolim, bolas, quem lança, bolas que faltam). A `Table` e o `set_table` vêm da procura da IA (ADR 0050, P10), que os usa numa simulação à parte, só dela; o desfazer reaproveita-os na simulação da partida.
 - **Desfazer** tira da pilha até à última mesa em que o jogador lançou, e repõe-na. As mesas de cima são as respostas da IA, e vão com ela: desfazer o lançamento do jogador desfaz também o que a IA fez depois.
 - Só contra a IA (`undo_seat=0`, na `matches.py`), só enquanto se aponta, e só na ronda em curso.
 
@@ -298,7 +298,7 @@ O `Paddle.update` transforma a intenção do jogador em velocidade; a física mo
 
 - O `update` do minijogo recebe o tick, as intenções e o dt, e devolve o `State`: os dados entram por argumento e saem pelo retorno, e o loop não precisa de saber como o minijogo guarda as coisas. É stamp coupling (P3 p.9): o minijogo recebe as intenções inteiras e usa só uma parte (o hóquei lê 2 dos 6 campos da `PlayerIntent`).
 - O taco muda a velocidade, não a posição. Mover corpos é trabalho da física, que vai precisar da velocidade do taco para os choques.
-- **Ficou de fora:** o `pygame.sprite.Group.update` que o `design.md` previa. Os objetos do jogo são Python puro, sem pygame, para se testarem sem janela (regra do `CLAUDE.md`).
+- **O `pygame.sprite.Group.update` (P4 p.26) está no desenho**, nas faíscas do hóquei: cada faísca é um `SparkSprite` num `Group`, e o `HockeyRenderer` chama o `update` e o `draw` do grupo em cada frame. O `update` de cada faísca escolhe a imagem do momento e tira-a do grupo quando acaba ([`codigo/party/minigames/hockey/renderer.md`](codigo/party/minigames/hockey/renderer.md)). Os tacos e o disco não são sprites: são Python puro, sem pygame, para se testarem sem janela (regra do `CLAUDE.md`).
 - Os componentes (P4 pp.32–33) ficaram para o jogador da Pinta (ADR 0021 e 0041; secção Component, abaixo). No hóquei, o segundo nível continua a ser o `update` de cada taco; na Pinta, o `update` do jogador chama o de cada componente.
 
 ### Perguntas que o júri pode fazer
@@ -1040,7 +1040,7 @@ print([ghost.health for ghost in spawned], fast_ghost.health)  # [6, 10, 10] 10
 
 ### Porquê assim, e o que ficou de fora
 
-- **Ficou de lado uma classe por tipo** (`NormalShot`, `FastShot`, `WideShot`), que é a versão ingénua da p.16. Os três só diferem nos números.
+- **Ficou de lado a versão ingénua da p.16**, que tem uma classe de spawner por monstro (`GhostSpawner`, `SorcerorSpawner`). Aqui seria uma classe por tipo de disparo, e os três só diferem nos números.
 - **Ficou de lado uma tecla para trocar de tipo.** Era um comando novo, e o contrato dos comandos (`core/commands.py`) só muda num PR à parte, lido pelos dois. As apanhas no chão não precisam de input novo, e dão jogo.
 - **Porquê clonar, se um `Shot` frozen podia ser partilhado?** Porque cada bola leva coisas suas: o lugar de quem a atirou. O clone junta o que é do tipo, partilhado, e o que é da bola.
 - **A IA não vai buscar as apanhas:** procurar o caminho até elas é a #31 (A*). Usa o tipo que tiver.
@@ -1053,7 +1053,7 @@ print([ghost.health for ghost in spawned], fast_ghost.health)  # [6, 10, 10] 10
 ### O que dizer na defesa
 
 - "Os tipos de disparo da Pinta são protótipos, da P4 pp.15–17: o normal, o rápido e o largo são três objetos `Shot`, lidos do JSON. Cada bola leva um clone do protótipo que o jogador tem, com o lugar de quem a atirou."
-- "O componente de disparo do jogador é o `Spawner` do slide: guarda o protótipo e devolve um clone em cada disparo. Para mudar de tipo, apanha-se uma marca no chão, e o `Launcher` passa a guardar outro protótipo."
+- "O componente de disparo do jogador faz o papel do `Spawner` da p.17. No slide há um só `Spawner`, que recebe o protótipo em cada chamada; o nosso `Launcher` guarda o protótipo do jogador e devolve um clone em cada disparo. Para mudar de tipo, apanha-se uma marca no chão, e o `Launcher` passa a guardar outro protótipo."
 
 ### Perguntas que o júri pode fazer
 
@@ -1231,7 +1231,7 @@ def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
 
 ### Porquê assim, e o que ficou de fora
 
-- **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som é pedido da transição da FSM da IA, dos sons do hóquei (#42) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala ficou entregue, porque só sete dos 14 ecrãs a usam, os da sala e os da partida em rede, e abre e fecha com eles (ADR 0028).
+- **Ficou de fora entregar o áudio pelo construtor**, como a sala de rede. O som é pedido da transição da FSM da IA, dos sons do hóquei (#42) e dos menus (#41), que estão longe da `app.py`. Pelo construtor, o áudio tinha de passar por objetos que não o usam, só para chegar lá. A sala, o `RoomSession`, vive o jogo todo (`party/net/session.py`), mas só sete dos 14 ecrãs a usam, os da sala e os da partida em rede; por isso chega pelo construtor só a esses (ADR 0028).
 - **Ficou de fora a rede no locator**, que a issue #16 também pedia: a rede das salas não vive o jogo todo (ADR 0028). Como o locator é estado global, fica só com o áudio e as imagens (ADR 0060).
 - **O locator começa no nulo.** Por isso, os testes não fazem nada para correrem sem placa de som, e um PC sem som recua para o nulo (o `start_audio`). O custo: se o arranque se esquecer de dar o provider verdadeiro, o jogo fica mudo sem aviso (Nystrom aponta-o no mesmo capítulo). Por isso, um teste corre o `run` até à janela e vê que o locator já tem o `MixerAudio`, e que o nulo volta no fim; outros quatro provam que o `start_audio` dá o `MixerAudio` com mixer, e nada sem mixer ou com um WAV em falta ou estragado (`tests/test_app.py`).
 - **Ficou de fora o middleware da P9 p.6**, a outra alternativa ao Singleton nos slides: os atores inscrevem-se num middleware e leem dele o que é partilhado, sem nada global. Para o som, era um segundo mecanismo de inscrição ao lado do `GameEvents`, e os atores teriam de guardar o que subscrevem. O locator faz o mesmo com uma linha, pelo preço de um ponto global (P9 ainda não dada; sai explicada no `p09_engines.md`).
@@ -1248,7 +1248,7 @@ def start_audio(directory: Path = SOUNDS_DIR) -> Audio | None:
 
 1. **Onde está o Service Locator?** No `party/core/services.py`. O golo e o fim, na `app.py`, e os menus, no `screens/screen.py`, pedem lá o som com `services.get_audio().play(...)`. O provider verdadeiro é o `MixerAudio`, em `party/core/mixer_audio.py`.
 2. **Que diferença há para uma variável global com o objeto do som?** A variável global prende quem toca à classe concreta. O locator entrega uma interface, e o provider troca-se (nulo, verdadeiro, um que anota) sem mexer em quem toca.
-3. **Porque não está a rede no locator, como dizia o plano?** Porque a rede das salas abre e fecha com os seus ecrãs, e só sete dos 14 a usam, os da sala e os da partida em rede. A `app.py` entrega-a pelo construtor (ADR 0028). O locator é global, e por isso fica só com o que é mesmo de todos.
+3. **Porque não está a rede no locator, como dizia o plano?** Porque nada da rede é de todos os ecrãs. Os sockets das salas abrem e fecham com o seu ecrã, e a `app.py` dá a cada ecrã a função que os abre (ADR 0028). A sala, o `RoomSession`, vive o jogo todo, mas só sete dos 14 ecrãs a usam, os da sala e os da partida em rede, e a `app.py` entrega-a pelo construtor só a esses. O locator é global, e por isso fica só com o que é mesmo de todos.
 4. **O que acontece se ninguém der o provider?** O locator devolve o `NullAudio`, e os sons não tocam. É o que acontece nos testes e num PC sem placa de som. É também o custo do nulo: um esquecimento no arranque não dá erro, só silêncio. Por isso, um teste corre o `run` até à janela e prova que o locator já tem o `MixerAudio`.
 
 ## Singleton (pp.18–19)
@@ -1287,7 +1287,7 @@ except Exception as error:
 
 ### No nosso código: não se usa
 
-O `CLAUDE.md` do projeto proíbe Singletons. Há objetos de que o jogo só tem um, mas nenhum é Singleton:
+Decidimos não usar Singletons (ADR 0028): a rede das salas chega pelo construtor, por injeção de dependências, e o áudio pelo Service Locator. Há objetos de que o jogo só tem um, mas nenhum é Singleton:
 
 | Objeto | Só há um porque | Como chega a quem precisa |
 |---|---|---|

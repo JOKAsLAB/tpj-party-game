@@ -110,10 +110,11 @@ EMPTY_DROP: DropState = DropState(0, 0, 0, 0)  # fills the slots of the drops th
 @dataclass(frozen=True, slots=True)
 class PaintState(State[PaintEvent]):
     """The players, the time left, the balls and the drops in the air and the floor. The score is
-    each seat's share of the floor, in percent (ADR 0037). The floor travels whole, one byte a cell
-    (ADR 0038); sending only the cells that changed is issue #32. The balls take a slot each,
-    MAX_BALLS in all, and the drops MAX_DROPS, so the state has the same size every tick; a count
-    says how many are real (ADR 0040). The pick-up on the floor, if any, comes last, so the states
+    each seat's share of the floor, in percent (ADR 0037). The floor is packed whole, one byte a cell
+    (ADR 0038); over the network, the PaintCodec sends only the cells that changed, and the whole
+    floor once a second, so the whole state must still fit a datagram (ADR 0048). The balls take
+    a slot each, MAX_BALLS in all, and the drops MAX_DROPS, so the state has the same size every
+    tick; a count says how many are real (ADR 0040). The pick-up on the floor, if any, comes last, so the states
     made before it existed still read the same (ADR 0043)."""
 
     players: tuple[PlayerState, PlayerState]
