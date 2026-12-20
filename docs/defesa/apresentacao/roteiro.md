@@ -105,7 +105,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Porquê passo fixo?* Para a física não depender dos FPS: com passo variável, um PC lento simula outra coisa.
   - *O que é o acumulador?* O tempo real ainda por simular. Cada frame junta o seu, o loop tira fatias de 1/60 s, e o resto fica para o frame seguinte.
-- **Slides:** «Game Loop: o problema» e «Game Loop: no código».
+- **Slides:** 10 e 11: «Game Loop: o problema» e «Game Loop: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Game Loop».
 
 ### Command (P4 pp.3–7)
@@ -132,7 +132,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Que problema resolve aqui?* Há três fontes de comandos (teclado, IA, rede) e um só minijogo, que não tem de saber de onde vem cada pedido.
   - *Porque é que o teclado não manda um `Move` em cada tick?* A intenção guarda o último; mandar só quando muda dá o mesmo resultado, com menos objetos e menos mensagens na rede.
-- **Slides:** «Command: o problema» e «Command: no código».
+- **Slides:** 12 e 13: «Command: o problema» e «Command: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Command».
 
 ### Desfazer (P4 p.7)
@@ -156,7 +156,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Onde guardam o que se desfaz?* No `_history`, uma pilha de mesas inteiras; desfazer é repor uma, e não chamar um `undo()`.
   - *E a jogada da IA?* Sai com o desfazer: a pilha tira as mesas até ao último lançamento do jogador, e a IA larga a carga com um `Neutral`.
-- **Slides:** «Desfazer: o problema» e «Desfazer: no código».
+- **Slides:** 14 e 15: «Desfazer: o problema» e «Desfazer: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Desfazer».
 
 ### Update Method (P4 pp.25–26)
@@ -178,7 +178,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Onde está?* O loop chama `Simulation.update` em cada tick; é da base `Minigame` e corre o `_play`, que chama o `Paddle.update` de cada taco.
   - *Porque é que o loop não chama os tacos?* Porque serve os três minijogos e não sabe o que há dentro de cada um.
-- **Slides:** «Update Method: o problema» e «Update Method: no código».
+- **Slides:** 16 e 17: «Update Method: o problema» e «Update Method: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Update Method».
 
 ### Subclass Sandbox (P4 pp.28–29)
@@ -198,7 +198,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Qual é o método sandbox e quais são as operações?* O `_play`; e `_add_body`, `_remove_body`, `_step_physics`, `_landings`, `_emit`, `_award_point`, `_set_score` e `_end_match`.
   - *Qual é a diferença para o Template Method?* No Template Method, a base tem o algoritmo e a filha preenche passos; no Sandbox, a filha escreve o algoritmo com as peças da base.
-- **Slides:** «Subclass Sandbox: o problema» e «Subclass Sandbox: no código».
+- **Slides:** 18 e 19: «Subclass Sandbox: o problema» e «Subclass Sandbox: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Subclass Sandbox».
 
 ### Double Buffer (P4 p.23)
@@ -220,7 +220,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Isto é mesmo Double Buffer, se fazem um estado novo por tick?* No ecrã é o padrão do slide; nos estados é a mesma intenção (ninguém lê um estado a meio), com uma cópia nova.
   - *Para que servem dois estados?* Para interpolar entre eles, e o movimento ser suave a qualquer frequência de ecrã.
-- **Slides:** «Double Buffer: o problema» e «Double Buffer: no código».
+- **Slides:** 20 e 21: «Double Buffer: o problema» e «Double Buffer: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Double Buffer».
 
 ### Event Queue (P4 pp.34–35)
@@ -242,7 +242,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Que problema resolve?* O input chega quando o jogador carrega e o jogo aplica-o ao seu ritmo; sem a fila, os toques mais curtos do que um tick perdiam-se.
   - *Porque é que o teclado não usa uma fila para threads?* No teclado, quem põe e quem tira é o mesmo ciclo; a `SimpleQueue` é para a thread do `TcpLink`.
-- **Slides:** «Event Queue: o problema» e «Event Queue: no código».
+- **Slides:** 22 e 23: «Event Queue: o problema» e «Event Queue: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Event Queue».
 
 ### Observer (P4 pp.12–14)
@@ -263,7 +263,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Qual é a diferença entre Observer e Event Queue, e qual usaram?* Os dois: o registo por tipo é do Observer, e a entrega é pela fila do pygame.
   - *Porque não a forma de classes da p.13?* Obrigava a herdar de uma classe `Observer` só para ter um método; em Python, um método já serve de função.
-- **Slides:** «Observer: o problema» e «Observer: no código».
+- **Slides:** 24 e 25: «Observer: o problema» e «Observer: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Observer».
 
 ### State (P4 pp.20–22)
@@ -287,7 +287,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Qual é a diferença para o `if/elif` da p.22?* Com `if/elif`, cada método tinha um ramo por ecrã; com objetos, cada ecrã tem o seu código num sítio.
   - *Os vossos estados devolvem o estado seguinte?* Não: dizem o que aconteceu (`FlowEvent`), e a tabela do DFA decide (P5 pp.20–24).
-- **Slides:** «State: o problema» e «State: no código».
+- **Slides:** 26 e 27: «State: o problema» e «State: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «State»; o DFA está na P5, abaixo.
 
 ### Service Locator (P4 pp.36–37)
@@ -312,7 +312,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Que diferença há para uma variável global com o objeto do som?* A global prende quem toca à classe concreta; o locator entrega uma interface, e o fornecedor troca-se.
   - *O que acontece se ninguém der o fornecedor?* Fica o `NullAudio`, e os sons não tocam.
-- **Slides:** «Service Locator: o problema» e «Service Locator: no código».
+- **Slides:** 28 e 29: «Service Locator: o problema» e «Service Locator: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Service Locator».
 
 ### Singleton (P4 pp.18–19)
@@ -330,7 +330,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Usam algum Singleton?* Não. A sala, os eventos e o locator são únicos no jogo, mas a classe deixa criar outros, e os testes criam.
   - *O `services` não é um Singleton com outro nome?* Partilha o acesso global, mas deixa criar outros e entrega uma interface, cujo fornecedor se troca com o jogo a correr.
-- **Slides:** «Singleton: o problema» e «Singleton: no código».
+- **Slides:** 30 e 31: «Singleton: o problema» e «Singleton: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Singleton».
 
 ### Type Object (P4 pp.30–31)
@@ -351,7 +351,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Qual é a diferença para uma subclasse por tipo?* Com subclasses, cada tipo novo é código; com o Type Object, é uma instância, e pode vir de dados.
   - *As pedras da petanca também são Type Object?* Não. São só dados num JSON, sem tipo partilhado; o Type Object está nos obstáculos e nos power-ups.
-- **Slides:** «Type Object: o problema» e «Type Object: no código».
+- **Slides:** 32 e 33: «Type Object: o problema» e «Type Object: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Type Object».
 
 ### Bytecode (P4 p.27)
@@ -373,7 +373,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Como impedem um programa de partir o jogo?* O montador conta a pilha e recusa-o ao carregar, e o programa só usa as operações do `PowerUpTarget`.
   - *Qual é a diferença entre o Bytecode e o Type Object nos power-ups?* O Type Object diz que tipos há e o que partilham (a cor e o programa); o Bytecode é a forma do programa e a máquina que o corre.
-- **Slides:** «Bytecode: o problema» e «Bytecode: no código».
+- **Slides:** 34 e 35: «Bytecode: o problema» e «Bytecode: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Bytecode».
 
 ### Component (P4 pp.32–33)
@@ -392,7 +392,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Qual é a diferença para o ECS das gotas?* Aqui cada componente tem código e a entidade é um objeto; no ECS, a entidade é um número, os componentes são arrays e o código está nos sistemas.
   - *Os componentes falam uns com os outros?* Não: quem os junta é o `Painter`.
-- **Slides:** «Component: o problema» e «Component: no código».
+- **Slides:** 36 e 37: «Component: o problema» e «Component: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Component».
 
 ### Flyweight (P4 pp.8–11)
@@ -414,7 +414,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Qual é o estado intrínseco e o extrínseco?* O intrínseco é o que todas as casas de uma tinta têm igual, o dono e o ladrilho; o extrínseco é a posição, que vem do lugar na grelha.
   - *Porque é que a grelha guarda bytes e não referências?* Um byte é uma referência, o índice na tabela: ocupa 1 byte em vez de 8, e é o formato que vai pela rede.
-- **Slides:** «Flyweight: o problema» e «Flyweight: no código».
+- **Slides:** 38 e 39: «Flyweight: o problema» e «Flyweight: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Flyweight».
 
 ### Prototype (P4 pp.15–17)
@@ -435,7 +435,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Qual é a diferença entre o Prototype e o Type Object?* No Type Object, os objetos apontam para o tipo partilhado; no Prototype, cada objeto é uma cópia do modelo, com valores seus.
   - *A cópia é rasa. Isso não é perigoso?* Não: as direções são um tuplo, que não se pode mudar, e o clone só muda o lugar.
-- **Slides:** «Prototype: o problema» e «Prototype: no código».
+- **Slides:** 40 e 41: «Prototype: o problema» e «Prototype: no código».
 - **Mais:** [`p04_padroes.md`](../p04_padroes.md), «Prototype».
 
 ## P5 Máquinas de estados
@@ -460,6 +460,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *A vossa IA é um DFA?* Sim. Um par que não está na tabela fica no mesmo estado (o `.get`), e isso vale por um laço.
   - *E se dois eventos valerem no mesmo tick?* Ganha o primeiro com regra, por uma ordem fixa (P5 p.26).
+- **Slides:** 42: «FSM do NPC: os modos da IA do hóquei».
 - **Mais:** [`p05_fsm.md`](../p05_fsm.md), «FSM de um NPC».
 
 ### Moore e Mealy (P5 pp.14–15)
@@ -477,6 +478,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Como provam que o som é Mealy?* Recuperar → Defender tem duas regras: por «em casa» não soa, por «remate» soa o alarme. O estado de chegada é o mesmo e a saída muda.
   - *O alvo do Defender muda com o disco. Não é Mealy?* Não. A entrada da máquina é o evento, e o alvo não depende dele: o disco é um dado que a regra do modo lê.
+- **Slides:** 43: «Moore e Mealy: o que o taco faz e o que soa».
 - **Mais:** [`p05_fsm.md`](../p05_fsm.md), «Moore e Mealy».
 
 ### Os ecrãs: um DFA com objetos de estado (P5 pp.7–10, 16–24)
@@ -504,6 +506,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *É um DFA completo?* Sim. Os 187 pares fora da tabela dão o próprio estado, e um teste verifica-os todos.
   - *Qual é o F?* Não se aplica, porque o fluxo não reconhece palavras. O EXIT é terminal, não de aceitação.
+- **Slides:** 44: «Ecrãs: um DFA completo».
 - **Mais:** [`p05_fsm.md`](../p05_fsm.md), «O fluxo do jogo»; o padrão State, na P4, acima.
 
 ### A ronda da petanca: um DFA de três estados (P5 pp.7–8, 14–15)
@@ -525,6 +528,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *E se o jogador largar a bola durante a MOVING?* Nada acontece, porque só a AIMING lê a intenção. É um laço, e há um teste.
   - *Como sabem que a MOVING acaba?* O atrito leva a velocidade exatamente a 0, e os choques nunca acrescentam energia (ADR 0012).
+- **Slides:** 45: «Petanca: as três fases da ronda».
 - **Mais:** [`p05_fsm.md`](../p05_fsm.md), «A ronda da petanca».
 
 ### Os códigos do menu: um NDFA (P5 pp.11–13)
@@ -547,6 +551,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *O que faz disto um NDFA?* A célula (q0, c) tem quatro estados seguintes, e há pares sem nenhum (P5 pp.8 e 11).
   - *Podiam ter usado um DFA?* Sim, pela construção dos subconjuntos. A simulação com o conjunto faz isso à medida, só para os conjuntos que aparecem.
+- **Slides:** 46: «Códigos do menu: um NDFA».
 - **Mais:** [`p05_fsm.md`](../p05_fsm.md), «Os códigos do menu».
 
 ## P6 Física
@@ -569,6 +574,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Onde está cada lei?* A 1.ª no movimento sem atrito; a 2.ª no impulso vezes 1 a dividir pela massa; a 3.ª no mesmo impulso com sinais opostos.
   - *Porque é que uma parede não se mexe?* Tem massa inversa 0, e o impulso vezes 0 dá 0.
+- **Slides:** 47: «Newton: o impulso no choque».
 - **Mais:** [`p06_fisica.md`](../p06_fisica.md), «Leis de Newton».
 
 ### Broad phase: AABB e grelha uniforme (P6 pp.4–8)
@@ -590,6 +596,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Como não repetem um par que partilha várias células?* O par só conta na célula do canto onde as caixas começam a sobrepor-se.
   - *Qual é o pior caso?* Tudo na mesma célula, e volta a ser O(n²).
+- **Slides:** 48: «Broad e narrow phase: só os pares perto».
 - **Mais:** [`p06_fisica.md`](../p06_fisica.md), «Broad phase».
 
 ### Narrow phase (P6 p.9)
@@ -610,6 +617,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Qual é a diferença entre broad e narrow phase?* A broad descarta depressa os pares que não podem tocar-se; a narrow confirma os que sobram e dá a normal e a profundidade.
   - *E se o centro do disco já estiver dentro de uma barra?* Sai pela aresta mais perto; a profundidade é o raio mais a distância do centro a essa aresta.
+- **Slides:** 48: «Broad e narrow phase: só os pares perto».
 - **Mais:** [`p06_fisica.md`](../p06_fisica.md), «Narrow phase».
 
 ### SAT (P6 pp.13–15)
@@ -629,6 +637,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Porque é que basta testar as normais das arestas?* Para dois convexos, se houver um eixo separador, uma das normais das arestas também separa (P6 p.15).
   - *Se não corre, porque está lá?* É a matéria, e está testado; corre assim que houver uma peça poligonal a mexer-se.
+- **Slides:** 49: «SAT: o eixo que separa».
 - **Mais:** [`p06_fisica.md`](../p06_fisica.md), «SAT».
 
 ### Convexo e côncavo, convex hull e decomposição (P6 pp.10–12)
@@ -649,6 +658,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Para que serve o hull, se as partes já dão a resposta?* Evita testar as partes quando a peça está longe: 4,4 µs contra 11,1 µs.
   - *E quando o hull toca mas a peça não?* Acontece no canto de dentro: o hull diz «talvez» e as partes dizem «não». Há um teste para esse caso.
+- **Slides:** 50: «Convex hull: o L em dois convexos».
 - **Mais:** [`p06_fisica.md`](../p06_fisica.md), «Convexo e côncavo».
 
 ### GJK (P6 p.16)
@@ -670,6 +680,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Qual é a diferença entre o GJK e o SAT?* O SAT procura um eixo que separe as formas e dá a profundidade; o GJK dá a distância e os pontos mais próximos, mesmo com as formas afastadas.
   - *Uma bola no ar bate numa pedra?* Não. Só os corpos no chão entram na grelha, e a bola passa por cima.
+- **Slides:** 51: «GJK: a distância da bola à pedra».
 - **Mais:** [`p06_fisica.md`](../p06_fisica.md), «GJK».
 
 ### Deteção contínua e time of impact (P6 pp.17–18)
@@ -689,6 +700,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Como encontram o instante do choque?* Salta-se no tempo a distância a dividir pela velocidade relativa e mede-se de novo. Nunca se passa o choque.
   - *Porquê só os círculos?* São as peças rápidas. Os tacos andam 6,7 por tick, menos de meio raio, e ficam na deteção discreta.
+- **Slides:** 52: «Time of impact: o disco não atravessa a barra».
 - **Mais:** [`p06_fisica.md`](../p06_fisica.md), «Deteção contínua».
 
 ### Balística e gravidade: o voo em arco (ficha da UC)
@@ -710,6 +722,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 - **Perguntas:**
   - *Como calculam o ponto de queda?* O tempo no ar pela fórmula resolvente, vezes a velocidade de lado, que no ar não muda.
   - *Uma bola no ar choca com o quê?* Com nada; só choca ao aterrar. Por isso o tiro da IA da petanca à bola do outro nem sempre lhe acerta.
+- **Slides:** 53: «Balística: o voo em arco».
 - **Mais:** [`p06_fisica.md`](../p06_fisica.md), «Balística e gravidade».
 
 ## P7 Eventos
@@ -805,6 +818,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
   - *O que é multicast?* Um envio para um endereço de grupo (classe D), que só recebe quem entrou no grupo. No unicast recebe um PC; no broadcast, todos (P8 p.13).
   - *Para que serve o TTL 1?* Para o anúncio não sair da rede local: o primeiro router deita-o fora (p.10).
   - *Porque é que o `bind` não é ao grupo, como no slide?* No Windows dá `WinError 10049`. Na porta sem endereço funciona, e a entrada no grupo faz o resto.
+- **Slides:** 55: «Rede: salas por multicast».
 - **Mais:** [`p08_rede.md`](../p08_rede.md), «Salas por multicast».
 
 ### Protocolo binário com `struct` (P8 p.20)
@@ -835,6 +849,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
   - *O que faz o `struct`?* Passa números do Python para bytes, e de volta, com um formato fixo (`!ff` são dois float32 em ordem de rede).
   - *Porque binário e não texto?* A p.20 recomenda-o: 51 bytes contra 199 em JSON, e lê-se sem interpretar texto.
   - *Porque `!` no formato?* É a ordem de bytes da rede (big-endian), sem bytes de enchimento.
+- **Slides:** 57: «Rede: comandos por UDP, repetidos».
 - **Mais:** [`p08_rede.md`](../p08_rede.md), «Protocolo binário com `struct`».
 
 ### Lobby por TCP (P8 pp.11 e 14–17; Expanded pp.11, 14–15, 23–25, 28, 42 e 43)
@@ -869,6 +884,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
   - *Qual é a diferença entre TCP e UDP?* O TCP tem ligação e entrega tudo, pela ordem, como um fluxo de bytes. O UDP manda datagramas soltos, sem garantias, e não espera (P8 p.11).
   - *Como sabe quem recebe onde acaba cada mensagem?* Pelo primeiro byte, o tipo, que dá o tamanho. O `MessageReader` guarda o resto até a mensagem estar inteira.
   - *Quem decide quando começa a partida?* O anfitrião, que é o árbitro. Manda o `Start` com o número da partida.
+- **Slides:** 56: «Rede: o lobby e os lançamentos por TCP».
 - **Mais:** [`p08_rede.md`](../p08_rede.md), «Lobby por TCP».
 
 ### Comandos por UDP, repetidos (P8 pp.11 e 20; Expanded p.3)
@@ -892,6 +908,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
   - *Porque UDP, se o UDP perde pacotes?* A repetição em cada datagrama cobre as perdas, e um comando nunca espera por um reenvio.
   - *Como é que o anfitrião não aplica um comando duas vezes?* Pelo tick. Recusa os comandos com tick igual ou mais antigo do que o último que aceitou.
   - *E na revanche, com os ticks de volta ao 0?* O número da partida vai à frente, e os datagramas de outra partida vão fora.
+- **Slides:** 57: «Rede: comandos por UDP, repetidos».
 - **Mais:** [`p08_rede.md`](../p08_rede.md), «Comandos por UDP, repetidos».
 
 ### Estado por UDP, desenhado com atraso: interpolação (P8 pp.11 e 20; Expanded pp.31–33)
@@ -919,6 +936,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
   - *O que é interpolar?* Desenhar um ponto entre duas posições conhecidas, pela fração do tempo que passou (`lerp`).
   - *Porquê 3 ticks de atraso?* Para aguentar dois estados perdidos seguidos. Cada tick a mais custa 16,7 ms no taco do convidado.
   - *Isto está nos slides?* Sim: o buffer de interpolação está na P8 Expanded p.33, e a previsão e a reconciliação nas pp.34–35. Estas duas não as fizemos.
+- **Slides:** 58: «Rede: interpolação no convidado».
 - **Mais:** [`p08_rede.md`](../p08_rede.md), «Estado por UDP, desenhado com atraso».
 
 ### A Pinta em rede: só as casas que mudaram, abaixo do MTU (P8 pp.7 e 20; Expanded p.40)
@@ -950,6 +968,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
   - *O que é o MTU?* O maior pacote que a rede passa sem o partir: 1500 bytes na Ethernet. Tirando os cabeçalhos IP (20) e UDP (8), sobram 1472 para os dados (P8 p.7).
   - *Porque não mandar só o que mudou desde o tick anterior?* Se esse pacote se perdesse, o convidado nunca sabia da mudança. Por isso cada mudança vai em 8 pacotes.
   - *Como é que os dois PCs têm a mesma arena?* A semente vai no `Start` do lobby, por TCP, e também em todos os estados (4 bytes). Cada PC gera os mesmos blocos a partir dela.
+- **Slides:** 59: «Rede: o chão da Pinta abaixo do MTU».
 - **Mais:** [`p08_rede.md`](../p08_rede.md), «A Pinta em rede».
 
 ### Partida em rede: quem simula, previsão, batota (P8 p.11; Expanded pp.28, 30, 34–35, 42 e 43)
@@ -979,6 +998,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
   - *O que é a autoridade do servidor?* Só um lado corre as regras. O outro manda pedidos (comandos), e o servidor decide e devolve o resultado (P8 Expanded p.30).
   - *Como sabem que o outro PC saiu, se o UDP não tem ligação?* Pelo silêncio: os dois mandam em todos os ticks, e 3 s sem nada é uma queda.
   - *O convidado pode fazer batota?* Só manda comandos, validados pelo anfitrião, que corre as regras. A porta só aceita o outro PC, mas isto não é autenticação: quem forjar o endereço de origem passa.
+- **Slides:** 54: «Rede: quem corre o jogo».
 - **Mais:** [`p08_rede.md`](../p08_rede.md), «Partida em rede».
 
 ### A petanca em rede: os lançamentos por TCP (P8 pp.11, 14–17 e 20)
@@ -1008,6 +1028,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
   - *Porque não tudo por TCP, se é por turnos?* Porque as bolas rolam em tempo real, e um segmento perdido atrasava todos os estados a seguir.
   - *E se o convidado largar duas vezes?* O `ThrowSender` só manda um por vez, e o anfitrião deita fora o que chegar fora de vez.
   - *O convidado pode fazer batota com a força?* Pode escolher qualquer força entre 0 e 1, como o jogador do anfitrião. O anfitrião confere a vez e o limite da mira, que são as regras.
+- **Slides:** 56: «Rede: o lobby e os lançamentos por TCP».
 - **Mais:** [`p08_rede.md`](../p08_rede.md), «A petanca em rede».
 
 ## P9 Game engines
@@ -1082,6 +1103,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - *O que é um NPC?* Uma personagem que o computador controla: percebe o estado, decide e age (P10 pp.4–5).
   - *Como é que a IA sabe onde defender?* Corre a física do jogo num mundo à parte até o disco cruzar a linha de guarda.
   - *A IA é justa?* Lê o mesmo estado que o ecrã mostra, mas com exatidão. Não tem erro nem tempo de reação.
+- **Slides:** 60: «NPC do hóquei: prever o disco».
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «NPC: a IA do hóquei».
 
 ### NPC simples da petanca: inverte a física (P10 pp.4–5)
@@ -1104,6 +1126,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
 - **Perguntas:**
   - *Porque é que o NPC simples não usa o MINIMAX?* Só tem uma jogada possível, por isso não há nada a escolher. Os níveis do menu usam a procura.
   - *Os erros são ao acaso?* Não: vêm de uma lista que roda, para o mesmo jogo correr igual nos testes.
+- **Slides:** 65: «Rede neuronal: a mira e a força da petanca», que compara a rede com o NPC simples.
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «NPC simples: a IA da petanca».
 
 ### PCG: a arena da Pinta gerada por semente (P10 p.6)
@@ -1133,6 +1156,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - *O que é PCG?* Fazer o conteúdo do jogo com um programa, em vez de o desenhar à mão (P10 p.6).
   - *O que é uma semente?* O número com que começa a sequência ao calhas. A mesma semente dá a mesma sequência, e por isso a mesma arena.
   - *Como garantem que a arena é jogável?* Com 2 casas de folga e 60 unidades longe das partidas e das marcas. Os testes provam-no com um flood fill em 200 sementes.
+- **Slides:** 61: «PCG: a arena da Pinta».
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «PCG».
 
 ### A*: a IA da Pinta contorna os blocos (P10 p.13; peças da procura na p.9)
@@ -1161,6 +1185,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - *O que é o A\*?* Uma procura informada: escolhe sempre a casa com menor f = g + h (P10 p.13).
   - *O que são g, h e f?* g é o custo desde a partida; h é a estimativa do que falta; f = g + h.
   - *Porque é que o caminho é o mais curto?* A heurística nunca diz mais do que o custo real (admissível; isto não vem do slide). Com h = 0, é o Dijkstra.
+- **Slides:** 62: «A\*: a IA da Pinta contorna os blocos».
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «A\*».
 
 ### Agente que resolve problemas, árvore de jogo e MINIMAX: a petanca média e difícil (P10 pp.9–11)
@@ -1190,6 +1215,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - *O que é o MINIMAX?* Numa árvore de jogo, sobe-se das folhas para a raiz. Nos nós nossos fica o maior valor (MAX); nos do adversário, o menor (MIN), porque ele escolhe o pior para nós (P10 p.11).
   - *O que é o efeito de horizonte?* A procura para numa profundidade, e a avaliação não vê o que vem depois.
   - *Como é que a IA não congela o jogo?* A procura é um gerador: avança 60 ticks simulados por tick do jogo.
+- **Slides:** 63: «MINIMAX: a petanca média e difícil».
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «Agente que resolve problemas, árvore de jogo e MINIMAX».
 
 ### MCTS: a petanca fácil (P10 pp.12 e 15)
@@ -1216,6 +1242,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - *Quais são as quatro fases?* Seleção (pelo UCB1), expansão de um lançamento novo, rollout ao calhas até ao fim da ronda e retropropagação do resultado. As fases não estão no slide: a P10 p.12 só define a árvore.
   - *Porque é que o MCTS é o fácil?* Perde aos dois MINIMAX. Os rollouts ao calhas são jogadores maus, e o MINIMAX tem uma avaliação feita para o nosso jogo.
   - *E contra uma pessoa, que falha mais?* Pode ficar mais forte, mas não se mediu: as partidas foram só IA contra IA.
+- **Slides:** 64: «MCTS: a petanca fácil».
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «MCTS e Monte Carlo».
 
 ### Rede neuronal: a mira e a força da petanca (P10 p.14)
@@ -1241,6 +1268,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - *O que é uma rede neuronal?* Neurónios em camadas. Cada um soma as entradas vezes os pesos, mais o viés, e passa a soma por uma função de ativação (P10 p.14).
   - *O que é a retropropagação?* Levar o erro da saída para trás, camada a camada, para saber quanto cada peso contribuiu. Depois cada peso anda um passo contra isso (descida do gradiente).
   - *Porque é que a rede precisa do tanh?* Sem ativação, várias camadas somadas são uma reta. O tanh dobra a soma, e a rede aprende a curva da travagem.
+- **Slides:** 65: «Rede neuronal: a mira e a força da petanca».
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «Redes neuronais».
 
 ## Os outros tópicos
