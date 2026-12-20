@@ -1042,96 +1042,266 @@ def shoot(self, seat: int) -> Shot:
 - **Linhas 8–9:** cada bola nova é um clone do protótipo que o jogador tem. O `Launcher` faz de `Spawner` da p.17, mas guarda o protótipo em vez de o receber em cada chamada.
 - **Porquê:** na p.17 ainda há uma classe por monstro. Os nossos disparos só diferem nos números: são três objetos da classe `Shot`, lidos do `shots.json`, com o que custa calcular feito uma vez.
 
+## Rede: quem corre o jogo
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · autoridade (Expanded p.30)
+- **Título:** «Numa partida em rede, quem corre o jogo?»
+- **A ideia:** só o PC que criou a sala corre o jogo; o outro manda as teclas e desenha os estados que recebe.
+- **Diagrama:** `rede_autoridade`: o convidado propõe, o anfitrião decide. Um `Move` fora de [-1, 1] vai fora.
+- **No jogo:** `net_match`: os dois lados no mesmo PC, por loopback, gravados do jogo.
+- **Ficheiro:** `party/net/remote_match.py` (`HostMatch.advance`) e `party/matches.py` (`room_match`)
+
+```python
+self._guest: NetworkController = NetworkController(match_number)
+self._loop: GameLoop[S] = GameLoop(simulation, (keyboard, self._guest), FixedStep())
+...
+received = self._port.receive()
+for datagram in received:
+    self._guest.receive(datagram)
+...
+ticks = self._loop.advance(frame_ns)
+for state in self._loop.frame_states:
+    self._port.send(self._sender.datagram(state))
+```
+
+## Rede: salas por multicast
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · multicast (pp.4, 10 e 13)
+- **Título:** «Como aparece a sala sem escrever IPs?»
+- **A ideia:** o anfitrião anuncia a sala a um grupo multicast; quem procura entrou no grupo e lê o IP na origem do pacote.
+- **Diagrama:** `rede_multicast`: o grupo 239.255.42.99. Com TTL 1, o anúncio não passa do router.
+- **No jogo:** `net_rooms`: o «Procurar sala» do convidado.
+- **Ficheiro:** `party/net/rooms.py` (`RoomAnnouncer`) e `party/screens/rooms.py` (`FindRoomScreen`)
+
+```python
+sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, TTL)
+...
+self._sock.sendto(self._datagram, (GROUP, PORT))
+...
+sock.bind(("", PORT))
+...
+sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, group + interface)
+...
+size, (ip, _) = self._sock.recvfrom_into(self._buffer)
+```
+
+## Rede: o lobby e os lançamentos por TCP
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · TCP (pp.11 e 14–17; Expanded p.25)
+- **Título:** «O que vai por TCP, e porquê?»
+- **A ideia:** o que tem de chegar uma vez e pela ordem vai por TCP: o lobby e o lançamento da petanca.
+- **Diagrama:** `rede_tcp`: as mensagens do lobby e o `Throw` da petanca, com os bytes.
+- **No jogo:** `net_throw`: o convidado (azul) lança duas vezes, cada uma num `Throw`.
+- **Ficheiro:** `party/net/lobby.py` (`MessageReader.feed`), `party/net/link.py` (`TcpLink`) e `party/minigames/petanque/room.py` (`ThrowSender`)
+
+```python
+pending += data
+messages: list[Message] = []
+offset = 0
+while offset < len(pending):
+    size = message_size(pending[offset])
+    if len(pending) - offset < size:
+        break  # the rest of this message comes in a later recv
+    messages.append(unpack_from(pending, offset))
+    offset += size
+del pending[:offset]
+```
+
+## Rede: comandos por UDP, repetidos
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · UDP (pp.11 e 20; Expanded p.3)
+- **Título:** «O que vai por UDP, e se um pacote se perder?»
+- **A ideia:** as teclas vão por UDP, e cada pacote repete o último segundo; o anfitrião só aceita ticks novos.
+- **Diagrama:** `rede_udp`: perde-se o pacote do tick 41, e o `Release` chega no do 42.
+- **No jogo:** `net_commands_lost`: 30% dos pacotes do convidado perdidos de propósito.
+- **Ficheiro:** `party/net/remote_commands.py` (`CommandSender.datagram`) e `party/core/commands.py` (`Move`)
+
+```python
+RESEND_TICKS: int = TICK_RATE
+...
+for _, packed in self._recent:
+    parts.append(packed)
+...
+floor = self._newest_tick
+for command in unpacked:
+    if command.tick > floor:
+        self._commands.append(command)
+```
+
+## Rede: interpolação no convidado
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · interpolação (Expanded p.33)
+- **Título:** «Porque é que o disco não salta no convidado?»
+- **A ideia:** o convidado desenha 3 ticks atrás do estado mais novo, entre dois estados, por isso um estado perdido não se vê.
+- **Diagrama:** `rede_interpolacao`: o estado 6 perdeu-se; o disco vai do 5 ao 7 sem saltar.
+- **No jogo:** `net_states_lost`: 20% dos estados deitados fora de propósito. O disco do convidado não salta.
+- **Ficheiro:** `party/net/remote_state.py` (`RemoteStates.frame`) e `party/core/interpolation.py` (`lerp`)
+
+```python
+PLAYOUT_DELAY_TICKS: int = 3
+...
+first = buffer[0]
+if len(buffer) == 1 or first.tick > self._playout:
+    return first, first, 0.0
+second = buffer[1]
+drawn = self._playout + alpha * self._rate
+return first, second, (drawn - first.tick) / (second.tick - first.tick)
+```
+
+## Rede: o chão da Pinta abaixo do MTU
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · MTU e diferenças (pp.7 e 20)
+- **Título:** «Como cabe o chão da Pinta num pacote?»
+- **A ideia:** vão só as casas que mudaram nos últimos 8 ticks, e o chão inteiro a cada segundo: ~300 bytes em vez de 1468.
+- **Diagrama:** `rede_pinta`: em ponto pequeno; o do jogo tem 40 × 30 casas. Os bytes são medidos.
+- **No jogo:** `net_paint_floor`: 30% dos pacotes perdidos de propósito. Os dois chãos ficam iguais.
+- **Ficheiro:** `party/minigames/paint/codec.py` (`PaintCodec.encode`) e `party/minigames/paint/state.py` (`PaintState`)
+
+```python
+MAX_UDP_PAYLOAD: int = 1472
+REPEAT_TICKS: int = 8
+KEYFRAME_TICKS: int = 60
+...
+    return _KIND.pack(KEYFRAME) + head + floor
+changes = b"".join(_CHANGE.pack(cell, floor[cell]) for cell in cells)
+return _KIND.pack(CHANGES) + head + _COUNT.pack(len(cells)) + changes
+```
+
 ## NPC do hóquei: prever o disco
 
-- **Tipo:** problema
+- **Tipo:** apoio
 - **Aula:** P10 · IA · NPC (pp.4–5)
 - **Título:** «Como sabe a IA do hóquei onde defender?»
-- **O problema:** o disco bate nas paredes e nos obstáculos. Se a IA fosse para onde o disco está, chegava sempre tarde. Uma conta de reflexões só via as paredes retas.
-- **A ideia:** a IA corre a física do próprio jogo num mundo à parte, só com o disco e a arena, até o disco cruzar a sua linha de guarda, e põe lá o taco. Faz isto uma vez por remate, em 3,7 a 4,8 ms. A atacar, remata para o poste longe do taco do jogador.
-- **No jogo:**
-  - a previsão: `party/minigames/hockey/ai.py` (`LookAhead.crossing_y`)
-  - o NPC, com a máquina de estados da P5: `party/minigames/hockey/ai.py` (`HockeyAI`)
-  - a mesma física e os mesmos corpos da partida: `party/physics/world.py` e `party/minigames/hockey/simulation.py` (`new_puck`, `add_arena`)
-  - a linha de tiro livre, pelo tempo de impacto: `party/physics/collision.py` (`time_of_impact`)
-- **Diagrama:** `ia_hoquei`
-- **Legenda:** a amarelo, o caminho que a IA simulou antes de o disco andar. O taco chega primeiro.
+- **A ideia:** corre a física do jogo num mundo à parte, só com o disco, e põe o taco onde ele vai cruzar.
+- **Diagrama:** `ia_hoquei`: a amarelo, o caminho que a IA simulou. O taco chega primeiro.
+- **No jogo:** `hockey_obstacles`: IA contra IA, gravado do jogo.
+- **Ficheiro:** `party/minigames/hockey/ai.py` (`LookAhead.crossing_y`), `party/physics/world.py` (`PhysicsWorld.step`) e `party/minigames/hockey/simulation.py` (`add_arena`)
+
+```python
+def crossing_y(self, puck: PuckState, line_x: float, toward: float) -> float | None:
+    body = self._puck
+    body.x, body.y, body.vx, body.vy = puck.x, puck.y, puck.vx, puck.vy
+    for _ in range(LOOK_AHEAD_STEPS):
+        self._world.step(STEP)
+        if (body.x - line_x) * toward >= 0:
+            return body.y
+    return None
+```
 
 ## PCG: a arena da Pinta
 
-- **Tipo:** problema
+- **Tipo:** apoio
 - **Aula:** P10 · IA · PCG (p.6)
 - **Título:** «Porque é que cada partida da Pinta tem outra arena?»
-- **O problema:** uma arena desenhada à mão é sempre a mesma, e decora-se. Em rede, mandar os blocos em cada estado custava mais 1200 bytes por pacote.
-- **A ideia:** um gerador de números ao calhas, começado por uma semente, põe três blocos na metade esquerda, com folgas e longe das partidas, e espelha-os na direita. A mesma semente dá a mesma arena em qualquer PC, por isso só a semente viaja: 4 bytes.
-- **No jogo:**
-  - o gerador: `party/minigames/paint/arena.py` (`generate_arena`)
-  - a semente, em todos os estados: `party/minigames/paint/state.py`
-  - os blocos, corpos parados da física: `party/minigames/paint/simulation.py` (`_block_body`)
-  - a semente contra a IA: `party/matches.py`; em rede, tirada pelo anfitrião e mandada no `Start`: `party/net/lobby.py` (`HostLobby.draw_seed`)
-  - o desenho e a IA geram a mesma arena a partir da semente: `party/minigames/paint/renderer.py` e `party/minigames/paint/ai.py`
-- **Diagrama:** `ia_pcg`
-- **Legenda:** o primeiro ecrã da Pinta, gravado do jogo, para as sementes 1 a 8. A tracejado, o espelho.
+- **A ideia:** números ao calhas, a partir de uma semente, põem três blocos à esquerda e espelham-nos na direita.
+- **Diagrama:** `ia_pcg`: as sementes 1 a 8, gravadas do jogo. A tracejado, o espelho.
+- **No jogo:** `pcg_arenas`: três partidas seguidas contra a IA, três arenas.
+- **Ficheiro:** `party/minigames/paint/arena.py` (`generate_arena`) e `party/matches.py` (`paint_against_ai`)
+
+```python
+chance = random.Random(seed)
+for _ in range(MAX_TRIES):
+    ...
+    column = chance.randint(MIN_GAP, HALF_COLUMNS - MIN_GAP // 2 - width)
+    row = chance.randint(MIN_GAP, ROWS - MIN_GAP - height)
+    block = Block(column, row, width, height)
+    if _clear(block) and all(block.apart_from(kept) for kept in left):
+        left.append(block)
+blocks = tuple(left) + tuple(block.mirrored() for block in left)
+```
 
 ## A*: a IA da Pinta contorna os blocos
 
-- **Tipo:** problema
+- **Tipo:** apoio
 - **Aula:** P10 · IA · A* (p.13)
 - **Título:** «Como contorna a IA da Pinta os blocos?»
-- **O problema:** a IA quer pintar uma casa do outro lado de um bloco. Em linha reta, bate no bloco; experimentar todos os caminhos é caro.
-- **A ideia:** o A* tira sempre da fila a casa com o menor f = g + h: o custo desde a partida mais uma estimativa do que falta. A estimativa, a distância octil, nunca exagera, por isso o caminho é o mais curto. Com h = 0 é o Dijkstra, que procura às cegas, em todas as direções.
-- **No jogo:**
-  - o A*: `party/minigames/paint/pathfinding.py` (`find_path`)
-  - a estimativa: `party/minigames/paint/pathfinding.py` (`octile`)
-  - a IA, que só anda por A* quando a casa está fora de alcance, e recalcula duas vezes por segundo: `party/minigames/paint/ai.py` (`PaintAI`)
-  - o caminho no ecrã, com o F3: `party/minigames/paint/renderer.py` (`PaintRenderer._draw_grid`)
-- **Diagrama:** `ia_astar`
-- **Legenda:** a procura do jogo, numa grelha pequena. Na semente 7 do jogo, o A* tira 36 casas da fila e o Dijkstra 1091.
+- **A ideia:** tira sempre da fila a casa com menor f = g + h; como h nunca exagera, o caminho é o mais curto.
+- **Diagrama:** `ia_astar`: em ponto pequeno. No jogo, o A* tira 36 casas da fila; o Dijkstra, 1091.
+- **No jogo:** `astar_path`: com o F3, a linha até ao alvo é o caminho do A*.
+- **Ficheiro:** `party/minigames/paint/pathfinding.py` (`find_path`) e `party/minigames/paint/ai.py` (`PaintAI`)
+
+```python
+while frontier:
+    _f, cost, cell = heapq.heappop(frontier)
+    ...
+    for d_row, d_column in STEPS:
+        ...
+        step_cost = cost + (DIAGONAL if diagonal else STRAIGHT)
+        if step_cost < best.get(nxt, math.inf):
+            best[nxt] = step_cost
+            came_from[nxt] = cell
+            heapq.heappush(frontier, (step_cost + octile(nxt, goal), step_cost, nxt))
+```
 
 ## MINIMAX: a petanca média e difícil
 
-- **Tipo:** problema
+- **Tipo:** apoio
 - **Aula:** P10 · IA · MINIMAX (pp.9–11)
 - **Título:** «Como escolhem a petanca média e a difícil?»
-- **O problema:** a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. O melhor lançamento agora pode deixar ao adversário uma resposta que estraga tudo.
-- **A ideia:** um agente que resolve problemas: experimenta dez lançamentos na física do próprio jogo e avalia a mesa que fica. O médio para aí, na profundidade 1. O difícil simula também o lançamento seguinte: nos nós da IA fica o maior valor (MAX), nos do adversário o menor (MIN). Quem lança a seguir dizem-no as regras.
-- **No jogo:**
-  - o MINIMAX: `party/minigames/petanque/search.py` (`minimax`)
-  - os operadores, dez lançamentos por mesa: `party/minigames/petanque/search.py` (`throws`)
-  - o sucessor, um lançamento na física do jogo: `party/minigames/petanque/search.py` (`LookAhead`)
-  - a avaliação, a «última palavra»: `party/minigames/petanque/search.py` (`last_word`)
-  - os níveis do menu, pela força medida (ADR 0066): `party/matches.py` (`petanque_levels`)
-- **Diagrama:** `ia_minimax`
-- **Legenda:** valores inventados para o desenho. No jogo, o difícil ganha 8–2 ao médio e pensa 1,8 s por jogada; o médio, 0,21 s.
+- **A ideia:** experimenta dez lançamentos na física do jogo; o difícil vê também a resposta do adversário (MIN).
+- **Diagrama:** `ia_minimax`: valores inventados. No jogo, o difícil ganha 8–2 ao médio.
+- **No jogo:** `minimax_shot`: o difícil (vermelho) tira a bola azul do pé do bolim.
+- **Ficheiro:** `party/minigames/petanque/search.py` (`minimax`) e `party/matches.py` (`petanque_levels`)
+
+```python
+if depth == 0 or table.thrower is None:
+    return evaluate(table, seat)
+values: list[float] = []
+after = table
+for throw in throws(table, look.inverse):
+    after = yield from look.throw(table, throw)
+    if not voids(after):
+        values.append((yield from minimax(look, after, seat, depth - 1)))
+...
+return max(values) if table.thrower == seat else min(values)
+```
 
 ## MCTS: a petanca fácil
 
-- **Tipo:** problema
+- **Tipo:** apoio
 - **Aula:** P10 · IA · MCTS (pp.12 e 15)
 - **Título:** «Como escolhe a petanca fácil?»
-- **O problema:** sem uma avaliação feita à mão, como se sabe se um lançamento é bom?
-- **A ideia:** a partir de cada lançamento, jogar o resto da ronda ao calhas muitas vezes e contar as vitórias (Monte Carlo, p.15), numa árvore que cresce para os lançamentos que prometem (MCTS, p.12). Cada volta tem quatro fases; no fim, escolhe-se o lançamento mais visitado. As fases e o UCB1 não vêm nos slides.
-- **No jogo:**
-  - as quatro fases: `party/minigames/petanque/mcts.py` (`grow`)
-  - a seleção, pelo UCB1: `party/minigames/petanque/mcts.py` (`Node.ucb`)
-  - a escolha, o filho mais visitado: `party/minigames/petanque/mcts.py` (`mcts`)
-  - o nível fácil: `party/minigames/petanque/mcts.py` (`MctsPlanner`) e `party/matches.py` (`EASY_PLANNER`)
-  - com o F3, os pontos tentados e um anel no escolhido: `party/minigames/petanque/renderer.py` (`PetanqueRenderer._draw_targets`)
-- **Diagrama:** `ia_mcts`
-- **Legenda:** contagens inventadas para o desenho, em vitórias/visitas. No jogo, 60 voltas e 153 lançamentos simulados por jogada, em 3,3 s; perde 0–10 aos dois MINIMAX.
+- **A ideia:** joga o resto da ronda ao calhas muitas vezes, numa árvore, e escolhe o lançamento mais visitado.
+- **Diagrama:** `ia_mcts`: uma volta, as quatro fases. Contagens inventadas, em vitórias/visitas.
+- **No jogo:** `mcts_search`: com o F3, os pontos tentados e o anel no escolhido.
+- **Ficheiro:** `party/minigames/petanque/mcts.py` (`grow`) e `party/minigames/petanque/renderer.py` (`PetanqueRenderer._draw_targets`)
+
+```python
+for _ in range(iterations):
+    leaf, path = root, [root]
+    ...
+    end = leaf.table
+    while end.thrower is not None:
+        end = yield from look.throw(end, random_throw(end, chance, look.inverse))
+    value = reward(end, seat)
+    for visited in path:
+        visited.visits += 1
+        visited.total += value
+```
 
 ## Rede neuronal: a mira e a força da petanca
 
-- **Tipo:** problema
+- **Tipo:** apoio
 - **Aula:** P10 · IA · rede neuronal (p.14)
 - **Título:** «Com que mira e força se lança, para a bola parar ali?»
-- **O problema:** a procura decide onde pôr a bola, mas um lançamento é mira e força, e a bola trava pelo caminho. Falta passar de «onde parar» para «como lançar».
-- **A ideia:** uma rede neuronal 2-12-12-2, escrita à mão e sem NumPy, aprendeu ao contrário: de 3000 lançamentos simulados, do sítio onde a bola parou para o lançamento que a levou lá. Cada neurónio soma as entradas vezes os pesos, mais o viés, e passa a soma pelo tanh. A alternativa exata é a fórmula do NPC simples, que inverte a travagem, d = r + a·r².
-- **No jogo:**
-  - a passagem para a frente: `party/minigames/petanque/net.py` (`NeuralNet._activations`)
-  - o treino, SGD com retropropagação, que só a ferramenta de treino corre: `party/minigames/petanque/net.py` (`NeuralNet.learn`)
-  - os 218 pesos e vieses: `party/minigames/petanque/net.json`
-  - a rede ao serviço da procura, nos três níveis: `party/minigames/petanque/net.py` (`NET_INVERSE`) e `party/matches.py`
-  - a fórmula do NPC simples: `party/minigames/petanque/ai.py` (`charge_for`) e `party/minigames/petanque/search.py` (`formula_inverse`)
-- **Diagrama:** `ia_rede`
-- **Legenda:** o brilho dos neurónios é um desenho, e não os pesos treinados.
+- **A ideia:** uma rede 2-12-12-2, treinada com 3000 lançamentos simulados, dá a mira e a força para a bola parar ali.
+- **Diagrama:** `ia_rede`: o brilho dos neurónios é um desenho, e não os pesos treinados.
+- **No jogo:** `net_aim`: a IA roda, carrega e larga; a bola para no anel que a procura escolheu.
+- **Ficheiro:** `party/minigames/petanque/net.py` (`NeuralNet._activations`) e `party/minigames/petanque/net.json`
+
+```python
+def _activations(self, inputs: Sequence[float]) -> list[list[float]]:
+    values = [list(inputs)]
+    last = len(self._weights) - 1
+    for index, (weights, biases) in enumerate(zip(self._weights, self._biases)):
+        before = values[-1]
+        sums = [sum(w * x for w, x in zip(row, before)) + bias for row, bias in zip(weights, biases)]
+        values.append(sums if index == last else [math.tanh(total) for total in sums])
+    return values
+```

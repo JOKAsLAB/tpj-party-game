@@ -346,6 +346,60 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 - *A cópia é rasa. Não é perigoso?* As direções das gotas são um tuplo, que não muda, e o clone só muda o lugar, que é dele. Um teste confirma que mudar um clone não mexe no protótipo.
 - *O que se poupa por copiar?* O tempo de voo e as direções das gotas calculam-se uma vez, ao ler o ficheiro. Um teste confirma que o clone usa as mesmas direções do protótipo, sem as calcular outra vez.
 
+## Rede: quem corre o jogo
+
+«Numa partida em rede, só o PC que criou a sala corre o jogo. O outro manda as teclas e desenha o que recebe. No código, o anfitrião tem um `GameLoop` em que o convidado é só mais um controlador, o `NetworkController`. No diagrama, um `Move` com x = 5 sai de [-1, 1], e o anfitrião deita fora o datagrama inteiro: o convidado propõe, o anfitrião decide (P8 Expanded p.30). O GIF foi gravado do jogo com os dois lados no mesmo PC, por loopback: à esquerda o anfitrião, à direita o convidado. O convidado não prevê o próprio taco; a previsão está na Expanded pp.34–35 e ficou de fora.»
+
+**Se perguntarem:**
+- *O que é a autoridade do servidor?* Só um lado corre as regras. O outro manda pedidos (comandos), e o servidor decide e devolve o resultado (P8 Expanded p.30).
+- *Como sabem que o outro PC saiu, se o UDP não tem ligação?* Pelo silêncio: os dois mandam em todos os ticks, e 3 s sem nada é uma queda.
+- *O convidado pode fazer batota?* Só manda comandos, validados pelo anfitrião, que corre as regras. A porta só aceita o outro PC, mas isto não é autenticação: quem forjar o endereço de origem passa.
+
+## Rede: salas por multicast
+
+«Num PC escolhe-se «Criar sala» e no outro «Procurar sala»: a sala aparece na lista sem ninguém escrever IPs. O anfitrião diz «estou aqui» de meio em meio segundo para um endereço de grupo, num anúncio de 6 bytes. Quem procura entrou nesse grupo e lê o IP do anfitrião no próprio pacote. No GIF, a sala aparece no «Procurar sala» do convidado, e entra-se. É multicast UDP, num grupo de classe D (P8 p.4), com TTL 1 para o anúncio não sair da rede local (p.10).»
+
+**Se perguntarem:**
+- *O que é multicast?* Um envio para um endereço de grupo (classe D), que só recebe quem entrou no grupo. No unicast recebe um PC; no broadcast, todos (P8 p.13).
+- *Para que serve o TTL 1?* Para o anúncio não sair da rede local: o primeiro router deita-o fora (p.10).
+- *Porque é que o `bind` não é ao grupo, como no slide?* No Windows dá `WinError 10049`. Na porta sem endereço funciona, e a entrada no grupo faz o resto.
+
+## Rede: o lobby e os lançamentos por TCP
+
+«Depois de escolher a sala, os dois PCs ligam-se e cada um diz que está pronto. Quando os dois disserem, o anfitrião, que é o árbitro, manda o `Start`, e a partida começa nos dois. Estas mensagens têm de chegar todas e pela ordem, e uns milissegundos de atraso não se notam, por isso vão por TCP. Na petanca, o lançamento do convidado também: tem de chegar uma vez e exato, e vai pela ligação do lobby, num `Throw` de 10 bytes. No GIF, o convidado, a azul, lança duas vezes. O TCP entrega bytes e não mensagens: o primeiro byte é o tipo e dá o tamanho, e o `MessageReader` guarda o resto até a mensagem estar inteira. É o *framing* da Expanded p.25.»
+
+**Se perguntarem:**
+- *Qual é a diferença entre TCP e UDP?* O TCP tem ligação e entrega tudo, pela ordem, como um fluxo de bytes. O UDP manda datagramas soltos, sem garantias, e não espera (P8 p.11).
+- *Como sabe quem recebe onde acaba cada mensagem?* Pelo primeiro byte, o tipo, que dá o tamanho. O `MessageReader` guarda o resto até a mensagem estar inteira.
+- *Porque não a petanca toda por TCP, se é por turnos?* Porque as bolas rolam em tempo real, e um segmento perdido atrasava todos os estados a seguir.
+
+## Rede: comandos por UDP, repetidos
+
+«Quando o convidado mexe o taco, o anfitrião vê-o logo. As teclas vão por UDP, em binário com o `struct`: um `Move` tem 13 bytes, e o estado do hóquei 51, contra 199 em JSON (P8 p.20). Cada pacote repete os comandos do último segundo: no diagrama, perde-se o pacote do tick 41, e o `Release` chega no do 42. Cada comando leva o seu tick, e o anfitrião só aceita os mais novos do que o último que aceitou, por isso um pacote repetido ou fora de ordem não conta duas vezes. O GIF foi gravado com 30% dos pacotes do convidado deitados fora de propósito, e o taco azul joga na mesma. A perda, a duplicação e a troca de ordem estão na P8 Expanded p.3.»
+
+**Se perguntarem:**
+- *Porque UDP, se o UDP perde pacotes?* A repetição em cada datagrama cobre as perdas, e um comando nunca espera por um reenvio.
+- *Como é que o anfitrião não aplica um comando duas vezes?* Pelo tick. Recusa os comandos com tick igual ou mais antigo do que o último que aceitou.
+- *Porque binário e não texto?* A p.20 recomenda-o: 51 bytes contra 199 em JSON, e lê-se sem interpretar texto.
+
+## Rede: interpolação no convidado
+
+«No convidado, o disco anda suave mesmo quando se perdem pacotes. O anfitrião manda uma fotografia do jogo em cada tick. O convidado guarda algumas e desenha 3 ticks atrás da mais recente, a passar suavemente de uma para a seguinte, como um vídeo em direto com reserva. No diagrama, o estado 6 perde-se, e o disco vai do 5 ao 7 sem saltar. O GIF foi gravado com 20% dos estados deitados fora de propósito, e o disco do convidado, à direita, não salta. É a replicação de snapshots com um buffer de interpolação (P8 Expanded p.33).»
+
+**Se perguntarem:**
+- *O que é interpolar?* Desenhar um ponto entre duas posições conhecidas, pela fração do tempo que passou (`lerp`).
+- *Porquê 3 ticks de atraso?* Para aguentar dois estados perdidos seguidos. Cada tick a mais custa 16,7 ms no taco do convidado.
+- *Isto está nos slides?* Sim: o buffer de interpolação está na P8 Expanded p.33, e a previsão e a reconciliação nas pp.34–35. Estas duas não as fizemos.
+
+## Rede: o chão da Pinta abaixo do MTU
+
+«Na Pinta em rede, o chão do convidado fica igual ao do anfitrião, mesmo com metade dos pacotes perdidos. O chão tem 1200 casas: mandá-lo inteiro em cada tick dava 1468 bytes, quase o limite de um pacote. Por isso vão só as casas que mudaram nos últimos 8 ticks, cerca de 300 bytes, e o chão inteiro uma vez por segundo. No diagrama, a amarelo, as casas que vão no pacote: um pacote perdido não faz falta, porque cada casa vai em mais 7. O GIF foi gravado com 30% dos pacotes perdidos de propósito, e as percentagens dos dois lados ficam iguais. São as diferenças da P8 p.20, sempre abaixo do MTU da p.7.»
+
+**Se perguntarem:**
+- *O que é o MTU?* O maior pacote que a rede passa sem o partir: 1500 bytes na Ethernet. Tirando os cabeçalhos IP (20) e UDP (8), sobram 1472 para os dados (P8 p.7).
+- *Porque não mandar só o que mudou desde o tick anterior?* Se esse pacote se perdesse, o convidado nunca sabia da mudança. Por isso cada mudança vai em 8 pacotes.
+- *Como é que os dois PCs têm a mesma arena?* A semente vai no `Start` do lobby, por TCP, e também em todos os estados (4 bytes). Cada PC gera os mesmos blocos a partir dela.
+
 ## NPC do hóquei: prever o disco
 
 «Contra a IA no hóquei, a IA defende onde o disco vai chegar, e não onde ele está. Para o saber, corre a física do próprio jogo num mundo à parte, só com o disco, até ele cruzar a linha de guarda. No diagrama, os pontos amarelos são esse disco simulado: o taco vai para o cruzamento antes de o disco a sério lá chegar. A atacar, remata para o lado da baliza longe do taco do jogador. É um NPC da P10 pp.4–5: percebe o estado, decide e age, com a máquina de estados da P5.»
@@ -357,7 +411,7 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## PCG: a arena da Pinta
 
-«Cada partida da Pinta contra a IA tem os blocos noutros sítios. Um gerador de números ao calhas, começado por uma semente, põe três blocos na metade esquerda, com regras: folgas entre eles e longe das partidas. Depois espelha-os na direita. No GIF, gravado do jogo, cada semente dá outra arena, e a linha a tracejado é o espelho. A mesma semente dá a mesma arena em qualquer PC, por isso em rede só viaja a semente. É geração procedural de conteúdo, a PCG da P10 p.6.»
+«Cada partida da Pinta contra a IA tem os blocos noutros sítios. Um gerador de números ao calhas, começado por uma semente, põe três blocos na metade esquerda, com regras: folgas entre eles e longe das partidas. Depois espelha-os na direita. No diagrama, gravado do jogo, cada semente dá outra arena, e a linha a tracejado é o espelho; no GIF, três partidas seguidas dão três arenas. A mesma semente dá a mesma arena em qualquer PC, por isso em rede só viaja a semente. É geração procedural de conteúdo, a PCG da P10 p.6.»
 
 **Se perguntarem:**
 - *O que é uma semente?* O número com que começa a sequência ao calhas. A mesma semente dá a mesma sequência, e por isso a mesma arena.
@@ -365,7 +419,7 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## A*: a IA da Pinta contorna os blocos
 
-«Na Pinta, quando a casa que a IA quer pintar está atrás de um bloco, ela anda pelo A* da P10 p.13. Na grelha, tira sempre da fila a casa com o menor f = g + h: g é o custo desde a partida, h é uma estimativa do que falta. No diagrama, à esquerda, o A* vai direito ao G; à direita, o Dijkstra, que é o mesmo com h = 0, espalha-se em todas as direções. Os dois acham o caminho mais curto, porque a estimativa, a distância octil, nunca exagera. No jogo, com o F3, vê-se o caminho da IA.»
+«Na Pinta, quando a casa que a IA quer pintar está atrás de um bloco, ela anda pelo A* da P10 p.13. Na grelha, tira sempre da fila a casa com o menor f = g + h: g é o custo desde a partida, h é uma estimativa do que falta. No diagrama, à esquerda, o A* vai direito ao G; à direita, o Dijkstra, que é o mesmo com h = 0, espalha-se em todas as direções. Os dois acham o caminho mais curto, porque a estimativa, a distância octil, nunca exagera. Na arena da semente 7, de um lado ao outro, o A* tira 36 casas da fila e o Dijkstra 1091, para um caminho com o mesmo custo. No jogo, com o F3, vê-se o caminho da IA.»
 
 **Se perguntarem:**
 - *O que são g, h e f?* g é o custo desde a partida; h é a estimativa do que falta; f = g + h.
@@ -374,7 +428,7 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## MINIMAX: a petanca média e difícil
 
-«Na petanca, nos níveis médio e difícil, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta dez lançamentos na física do próprio jogo e avalia a mesa que fica. No diagrama, o médio fica com B, que vale 3 logo a seguir. O difícil simula também o lançamento seguinte: se for do adversário, ele escolhe o pior para nós, e B cai para -1. Por isso o difícil escolhe A. É um agente que resolve problemas (P10 p.9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
+«Na petanca, nos níveis médio e difícil, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta dez lançamentos na física do próprio jogo e avalia a mesa que fica. No diagrama, o médio fica com B, que vale 3 logo a seguir. O difícil simula também o lançamento seguinte: se for do adversário, ele escolhe o pior para nós, e B cai para -1. Por isso o difícil escolhe A. No GIF, o difícil, a vermelho, tira a bola azul do pé do bolim. É um agente que resolve problemas (P10 p.9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
 
 **Se perguntarem:**
 - *O que é o MINIMAX?* Numa árvore de jogo, sobe-se das folhas para a raiz. Nos nós nossos fica o maior valor (MAX); nos do adversário, o menor (MIN), porque ele escolhe o pior para nós (P10 p.11).
@@ -383,7 +437,7 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## MCTS: a petanca fácil
 
-«No fácil, a IA não avalia a mesa com uma fórmula. Para cada lançamento, joga o resto da ronda ao calhas muitas vezes, na física do jogo, e conta quantas vezes ganha. É Monte Carlo (P10 p.15) numa árvore, o MCTS (p.12). No diagrama, uma volta: a seleção desce pela árvore, a expansão junta um lançamento novo, o rollout joga ao calhas até ao fim da ronda, e a retropropagação sobe o resultado e atualiza as contagens. Ao fim de 60 voltas, escolhe o lançamento mais visitado. Medimos que perde 0–10 aos dois MINIMAX, e por isso é o fácil.»
+«No fácil, a IA não avalia a mesa com uma fórmula. Para cada lançamento, joga o resto da ronda ao calhas muitas vezes, na física do jogo, e conta quantas vezes ganha. É Monte Carlo (P10 p.15) numa árvore, o MCTS (p.12). No diagrama, uma volta: a seleção desce pela árvore, a expansão junta um lançamento novo, o rollout joga ao calhas até ao fim da ronda, e a retropropagação sobe o resultado e atualiza as contagens. Ao fim de 60 voltas, escolhe o lançamento mais visitado. No código, os três pontos escondem a seleção e a expansão; vê-se o rollout e a retropropagação. No GIF, com o F3, veem-se os pontos que tentou, maiores os mais visitados, e o anel no escolhido. Medimos que perde 0–10 aos dois MINIMAX, e por isso é o fácil.»
 
 **Se perguntarem:**
 - *Quais são as quatro fases?* Seleção pelo UCB1, expansão de um lançamento novo, rollout ao calhas e retropropagação. As fases não estão no slide: a P10 p.12 só define a árvore.
@@ -392,7 +446,7 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## Rede neuronal: a mira e a força da petanca
 
-«Na petanca, a procura escolhe onde pôr a bola, e uma rede neuronal diz com que mira e força lá chegar. Aprendeu com 3000 lançamentos simulados na física do jogo, ao contrário: do sítio onde a bola parou para o lançamento que a levou lá. No diagrama, a entrada é o sítio onde parar e a saída é a mira e a força. Cada neurónio soma as entradas vezes os pesos, mais o viés, e passa a soma pelo tanh. É um perceptrão multicamada da P10 p.14, escrito à mão, com 2 entradas, duas camadas de 12 e 2 saídas. A fórmula exata do NPC simples erra menos, 1,17 contra 1,61, e fica como referência para medir a rede.»
+«Na petanca, a procura escolhe onde pôr a bola, e uma rede neuronal diz com que mira e força lá chegar. Aprendeu com 3000 lançamentos simulados na física do jogo, ao contrário: do sítio onde a bola parou para o lançamento que a levou lá. No diagrama, a entrada é o sítio onde parar e a saída é a mira e a força. No GIF, a bola para no anel que a procura escolheu. Cada neurónio soma as entradas vezes os pesos, mais o viés, e passa a soma pelo tanh. É um perceptrão multicamada da P10 p.14, escrito à mão, com 2 entradas, duas camadas de 12 e 2 saídas. A fórmula exata do NPC simples erra menos, 1,17 contra 1,61, e fica como referência para medir a rede.»
 
 **Se perguntarem:**
 - *O que é uma rede neuronal?* Neurónios em camadas. Cada um soma as entradas vezes os pesos, mais o viés, e passa a soma por uma função de ativação (P10 p.14).
