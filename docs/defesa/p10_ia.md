@@ -343,7 +343,7 @@ print(minimax(tree, True))                 # 3: em A ele responde 3, em B respon
     return max(values) if table.thrower == seat else min(values)
 ```
 
-- É o exemplo de cima, com lançamentos no lugar dos números. O médio olha 1 lançamento à frente; o difícil 2, com a resposta do adversário.
+- É o exemplo de cima, com lançamentos no lugar dos números. O médio olha 1 lançamento à frente; o difícil 2: o seu e o seguinte, que é do adversário se a IA ficou com o ponto, e outra vez dela se não ficou.
 - **O `look.inverse`** diz com que mira e força se chega a cada ponto. Nos níveis do menu é a rede neuronal ([Redes neuronais](#redes-neuronais-a-mira-e-a-força-da-petanca-p14)); sem ela, a fórmula do NPC simples.
 - **A vez vem das regras:** na petanca lança quem não tem o ponto (ADR 0045). O nó é MAX ou MIN conforme quem lança nessa mesa, e pode haver dois MAX seguidos.
 - **A avaliação é a «última palavra»** (`last_word`): o resultado da ronda se todas as bolas que faltam forem bem lançadas. O ponto troca de lado a cada bola, e fica com quem tem a última. Desempata pela bola mais perto do bolim.
@@ -369,7 +369,7 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por c
 ### O que dizer na defesa
 
 - "A IA da petanca é um agente da P10 p.9: o estado é a mesa, os operadores são dez lançamentos, o sucessor é a física do jogo e o custo são os lançamentos simulados."
-- "O difícil faz MINIMAX com profundidade 2: escolhe o lançamento cuja melhor resposta do adversário o deixa menos mal. A vez vem das regras, por isso os nós MAX e MIN não alternam sempre."
+- "O difícil faz MINIMAX com profundidade 2: para cada lançamento seu, simula também o seguinte, e escolhe o que deixa a melhor mesa no pior caso. A vez vem das regras: o seguinte é do adversário se ficámos com o ponto, e nosso se não ficámos, por isso os nós MAX e MIN não alternam sempre."
 - "A avaliação dos pontos de agora deu efeito de horizonte, e a profundidade 2 perdia 0–10 à 1. Com a última palavra ganhava 10–0."
 
 ### Perguntas que o júri pode fazer
@@ -379,13 +379,14 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por c
 3. **O que é o efeito de horizonte?** A procura para numa profundidade, e a avaliação não vê o que vem depois. Aqui, a profundidade 2 acabava sempre na resposta do adversário.
 4. **Como é que a IA não congela o jogo?** A procura é um gerador: 60 ticks simulados por tick do jogo, cerca de 3,5 a 7 ms.
 5. **Porque não alpha-beta?** Não está nos slides. Era a melhoria seguinte: o mesmo lançamento, com menos lançamentos simulados.
+6. **Porque é que o difícil ganha ao médio, e só 8–2?** Os dois usam a mesma avaliação, a última palavra, que supõe que o lançamento seguinte sai bem sem o simular. O difícil simula-o na física, com as pedras e os tiros, e só escolhe diferente do médio nas mesas em que isso muda a conta. Custa cerca de 8 vezes mais: 81 lançamentos e 1,76 s por jogada, contra 10 e 0,21 s. O jogo não tem acaso: as 10 partidas são os 5 sítios do bolim com os lugares trocados, e repeti-las dá o mesmo. Por isso o 8–2 quer dizer «8 destas 10 partidas», e não uma taxa geral. Mesmo quando abre a partida, o lado pior, o difícil ganha 3–2.
 
 ## MCTS e Monte Carlo: a petanca no nível fácil, comparada com o MINIMAX (p.12, p.15)
 
 ### O conceito
 
 - **Monte Carlo** (P10 p.15) é estimar um valor pela média de muitas tentativas ao acaso. Para saber quanto vale uma posição, joga-se até ao fim ao calhas muitas vezes e conta-se quantas se ganham.
-- **O MCTS** (P10 p.12) junta isto a uma árvore, em quatro fases, repetidas muitas vezes:
+- **O MCTS** (P10 p.12) junta isto a uma árvore. A p.12 define a procura numa árvore de estados e transições; as quatro fases, repetidas muitas vezes, são as do método e não vêm nos slides:
   1. **Seleção:** desce a árvore pelos ramos que prometem.
   2. **Expansão:** junta um nó novo.
   3. **Simulação (rollout):** joga dali até ao fim, ao calhas.
@@ -441,23 +442,24 @@ Medido a 2026-12-20 com `python -m tools.measure_petanque_ai`, com a rede neuron
 | Médio (MINIMAX 1) | 10–0 | 10–0 | |
 | Difícil (MINIMAX 2) | 10–0 | 10–0 | 8–2 |
 
-- Por isso o menu vai do MCTS à profundidade 2 (ADR 0066). Os 8–2 dividem-se em 5–0 com o difícil a lançar em segundo e 3–2 a lançar em primeiro.
+- Por isso o menu vai do MCTS à profundidade 2 (ADR 0066). Os 8–2 dividem-se em 5–0 quando o médio abre a partida (lança primeiro na 1.ª ronda) e 3–2 quando a abre o difícil; a ferramenta imprime a divisão.
 - A 2026-12-01, com a fórmula em vez da rede, o MCTS perdia 0–10 à profundidade 1 e 1–9 à 2 (ADR 0051).
 - O fácil simula 153 lançamentos por jogada (até 307) e pensa 3,3 s (até 6,5 s); o médio, 10 e 0,21 s; o difícil, 81 (até 110) e 1,8 s (até 2,5 s). O mais fraco é o que pensa mais.
 - **Porque perde:** os rollouts ao calhas estimam cada mesa para jogadores que falham muito. As IAs quase não falham, e o MINIMAX avalia como se ninguém falhasse (a última palavra). Entre jogadores assim, ganha quem tem a última bola, e o MCTS não o vê.
 
 ### O que dizer na defesa
 
-- "O fácil é MCTS: 60 iterações das quatro fases da P10 p.12, com rollouts de Monte Carlo até acabarem as bolas. Usa os mesmos operadores e a mesma física do MINIMAX, por isso comparamos só o método."
+- "O fácil é MCTS, a procura em árvore da P10 p.12: 60 iterações das quatro fases do método, que os slides não detalham, com rollouts de Monte Carlo (p.15) até acabarem as bolas. Usa os mesmos operadores e a mesma física do MINIMAX, por isso comparamos só o método."
 - "Medimos: ganha 10–0 ao NPC simples, mas perde 0–10 aos dois MINIMAX, e por isso é o fácil. Os rollouts ao calhas simulam jogadores que falham; o MINIMAX, com uma avaliação feita para o nosso jogo, sabe que ganha quem tem a última bola."
 
 ### Perguntas que o júri pode fazer
 
 1. **Quais são as quatro fases do MCTS?** Seleção pelo UCB1, expansão de um lançamento novo, rollout ao calhas até ao fim da ronda e retropropagação do resultado.
 2. **Onde está o Monte Carlo?** Nos rollouts: cada nó vale a média dos resultados de rondas jogadas ao acaso a partir dele.
-3. **Porque é que o MCTS é o fácil?** Porque perde aos dois MINIMAX, e os níveis do menu seguem a força medida (ADR 0066). A qualidade do MCTS depende dos rollouts. Rollouts ao calhas são jogadores maus, e o MINIMAX tem uma avaliação que conhece o jogo.
+3. **Porque é que o MCTS é o fácil?** Porque perde aos dois MINIMAX, e os níveis do menu seguem a força medida (ADR 0066). O nome de um nível é uma promessa ao jogador, e cumpre-se pelo resultado, não pelo método mais sofisticado; é um critério nosso, porque os slides não falam de níveis de dificuldade. A qualidade do MCTS depende dos rollouts. Rollouts ao calhas são jogadores maus, e o MINIMAX tem uma avaliação que conhece o jogo.
 4. **Como se tornava o MCTS mais forte?** Com rollouts mais parecidos com o jogo (por exemplo, o lançamento que a profundidade 1 escolhe, em vez de um ao calhas), ou cortando o rollout e avaliando a mesa com a avaliação do MINIMAX. Medimos a segunda: fica ao nível da profundidade 2.
 5. **A IA é ao acaso?** Os sorteios vêm de um gerador com semente: a mesma partida repete-se.
+6. **Contra uma pessoa, que falha, o MCTS não fica mais forte?** Pode ficar: os rollouts supõem jogadores que falham, e uma pessoa falha mais do que as IAs. Não o medimos, porque não fizemos playtests com pessoas contra cada nível. A ordem do menu assenta nas partidas IA contra IA.
 
 ## Redes neuronais: a mira e a força da petanca (p.14)
 

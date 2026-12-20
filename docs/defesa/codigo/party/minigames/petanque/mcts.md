@@ -15,7 +15,7 @@ O MCTS junta isto a uma árvore. As jogadas que parecem boas recebem mais tentat
 **Problema:** a IA precisa de alguns números fixos (quantas vezes pensa, quanto explora, onde aponta ao acaso) e do valor de cada fim de ronda; este bloco dá-lhes nome, em vez de os espalhar pelo código.
 
 ```python
-ITERATIONS: int = 60  # rounds of the four phases a plan runs: 3.2 s of thinking on average, measured
+ITERATIONS: int = 60  # rounds of the four phases a plan runs: 3.3 s of thinking on average, measured
 # UCB1's constant: how much a child seldom tried is worth trying again. Under the usual √2: with 60
 # iterations for 10 throws, a search that explores more tries each throw about the same.
 EXPLORATION: float = 0.7
@@ -26,7 +26,7 @@ LOSS: float = 0.0
 DRAW: float = 0.5
 ```
 
-- **`ITERATIONS`:** quantas vezes por jogada a IA faz as quatro fases. Cada uma simula 1 a 6 lançamentos; 60 dão 3,2 s a pensar em média (medido).
+- **`ITERATIONS`:** quantas vezes por jogada a IA faz as quatro fases. Cada uma simula 1 a 6 lançamentos; 60 dão 3,3 s a pensar em média (3,26 s, medido a 20 dez; ver Números).
 - **`EXPLORATION`:** a constante do UCB1 (em baixo). O valor habitual é √2 ≈ 1,4. Com 60 iterações para 10 lançamentos, explorar muito dava a cada lançamento quase o mesmo número de tentativas, e a árvore não se aprofundava.
 - **`ROLLOUT_SPREAD`:** os lançamentos ao calhas apontam a um ponto até 60 unidades do bolim.
 - **`SEED`:** os números ao calhas vêm de um gerador com esta semente. O mesmo jogo corre sempre igual, e os testes repetem-se.

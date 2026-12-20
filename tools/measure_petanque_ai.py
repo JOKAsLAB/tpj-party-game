@@ -1,6 +1,7 @@
 """The petanque AI's search, measured: what a throw looked ahead costs, how much each level looks
 ahead and thinks, how long a tick takes while it thinks, and how often each level wins: MCTS
-(easy) and MINIMAX (medium and hard), against each other and against the simple NPC.
+(easy) and MINIMAX (medium and hard), against each other and against the simple NPC, in all and
+apart by which of the two opens the match (throws first in the first round).
 
 Run from the repository root: python -m tools.measure_petanque_ai (5 to 10 minutes, depending on the PC)
 """
@@ -22,7 +23,7 @@ from party.minigames.petanque.search import (
     MinimaxPlanner,
     throws,
 )
-from party.minigames.petanque.simulation import JACK_SPOTS, PetanqueSimulation, Table
+from party.minigames.petanque.simulation import FIRST_STARTER, JACK_SPOTS, PetanqueSimulation, Table
 from party.minigames.petanque.state import PetanqueState
 
 REPEATS: int = 5  # the fastest repeat is the one least disturbed by the rest of the PC
@@ -102,18 +103,23 @@ def main() -> None:
     plans: dict[str, list[CountingPlanner]] = {EASY[0]: [], MEDIUM[0]: [], HARD[0]: []}
     for first, second in PAIRINGS:
         wins = [0, 0]
+        opening = [0, 0]  # the first level's wins when it opens the match, and when the second does
         ticks: list[int] = []
         for spots in range(len(JACK_SPOTS)):  # the game has no chance in it: the spots' order makes the matches differ
             for seats in ((first, second), (second, first)):  # each level on each seat
                 outcome, planners, match_ticks = _match(seats, spots)
                 winner = seats[0] if outcome is Outcome.SEAT_0_WON else seats[1]
                 wins[0 if winner is first else 1] += 1
+                opening[0 if seats[FIRST_STARTER] is first else 1] += winner is first
                 for (name, _), planner in zip(seats, planners, strict=True):
                     if planner is not None:
                         plans[name].append(planner)
                 ticks.extend(match_ticks)
         ticks.sort()
-        print(f"{first[0]} against {second[0]}: {wins[0]}-{wins[1]} in {sum(wins)} matches; tick "
+        each = len(JACK_SPOTS)  # matches each level opens
+        print(f"{first[0]} against {second[0]}: {wins[0]}-{wins[1]} in {sum(wins)} matches "
+              f"({opening[0]}-{each - opening[0]} when {first[0]} opens, "
+              f"{opening[1]}-{each - opening[1]} when {second[0]} opens); tick "
               f"{ticks[int(len(ticks) * PERCENTILE)] / NS_PER_MS:.1f} ms at the 99th percentile, "
               f"{ticks[-1] / NS_PER_MS:.1f} ms at most")
     for name, planners in plans.items():

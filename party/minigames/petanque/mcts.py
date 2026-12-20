@@ -21,7 +21,7 @@ from party.minigames.petanque.simulation import Table, score_round
 from party.minigames.petanque.state import PetanqueState
 from party.minigames.petanque.stones import STONES, Stone
 
-ITERATIONS: int = 60  # rounds of the four phases a plan runs: 3.2 s of thinking on average, measured
+ITERATIONS: int = 60  # rounds of the four phases a plan runs: 3.3 s of thinking on average, measured
 # UCB1's constant: how much a child seldom tried is worth trying again. Under the usual √2: with 60
 # iterations for 10 throws, a search that explores more tries each throw about the same.
 EXPLORATION: float = 0.7

@@ -25,7 +25,7 @@ from party.minigames.petanque.stones import STONES, Stone
 # looked ahead, 3.5 to 7 ms measured (tools/measure_petanque_ai). A throw takes 56 to 150 of them.
 ROLL_TICKS: int = 60
 MEDIUM_DEPTH: int = 1  # the AI's throws only
-HARD_DEPTH: int = 2  # its throws, and the other seat's answer to each
+HARD_DEPTH: int = 2  # its throws, and the throw after each, by whichever seat the rules say throws next
 CHARGE_TICKS: int = round(CHARGE_SECONDS * TICK_RATE)  # ticks of holding that make a full charge: 72
 AIM_STEP: float = AIM_SPEED / TICK_RATE  # radians a tick of turning moves the aim
 # The AI lets go once the charge shown is half a tick under the one planned: the charge adds up a

@@ -6,7 +6,7 @@
 
 Um jogador de xadrez pensa: «se eu jogar isto, ele responde aquilo, e fico assim». Faz o mesmo para cada jogada que tem, e escolhe a que o deixa melhor depois da melhor resposta do outro. Na petanca é igual. As jogadas são lançamentos: pôr a bola à frente do bolim, ao lado, atrás, ou tirar a bola do adversário. Para saber onde a bola para, a IA não adivinha: lança-a numa cópia do jogo, com a física verdadeira e as pedras.
 
-No médio, a IA só olha para os seus lançamentos. No difícil, olha também para a resposta do adversário. O fácil não usa esta procura: é o MCTS ([`mcts.md`](mcts.md)).
+No médio, a IA só olha para os seus lançamentos. No difícil, olha também para o lançamento seguinte a cada um: o do adversário, se a IA ficou com o ponto, ou outro dela, se não ficou, porque na petanca lança quem não tem o ponto. O fácil não usa esta procura: é o MCTS ([`mcts.md`](mcts.md)).
 
 ## O agente da P10 p.9
 
@@ -29,7 +29,7 @@ A P10 p.9 diz como se descreve um agente que resolve um problema. Na petanca:
 ```python
 ROLL_TICKS: int = 60
 MEDIUM_DEPTH: int = 1  # the AI's throws only
-HARD_DEPTH: int = 2  # its throws, and the other seat's answer to each
+HARD_DEPTH: int = 2  # its throws, and the throw after each, by whichever seat the rules say throws next
 CHARGE_TICKS: int = round(CHARGE_SECONDS * TICK_RATE)  # ticks of holding that make a full charge: 72
 AIM_STEP: float = AIM_SPEED / TICK_RATE  # radians a tick of turning moves the aim
 RELEASE_EARLY: float = 0.5
@@ -244,7 +244,8 @@ def voids(table: Table) -> bool:
 ```
 
 - A raiz é um nó MAX que guarda o lançamento, e não só o valor. Num empate, fica o primeiro: a procura não tem nada ao calhas, e a mesma mesa dá sempre o mesmo lançamento.
-- O médio (profundidade 1) avalia a mesa logo depois do seu lançamento: 10 lançamentos. O difícil (profundidade 2) avalia depois da resposta: até 10 + 10 × 10 = 110.
+- O médio (profundidade 1) avalia a mesa logo depois do seu lançamento: 10 lançamentos. O difícil (profundidade 2) avalia depois do lançamento seguinte, seja de quem for: até 10 + 10 × 10 = 110.
+- Em média são 81, e não 110, por três razões que se veem no código: a árvore para quando a ronda acaba (`table.thrower is None`), não desce pelos lançamentos que anulam a ronda (`voids`), e uma mesa só tem 9 operadores quando o outro lado não tem bola em jogo para tirar (`target_points`).
 
 ### `release_plan`, `SearchPlanner` e `MinimaxPlanner`: a procura como planeador da IA
 
@@ -285,7 +286,7 @@ Medido a 2026-12-20 com `python -m tools.measure_petanque_ai` (`tools/measure_pe
 | Contra o fácil (MCTS) | 10–0 | 10–0 |
 | Difícil contra médio | | 8–2 |
 
-- Os 8–2 dividem-se em 5–0 com o difícil a lançar em segundo e 3–2 a lançar em primeiro.
+- Os 8–2 dividem-se em 5–0 quando o médio abre a partida (lança primeiro na 1.ª ronda) e 3–2 quando a abre o difícil; a ferramenta imprime a divisão.
 - A 2026-12-01, antes da rede, um lançamento simulado custava 3,4 ms, num campo só com o bolim, e o tick do jogo, com a IA a pensar, ficava nos 5,4 ms no percentil 99 (99 ticks em 100 ficam abaixo). A profundidade 2 ganhava 10–0 à 1.
 - **A avaliação mudou por causa das medições.** Com «os pontos se a ronda acabasse agora», a profundidade 2 perdeu 0–10 à 1: anulava a ronda ou desperdiçava bolas para ser ela a lançar outra vez. Com um valor por cada bola que falta, o resultado dependia do lugar, e não do nível. Com a «última palavra» e sem o bolim fora, a profundidade 2 ganhou 10–0.
 
@@ -308,7 +309,7 @@ Medido a 2026-12-20 com `python -m tools.measure_petanque_ai` (`tools/measure_pe
 
 ## O que dizer na defesa
 
-- "A IA da petanca é um agente da P10 p.9: o estado é a mesa, os operadores são dez lançamentos, o sucessor é a física do próprio jogo e o custo são os lançamentos simulados. O médio olha um lançamento à frente; o difícil faz MINIMAX com a resposta do adversário."
+- "A IA da petanca é um agente da P10 p.9: o estado é a mesa, os operadores são dez lançamentos, o sucessor é a física do próprio jogo e o custo são os lançamentos simulados. O médio olha um lançamento à frente; o difícil faz MINIMAX com mais um, o de quem lança a seguir, que é o adversário se ficámos com o ponto."
 - "A avaliação não podia ser só os pontos de agora: quem não tem o ponto lança a seguir. Avaliamos pela última palavra, e medimos: com os pontos de agora a profundidade 2 perdia 0–10 à 1, com a última palavra ganhava 10–0."
 - "A procura é um gerador: a IA dá-lhe 60 ticks simulados por tick do jogo, e o frame nunca para."
 
@@ -321,3 +322,4 @@ Medido a 2026-12-20 com `python -m tools.measure_petanque_ai` (`tools/measure_pe
 5. **Porque não usaram alpha-beta?** Não está nos slides. Dava o mesmo lançamento com menos nós, e é a melhoria seguinte se o difícil for lento.
 6. **A IA faz batota?** Lê só o estado, o mesmo que o ecrã mostra. Mas simula a física com exatidão, e nisso é mais certeira do que uma pessoa.
 7. **Porque é que a IA nunca atira o bolim para fora?** Porque recomeçar a ronda valia tanto como jogá-la, e a IA anulava rondas sem fim. A procura salta esses lançamentos.
+8. **Porque é que o difícil ganha ao médio, e só 8–2?** Os dois avaliam com a última palavra, que supõe que o lançamento seguinte sai bem sem o simular. O difícil simula-o na física, com as pedras e os tiros, e só escolhe diferente nas mesas em que isso muda a conta; custa cerca de 8 vezes mais (81 lançamentos contra 10). O jogo não tem acaso: as 10 partidas são os 5 sítios do bolim com os lugares trocados, por isso o 8–2 quer dizer «8 destas 10», e não uma taxa geral. Mesmo quando abre a partida, o lado pior, ganha 3–2.

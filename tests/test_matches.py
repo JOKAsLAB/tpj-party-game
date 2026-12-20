@@ -42,7 +42,7 @@ class MinigameChoiceTest(unittest.TestCase):
         for planner in (medium, hard):
             for _ in planner.plan(start):
                 pass
-        self.assertLess(medium.cost, hard.cost)  # the hard level also looks at the other seat's answers
+        self.assertLess(medium.cost, hard.cost)  # the hard level also looks at the throw after each of its own
 
     def test_picking_a_minigame_goes_back_to_its_first_level(self) -> None:
         self.choice.choose(MinigameId.PETANQUE)
