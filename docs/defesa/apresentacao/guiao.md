@@ -1,11 +1,11 @@
 # Deck da defesa: o que dizer
 
-**Em resumo:** o que se diz em cada slide do deck da defesa, em voz alta, e as perguntas que podem vir a seguir, com uma resposta curta. Os 5 primeiros slides abrem a defesa; os outros são de apoio e explicam tudo do zero, para quem nunca ouviu falar de padrões. Cada fala começa pelo que se vê no ecrã e só depois dá o nome da matéria. O que cada slide mostra está no [`slides.md`](slides.md); a explicação completa de cada padrão, no [`p04_padroes.md`](../p04_padroes.md).
+**Em resumo:** o que se diz em cada slide do deck da defesa, em voz alta, e as perguntas que podem vir a seguir, com uma resposta curta. Os 5 primeiros slides abrem a defesa; os outros são de apoio e explicam tudo do zero, para quem nunca ouviu falar da matéria. Cada fala começa pelo que se vê no ecrã e só depois dá o nome da matéria. O que cada slide mostra está no [`slides.md`](slides.md); a explicação completa de cada tópico, no ficheiro da aula (o dos padrões é o [`p04_padroes.md`](../p04_padroes.md)).
 
 ## Como usar
 
 - **Para estudar:** lê a fala em voz alta com o slide à frente e, sem olhar, responde às perguntas. Depois confere. Se a resposta ficou fraca, a secção do padrão no `p04_padroes.md` tem a explicação toda e mais perguntas.
-- **Para apresentar:** os 5 primeiros slides abrem a defesa, seguidos, em até 4 min (cerca de 30 s, 40 s, 55 s, 35 s e 50 s; 515 palavras, 3,4 min a 150 palavras por minuto e 4 min a 130). Os outros são de apoio: só se mostram quando a explicação do código não chega, e o [`roteiro.md`](roteiro.md) diz qual. Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
+- **Para apresentar:** os 5 primeiros slides abrem a defesa, seguidos, em até 4 min (cerca de 30 s, 40 s, 55 s, 35 s e 50 s; 520 palavras, 3,5 min a 150 palavras por minuto e 4 min a 130). Os outros são de apoio: só se mostram quando a explicação do código não chega, e o [`roteiro.md`](roteiro.md) diz qual. Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
 - **Termos:** os nomes dos padrões ficam em inglês, como nas aulas. Na primeira vez, diz-se também o que o nome quer dizer.
 - Cada `##` tem o nome do slide no `slides.md`.
 
@@ -40,7 +40,7 @@
 
 ## O resto da matéria
 
-«O resto da matéria também está no jogo. Da P5, a IA do hóquei é uma máquina de estados: o taco é Moore e o som é Mealy; os ecrãs e a ronda da petanca são DFA, e os códigos do menu, um NDFA. Da P6, a física é toda nossa, sem pygame: AABB e grelha, SAT, GJK e deteção contínua. A P7 são os eventos; a P8, as salas por multicast, o lobby por TCP e a partida por UDP; a P9, o scene graph e as gotas da Pinta em ECS. Da P10, o A\* e a arena procedural da Pinta, e o MINIMAX, o MCTS e a rede neuronal da petanca. Agora joguem; depois abrimos o código por onde quiserem.»
+«O resto da matéria também está no jogo. Da P5, a IA do hóquei é uma máquina de estados: o taco é Moore e o som é Mealy; os ecrãs e a ronda da petanca são DFA, e os códigos do menu, um NDFA. Da P6, a física é toda nossa, sem pygame: AABB e grelha, SAT, que só corre nos testes, GJK e deteção contínua. A P7 são os eventos; a P8, as salas por multicast, o lobby por TCP e a partida por UDP; a P9, o scene graph e as gotas da Pinta em ECS. Da P10, o A\* e a arena procedural da Pinta, e o MINIMAX, o MCTS e a rede neuronal da petanca. Agora joguem; depois abrimos o código por onde quiserem.»
 
 Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as perguntas.
 
@@ -402,16 +402,16 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## Broad e narrow phase: só os pares perto
 
-«Com o F3, no hóquei, aparecem caixas a laranja à volta de cada peça e as células da grelha que elas ocupam. Testar tudo com tudo custa n(n-1)/2 pares, O(n²): no diagrama, 8 peças são 28 pares. Por isso a física procura os choques em duas fases. Na broad phase, cada corpo põe a sua caixa (AABB) numa grelha uniforme, e só seguem os pares com caixas na mesma célula: no diagrama, 3 (P6 pp.4–8). Na narrow phase, o `collide` confirma cada um com a forma exata e dá a normal e a profundidade (p.9). No `_find_contacts`, um par de dois corpos parados nem se testa.»
+«Com o F3, no hóquei, aparecem caixas a laranja à volta de cada peça e as células da grelha que elas ocupam. Testar tudo com tudo custa n(n-1)/2 pares, O(n²): no diagrama, 8 peças são 28 pares. Por isso a física procura os choques em duas fases. Na broad phase, cada corpo põe a sua caixa (AABB) numa grelha uniforme, e só seguem os pares na mesma célula e com as caixas sobrepostas: no diagrama, 3 (P6 pp.4–8). Na narrow phase, o `collide` confirma cada um com a forma exata e dá a normal e a profundidade (p.9). No `_find_contacts`, um par de dois corpos parados nem se testa.»
 
 **Se perguntarem:**
-- *Quanto se poupa?* Com 1000 bolas, os pares passam de 503 506 para 614 e o passo de 784 para 9,1 ms. A célula de 64 foi a melhor medida.
+- *Quanto se poupa?* Com 1000 bolas e as 4 paredes, os pares passam de 503 506 para 614 e o passo de 784 para 9,1 ms. A célula de 64 foi a melhor medida.
 - *Como não repetem um par que partilha várias células?* O par só conta na célula do canto onde as caixas começam a sobrepor-se.
 - *Porque grelha e não quadtree?* As peças são parecidas no tamanho e estão espalhadas (ADR 0044). No pior caso, tudo na mesma célula, volta a ser O(n²).
 
 ## SAT: o eixo que separa
 
-«Com o F3, no hóquei, veem-se riscos a rosa nas arestas das paredes, das barras e do L: são os eixos que o SAT experimenta. Dois polígonos convexos não se tocam se houver um eixo em que as sombras deles não se sobrepõem, e chega testar as normais das arestas dos dois (P6 pp.13–15). No `_least_overlap`, para cada aresta faz-se a normal, projeta-se cada polígono nela e comparam-se as sombras: mal um eixo separa, sai. Se nenhum separar, a menor sobreposição dá a normal e a profundidade, como no diagrama. No jogo de hoje o SAT não chega a correr, porque tudo o que se mexe é redondo: o disco contra a barra usa o GJK. Fica na física, testado, para dois polígonos.»
+«Com o F3, no hóquei, veem-se riscos a rosa nas arestas das paredes, das barras e do L: são os eixos que o SAT experimentaria. Dois polígonos convexos não se tocam se houver um eixo em que as sombras deles não se sobrepõem, e chega testar as normais das arestas dos dois (P6 pp.13–15). No `_least_overlap`, para cada aresta faz-se a normal, projeta-se cada polígono nela e comparam-se as sombras: mal um eixo separa, sai. Se nenhum separar, a menor sobreposição dá a normal e a profundidade, como no diagrama. No jogo de hoje o SAT não chega a correr, porque tudo o que se mexe é redondo: o disco contra a barra usa o GJK. Fica na física, testado, para dois polígonos.»
 
 **Se perguntarem:**
 - *Porque é que basta testar as normais das arestas?* Para dois convexos, se houver um eixo separador, uma das normais das arestas também separa (P6 p.15).
@@ -419,7 +419,7 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## Convex hull: o L em dois convexos
 
-«No hóquei há um obstáculo em L. Com o F3, vê-se o L partido em dois retângulos e uma linha amarela à volta, o hull. O L é côncavo, e os testes da física só servem para convexos (P6 p.10). Por isso corta-se no canto de dentro, em dois retângulos, que dão o teste exato (p.12). O hull é o menor convexo à volta do L e é o teste rápido (p.11): no `_compound`, se o hull não toca, não se testam as partes; se toca, fica a parte que entra mais fundo. No GIF, o disco bate na ponta do L e depois no canto de dentro, onde o hull já toca antes da peça e são as partes que decidem.»
+«No hóquei há um obstáculo em L. Com o F3, vê-se o L partido em dois retângulos e uma linha amarela à volta, o hull. O L é côncavo (P6 p.10), e os testes da física só servem para convexos (pp.13–16). Por isso corta-se no canto de dentro, em dois retângulos, que dão o teste exato (p.12). O hull é o menor convexo à volta do L e é o teste rápido (p.11): no `_compound`, se o hull não toca, não se testam as partes; se toca, fica a parte que entra mais fundo. No GIF, o disco bate na ponta do L e depois no canto de dentro, onde o hull já toca antes da peça e são as partes que decidem.»
 
 **Se perguntarem:**
 - *Para que serve o hull, se as partes já dão a resposta?* Evita testar as partes quando a peça está longe: 4,4 µs contra 11,1 µs.
@@ -446,12 +446,12 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## Balística: o voo em arco
 
-«Na Pinta e na petanca, a bola sobe e desce num arco, e a sombra no chão mostra onde vai cair. No GIF, as bolas da Pinta sobem e descem por cima da sombra. No ar, a altura só sente a gravidade, uma aceleração constante, por isso há uma fórmula exata: o `_fly` usa z + vz·t − g·t²/2, que dá a altura da parábola em qualquer passo, e o `time_to_land` dá o tempo até ao chão pela raiz positiva. No diagrama, com o Euler, que soma a velocidade passo a passo, a bola caía um tick antes e 5 px ao lado. É a balística, que a ficha da UC junta à física.»
+«Na Pinta e na petanca, a bola sobe e desce num arco, e a sombra no chão mostra onde vai cair. No GIF, as bolas da Pinta sobem e descem por cima da sombra. No ar, a altura só sente a gravidade, uma aceleração constante, por isso há uma fórmula exata: o `_fly` usa z + vz·t − g·t²/2, que dá a altura da parábola em qualquer passo, e o `time_to_land` dá o tempo até ao chão pela raiz positiva. No diagrama, com o Euler semi-implícito, que soma a velocidade passo a passo, a bola caía um tick antes e 5 px ao lado. É a balística, que a ficha da UC junta à física.»
 
 **Se perguntarem:**
 - *Como calculam o ponto de queda?* O tempo no ar pela fórmula resolvente, vezes a velocidade de lado, que no ar não muda.
 - *Uma bola no ar choca com o quê?* Com nada; só choca ao aterrar, porque no ar não entra na grelha.
-- *Porque não o Euler?* Perde g·dt²/2 em cada passo, e a bola caía antes do previsto (ADR 0036).
+- *Porque não o Euler?* O semi-implícito, o do resto da física, perde g·dt²/2 em cada passo, e a bola caía antes do previsto (ADR 0036).
 
 ## Rede: quem corre o jogo
 
@@ -482,7 +482,7 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## Rede: comandos por UDP, repetidos
 
-«Quando o convidado mexe o taco, o anfitrião vê-o logo. As teclas vão por UDP, em binário com o `struct`: um `Move` tem 13 bytes, e o estado do hóquei 51, contra 199 em JSON (P8 p.20). Cada pacote repete os comandos do último segundo: no diagrama, perde-se o pacote do tick 41, e o `Release` chega no do 42. Cada comando leva o seu tick, e o anfitrião só aceita os mais novos do que o último que aceitou, por isso um pacote repetido ou fora de ordem não conta duas vezes. O GIF foi gravado com 30% dos pacotes do convidado deitados fora de propósito, e o taco azul joga na mesma. A perda, a duplicação e a troca de ordem estão na P8 Expanded p.3.»
+«Quando o convidado mexe o taco, o anfitrião vê-o logo. As teclas vão por UDP, em binário com o `struct`: um `Move` tem 13 bytes, e o estado do hóquei 51, contra 199 em JSON (P8 p.20). Cada pacote repete o `Charge`, o `Release` e o `Neutral` do último segundo, e leva o `Move` e o `Aim` só com o valor atual: no diagrama, perde-se o pacote do tick 41, e o `Release` chega no do 42. Cada comando leva o seu tick, e o anfitrião só aceita os mais novos do que o último que aceitou, por isso um pacote repetido ou fora de ordem não conta duas vezes. O GIF foi gravado com 30% dos pacotes do convidado deitados fora de propósito, e o taco azul joga na mesma. A perda, a duplicação e a troca de ordem estão na P8 Expanded p.3.»
 
 **Se perguntarem:**
 - *Porque UDP, se o UDP perde pacotes?* A repetição em cada datagrama cobre as perdas, e um comando nunca espera por um reenvio.
@@ -495,7 +495,7 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 **Se perguntarem:**
 - *O que é interpolar?* Desenhar um ponto entre duas posições conhecidas, pela fração do tempo que passou (`lerp`).
-- *Porquê 3 ticks de atraso?* Para aguentar dois estados perdidos seguidos. Cada tick a mais custa 16,7 ms no taco do convidado.
+- *Porquê 3 ticks de atraso?* Para aguentar dois estados perdidos seguidos, como recomenda Fiedler, de fora dos slides. Cada tick a mais custa 16,7 ms no taco do convidado.
 - *Isto está nos slides?* Sim: o buffer de interpolação está na P8 Expanded p.33, e a previsão e a reconciliação nas pp.34–35. Estas duas não as fizemos.
 
 ## Rede: o chão da Pinta abaixo do MTU
@@ -509,10 +509,10 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## NPC do hóquei: prever o disco
 
-«Contra a IA no hóquei, a IA defende onde o disco vai chegar, e não onde ele está. Para o saber, corre a física do próprio jogo num mundo à parte, só com o disco, até ele cruzar a linha de guarda. No diagrama, os pontos amarelos são esse disco simulado: o taco vai para o cruzamento antes de o disco a sério lá chegar. A atacar, remata para o lado da baliza longe do taco do jogador. É um NPC da P10 pp.4–5: percebe o estado, decide e age, com a máquina de estados da P5.»
+«Contra a IA no hóquei, a IA defende onde o disco vai chegar, e não onde ele está. Para o saber, corre a física do próprio jogo num mundo à parte, só com o disco, até ele cruzar a linha de guarda. No diagrama, os pontos amarelos são esse disco simulado: o taco vai para o cruzamento antes de o disco a sério lá chegar. A atacar, remata para o lado da baliza longe do taco do jogador. É um NPC, da P10 pp.4–5, e decide com a máquina de estados da P5.»
 
 **Se perguntarem:**
-- *O que é um NPC?* Uma personagem que o computador controla: percebe o estado, decide e age (P10 pp.4–5).
+- *O que é um NPC?* Uma personagem que o computador controla (P10 pp.4–5). Percebe o estado, decide e age; esta divisão não vem dos slides.
 - *Porque não fazer as contas das reflexões?* Só viam as paredes retas. Correr a física vê tudo o que o jogo vê (ADR 0019).
 - *A IA é justa?* Lê o mesmo estado que o ecrã mostra, mas com exatidão. Não tem erro nem tempo de reação.
 
@@ -535,11 +535,11 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## MINIMAX: a petanca média e difícil
 
-«Na petanca, nos níveis médio e difícil, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta dez lançamentos na física do próprio jogo e avalia a mesa que fica. No diagrama, o médio fica com B, que vale 3 logo a seguir. O difícil simula também o lançamento seguinte: se for do adversário, ele escolhe o pior para nós, e B cai para -1. Por isso o difícil escolhe A. No GIF, o difícil, a vermelho, tira a bola azul do pé do bolim. É um agente que resolve problemas (P10 p.9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
+«Na petanca, nos níveis médio e difícil, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta 9 ou 10 lançamentos na física do próprio jogo (9 pontos à volta do bolim e, se o outro tiver bola em jogo, um tiro) e avalia a mesa que fica. No diagrama, o médio fica com B, que vale 3 logo a seguir. O difícil simula também o lançamento seguinte: se for do adversário, ele escolhe o pior para nós, e B cai para -1. Por isso o difícil escolhe A. No GIF, o difícil, a vermelho, tira a bola azul do pé do bolim. É um agente que resolve problemas (P10 pp.8–9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
 
 **Se perguntarem:**
 - *O que é o MINIMAX?* Numa árvore de jogo, sobe-se das folhas para a raiz. Nos nós nossos fica o maior valor (MAX); nos do adversário, o menor (MIN), porque ele escolhe o pior para nós (P10 p.11).
-- *O que é o efeito de horizonte?* A procura para numa profundidade, e a avaliação não vê o que vem depois. Com a avaliação antiga, a profundidade 2 perdia 0–10 à 1; a «última palavra» resolveu-o.
+- *O que é o efeito de horizonte?* Não vem dos slides. A procura para numa profundidade, e a avaliação não vê o que vem depois. Com a avaliação antiga, a profundidade 2 perdia 0–10 à 1; a «última palavra» resolveu-o.
 - *Como é que a IA não congela o jogo?* A procura é um gerador: avança 60 ticks simulados por tick do jogo.
 
 ## MCTS: a petanca fácil
@@ -553,9 +553,9 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 
 ## Rede neuronal: a mira e a força da petanca
 
-«Na petanca, a procura escolhe onde pôr a bola, e uma rede neuronal diz com que mira e força lá chegar. Aprendeu com 3000 lançamentos simulados na física do jogo, ao contrário: do sítio onde a bola parou para o lançamento que a levou lá. No diagrama, a entrada é o sítio onde parar e a saída é a mira e a força. No GIF, a bola para no anel que a procura escolheu. Cada neurónio soma as entradas vezes os pesos, mais o viés, e passa a soma pelo tanh. É um perceptrão multicamada da P10 p.14, escrito à mão, com 2 entradas, duas camadas de 12 e 2 saídas. A fórmula exata do NPC simples erra menos, 1,17 contra 1,61, e fica como referência para medir a rede.»
+«Na petanca, a procura escolhe onde pôr a bola, e uma rede neuronal diz com que mira e força lá chegar. Aprendeu com 3000 lançamentos simulados na física do jogo, ao contrário: do sítio onde a bola parou para o lançamento que a levou lá. No diagrama, a entrada é o sítio onde parar e a saída é a mira e a força. No GIF, a bola para no anel que a procura escolheu. Cada neurónio soma as entradas vezes os pesos, mais o viés, e, nas camadas escondidas, passa a soma pelo tanh; a saída fica linear. É um perceptrão multicamada, um nome que não vem dos slides (a P10 p.14 só diz que as redes imitam o cérebro e aprendem com dados), escrito à mão, com 2 entradas, duas camadas de 12 e 2 saídas. A fórmula do NPC simples, calculada da física, erra menos: 1,17 contra 1,61 em média, em 500 lançamentos que a rede nunca viu, e fica como referência para medir a rede.»
 
 **Se perguntarem:**
-- *O que é uma rede neuronal?* Neurónios em camadas. Cada um soma as entradas vezes os pesos, mais o viés, e passa a soma por uma função de ativação (P10 p.14).
+- *O que é uma rede neuronal?* Neurónios em camadas. Cada um soma as entradas vezes os pesos, mais o viés, e passa a soma por uma função de ativação. A P10 p.14 só diz que as redes imitam o cérebro e aprendem com dados; as contas não vêm dos slides.
 - *O que é a retropropagação?* Levar o erro da saída para trás, camada a camada, para saber quanto cada peso contribuiu. Depois cada peso anda um passo contra isso (descida do gradiente).
 - *Porque é que a rede precisa do tanh?* Sem ativação, várias camadas somadas são uma reta. O tanh dobra a soma, e a rede aprende a curva da travagem.

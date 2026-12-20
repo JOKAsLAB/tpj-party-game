@@ -1,16 +1,17 @@
 # Deck da defesa: o que tem cada slide
 
-**Em resumo:** o deck da defesa. Os 5 primeiros slides abrem-na, em até 4 min, antes de se jogar: o jogo, onde está cada coisa, o caminho de uma tecla e onde está a matéria. Os outros são de apoio e só se mostram quando a explicação do código não chega: as pastas ficheiro a ficheiro e os 15 padrões, cada um em dois slides (o problema e a ideia, com um diagrama animado e todos os sítios do jogo onde o padrão trabalha; e um desses sítios no nosso código, linha a linha, com o jogo a mexer). O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado; quando se mostra cada slide de apoio, no [`roteiro.md`](roteiro.md).
+**Em resumo:** o deck da defesa. Os 5 primeiros slides abrem-na, em até 4 min, antes de se jogar: o jogo, onde está cada coisa, o caminho de uma tecla e onde está a matéria. Os outros são de apoio e só se mostram quando a explicação do código não chega: as pastas ficheiro a ficheiro; os 15 padrões, cada um em dois slides (o problema e a ideia, com um diagrama animado e todos os sítios do jogo onde o padrão trabalha; e um desses sítios no nosso código, linha a linha, com o jogo a mexer); e um slide por tópico das máquinas de estados (P5), da física (P6), da rede (P8) e da IA (P10). O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado; quando se mostra cada slide de apoio, no [`roteiro.md`](roteiro.md).
 
-A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padroes.md). Este ficheiro só diz o que vai no slide.
+A explicação completa de cada tópico está no ficheiro da aula: [`p04_padroes.md`](../p04_padroes.md), [`p05_fsm.md`](../p05_fsm.md), [`p06_fisica.md`](../p06_fisica.md), [`p08_rede.md`](../p08_rede.md) e [`p10_ia.md`](../p10_ia.md). Este ficheiro só diz o que vai no slide.
 
 ## Antes de tudo
 
 - **Abertura e apoio.** Os 5 primeiros slides passam-se seguidos, antes de se jogar. Os outros são de apoio: o `roteiro.md` diz qual mostrar em cada tópico, e no modo de apresentação salta-se para ele escrevendo o número e Enter.
-- **Para quem.** Os slides de apoio são para quem nunca ouviu falar de padrões: tudo se explica do zero, com um exemplo do dia a dia, que fica na fala do `guiao.md`. Servem também para estudar.
+- **Para quem.** Os slides de apoio são para quem nunca ouviu falar da matéria: tudo se explica do zero, com um exemplo do dia a dia, que fica na fala do `guiao.md`. Servem também para estudar.
 - **Só o jogo.** O deck mostra só a pasta `party/`, o código do jogo. Os testes só aparecem nas listas «No jogo», quando também usam o padrão.
-- **Ordem.** Na abertura: o jogo, onde está cada coisa, o caminho de uma tecla, onde vive cada padrão e o resto da matéria. No apoio: as pastas ficheiro a ficheiro, a forma de um minijogo e onde se muda cada coisa; depois os padrões, mais ou menos pela ordem em que a tecla passa por eles: o State, a primeira paragem, fica para depois do Observer. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype).
+- **Ordem.** Na abertura: o jogo, onde está cada coisa, o caminho de uma tecla, onde vive cada padrão e o resto da matéria. No apoio: as pastas ficheiro a ficheiro, a forma de um minijogo e onde se muda cada coisa; depois os padrões, mais ou menos pela ordem em que a tecla passa por eles: o State, a primeira paragem, fica para depois do Observer. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype). Depois dos padrões, os tópicos das outras aulas, pela ordem do `roteiro.md`: máquinas de estados (P5), física (P6), rede (P8) e IA (P10).
 - **Dois slides por padrão.** O primeiro (tipo `problema`) tem o problema, a ideia, um diagrama animado e, em «No jogo», todos os sítios do jogo onde o padrão trabalha (minijogos, ecrãs, menus, sons, rede, testes), cada um com o ficheiro. Os sítios procuram-se no código, não de memória. O ★ marca o sítio que o slide seguinte mostra, e um `*` num caminho quer dizer «cada um dos três minijogos». O segundo (tipo `codigo`) tem o ficheiro, a árvore de `party/` com esse ficheiro aceso, um excerto curto, cada linha explicada e o jogo a mexer. O excerto copia-se do ficheiro: pode saltar linhas, marcadas com `...`, mas não muda nenhuma.
+- **Um slide por tópico das outras aulas.** Os 24 do fim (tipo `apoio`) têm a aula e as páginas, a pergunta, a ideia numa linha, um diagrama animado, o jogo a mexer, os ficheiros onde o tópico está e um excerto até 10 linhas, copiado do ficheiro como nos slides de código.
 - **Os GIFs.** Os do jogo são gravados do próprio jogo; os diagramas são desenhados por código. Num PDF ficam parados: para os ver a mexer, abre-se o `.pptx` em modo de apresentação.
 - **Como se lê este ficheiro.** Cada `##` com o campo **Tipo** é um slide, pela ordem do ficheiro, e o `guiao.md` tem um `##` com o mesmo nome. Um campo sem texto à frente, como «No jogo» ou «Árvore», tem a lista por baixo; na «Árvore», o recuo diz em que pasta está cada ficheiro. Os excertos conferem-se com o código antes de cada versão do deck.
 
@@ -85,7 +86,7 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 | Aula | O que usamos, e onde |
 |---|---|
 | P5 · Máquinas de estados | a IA do hóquei: FSM, o taco Moore e o som Mealy; ecrãs e ronda da petanca em DFA; códigos do menu em NDFA |
-| P6 · Física | `physics/`, sem pygame: AABB e grelha, SAT, GJK, côncavos em partes, deteção contínua, impulso; o arco vem da ficha |
+| P6 · Física | `physics/`, sem pygame: AABB e grelha, SAT (corre só nos testes), GJK, côncavos em partes, deteção contínua, impulso; o arco vem da ficha |
 | P7 · Eventos | `core/events.py`: o golo e o fim avisam o HUD, os sons e os ecrãs |
 | P8 · Rede | `net/`: salas por multicast, lobby por TCP, partida por UDP com interpolação; a Pinta só envia diferenças |
 | P9 · Arquitetura de engines | scene graph em `ui/`; gotas da Pinta em ECS; pacotes que só dependem para baixo |
@@ -1080,7 +1081,6 @@ OUTPUTS: dict[tuple[Mode, Cue], Sound] = {
     (Mode.RECOVER, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
     (Mode.ATTACK, Cue.PUCK_COMING): Sound.AI_ALARM,
     (Mode.RECOVER, Cue.PUCK_COMING): Sound.AI_ALARM,
-}
 ...
     target = TRANSITIONS.get((mode, cue))
     if target is not None:
@@ -1181,8 +1181,8 @@ if closing_speed < 0.0:
 - **Tipo:** apoio
 - **Aula:** P6 · Física · broad e narrow phase (pp.4–9)
 - **Título:** «Como encontra a física os choques sem testar tudo com tudo?»
-- **A ideia:** a broad phase guarda os pares com caixas na mesma célula; a narrow phase confirma cada um.
-- **Diagrama:** `fis_fases`: 8 peças são 28 pares; seguem só 3, os da mesma célula.
+- **A ideia:** a broad phase guarda os pares na mesma célula com as caixas sobrepostas; a narrow confirma cada um.
+- **Diagrama:** `fis_fases`: 8 peças são 28 pares; seguem só 3: mesma célula, caixas sobrepostas.
 - **No jogo:** `physics_broad`: com o F3, as caixas a laranja e as células ocupadas.
 - **Ficheiro:** `party/physics/world.py` (`_find_contacts`, `_fill_grid`), `party/physics/broadphase.py` (`UniformGrid.find_pairs`) e `party/physics/collision.py` (`collide`)
 
@@ -1295,7 +1295,7 @@ for _ in range(MAX_TOI_ITERATIONS):
 - **Aula:** Ficha da UC · Física · balística
 - **Título:** «Como cai a bola exatamente onde a sombra dizia?»
 - **A ideia:** no ar, a altura só sente a gravidade, uma aceleração constante, e a fórmula exata vale em qualquer passo.
-- **Diagrama:** `fis_arco`: com o Euler, a bola caía um tick antes, 5 px ao lado.
+- **Diagrama:** `fis_arco`: com o Euler semi-implícito, caía um tick antes, 5 px ao lado.
 - **No jogo:** `physics_arc`: na Pinta, as bolas sobem e descem por cima da sombra.
 - **Ficheiro:** `party/physics/world.py` (`_fly`, `time_to_land`)
 
@@ -1323,7 +1323,6 @@ return (vz + math.sqrt(vz * vz + 2.0 * gravity * z)) / gravity
 - **Ficheiro:** `party/net/remote_match.py` (`HostMatch.advance`) e `party/matches.py` (`room_match`)
 
 ```python
-self._guest: NetworkController = NetworkController(match_number)
 self._loop: GameLoop[S] = GameLoop(simulation, (keyboard, self._guest), FixedStep())
 ...
 received = self._port.receive()
@@ -1343,7 +1342,7 @@ for state in self._loop.frame_states:
 - **A ideia:** o anfitrião anuncia a sala a um grupo multicast; quem procura entrou no grupo e lê o IP na origem do pacote.
 - **Diagrama:** `rede_multicast`: o grupo 239.255.42.99. Com TTL 1, o anúncio não passa do router.
 - **No jogo:** `net_rooms`: o «Procurar sala» do convidado.
-- **Ficheiro:** `party/net/rooms.py` (`RoomAnnouncer`) e `party/screens/rooms.py` (`FindRoomScreen`)
+- **Ficheiro:** `party/net/rooms.py` (`RoomAnnouncer`, `RoomFinder`) e `party/screens/rooms.py` (`FindRoomScreen`)
 
 ```python
 sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, TTL)
@@ -1385,7 +1384,7 @@ del pending[:offset]
 - **Tipo:** apoio
 - **Aula:** P8 · Rede · UDP (pp.11 e 20; Expanded p.3)
 - **Título:** «O que vai por UDP, e se um pacote se perder?»
-- **A ideia:** as teclas vão por UDP, e cada pacote repete o último segundo; o anfitrião só aceita ticks novos.
+- **A ideia:** as teclas vão por UDP; cada pacote repete os toques do último segundo, e o anfitrião só aceita ticks novos.
 - **Diagrama:** `rede_udp`: perde-se o pacote do tick 41, e o `Release` chega no do 42.
 - **No jogo:** `net_commands_lost`: 30% dos pacotes do convidado perdidos de propósito.
 - **Ficheiro:** `party/net/remote_commands.py` (`CommandSender.datagram`) e `party/core/commands.py` (`Move`)
@@ -1435,6 +1434,7 @@ return first, second, (drawn - first.tick) / (second.tick - first.tick)
 
 ```python
 MAX_UDP_PAYLOAD: int = 1472
+MAX_PAYLOAD: int = MAX_UDP_PAYLOAD - MATCH_HEADER.size
 REPEAT_TICKS: int = 8
 KEYFRAME_TICKS: int = 60
 ...
@@ -1514,7 +1514,7 @@ while frontier:
 - **Tipo:** apoio
 - **Aula:** P10 · IA · MINIMAX (pp.9–11)
 - **Título:** «Como escolhem a petanca média e a difícil?»
-- **A ideia:** experimenta dez lançamentos na física do jogo; o difícil vê também a resposta do adversário (MIN).
+- **A ideia:** experimenta 9 ou 10 lançamentos na física do jogo; o difícil vê também o seguinte (MIN, se for do outro).
 - **Diagrama:** `ia_minimax`: valores inventados. No jogo, o difícil ganha 8–2 ao médio.
 - **No jogo:** `minimax_shot`: o difícil (vermelho) tira a bola azul do pé do bolim.
 - **Ficheiro:** `party/minigames/petanque/search.py` (`minimax`) e `party/matches.py` (`petanque_levels`)

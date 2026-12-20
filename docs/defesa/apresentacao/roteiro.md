@@ -10,7 +10,7 @@
 - **Achar um tópico no código sem este ficheiro:** as docstrings dizem o padrão e a aula. Ctrl+Shift+F por `(P4` dá todos os padrões; por `MINIMAX (P10`, o MINIMAX.
 - **Slides de apoio:** só quando a explicação não chega. Cada tópico diz o seu. No modo de apresentação, escreve-se o número do slide e Enter.
 - **Se o docente deixar escolher:** segue-se a ordem da visita guiada ([`visita/README.md`](visita/README.md)): as pastas, um tick, os ecrãs, os três minijogos, a rede e a física.
-- **As linhas** são as da `main` em `b13fcca`, conferidas com um script. O código não muda até à defesa.
+- **As linhas** são as da `main` em `bba407a`, conferidas com um script. O código não muda até à defesa.
 
 ## Índice
 
@@ -579,7 +579,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 
 ### Broad phase: AABB e grelha uniforme (P6 pp.4–8)
 
-- **Dizer:** «Com o F3, no hóquei, aparecem caixas à volta de cada peça e as células de uma grelha. Antes de ver se duas peças se tocam, a física vê se as caixas delas estão na mesma célula; os outros pares nem se testam. É a broad phase, com AABB e uma grelha uniforme.»
+- **Dizer:** «Com o F3, no hóquei, aparecem caixas à volta de cada peça e as células de uma grelha. Antes de ver se duas peças se tocam, a física vê se as caixas delas estão na mesma célula e se sobrepõem; os outros pares nem se testam. É a broad phase, com AABB e uma grelha uniforme.»
 - **Abrir:** `party/physics/broadphase.py:124` `find_pairs`: o teste das caixas e a regra do canto.
 - **Todos os sítios:**
   - `party/physics/broadphase.py:13` `UniformGrid`: a grelha, com a margem `BOX_MARGIN` (9).
@@ -590,7 +590,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
   - `party/physics/world.py:164` `_fill_grid`: só entram os corpos no chão; a caixa cresce o que o corpo anda no passo.
   - `party/physics/world.py:145` `_find_contacts` e `party/physics/world.py:112` `_find_impacts`: os dois usam a grelha.
   - `party/minigames/hockey/debug.py:58` `draw_broad_phase`: o F3 desenha as células e as caixas.
-- **Números:** com 1000 bolas, os pares passam de 503 506 para 614 e o passo de 784 para 9,1 ms; a célula de 64 é a melhor. No hóquei, com 15 corpos, o tick subiu de 157–165 para 261–266 µs, 1,6% do frame.
+- **Números:** com 1000 bolas e as 4 paredes, os pares passam de 503 506 para 614 e o passo de 784 para 9,1 ms; a célula de 64 é a melhor. No hóquei, com 15 corpos, o tick subiu de 157–165 para 261–266 µs, 1,6% do frame.
 - **Como se muda:** o tamanho da célula é o `CELL_SIZE` (`party/physics/world.py:13` `CELL_SIZE`); a margem das caixas, o `BOX_MARGIN` (`party/physics/broadphase.py:9` `BOX_MARGIN`).
 - **Porquê assim:** grelha, e não quadtree nem sweep and prune (ADR 0044): as peças são parecidas no tamanho e estão espalhadas.
 - **Perguntas:**
@@ -622,7 +622,7 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
 
 ### SAT (P6 pp.13–15)
 
-- **Dizer:** «Com o F3, no hóquei, veem-se setas nas arestas das paredes e do L: são os eixos que o SAT experimenta. Dois convexos não se tocam se houver um eixo em que as sombras deles não se sobrepõem, e chega testar as normais das arestas. No jogo de hoje o SAT não chega a correr, porque tudo o que se mexe é redondo; fica na física, testado, para dois polígonos.»
+- **Dizer:** «Com o F3, no hóquei, veem-se setas nas arestas das paredes e do L: são os eixos que o SAT experimentaria. Dois convexos não se tocam se houver um eixo em que as sombras deles não se sobrepõem, e chega testar as normais das arestas. No jogo de hoje o SAT não chega a correr, porque tudo o que se mexe é redondo; fica na física, testado, para dois polígonos.»
 - **Abrir:** `party/physics/collision.py:142` `_polygon_polygon`: os eixos de a, depois os de b.
 - **Todos os sítios:**
   - `party/physics/collision.py:36`: o único caminho até ao SAT, um par de dois polígonos.
@@ -716,9 +716,9 @@ Os 15 padrões e o desfazer, pela ordem do deck: o caminho de uma tecla primeiro
   - `party/minigames/paint/simulation.py:153` `_shoot`: o tiro da Pinta; a bola que aterra pinta, larga gotas e sai do mundo.
   - `party/minigames/paint/drops.py:65` `fly`: as gotas usam as mesmas fórmulas.
   - `party/minigames/petanque/simulation.py:322` `_throw`: o lançamento da petanca; ao aterrar, a bola guarda só parte da velocidade.
-- **Números:** com o Euler, uma bola lançada a 300 para cima e 300 de lado caía 5 px ao lado, um tick antes.
+- **Números:** com o Euler semi-implícito, uma bola lançada a 300 para cima e 300 de lado caía 5 px ao lado, um tick antes.
 - **Como se muda:** a gravidade é o `GRAVITY` (`party/physics/world.py:12` `GRAVITY`). Na petanca, a força para cima é o `LAUNCH_SPEED` (`party/minigames/petanque/simulation.py:36` `LAUNCH_SPEED`); na Pinta, o `launch_speed` de cada tiro no `shots.json`.
-- **Porquê assim:** fórmula exata, e não Euler (ADR 0036): o Euler perde g·dt²/2 por passo e a bola caía um tick antes do previsto.
+- **Porquê assim:** fórmula exata, e não o Euler semi-implícito do resto da física (ADR 0036): esse perde g·dt²/2 por passo e a bola caía um tick antes do previsto.
 - **Perguntas:**
   - *Como calculam o ponto de queda?* O tempo no ar pela fórmula resolvente, vezes a velocidade de lado, que no ar não muda.
   - *Uma bola no ar choca com o quê?* Com nada; só choca ao aterrar. Por isso o tiro da IA da petanca à bola do outro nem sempre lhe acerta.
@@ -869,7 +869,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
   - `party/net/lobby.py:72` `Join`, `:82` `Welcome`, `:94` `Ready`, `:99` `Start`, `:114` `Leave` e `:119` `Throw`: uma classe por mensagem.
   - `party/net/lobby.py:192` `MessageReader`: o framing; o `feed` (204) só entrega mensagens inteiras.
   - `party/net/lobby.py:272` `MatchNumbers`: o `next` (287) dá o número seguinte; o `follow` (293) segue o do outro PC.
-  - `party/net/lobby.py:299` `Lobby`: os estados da P8 p.15 e da Expanded p.42. O `update` (344) conta o prazo (Expanded p.43); o `ready` (372), o `leave` (385), o `drop` (398), o `_begin` (433) e o `_fall` (444).
+  - `party/net/lobby.py:299` `Lobby`: os estados da P8 p.15; cada mensagem é validada contra o estado (Expanded p.42). O `update` (344) conta o prazo (Expanded p.43); o `ready` (372), o `leave` (385), o `drop` (398), o `_begin` (433) e o `_fall` (444).
   - `party/net/lobby.py:457` `HostLobby`, o árbitro: o `draw_seed` (466) e o `_on_message` (475); qualquer outra mensagem fecha a ligação (489).
   - `party/net/lobby.py:503` `GuestLobby`: o `_on_link` (514) manda o `Join` (517); só aceita o `Start` depois dos dois `Ready` e com um número novo (529–533).
   - `party/net/session.py:52` `RoomSession`: a sala, partilhada pelos ecrãs. O `host` (117), o `join` (134), o `update` (150), o `leave` (160) e o `lose` (173); o `_handle_events` (184), no `JOINED`, aponta a porta UDP ao outro PC (192).
@@ -889,7 +889,7 @@ A P8 tem duas versões: a original e a «Expanded», de 15 nov. As páginas sem 
 
 ### Comandos por UDP, repetidos (P8 pp.11 e 20; Expanded p.3)
 
-- **Dizer:** «Quando o convidado mexe o taco, o anfitrião vê-o logo. As teclas vão por UDP, e cada pacote repete os comandos do último segundo: se um se perder, o seguinte traz os mesmos. Cada comando leva o seu tick, e o anfitrião só aceita os mais novos do que o último que aceitou, por isso um pacote repetido ou fora de ordem não conta duas vezes. A perda, a duplicação e a troca de ordem estão na P8 Expanded p.3.»
+- **Dizer:** «Quando o convidado mexe o taco, o anfitrião vê-o logo. As teclas vão por UDP, e cada pacote repete o `Charge`, o `Release` e o `Neutral` do último segundo, e o `Move` e o `Aim` vão só com o valor atual: se um se perder, o seguinte traz os mesmos. Cada comando leva o seu tick, e o anfitrião só aceita os mais novos do que o último que aceitou, por isso um pacote repetido ou fora de ordem não conta duas vezes. A perda, a duplicação e a troca de ordem estão na P8 Expanded p.3.»
 - **Abrir:** `party/net/remote_commands.py:35` `CommandSender.datagram`. Depois `party/net/remote_commands.py:112` `NetworkController._take`, com o filtro `if command.tick > floor` (135).
 - **Todos os sítios:**
   - `party/net/remote_commands.py:13` `RESEND_TICKS`: igual ao `TICK_RATE`, um segundo de repetição.
@@ -1100,7 +1100,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
 - **Como se muda:** o horizonte é `party/minigames/hockey/ai.py:51` `LOOK_AHEAD_SECONDS` e a antecipação `party/minigames/hockey/ai.py:45` `LEAD_SECONDS`. As transições estão no `TRANSITIONS` (78).
 - **Porquê assim:** correr a física, e não fazer contas de reflexão, que só viam as paredes retas (ADR 0019).
 - **Perguntas:**
-  - *O que é um NPC?* Uma personagem que o computador controla: percebe o estado, decide e age (P10 pp.4–5).
+  - *O que é um NPC?* Uma personagem que o computador controla (P10 pp.4–5). Percebe o estado, decide e age; esta divisão não vem dos slides.
   - *Como é que a IA sabe onde defender?* Corre a física do jogo num mundo à parte até o disco cruzar a linha de guarda.
   - *A IA é justa?* Lê o mesmo estado que o ecrã mostra, mas com exatidão. Não tem erro nem tempo de reação.
 - **Slides:** 60: «NPC do hóquei: prever o disco».
@@ -1190,7 +1190,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
 
 ### Agente que resolve problemas, árvore de jogo e MINIMAX: a petanca média e difícil (P10 pp.9–11)
 
-- **Dizer:** «Na petanca, nos níveis médio e difícil, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta dez lançamentos na física do próprio jogo. No difícil, simula também o lançamento seguinte, que é do adversário se a IA ficou com o ponto, e fica com o lançamento que deixa a melhor mesa no pior caso. É um agente que resolve problemas (P10 p.9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
+- **Dizer:** «Na petanca, nos níveis médio e difícil, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta 9 ou 10 lançamentos na física do próprio jogo: 9 pontos à volta do bolim e, se o outro tiver bola em jogo, um tiro. No difícil, simula também o lançamento seguinte, que é do adversário se a IA ficou com o ponto, e fica com o lançamento que deixa a melhor mesa no pior caso. É um agente que resolve problemas (P10 pp.8–9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
 - **Abrir:** `party/minigames/petanque/search.py:168` `minimax`: a folha (175) e o `max` ou o `min` conforme quem lança (185). Depois `party/minigames/petanque/search.py:65` `throws`, os operadores, e `party/minigames/petanque/search.py:153` `LookAhead.throw`, o sucessor.
 - **Todos os sítios:**
   - `party/minigames/petanque/simulation.py:115` `Table`: o estado (P10 p.9); o `table` (205) e o `set_table` (214) leem-no e põem-no.
@@ -1208,12 +1208,12 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - `party/minigames/petanque/search.py:243` `MinimaxPlanner` e `:257` `plan`.
   - `party/minigames/petanque/ai.py:65` `ThrowPlanner`, `:91` `PetanqueAI` e `:147` `_think`: um passo da procura por tick.
   - `party/matches.py:76–77` `MEDIUM_PLANNER` e `HARD_PLANNER`, `:80` `petanque_levels` e `:86–87`: as opções do menu, por ordem de força medida (ADR 0066).
-- **Números:** medido a 20 dez, com a rede neuronal, 10 partidas por confronto. O médio simula 10 lançamentos e pensa 0,21 s; o difícil simula 81 em média (110 no máximo) e pensa 1,8 s (2,5 no máximo). Um lançamento simulado custa 3,4 ms; o tick fica nos 5,4 ms no percentil 99 (1 dez). Os dois ganham 10–0 ao NPC simples e ao fácil (MCTS); o difícil ganha 8–2 ao médio: 5–0 quando o médio abre a partida, 3–2 quando a abre o difícil. Com a avaliação antiga, a profundidade 2 perdia 0–10 à 1, por efeito de horizonte.
+- **Números:** medido a 20 dez, com a rede neuronal, 10 partidas por confronto. O médio simula 9 ou 10 lançamentos (10 quando o outro tem bola em jogo) e pensa 0,21 s; o difícil simula 81 em média (110 no máximo) e pensa 1,8 s (2,5 no máximo). Um lançamento simulado custa 3,4 ms; o tick fica nos 5,4 ms no percentil 99 (1 dez). Os dois ganham 10–0 ao NPC simples e ao fácil (MCTS); o difícil ganha 8–2 ao médio: 5–0 quando o médio abre a partida, 3–2 quando a abre o difícil. Com a avaliação antiga, a profundidade 2 perdia 0–10 à 1, por efeito de horizonte.
 - **Como se muda:** a profundidade é `party/minigames/petanque/search.py:27–28` `MEDIUM_DEPTH` e `HARD_DEPTH`. Os operadores estão em `throws` e `target_points` (65 e 71); a avaliação, em `last_word` e `evaluate` (92 e 113).
 - **Porquê assim:** simular e não calcular, porque os choques e as pedras não têm fórmula simples. Não há alpha-beta: não está nos slides.
 - **Perguntas:**
   - *O que é o MINIMAX?* Numa árvore de jogo, sobe-se das folhas para a raiz. Nos nós nossos fica o maior valor (MAX); nos do adversário, o menor (MIN), porque ele escolhe o pior para nós (P10 p.11).
-  - *O que é o efeito de horizonte?* A procura para numa profundidade, e a avaliação não vê o que vem depois.
+  - *O que é o efeito de horizonte?* Não vem dos slides. A procura para numa profundidade, e a avaliação não vê o que vem depois.
   - *Como é que a IA não congela o jogo?* A procura é um gerador: avança 60 ticks simulados por tick do jogo.
 - **Slides:** 63: «MINIMAX: a petanca média e difícil».
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «Agente que resolve problemas, árvore de jogo e MINIMAX».
@@ -1247,7 +1247,7 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
 
 ### Rede neuronal: a mira e a força da petanca (P10 p.14)
 
-- **Dizer:** «Na petanca, a procura escolhe onde pôr a bola, e uma rede neuronal diz com que mira e força lá chegar. Aprendeu com 3000 lançamentos simulados na física do jogo, ao contrário: do sítio onde a bola parou para o lançamento que a levou lá. É um perceptrão multicamada da P10 p.14, escrito à mão, com 2 entradas, duas camadas de 12 com tanh e 2 saídas.»
+- **Dizer:** «Na petanca, a procura escolhe onde pôr a bola, e uma rede neuronal diz com que mira e força lá chegar. Aprendeu com 3000 lançamentos simulados na física do jogo, ao contrário: do sítio onde a bola parou para o lançamento que a levou lá. É um perceptrão multicamada, um nome que não vem dos slides (a P10 p.14 só diz que as redes imitam o cérebro e aprendem com dados), escrito à mão, com 2 entradas, duas camadas de 12 com tanh e 2 saídas.»
 - **Abrir:** `party/minigames/petanque/net.py:78` `NeuralNet._activations`: a soma pesada mais o viés (84) e o tanh nas camadas escondidas (85). Depois `party/minigames/petanque/net.py:147` `NetInverse` e `party/minigames/petanque/net.py:161` `NET_INVERSE`.
 - **Todos os sítios:**
   - `party/minigames/petanque/net.py:13` `NET_FILE`: os pesos estão no `net.json`.
@@ -1259,13 +1259,13 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - `party/minigames/petanque/net.py:147` `NetInverse`, com o `__call__` (156).
   - `party/minigames/petanque/net.py:160` `NET` e `:161` `NET_INVERSE`: carregados uma vez.
   - `party/minigames/petanque/net.json`: os 218 pesos e vieses.
-  - `party/minigames/petanque/search.py:42` `Inverse` e `:45` `formula_inverse`: a alternativa exata, que é o valor por omissão.
+  - `party/minigames/petanque/search.py:42` `Inverse` e `:45` `formula_inverse`: a alternativa calculada da física, que é o valor por omissão.
   - `party/matches.py:28` `NET_INVERSE` (o import) e `:75–77` `inverse=NET_INVERSE`: os três níveis usam a rede.
 - **Números:** a rede é 2-12-12-2, com 218 pesos, em Python puro, sem NumPy. O treino usa 3000 lançamentos e 600 épocas de SGD, e leva ~2,5 min. Em 500 lançamentos que nunca viu, erra 1,61 em média, 3,26 no percentil 90 e 9,2 no máximo; a fórmula erra 1,17, 2,49 e 4,11. Uma passagem custa 28,5 µs.
 - **Como se muda:** treina-se outra vez com `python -m tools.train_petanque_net`, que reescreve o `net.json`. Tirar o `inverse=NET_INVERSE` em `party/matches.py:75–77` volta à fórmula (`formula_inverse`).
-- **Porquê assim:** à mão e sem NumPy, como a issue pedia. A fórmula é exata e mais certa; fica como referência para medir a rede.
+- **Porquê assim:** à mão e sem NumPy, como a issue pedia. A fórmula, calculada da física, é mais certa; fica como referência para medir a rede.
 - **Perguntas:**
-  - *O que é uma rede neuronal?* Neurónios em camadas. Cada um soma as entradas vezes os pesos, mais o viés, e passa a soma por uma função de ativação (P10 p.14).
+  - *O que é uma rede neuronal?* Neurónios em camadas. Cada um soma as entradas vezes os pesos, mais o viés, e passa a soma por uma função de ativação. A P10 p.14 só diz que as redes imitam o cérebro e aprendem com dados; as contas não vêm dos slides.
   - *O que é a retropropagação?* Levar o erro da saída para trás, camada a camada, para saber quanto cada peso contribuiu. Depois cada peso anda um passo contra isso (descida do gradiente).
   - *Porque é que a rede precisa do tanh?* Sem ativação, várias camadas somadas são uma reta. O tanh dobra a soma, e a rede aprende a curva da travagem.
 - **Slides:** 65: «Rede neuronal: a mira e a força da petanca».
