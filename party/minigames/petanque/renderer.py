@@ -80,7 +80,7 @@ class PetanqueRenderer:
     points. A round with no points says so in words under the score instead. The stones are drawn
     from the same outlines the physics tests, under everything else; they never move, so they are
     not in the state and the renderer gets them as the simulation does. In debug, over everything,
-    the hard AI's last search from `targets`: a dot at each point it tried, larger the more rollouts
+    the easy AI's last search from `targets`: a dot at each point it tried, larger the more rollouts
     went through it, and a ring round the one it played (ADR 0047, as the Pinta's path)."""
 
     __slots__ = ("debug", "_stones", "_targets", "_no_points", "_no_points_at", "_no_points_box")

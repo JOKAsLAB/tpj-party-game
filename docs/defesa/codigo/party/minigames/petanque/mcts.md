@@ -1,6 +1,6 @@
 # `party/minigames/petanque/mcts.py`
 
-**Em resumo:** é o nível difícil da IA da petanca. Em vez de avaliar cada mesa com uma regra, como o MINIMAX, joga a ronda até ao fim muitas vezes, com lançamentos ao calhas, e vê quantas vezes ganha. Os lançamentos que dão mais vitórias são experimentados mais vezes, e no fim escolhe o que foi experimentado mais vezes. Chama-se MCTS (Monte Carlo Tree Search).
+**Em resumo:** é o nível fácil da IA da petanca. Em vez de avaliar cada mesa com uma regra, como o MINIMAX, joga a ronda até ao fim muitas vezes, com lançamentos ao calhas, e vê quantas vezes ganha. Os lançamentos que dão mais vitórias são experimentados mais vezes, e no fim escolhe o que foi experimentado mais vezes. Chama-se MCTS (Monte Carlo Tree Search).
 
 ## A ideia, sem código
 
@@ -15,7 +15,7 @@ O MCTS junta isto a uma árvore. As jogadas que parecem boas recebem mais tentat
 **Problema:** a IA precisa de alguns números fixos (quantas vezes pensa, quanto explora, onde aponta ao acaso) e do valor de cada fim de ronda; este bloco dá-lhes nome, em vez de os espalhar pelo código.
 
 ```python
-ITERATIONS: int = 60  # rounds of the four phases a plan runs: 3.2 s of thinking on average, measured
+ITERATIONS: int = 60  # rounds of the four phases a plan runs: 3.3 s of thinking on average, measured
 # UCB1's constant: how much a child seldom tried is worth trying again. Under the usual √2: with 60
 # iterations for 10 throws, a search that explores more tries each throw about the same.
 EXPLORATION: float = 0.7
@@ -26,7 +26,7 @@ LOSS: float = 0.0
 DRAW: float = 0.5
 ```
 
-- **`ITERATIONS`:** quantas vezes por jogada a IA faz as quatro fases. Cada uma simula 1 a 6 lançamentos; 60 dão 3,2 s a pensar em média (medido).
+- **`ITERATIONS`:** quantas vezes por jogada a IA faz as quatro fases. Cada uma simula 1 a 6 lançamentos; 60 dão 3,3 s a pensar em média (3,26 s, medido a 20 dez; ver Números).
 - **`EXPLORATION`:** a constante do UCB1 (em baixo). O valor habitual é √2 ≈ 1,4. Com 60 iterações para 10 lançamentos, explorar muito dava a cada lançamento quase o mesmo número de tentativas, e a árvore não se aprofundava.
 - **`ROLLOUT_SPREAD`:** os lançamentos ao calhas apontam a um ponto até 60 unidades do bolim.
 - **`SEED`:** os números ao calhas vêm de um gerador com esta semente. O mesmo jogo corre sempre igual, e os testes repetem-se.
@@ -46,7 +46,7 @@ DRAW: float = 0.5
 ```
 
 - 1 se a ronda acabou com os pontos do lado da IA, 0 se do outro, meio se ninguém pontuou (o bolim fora, ou duas bolas à mesma distância).
-- Só conta quem ganha, e não por quanto. Com o prémio pela fração de pontos (0,5 ± 1/6 por ponto), as diferenças eram pequenas e a exploração abafava-as: perdeu as duas partidas de ensaio contra o médio.
+- Só conta quem ganha, e não por quanto. Com o prémio pela fração de pontos (0,5 ± 1/6 por ponto), as diferenças eram pequenas e a exploração abafava-as: perdeu as duas partidas de ensaio contra a profundidade 2 do MINIMAX.
 
 ### `random_throw`: um lançamento ao calhas
 
@@ -177,7 +177,7 @@ class MctsTargets:
 ```
 
 - Três listas paralelas: para cada filho da raiz, o ponto onde o lançamento quer parar e as visitas que teve; e `chosen`, a posição do que se jogou. `NO_CHOICE` (−1) quer dizer que ainda não há escolha.
-- **A procura escreve e o renderer só lê**, como as `AIPaths` da Pinta (ADR 0047). O `app.py` cria um só objeto e dá-o aos dois: ao `MctsPlanner` do difícil e ao `PetanqueRenderer` ([`renderer.md`](renderer.md)).
+- **A procura escreve e o renderer só lê**, como as `AIPaths` da Pinta (ADR 0047). O `app.py` cria um só objeto e dá-o aos dois: ao `MctsPlanner` do fácil e ao `PetanqueRenderer` ([`renderer.md`](renderer.md)).
 - Não vai no estado, porque não é do jogo: o outro PC não precisa dele, e o estado tem um tamanho fixo (ADR 0008).
 
 **Problema:** passar a raiz da árvore a pontos que se desenham.
@@ -205,21 +205,22 @@ class MctsTargets:
 
 ## Números
 
-Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por confronto, com os lados trocados (`tools/measure_petanque_ai.py`). Com a rede neuronal, que os três níveis usam desde a #37; entre parênteses, com a fórmula, quando dá outro resultado:
+Medido a 2026-12-20 com `python -m tools.measure_petanque_ai`, com a rede neuronal, que os três níveis usam desde a #37: 10 partidas por confronto, com os lados trocados (`tools/measure_petanque_ai.py`). Entre parênteses, com a fórmula, a 2026-12-01, quando dá outro resultado:
 
-| Difícil contra | Resultado |
+| O fácil (MCTS) contra | Resultado |
 |---|---|
 | NPC simples | 10–0 |
-| Fácil (MINIMAX, 1 lançamento) | 0–10 |
-| Médio (MINIMAX, 2 lançamentos) | 0–10 (1–9) |
+| Médio (MINIMAX, 1 lançamento) | 0–10 |
+| Difícil (MINIMAX, 2 lançamentos) | 0–10 (1–9) |
 
-- Simula 153 lançamentos por jogada em média, 307 no máximo, e pensa 3,2 s (6,7 s no máximo). O médio simula 79 e pensa 1,7 s.
-- Nos ensaios, nenhuma afinação dos rollouts ao calhas chegou ao médio: o prémio pela fração de pontos, C = √2 e 150 iterações perderam todos.
-- Entre IAs que quase não falham, ganha o lugar que lança em segundo: nas duas partidas de ensaio do médio contra o médio, ganhou o lugar 1. O difícil, com os seus rollouts, nem isso aproveita contra o médio.
+- Perde aos dois MINIMAX, e por isso é o fácil (ADR 0066; até lá, era o difícil).
+- Simula 153 lançamentos por jogada em média, 307 no máximo, e pensa 3,26 s (6,52 s no máximo). O difícil simula 81 e pensa 1,76 s.
+- Nos ensaios do ADR 0051, nenhuma afinação dos rollouts ao calhas chegou à profundidade 2: o prémio pela fração de pontos, C = √2 e 150 iterações perderam todos.
+- Entre IAs que quase não falham, ganha o lugar que lança em segundo: nas duas partidas de ensaio da profundidade 2 contra si mesma, ganhou o lugar 1. O MCTS, com os seus rollouts, nem isso aproveita contra o MINIMAX.
 
 ## Porquê assim, e o que ficou de fora
 
-- **O MCTS dos slides, com rollouts até acabarem as bolas** (ADR 0051, escolhido pelo António): é o que a issue pede. Contra o médio perde, porque os rollouts ao calhas avaliam as mesas como se os jogadores falhassem muito, e as IAs quase não falham. Uma variante que avalia a mesa ao fim de um lançamento ao calhas ficava ao nível do médio, mas sai dos slides.
+- **O MCTS dos slides, com rollouts até acabarem as bolas** (ADR 0051, escolhido pelo António): é o que a issue pede. Perde aos dois MINIMAX, porque os rollouts ao calhas avaliam as mesas como se os jogadores falhassem muito, e as IAs quase não falham; por isso é o nível fácil (ADR 0066). Uma variante que avalia a mesa ao fim de um lançamento ao calhas ficava ao nível da profundidade 2, mas sai dos slides.
 - **Os mesmos operadores e o mesmo sucessor do MINIMAX:** a comparação entre os dois mede o método, e não a lista de lançamentos.
 - **Semente fixa:** a IA não é previsível para o jogador (os sorteios mudam de jogada para jogada), mas a mesma partida repete-se, e os testes também.
 
@@ -234,14 +235,14 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai`, 10 partidas por c
 
 ## O que dizer na defesa
 
-- "O difícil é MCTS: 60 vezes por jogada, desce a árvore pelo UCB1, experimenta um lançamento novo, joga a ronda até ao fim ao calhas e soma o resultado de volta. Escolhe o lançamento mais experimentado."
-- "Usa os mesmos operadores e a mesma física do MINIMAX, por isso a comparação mede o método. Os rollouts ao calhas subestimam jogadores que quase não falham, e por isso perde para o médio."
+- "O fácil é MCTS: 60 vezes por jogada, desce a árvore pelo UCB1, experimenta um lançamento novo, joga a ronda até ao fim ao calhas e soma o resultado de volta. Escolhe o lançamento mais experimentado."
+- "Usa os mesmos operadores e a mesma física do MINIMAX, por isso a comparação mede o método. Os rollouts ao calhas subestimam jogadores que quase não falham, e por isso perde aos dois MINIMAX e é o nível fácil."
 
 ## Perguntas que o docente pode fazer
 
 1. **Quais são as quatro fases?** Seleção pelo UCB1, expansão de um lançamento novo, simulação ao calhas até ao fim da ronda, retropropagação do prémio pelo caminho.
 2. **O que é o UCB1?** A média dos prémios mais um bónus `C·√(ln N / n)` que cresce para um filho pouco experimentado. Equilibra aproveitar e explorar. Não está nos slides.
 3. **Porque escolhe o mais experimentado e não o de melhor média?** Porque uma média com poucas tentativas pode ser sorte. O número de tentativas já resume onde a procura confia.
-4. **Porque é que o difícil perde para o médio?** Os rollouts ao calhas estimam a mesa para jogadores que falham. O médio avalia como se todos acertassem, que é o que as IAs fazem. Entre IAs que acertam, ganha quem lança a última bola.
+4. **Porque é que o MCTS é o fácil?** Porque perde aos dois MINIMAX. Os rollouts ao calhas estimam a mesa para jogadores que falham. O MINIMAX avalia como se todos acertassem, que é o que as IAs fazem. Entre IAs que acertam, ganha quem lança a última bola. Os níveis do menu seguem a força medida (ADR 0066).
 5. **A IA é ao calhas?** Os sorteios vêm de um gerador com semente: a mesma partida repete-se, e os testes também.
 6. **O que mostra o F3 na petanca, e de onde vem?** Os pontos que o MCTS experimentou na raiz, com as visitas de cada um, e o que jogou. Vêm de um `MctsTargets` que a procura enche e o renderer lê; não vão no estado, porque a procura é da IA e o outro PC não precisa dela.

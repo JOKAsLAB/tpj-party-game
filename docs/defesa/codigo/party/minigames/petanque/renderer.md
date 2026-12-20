@@ -96,7 +96,7 @@ SEARCH_CHOSEN_WIDTH: int = 2
 - Os cantos de cada pedra no campo calculam-se uma vez, no construtor: as pedras nunca se mexem, e assim não se cria nenhum tuplo por frame.
 - Cinzento por dentro e um contorno mais escuro, por baixo do bolim e das bolas.
 - Recebe as pedras como a simulação (por omissão as do `stones.json`; [`stones.md`](stones.md)): não vêm no estado, porque nunca mudam.
-- **`targets`** (#141) é o `MctsTargets` que a procura do difícil enche ([`mcts.md`](mcts.md)). O `app.py` dá o mesmo objeto aos dois. Por omissão é `None`, e o modo de debug não desenha procura nenhuma.
+- **`targets`** (#141) é o `MctsTargets` que a procura do fácil enche ([`mcts.md`](mcts.md)). O `app.py` dá o mesmo objeto aos dois. Por omissão é `None`, e o modo de debug não desenha procura nenhuma.
 - **As palavras «SEM PONTOS» desenham-se uma vez**, no construtor, numa `Surface` (uma imagem em memória). Em cada fim de ronda sem pontos só se copiam para o ecrã (`blit`). Escrever o texto com a fonte em cada frame criava uma imagem nova 60 vezes por segundo. O `pygame.font.init()` liga as fontes, caso o desenho se crie antes do `pygame.init()` (nos testes, por exemplo); chamá-lo outra vez não faz mal.
 - **Os dois retângulos também se fazem uma vez.** O `get_rect(center=...)` dá o retângulo da imagem das palavras, com o meio no meio do campo, a 120 px do topo: é onde se copiam. O `inflate` dá um retângulo maior, com o mesmo meio, 12 px mais largo de cada lado: é o fundo escuro.
 - Enquanto se aponta, a próxima bola de quem lança está na mão, no círculo, e não na fila (`_draw_aim`). O `None` diz que, nas outras fases, ninguém tem bola na mão.
@@ -134,7 +134,7 @@ SEARCH_CHOSEN_WIDTH: int = 2
 
 ### `_draw_targets`: a procura do MCTS, no modo de debug (#141)
 
-**Problema:** ver onde o difícil pensou atirar, quanto experimentou cada sítio e qual escolheu.
+**Problema:** ver onde o fácil pensou atirar, quanto experimentou cada sítio e qual escolheu.
 
 ```python
         most = max(targets.visits, default=0)
@@ -260,7 +260,7 @@ Fora dos slides: o contraste da WCAG 2.x (3:1 para gráficos e texto grande), me
 - "O desenho só lê o estado. Interpola as bolas entre dois ticks enquanto rolam, e não quando o número de bolas muda ou começa uma ronda."
 - "No fim da ronda, um anel à volta do bolim passa pela melhor bola de quem perdeu: as bolas do vencedor lá dentro são os pontos. O anel usa o `score_round` das regras."
 - "A carga cheia vê-se com um ponto claro de aro escuro, que tem pelo menos 3:1 contra tudo o que pode estar por baixo, e a ronda sem pontos em palavras, sobre um fundo escuro."
-- "No F3, contra o difícil, vê-se a última procura do MCTS: um ponto verde por cada lançamento da raiz, maior quanto mais visitas teve, e um anel no que jogou."
+- "No F3, contra o fácil, vê-se a última procura do MCTS: um ponto verde por cada lançamento da raiz, maior quanto mais visitas teve, e um anel no que jogou."
 
 ## Perguntas que o docente pode fazer
 

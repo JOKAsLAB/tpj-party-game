@@ -57,19 +57,19 @@ class AIOption:
 
 
 AGAINST_AI_LABEL: str = "Contra a IA"
-EASY_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, EASY_DEPTH, inverse=NET_INVERSE)
+EASY_PLANNER: partial[MctsPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)  # a partial: the debug view adds its targets
 MEDIUM_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, MEDIUM_DEPTH, inverse=NET_INVERSE)
-HARD_PLANNER: partial[MctsPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)  # a partial: the debug view adds its targets
+HARD_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, HARD_DEPTH, inverse=NET_INVERSE)
 
 
 def petanque_levels(targets: MctsTargets | None = None) -> tuple[AIOption, ...]:
-    """The petanque's levels in the mode menu, the easiest first. The hard AI writes its last search
-    into `targets`, for the debug view."""
-    hard: Callable[[], ThrowPlanner] = partial(HARD_PLANNER, targets=targets)
+    """The petanque's levels in the mode menu, the easiest first, by how they fared against each
+    other (ADR 0066). The easy AI, MCTS, writes its last search into `targets`, for the debug view."""
+    easy: Callable[[], ThrowPlanner] = partial(EASY_PLANNER, targets=targets)
     return (
-        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=EASY_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=easy)),
         AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=MEDIUM_PLANNER)),
-        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=hard)),
+        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=HARD_PLANNER)),
     )
 
 
@@ -83,7 +83,7 @@ AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
 
 def clearing_targets[**P, M](targets: MctsTargets, make: Callable[P, M]) -> Callable[P, M]:
     """`make`, which first empties `targets`: every match starts with no search in the debug view,
-    whatever its level or room, and a rematch shows none before the hard AI's first search."""
+    whatever its level or room, and a rematch shows none before the easy AI's first search."""
     def make_clear(*args: P.args, **kwargs: P.kwargs) -> M:
         targets.clear()
         return make(*args, **kwargs)
@@ -93,10 +93,10 @@ def clearing_targets[**P, M](targets: MctsTargets, make: Callable[P, M]) -> Call
 - **`paint_against_ai`** é o par do `hockey_against_ai`: o teclado no lugar 0 e a IA da Pinta no lugar 1 ([`ai.md`](minigames/paint/ai.md)). A arena sai de uma semente sorteada com `random.randint`, de 1 a 2³²−1: nunca a 0, que é o chão sem blocos (#30; [`arena.md`](minigames/paint/arena.md)). Cada partida, e cada revanche, tem outra arena. O `paths` é onde a IA escreve o caminho que planeia (#31); sem ele, a IA guarda-o só para si.
 - **`petanque_against_ai`** faz o mesmo para a petanca, com a IA que procura. O `planner` é uma função que cria o planeador do nível: o MINIMAX com 1 ou 2 lançamentos de profundidade ([`search.md`](minigames/petanque/search.md)) ou o MCTS ([`mcts.md`](minigames/petanque/mcts.md)). Contra a IA, o teclado pode desfazer o seu último lançamento com U (`undo_seat=0`, #38). Recebe-se a função, e não o planeador feito, porque cada partida, e cada revanche, precisa de um planeador novo, com a sua semente e a sua memória de quem começou a ronda. O lugar 0, o teclado, lança primeiro na 1.ª ronda (`FIRST_STARTER`).
 - **`AIOption`** é uma opção do menu dos modos contra a IA: as palavras e a função que monta a partida. O hóquei e a Pinta têm uma; a petanca tem uma por nível (#35). Uma dataclass congelada não se muda depois de criada ([bases: Dataclasses](../../bases.md#dataclasses)).
-- **`partial(petanque_against_ai, planner=…)`** faz uma função nova que só recebe o teclado, com o planeador já escolhido. Assim os três níveis têm a forma de um `MatchMaker`, como as outras partidas. `EASY_PLANNER`, `MEDIUM_PLANNER` e `HARD_PLANNER` são, da mesma maneira, funções que criam o planeador de cada nível. Os três apontam com a rede neuronal (`inverse=NET_INVERSE`, [`net.md`](minigames/petanque/net.md), #37): a procura escolhe onde pôr a bola, e a rede diz com que mira e força.
-- **`petanque_levels`** monta os três níveis da petanca. O `targets` é um quadro onde o MCTS do difícil escreve a sua última procura: os alvos que experimentou e quantas vezes visitou cada um ([`mcts.md`](minigames/petanque/mcts.md), `MctsTargets`). O renderer da petanca lê o mesmo quadro e desenha-o com o F3 (#141, [`renderer.md`](minigames/petanque/renderer.md)). O `HARD_PLANNER` é um `partial`, e não um `Callable` qualquer, porque aqui se lhe junta mais um argumento, o `targets`. No `AGAINST_AI`, os níveis vêm sem quadro (`None`): a IA procura na mesma, só não escreve. O `run` troca as opções da petanca por outras com o quadro que o renderer lê, como já fazia com as da Pinta e o caminho da IA.
+- **`partial(petanque_against_ai, planner=…)`** faz uma função nova que só recebe o teclado, com o planeador já escolhido. Assim os três níveis têm a forma de um `MatchMaker`, como as outras partidas. `EASY_PLANNER`, `MEDIUM_PLANNER` e `HARD_PLANNER` são, da mesma maneira, funções que criam o planeador de cada nível: o MCTS no fácil, o MINIMAX com 1 lançamento de profundidade no médio e com 2 no difícil. A ordem é a da força medida em partidas IA contra IA: o MCTS perde aos dois MINIMAX, e a profundidade 2 ganha 8–2 à 1 (ADR 0066). Os três apontam com a rede neuronal (`inverse=NET_INVERSE`, [`net.md`](minigames/petanque/net.md), #37): a procura escolhe onde pôr a bola, e a rede diz com que mira e força.
+- **`petanque_levels`** monta os três níveis da petanca. O `targets` é um quadro onde o MCTS do fácil escreve a sua última procura: os alvos que experimentou e quantas vezes visitou cada um ([`mcts.md`](minigames/petanque/mcts.md), `MctsTargets`). O renderer da petanca lê o mesmo quadro e desenha-o com o F3 (#141, [`renderer.md`](minigames/petanque/renderer.md)). O `EASY_PLANNER` é um `partial`, e não um `Callable` qualquer, porque aqui se lhe junta mais um argumento, o `targets`. No `AGAINST_AI`, os níveis vêm sem quadro (`None`): a IA procura na mesma, só não escreve. O `run` troca as opções da petanca por outras com o quadro que o renderer lê, como já fazia com as da Pinta e o caminho da IA.
 - **`clearing_targets`** embrulha uma função que monta partidas: antes de cada uma, limpa o quadro. Assim uma partida nova, ou uma revanche, não mostra no F3 a procura da partida anterior. É um *decorator* escrito à mão: devolve uma função nova, `make_clear`, que faz uma coisa antes e depois chama a original (fora dos slides). O `[**P, M]` diz ao verificador de tipos que a função nova recebe os mesmos argumentos (`P`) e devolve o mesmo (`M`) que a original, seja ela qual for (PEP 695 e PEP 612; fora dos slides).
-- **`AGAINST_AI`** liga cada minijogo às suas opções. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro. A primeira opção de cada minijogo é a que o smoke test joga, por isso o fácil vem antes do médio.
+- **`AGAINST_AI`** liga cada minijogo às suas opções. Um dicionário guarda a ordem de entrada, e é essa a ordem do menu: o hóquei primeiro, para os três Enter do smoke test continuarem a dar o hóquei; a petanca em terceiro. A primeira opção de cada minijogo é a que o smoke test joga: na petanca, o fácil.
 - `MatchMaker` é só um nome para o tipo "função que recebe o teclado e devolve uma partida", para não o repetir.
 
 ### `MinigameChoice`: o minijogo escolhido

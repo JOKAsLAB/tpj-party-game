@@ -132,7 +132,7 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
         - `state.py`: a fotografia de um tick da Pinta
       - `petanque/`: a petanca
         - `ai.py`: a IA: planeia, roda, carrega e larga
-        - `mcts.py`: o nível difícil da IA: MCTS
+        - `mcts.py`: o nível fácil da IA: MCTS
         - `net.json`: os pesos da rede neuronal
         - `net.py`: a rede neuronal que aprende a lançar
         - `renderer.py`: o desenho da petanca

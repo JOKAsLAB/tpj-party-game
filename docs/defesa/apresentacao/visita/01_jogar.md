@@ -28,7 +28,7 @@ Há uma opção: `.venv\Scripts\python -m party --tap-to-charge` faz o disparo c
 
 - **Menu principal:** Jogar ou Sair.
 - **Escolher o minijogo:** Hóquei, Pinta a arena ou Petanca.
-- **Escolher o modo:** Contra a IA, Criar sala ou Procurar sala. Na petanca, «Contra a IA» tem três níveis: fácil, médio e difícil.
+- **Escolher o modo:** Contra a IA, Criar sala ou Procurar sala. Na petanca, «Contra a IA» tem três níveis: fácil (MCTS), médio e difícil (MINIMAX, a 1 e a 2 lançamentos), pela ordem da força medida (ADR 0066).
 - **No jogo contra a IA**, o Esc abre a pausa: Continuar, Menu principal ou Sair. **Em rede**, o Esc abre o menu da sala, mas o jogo continua por baixo, porque o outro jogador está a jogar.
 - **No fim:** Revanche ou Menu principal.
 
@@ -54,7 +54,7 @@ Como se ganha: no hóquei, quem marca primeiro 5 golos; na Pinta, quem tem mais 
 - No hóquei: «O disco bate nas barras e na peça em L. O L é a única peça côncava; a física parte-a em duas peças convexas para calcular os choques. Vamos ver isso na paragem da física.»
 - Carregar no **F3** no hóquei: «Este é o modo de debug. Mostra as formas que a física usa de facto: as caixas, as normais das arestas, a velocidade do disco e as células da grelha onde cada coisa está. Ajudou-nos a encontrar erros de colisão.»
 - Na Pinta: «Cada bola de tinta voa em arco; a sombra no chão mostra onde vai cair. A arena é gerada a partir de um número, a semente: o mesmo número dá sempre a mesma arena.» Com o F3: «Isto é o caminho que a IA calculou com o A\* até à próxima casa por pintar.»
-- Na petanca, no nível difícil com o F3: «Estes pontos são os lançamentos que a IA experimentou na sua procura. Quanto maior o ponto, mais vezes o experimentou.»
+- Na petanca, no nível fácil com o F3: «Estes pontos são os lançamentos que a IA experimentou na sua procura. Quanto maior o ponto, mais vezes o experimentou.»
 - No menu principal, escrever **`coral`**: «Há códigos escondidos no menu. Este muda as cores da Pinta. Os códigos são reconhecidos por uma máquina de estados não determinista, da aula das máquinas de estados.»
 
 **Perceber:** isto é uma montra. Cada frase deixa uma pergunta no ar («como é que a física parte o L?», «o que é a semente?»), e a visita responde-lhe mais tarde. Não se explica tudo aqui: o docente pediu para jogar sem pressão.
@@ -127,7 +127,7 @@ Em `party/core/keyboard.py`, na classe `KeyBindings` (linhas 17 a 29). Cada aç�
 
 <details><summary>Resposta</summary>
 
-Liga e desliga o modo de debug, em qualquer ecrã. A tecla está em `keyboard.py`, linha 13 (`DEBUG_KEY`). Quem a trata é a função `switch_debug` em `party/app.py` (linha 202): quando o F3 desce, troca o `debug` do renderer de verdadeiro para falso e vice-versa. O F3 nunca chega aos ecrãs nem vira comando: é do jogo, não do jogador. Cada minijogo desenha o seu debug: no hóquei, as formas da física, as normais, a velocidade do disco e a grelha; na Pinta, o caminho da IA; na petanca difícil, os lançamentos que a IA experimentou. Em rede, no convidado, o ecrã da partida também mostra os contadores do desenho, quantas vezes a imagem parou, esperou ou saltou ([`08_rede.md`](08_rede.md)). Não recebe a tecla, só pergunta se o debug está ligado (`debug_on`, em `party/app.py`, linha 284).
+Liga e desliga o modo de debug, em qualquer ecrã. A tecla está em `keyboard.py`, linha 13 (`DEBUG_KEY`). Quem a trata é a função `switch_debug` em `party/app.py` (linha 202): quando o F3 desce, troca o `debug` do renderer de verdadeiro para falso e vice-versa. O F3 nunca chega aos ecrãs nem vira comando: é do jogo, não do jogador. Cada minijogo desenha o seu debug: no hóquei, as formas da física, as normais, a velocidade do disco e a grelha; na Pinta, o caminho da IA; na petanca, no nível fácil, os lançamentos que o MCTS experimentou. Em rede, no convidado, o ecrã da partida também mostra os contadores do desenho, quantas vezes a imagem parou, esperou ou saltou ([`08_rede.md`](08_rede.md)). Não recebe a tecla, só pergunta se o debug está ligado (`debug_on`, em `party/app.py`, linha 284).
 
 </details>
 
