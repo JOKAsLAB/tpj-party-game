@@ -146,7 +146,7 @@ flowchart TD
 ```
 
 - A `physics` e a `ui` não importam nada do jogo: a física serve os três minijogos, e a árvore de nós serve os menus e o HUD. A `net` só importa o `core`, os comandos e os estados que leva.
-- Os minijogos não se importam uns aos outros. Cada um importa o `core` (a base `Minigame`, os comandos, o estado) e a física. A exceção é o `codec.py` da Pinta, que põe o estado dela no formato da rede.
+- Os minijogos não se importam uns aos outros. Cada um importa o `core` (a base `Minigame`, os comandos, o estado, o tamanho da janela) e a física. A exceção é o `codec.py` da Pinta, que põe o estado dela no formato da rede.
 - O `core` importa a física num só ficheiro, o `minigame.py`, a base que a dá aos minijogos (Subclass Sandbox, P4 pp.28–29), e a `ui` noutro, o `hud.py`.
 - A `app.py` cria os objetos e entrega-os a quem precisa (injeção de dependências). Tem coesão temporal (P3 p.7): junta o que se faz ao arrancar e ao fechar. O `matches.py` diz como se monta a partida de cada minijogo, contra a IA e em rede; os renderers e os sons de cada um continua a dá-los o `run`, da `app.py`. Estava na `app.py` até à #165; saiu porque muda com os minijogos, e a janela e o ciclo não (ADR 0063).
 - A herança (P3) está nas bases e nas interfaces: `Minigame`, `Screen`, `Audio`, `Images`. A cadeia mais funda é a dos ecrãs das salas: `Screen` → `PanelScreen` → `RoomScreen` → `HostRoomScreen`. Os controladores não herdam de nada: o `Controller` é um `Protocol`, e serve qualquer classe que tenha o método certo.

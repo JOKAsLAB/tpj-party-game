@@ -73,7 +73,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 
 - [X] `bases.md` e este ficheiro
 - [X] Contratos: `codigo/party/core/commands.md`, `controller.md`, `state.md`, `loop.md`, `minigame.md`
-- [X] Resto do motor: `keyboard.md`, `interpolation.md`, `app.md`, `__main__.md`
+- [X] Resto do motor: `keyboard.md`, `interpolation.md`, `app.md`, `__main__.md`, `window.md`
 - [X] Hóquei e física: `codigo/party/minigames/hockey/*.md`, `codigo/party/physics/*.md`
 - [X] Por aula: `p04_padroes.md`, `p08_rede.md`; e o README do protótipo de rede
 
@@ -98,6 +98,7 @@ Tudo está a ser reescrito para quem programa pouco (regra do `CLAUDE.md`, 2026-
 | `party/core/mixer_audio.py` | o som verdadeiro: lê os WAV de `party/assets/sounds/` no arranque e toca-os no mixer do pygame, a interface num canal só dela e mais baixo do que o jogo | Service Locator (P4); som (PyGame 101 p.14, ficha) |
 | `party/core/minigame.py` | base dos minijogos: a física, os eventos e o marcador como operações; o fim da partida | Subclass Sandbox, Update Method (P4) |
 | `party/core/state.py` | estado de um tick, imutável, e o seu formato binário; o marcador e o resultado | Double Buffer (P4), protocolo binário (P8) |
+| `party/core/window.py` | o tamanho da janela, escrito só aqui: a `app.py` abre a janela com ele e os três minijogos tiram dele o tamanho do campo | acoplamento (P3 p.8), DRY (P3 p.4) |
 | `party/net/rooms.py` | salas: o anfitrião anuncia por multicast em cada placa, quem procura entra no grupo e lista as salas ouvidas; uma sala calada sai | multicast, classe D, TTL, sockets UDP, protocolo binário (P8) |
 | `party/minigames/hockey/ai.py` | IA do hóquei como controlador: FSM com Defender, Atacar e Recuperar, que prevê o disco correndo a física e, a atacar, dá a volta ao disco pelo lado onde cabe e remata do ponto de toque para o poste livre; um som em algumas transições, de uma tabela de saídas por (modo, evento) | Command (P4), FSM, Moore e Mealy (P5), Service Locator (P4), NPC (P10) |
 | `party/minigames/hockey/renderer.py` | desenho do hóquei, interpolado, menos no serviço, que é um salto (lido do evento ou do disco que passou a esperar); o L, que não se mexe; as bocas das balizas e o «GOLO» da pausa; o anel na cor de quem serve enquanto o disco espera; a faísca de cada toque num taco ou numa parede, um sprite animado num grupo; liga o modo de debug | Double Buffer (P4); Sprite e Group (PyGame 101 pp.6–9); animação (ficha) |

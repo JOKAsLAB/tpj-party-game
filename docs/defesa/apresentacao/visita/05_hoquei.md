@@ -4,11 +4,11 @@
 
 ## 1. A pista e as regras
 
-**Abrir:** `party/minigames/hockey/simulation.py` (Ctrl+P, `hockey/simulation`), linhas 24 a 35.
+**Abrir:** `party/minigames/hockey/simulation.py` (Ctrl+P, `hockey/simulation`), linhas 25 a 36.
 
 ```python
-ARENA_WIDTH: float = 800.0  # world units; the left half is the first player's, the right the second's
-ARENA_HEIGHT: float = 600.0
+ARENA_WIDTH: float = float(WINDOW_WIDTH)  # the rink fills the window; the left half is the first player's
+ARENA_HEIGHT: float = float(WINDOW_HEIGHT)
 PUCK_RADIUS: float = 12.0
 PADDLE_RADIUS: float = 30.0  # world units: two and a half pucks, a tenth of the arena's height across
 PADDLE_WALL_GAP: float = 1.0  # world units the paddle keeps off the walls, so the physics never pushes it
@@ -21,14 +21,14 @@ GOAL_TOP: float = (ARENA_HEIGHT - GOAL_WIDTH) / 2  # each goal's mouth is centre
 GOAL_PAUSE: float = 1.0  # seconds the world stands still after a goal, for both players to see it
 ```
 
-**Dizer:** «As medidas da pista e as regras estão no topo do `simulation.py`, em constantes. A pista tem 800 por 600 unidades, e uma unidade é um píxel: a janela tira o tamanho daqui (`app.py`, linha 59). O taco anda a 400 unidades por segundo, ganha quem marcar primeiro 5 golos, e a baliza tem 200 de largura, um terço da parede curta. Para uma partida mais curta, `GOALS_TO_WIN = 3`. Para uma baliza maior, sobe-se o `GOAL_WIDTH`: as paredes, o desenho e a IA acompanham, porque todos leem esta constante. Estão aqui, no topo, porque é a regra do projeto: nada de números soltos no meio do código.»
+**Dizer:** «As medidas da pista e as regras estão no topo do `simulation.py`, em constantes. A pista tem 800 por 600 unidades, e uma unidade é um píxel: é o tamanho da janela, escrito em `party/core/window.py`, e a pista enche-a. O taco anda a 400 unidades por segundo, ganha quem marcar primeiro 5 golos, e a baliza tem 200 de largura, um terço da parede curta. Para uma partida mais curta, `GOALS_TO_WIN = 3`. Para uma baliza maior, sobe-se o `GOAL_WIDTH`: as paredes, o desenho e a IA acompanham, porque todos leem esta constante. Estão aqui, no topo, porque é a regra do projeto: nada de números soltos no meio do código.»
 
 **Perceber:**
 
-- As paredes são seis retângulos parados, por fora da pista: um ao longo de cada lado comprido e dois em cada lado curto, com a boca da baliza aberta entre eles (`_walls`, linhas 63 a 78).
-- Há golo quando o disco está todo para lá da linha (`goal_holding_puck`, linha 84). Depois, tudo para durante `GOAL_PAUSE`, 1 s, e serve quem sofreu.
-- O disco escorrega com atrito (`PUCK_FRICTION`, linha 43) e sai de um choque com as paredes, os tacos ou o L com 90% da velocidade com que se aproximava (`PUCK_RESTITUTION`, linha 42); de uma barra, com 60%, porque um choque usa o ressalto menor dos dois corpos. Um disco parado 3 s é servido outra vez (`DEAD_PUCK_SECONDS`, linha 39), porque pode ter parado onde nenhum taco chega.
-- Cada taco fica na sua metade: a física pode empurrá-lo, e o `confine` (linha 186) põe-no outra vez do seu lado.
+- As paredes são seis retângulos parados, por fora da pista: um ao longo de cada lado comprido e dois em cada lado curto, com a boca da baliza aberta entre eles (`_walls`, linhas 64 a 79).
+- Há golo quando o disco está todo para lá da linha (`goal_holding_puck`, linha 85). Depois, tudo para durante `GOAL_PAUSE`, 1 s, e serve quem sofreu.
+- O disco escorrega com atrito (`PUCK_FRICTION`, linha 44) e sai de um choque com as paredes, os tacos ou o L com 90% da velocidade com que se aproximava (`PUCK_RESTITUTION`, linha 43); de uma barra, com 60%, porque um choque usa o ressalto menor dos dois corpos. Um disco parado 3 s é servido outra vez (`DEAD_PUCK_SECONDS`, linha 40), porque pode ter parado onde nenhum taco chega.
+- Cada taco fica na sua metade: a física pode empurrá-lo, e o `confine` (linha 187) põe-no outra vez do seu lado.
 
 <a id="p5-mapa"></a>
 ## 2. O mapa
@@ -137,7 +137,7 @@ def run(code: Sequence[float], target: PowerUpTarget) -> None:
 - O `boost`, passo a passo: `PUCK_VX` põe a velocidade em x; `PUSH 1.5` põe 1,5; `MUL` deixa vx × 1,5. O mesmo para y. No fim, `SET_PUCK_VELOCITY` tira os dois valores e o disco fica 50% mais rápido.
 - `HITTER` põe o número do jogador que tocou no disco por último, e `RIVAL` o do outro. O `quick` dá ao taco de quem tocou 1,5 vezes a velocidade durante 5 s.
 - Ao carregar, o `assemble` (linha 49) troca os nomes por números e conta a pilha: um programa que tirasse de uma pilha vazia, ou deixasse números para trás, é recusado logo ao arrancar.
-- Quem apanha o power-up é o disco, e o efeito é para quem lhe tocou por último. Aparece um de cada vez, 6 s depois de o último ser apanhado, nos sítios e pela ordem do ficheiro (`simulation.py`, linhas 332 a 354). Não há sorteio: os dois PCs e os testes veem o mesmo.
+- Quem apanha o power-up é o disco, e o efeito é para quem lhe tocou por último. Aparece um de cada vez, 6 s depois de o último ser apanhado, nos sítios e pela ordem do ficheiro (`simulation.py`, linhas 333 a 355). Não há sorteio: os dois PCs e os testes veem o mesmo.
 - O programa só chega ao jogo pela porta `PowerUpTarget` (`bytecode.py`, linha 33), e quem a abre é o `_Effects`, no fim do `simulation.py`. É o que separa a linguagem do resto do código.
 
 <a id="p5-ia"></a>
@@ -181,8 +181,8 @@ OUTPUTS: dict[tuple[Mode, Cue], Sound] = {  # the output function λ of a Mealy 
 
 Cada mudança faz-se, corre-se o jogo, joga-se o hóquei contra a IA e desfaz-se, como na paragem 1.
 
-1. **Partidas até 3.** Em `simulation.py`, linha 32: `GOALS_TO_WIN: int = 3`. A partida acaba ao terceiro golo.
-2. **Uma baliza maior.** Linha 33: `GOAL_WIDTH: float = 300.0`. As bocas das balizas ficam com metade da parede curta; as paredes, as marcas das balizas e a pontaria da IA mudam sozinhas, porque leem esta constante. Todos os testes passam.
+1. **Partidas até 3.** Em `simulation.py`, linha 33: `GOALS_TO_WIN: int = 3`. A partida acaba ao terceiro golo.
+2. **Uma baliza maior.** Linha 34: `GOAL_WIDTH: float = 300.0`. As bocas das balizas ficam com metade da parede curta; as paredes, as marcas das balizas e a pontaria da IA mudam sozinhas, porque leem esta constante. Todos os testes passam.
 3. **Um obstáculo novo.** Em `obstacles.json`, põe uma vírgula no fim da linha 17 e junta por baixo:
 
    ```json
@@ -194,7 +194,7 @@ Cada mudança faz-se, corre-se o jogo, joga-se o hóquei contra a IA e desfaz-se
 5. **Um boost mais forte.** Em `powerups.json`, linha 7, troca os dois `1.5` por `2.5`. O disco apanha o power-up laranja e sai disparado.
 6. **Power-ups mais frequentes.** Linha 2: `"every_seconds": 2`. Aparece um novo 2 s depois de o anterior ser apanhado.
 7. **Uma IA que nunca ataca.** Em `ai.py`, apaga a linha 80. A IA começa a defender e nunca sai daí, porque só se chega ao ataque por essa linha ou a partir de recuperar, e só se recupera depois de atacar. Fica à espera na baliza, e um disco parado no lado dela é servido outra vez ao fim de 3 s. Falham cerca de 30 testes da IA; o jogo corre na mesma.
-8. **Uma pista mais larga (com custos).** Em `simulation.py`, linha 24: `ARENA_WIDTH: float = 1000.0`. A janela fica com 1000 de largura e o hóquei enche-a. Mas os obstáculos e os sítios dos power-ups estão em unidades fixas nos JSON, por isso ficam todos à esquerda do novo meio, que passa a estar em x 500. A Pinta tem as suas próprias medidas, 800 × 600 (`paint/arena.py`, linhas 11 e 12), e deixa de encher a janela. Falham 7 testes, entre eles o que confirma que a janela serve também à Pinta.
+8. **Uma janela maior (com custos).** Em `party/core/window.py`, linha 5: `WINDOW_WIDTH: int = 1000`; linha 6: `WINDOW_HEIGHT: int = 750`. A janela cresce, e os três campos enchem-na: a pista do hóquei, o campo da petanca e o chão da Pinta, com casas de 25 em vez de 20. Mas os obstáculos e os sítios dos power-ups estão em unidades fixas nos JSON, por isso deixam de estar ao meio, que passa a ser (500, 375). O fundo dos menus é uma imagem de 800 × 600 e só cobre o canto de cima à esquerda, até se correr `python -m tools.make_images`. O jogo corre, mas falham 16 testes; depois de redesenhar o fundo, 14, da IA do hóquei, da Pinta e da petanca, que contam com posições de 800 × 600. Se mudares só a largura para 1000, o jogo nem arranca: as casas da Pinta deixavam de ser quadradas (25 de largura, 20 de altura), e o `ValueError` diz porquê.
 
 ## Perguntas
 
@@ -203,7 +203,7 @@ Cada mudança faz-se, corre-se o jogo, joga-se o hóquei contra a IA e desfaz-se
 
 <details><summary>Resposta</summary>
 
-Em `party/minigames/hockey/obstacles.json`. A lista `arena` diz onde está cada obstáculo: o tipo, o `x` e o `y` em unidades (um píxel cada) e o ângulo em radianos. Para mover um obstáculo, muda-se o `x` ou o `y`; para juntar um, junta-se uma linha à lista. Não se toca em código: a física, o desenho, o debug e a IA leem todos a mesma lista (`ARENA_OBSTACLES`, `obstacles.py`, linha 68). O tamanho da pista não está aqui: são as constantes `ARENA_WIDTH` e `ARENA_HEIGHT` do `simulation.py`, linhas 24 e 25.
+Em `party/minigames/hockey/obstacles.json`. A lista `arena` diz onde está cada obstáculo: o tipo, o `x` e o `y` em unidades (um píxel cada) e o ângulo em radianos. Para mover um obstáculo, muda-se o `x` ou o `y`; para juntar um, junta-se uma linha à lista. Não se toca em código: a física, o desenho, o debug e a IA leem todos a mesma lista (`ARENA_OBSTACLES`, `obstacles.py`, linha 68). O tamanho da pista também não está aqui: é o da janela, em `party/core/window.py`, linhas 5 e 6.
 
 </details>
 
@@ -212,7 +212,7 @@ Em `party/minigames/hockey/obstacles.json`. A lista `arena` diz onde está cada 
 
 <details><summary>Resposta</summary>
 
-Sobe-se o `ARENA_WIDTH` ou o `ARENA_HEIGHT` em `simulation.py` (linhas 24 e 25). A janela acompanha, porque o `app.py` tira dali o seu tamanho (linha 59), e as paredes, as balizas e a IA também. O que não acompanha são as posições escritas nos JSON: os obstáculos e os sítios dos power-ups estão em unidades fixas e têm de se mudar à mão. E a Pinta e a petanca têm as suas próprias medidas, por isso a janela deixa de lhes servir. O jogo corre, mas falham 7 testes. É a única medida do hóquei que mexe no resto do jogo.
+A pista enche a janela, por isso sobe-se o tamanho da janela: `WINDOW_WIDTH` e `WINDOW_HEIGHT`, em `party/core/window.py` (linhas 5 e 6). A `app.py` abre a janela com eles (linha 59), e o hóquei tira dali a pista (`simulation.py`, linhas 25 e 26); as paredes, as balizas e a IA acompanham. O que não acompanha são as posições escritas nos JSON: os obstáculos e os sítios dos power-ups estão em unidades fixas e têm de se mudar à mão. A Pinta e a petanca crescem também, porque leem o mesmo tamanho. Na Pinta, a janela tem de dar casas quadradas (1000 × 750 dá casas de 25); senão, o jogo não arranca. O fundo dos menus volta a desenhar-se com `python -m tools.make_images`. O jogo corre, mas falham 14 testes, que contam com posições de 800 × 600.
 
 </details>
 
@@ -278,7 +278,7 @@ Junta-se um tipo ao `types` do `powerups.json`, com a `colour` e o `program`. O 
 
 <details><summary>Resposta</summary>
 
-Para o jogo ser determinista: com as mesmas entradas, dá sempre o mesmo resultado. Os testes podem confirmar exatamente o que acontece, e em rede não há o risco de dois sorteios diferentes. Os sítios e os tipos vão à vez, em círculo (`simulation.py`, linhas 342 a 345).
+Para o jogo ser determinista: com as mesmas entradas, dá sempre o mesmo resultado. Os testes podem confirmar exatamente o que acontece, e em rede não há o risco de dois sorteios diferentes. Os sítios e os tipos vão à vez, em círculo (`simulation.py`, linhas 343 a 346).
 
 </details>
 
@@ -334,7 +334,7 @@ Não. O estado que o anfitrião manda só tem o que muda: o disco, os tacos, o p
 
 <details><summary>Resposta</summary>
 
-Se ficar mais lento do que 5 unidades por segundo durante 3 s, é servido outra vez, a quem tem o disco na sua metade (`_serve_stopped_puck`, `simulation.py`, linha 286). Pode ter parado onde nenhum taco chega, por exemplo atrás do L, e sem isto a partida ficava presa.
+Se ficar mais lento do que 5 unidades por segundo durante 3 s, é servido outra vez, a quem tem o disco na sua metade (`_serve_stopped_puck`, `simulation.py`, linha 287). Pode ter parado onde nenhum taco chega, por exemplo atrás do L, e sem isto a partida ficava presa.
 
 </details>
 

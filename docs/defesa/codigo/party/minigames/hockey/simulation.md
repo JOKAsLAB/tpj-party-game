@@ -11,8 +11,8 @@ As regras do hóquei por cima da física: é o que o game loop corre em cada tic
 **Problema:** as medidas, as velocidades e os tempos do jogo entram em muitas regras; com um nome cada e num só sítio, afinam-se sem andar à procura de números espalhados pelo código.
 
 ```python
-ARENA_WIDTH: float = 800.0  # world units; the left half is the first player's, the right the second's
-ARENA_HEIGHT: float = 600.0
+ARENA_WIDTH: float = float(WINDOW_WIDTH)  # the rink fills the window; the left half is the first player's
+ARENA_HEIGHT: float = float(WINDOW_HEIGHT)
 PUCK_RADIUS: float = 12.0
 PADDLE_RADIUS: float = 30.0  # world units: two and a half pucks, a tenth of the arena's height across
 PADDLE_WALL_GAP: float = 1.0  # world units the paddle keeps off the walls, so the physics never pushes it
@@ -36,7 +36,8 @@ POWERUP_RADIUS: float = 14.0  # world units; the puck takes a power-up when thei
 ```
 
 - Sem números mágicos (regra do `CLAUDE.md`): todas as medidas e velocidades têm nome e estão no topo, num só sítio para afinar. As velocidades estão aqui e não nos comandos, como decidiu o ADR 0008: o comando diz "tudo para a direita" (eixo 1) e o minijogo decide quanto isso vale.
-- As unidades são do mundo, não píxeis. Por agora, uma unidade é um píxel (ver `app.md`), mas a física não sabe disso.
+- As unidades são do mundo, não píxeis. Uma unidade é um píxel, mas a física não sabe disso.
+- **O tamanho da pista (`ARENA_WIDTH`, `ARENA_HEIGHT`)** é o da janela, que está no [`core/window.py`](../../core/window.md): a pista enche-a, 800 × 600. O `float(...)` passa os píxeis, inteiros, a unidades do mundo, com vírgula. O nome ficou `ARENA_WIDTH`, por isso a IA, o desenho e os testes, que o leem daqui, não mudaram. Até à #173 o número estava escrito aqui, e a janela tirava-o do hóquei.
 - A arena divide-se ao meio: a metade esquerda é do primeiro jogador e a direita do segundo, como no hóquei de mesa.
 - **`GOALS_TO_WIN`**: ganha quem marcar primeiro 5 golos (`design.md`). O hóquei passa-o à base no `super().__init__`, e é a base que guarda o marcador e decide o fim. O número de jogadores (`PLAYERS`) estava aqui e passou para a base, porque vale para os três minijogos.
 - **A baliza (`GOAL_WIDTH`, `GOAL_TOP`).** Cada parede curta tem, ao meio, uma boca de 200, um terço da parede. Um taco parado tapa 84 dela: o disco só passa ao lado do taco se o centro do disco ficar a mais de 30 + 12 = 42 do centro do taco, para cima ou para baixo, e 2 × 42 = 84. Com 200, quem defende tem de se mexer e ler o remate. `GOAL_TOP` é onde a boca começa, (600 − 200) / 2 = 200; acaba em 400.

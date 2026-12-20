@@ -4,7 +4,7 @@
 
 ## 1. O campo e as pedras
 
-**Abrir:** `party/minigames/petanque/stones.json` (Ctrl+P, `stones.json`); depois `simulation.py`, linhas 48 a 52.
+**Abrir:** `party/minigames/petanque/stones.json` (Ctrl+P, `stones.json`); depois `simulation.py`, linhas 49 a 53.
 
 ```json
 {
@@ -29,10 +29,10 @@ JACK_SPOTS: tuple[tuple[float, float], ...] = (
 
 **Perceber:**
 
-- **As regras** (ADR 0045): o campo tem 800 × 600, e todos lançam do círculo, em baixo ao meio (`CIRCLE_X` e `CIRCLE_Y`, linhas 26 e 27). Cada jogador tem 3 bolas por ronda (`BALLS_PER_SEAT`, `state.py`, linha 11). Lança quem não tem o ponto, até o ganhar ou ficar sem bolas (`next_thrower`, linha 101): a vez não alterna. Quando acabam as bolas, quem tem a bola mais perto do bolim marca um ponto por cada bola sua mais perto do que a melhor do outro (`score_round`, linha 79). Ganha quem chega a 5 (`POINTS_TO_WIN`, linha 44). Um bolim atirado para fora do campo anula a ronda.
-- **A física:** a bola voa em arco, como na Pinta, sempre 0,78 s; quando cai, fica com 35% da velocidade (`LANDING_KEEP`, linha 39) e rola, travada pelo chão (`GROUND_FRICTION`, linha 34). Os choques entre bolas e com o bolim resolvem-se com impulsos, uma fórmula que não vem nos slides; a P6 p.2 dá as leis de Newton, de onde ela sai. O bolim é mais leve do que uma bola, por isso uma bola que lhe bate manda-o para longe.
+- **As regras** (ADR 0045): o campo tem 800 × 600, o tamanho da janela (`party/core/window.py`), e todos lançam do círculo, em baixo ao meio (`CIRCLE_X` e `CIRCLE_Y`, linhas 27 e 28). Cada jogador tem 3 bolas por ronda (`BALLS_PER_SEAT`, `state.py`, linha 11). Lança quem não tem o ponto, até o ganhar ou ficar sem bolas (`next_thrower`, linha 102): a vez não alterna. Quando acabam as bolas, quem tem a bola mais perto do bolim marca um ponto por cada bola sua mais perto do que a melhor do outro (`score_round`, linha 80). Ganha quem chega a 5 (`POINTS_TO_WIN`, linha 45). Um bolim atirado para fora do campo anula a ronda.
+- **A física:** a bola voa em arco, como na Pinta, sempre 0,78 s; quando cai, fica com 35% da velocidade (`LANDING_KEEP`, linha 40) e rola, travada pelo chão (`GROUND_FRICTION`, linha 35). Os choques entre bolas e com o bolim resolvem-se com impulsos, uma fórmula que não vem nos slides; a P6 p.2 dá as leis de Newton, de onde ela sai. O bolim é mais leve do que uma bola, por isso uma bola que lhe bate manda-o para longe.
 - No ar, a bola passa por cima das pedras; só bate nelas a rolar. Uma pedra devolve 40% da velocidade (`STONE_RESTITUTION`, `stones.py`, linha 11).
-- **GJK** (P6 p.16; ADR 0049): um teste que diz se duas formas convexas se tocam e a que distância estão. Só precisa de uma coisa de cada forma, o ponto mais afastado numa direção. A física usa-o para a bola contra a pedra, e o `_place_stones` (linha 263) usa-o também para medir a folga de cada pedra ao círculo e aos sítios do bolim: 48 unidades, o lugar de duas bolas.
+- **GJK** (P6 p.16; ADR 0049): um teste que diz se duas formas convexas se tocam e a que distância estão. Só precisa de uma coisa de cada forma, o ponto mais afastado numa direção. A física usa-o para a bola contra a pedra, e o `_place_stones` (linha 264) usa-o também para medir a folga de cada pedra ao círculo e aos sítios do bolim: 48 unidades, o lugar de duas bolas.
 - **Convexa** quer dizer sem cantos para dentro. O `Polygon` (`physics/body.py`, linha 52) recusa um contorno que não o seja (linha 61). O L do hóquei é côncavo e parte-se em duas peças; as pedras não precisam.
 - A ronda passa por três fases, `AIMING`, `MOVING` e `ROUND_OVER` (`state.py`, linhas 23 a 30): uma pequena máquina de estados determinista, um DFA (P5 p.8).
 
@@ -66,7 +66,7 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
 
 **Perceber:**
 
-- **Agente que resolve problemas** (P10 p.9): o estado é a `Table`, a mesa parada (`simulation.py`, linha 114); os operadores são os `throws` (`search.py`, linha 65); a função sucessora é o `LookAhead.throw` (linha 153), que joga o lançamento com as regras e a física do jogo; o custo são os lançamentos simulados.
+- **Agente que resolve problemas** (P10 p.9): o estado é a `Table`, a mesa parada (`simulation.py`, linha 115); os operadores são os `throws` (`search.py`, linha 65); a função sucessora é o `LookAhead.throw` (linha 153), que joga o lançamento com as regras e a física do jogo; o custo são os lançamentos simulados.
 - **A vez não alterna:** lança quem não tem o ponto. Por isso o MINIMAX não troca MAX e MIN a cada nível: vê quem lança em cada mesa (linha 185).
 - **A avaliação** (`evaluate`, linha 113; P10 p.10): os pontos que a mesa daria agora não chegam, porque quem não tem o ponto lança a seguir e tira-o. A avaliação é a «última palavra» (`last_word`, linha 92): o resultado da ronda se todas as bolas que faltam forem bem lançadas, com as regras de quem lança. A avaliação simples perdia 0–10 ao fácil (ADR 0050).
 - **Bolim fora:** um lançamento que atira o bolim para fora anula a ronda, e a procura deixa-o de fora (`voids`, linha 131). Senão, uma IA que ia a ganhar anulava a ronda vezes sem fim, e a partida não acabava.
@@ -151,7 +151,7 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
 <a id="p7-desfazer"></a>
 ## 5. Desfazer
 
-**Abrir:** `party/minigames/petanque/simulation.py`, linhas 346 a 358.
+**Abrir:** `party/minigames/petanque/simulation.py`, linhas 347 a 359.
 
 ```python
     def _undo(self, seat: int) -> None:
@@ -169,11 +169,11 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
         self.set_table(history.pop())
 ```
 
-**Dizer:** «Contra a IA, o U desfaz o último lançamento do jogador. Antes de cada lançamento, a simulação guarda a mesa como estava, numa lista (linha 315). O U pede-lhe para repor a do último lançamento desse jogador, e a resposta da IA vai com ele. É o desfazer do padrão Command, da P4 p.7. No slide, cada comando tem um `undo` que desfaz o seu `execute`. Aqui isso não chegava, porque o que se desfaz não é uma tecla: é tudo o que a física fez depois do lançamento, os choques e as bolas que saíram. Por isso guarda-se a mesa inteira, que é o padrão Memento e não vem nos slides. Para o desligar, tira-se o `undo_seat=0` do `matches.py`, linha 59.»
+**Dizer:** «Contra a IA, o U desfaz o último lançamento do jogador. Antes de cada lançamento, a simulação guarda a mesa como estava, numa lista (linha 316). O U pede-lhe para repor a do último lançamento desse jogador, e a resposta da IA vai com ele. É o desfazer do padrão Command, da P4 p.7. No slide, cada comando tem um `undo` que desfaz o seu `execute`. Aqui isso não chegava, porque o que se desfaz não é uma tecla: é tudo o que a física fez depois do lançamento, os choques e as bolas que saíram. Por isso guarda-se a mesa inteira, que é o padrão Memento e não vem nos slides. Para o desligar, tira-se o `undo_seat=0` do `matches.py`, linha 59.»
 
 **Perceber:**
 
-- A mesa guardada é a mesma `Table` que a procura usa, e repõe-se com o mesmo `set_table` (linha 213).
+- A mesa guardada é a mesma `Table` que a procura usa, e repõe-se com o mesmo `set_table` (linha 214).
 - O pedido de desfazer vai pelo caminho dos outros comandos: o teclado dá um `Undo`, que liga o `undo` da intenção nesse tick. Por isso podia vir também da rede ou da IA (ADR 0053).
 - Só dentro da ronda: uma ronda acabada já deu os pontos. Em rede não se passa o `undo_seat`, e o `Undo` é ignorado, porque o outro jogador não pode ver o seu lançamento desaparecer.
 - Se o jogador desfaz enquanto a IA carrega, a IA perde a vez a meio e manda um `Neutral` para largar a tecla (`ai.py`, linha 121).
@@ -182,8 +182,8 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
 
 Cada mudança faz-se, corre-se o jogo, joga-se a petanca contra a IA e desfaz-se, como na paragem 1.
 
-1. **Partidas até 3.** Em `simulation.py`, linha 44: `POINTS_TO_WIN: int = 3`. A partida acaba quando alguém chega aos 3 pontos. Falham 2 testes, que jogam rondas a contar com os 5.
-2. **O bolim mais longe na primeira ronda.** Na linha 51, troca `(400.0, 260.0)` por `(400.0, 180.0)`. Na primeira ronda, o bolim aparece mais acima, mais longe do círculo. Todos os testes passam. Um sítio novo tem de ficar a 48 unidades de todas as pedras; senão, a petanca não arranca (receita 6).
+1. **Partidas até 3.** Em `simulation.py`, linha 45: `POINTS_TO_WIN: int = 3`. A partida acaba quando alguém chega aos 3 pontos. Falham 2 testes, que jogam rondas a contar com os 5.
+2. **O bolim mais longe na primeira ronda.** Na linha 52, troca `(400.0, 260.0)` por `(400.0, 180.0)`. Na primeira ronda, o bolim aparece mais acima, mais longe do círculo. Todos os testes passam. Um sítio novo tem de ficar a 48 unidades de todas as pedras; senão, a petanca não arranca (receita 6).
 3. **Mover uma pedra.** Em `stones.json`, linha 3, troca `"x": 240, "y": 360` por `"x": 400, "y": 420`. A pedra fica entre o círculo e o bolim. As bolas voam por cima dela e só lhe batem se rolarem até lá. A IA conta com ela sem mudar nada, porque a sua simulação usa as mesmas pedras. Falham 2 testes, que contam com a pedra no sítio antigo.
 4. **Uma pedra nova.** Põe uma vírgula no fim da linha 6 e junta por baixo:
 
@@ -193,7 +193,7 @@ Cada mudança faz-se, corre-se o jogo, joga-se a petanca contra a IA e desfaz-se
 
    Aparece uma pedra quadrada à esquerda. Falha 1 teste, que conta as quatro pedras.
 5. **Uma pedra côncava (o jogo não arranca, de propósito).** Na linha 4, troca `[28, -4]` por `[0, 0]`. O contorno fica com um canto para dentro. O jogo para logo ao arrancar com `ValueError: polygon must be strictly convex, with no repeated or collinear points`, porque o GJK só funciona com formas convexas e as pedras leem-se quando o jogo carrega.
-6. **Uma pedra em cima do círculo (a petanca não arranca, de propósito).** Na linha 4, troca `"x": 660, "y": 380` por `"x": 400, "y": 480`. O jogo abre, e o hóquei e a Pinta jogam-se. Ao entrar na petanca, para com `ValueError: a stone must keep 48.0 from the circle and the jack spots`. Esta verificação é do `_place_stones` (`simulation.py`, linha 263), que precisa do círculo e dos sítios do bolim, por isso só corre quando a partida se cria.
+6. **Uma pedra em cima do círculo (a petanca não arranca, de propósito).** Na linha 4, troca `"x": 660, "y": 380` por `"x": 400, "y": 480`. O jogo abre, e o hóquei e a Pinta jogam-se. Ao entrar na petanca, para com `ValueError: a stone must keep 48.0 from the circle and the jack spots`. Esta verificação é do `_place_stones` (`simulation.py`, linha 264), que precisa do círculo e dos sítios do bolim, por isso só corre quando a partida se cria.
 7. **Duas bolas por jogador.** Em `state.py`, linha 11: `BALLS_PER_SEAT: int = 2`. As rondas ficam mais curtas. O jogo corre, mas falham 5 testes. Um deles lembra uma regra da rede: mudar o tamanho da fotografia obriga a mudar a versão do protocolo. Com a mesma versão, um jogo antigo entrava na sala e deitava fora todas as fotografias do tamanho novo (paragem 8).
 8. **O médio com a fórmula em vez da rede.** Em `matches.py`, linha 76, tira `, inverse=NET_INVERSE`. O médio passa a usar a conta exata, um pouco mais certeira: 1,17 unidades de erro em média, contra 1,61 da rede (ADR 0052). Todos os testes passam.
 
@@ -204,7 +204,7 @@ Cada mudança faz-se, corre-se o jogo, joga-se a petanca contra a IA e desfaz-se
 
 <details><summary>Resposta</summary>
 
-As pedras estão em `party/minigames/petanque/stones.json`: cada uma tem o sítio e o contorno. Para mover uma, muda-se o `x` ou o `y`; para juntar uma, junta-se uma linha. Os sítios do bolim estão no `JACK_SPOTS`, em `simulation.py`, linha 50, e as medidas e as regras nas constantes do topo do mesmo ficheiro. Uma pedra tem de ser convexa, estar toda dentro do campo e deixar 48 unidades livres à volta do círculo e de cada sítio do bolim; senão, o jogo para com a explicação.
+As pedras estão em `party/minigames/petanque/stones.json`: cada uma tem o sítio e o contorno. Para mover uma, muda-se o `x` ou o `y`; para juntar uma, junta-se uma linha. Os sítios do bolim estão no `JACK_SPOTS`, em `simulation.py`, linha 51, e as medidas e as regras nas constantes do topo do mesmo ficheiro. Uma pedra tem de ser convexa, estar toda dentro do campo e deixar 48 unidades livres à volta do círculo e de cada sítio do bolim; senão, o jogo para com a explicação.
 
 </details>
 
@@ -256,7 +256,7 @@ O GJK (P6 p.16) diz se duas formas convexas se tocam e a que distância estão, 
 
 <details><summary>Resposta</summary>
 
-Porque é a regra da petanca: lança quem não tem o ponto, até o ganhar ou ficar sem bolas (`next_thrower`, `simulation.py`, linha 101). Um jogador pode lançar duas ou três vezes seguidas. Por isso o MINIMAX não troca MAX e MIN a cada nível da árvore, como num jogo de tabuleiro: vê quem lança em cada mesa (ADR 0045).
+Porque é a regra da petanca: lança quem não tem o ponto, até o ganhar ou ficar sem bolas (`next_thrower`, `simulation.py`, linha 102). Um jogador pode lançar duas ou três vezes seguidas. Por isso o MINIMAX não troca MAX e MIN a cada nível da árvore, como num jogo de tabuleiro: vê quem lança em cada mesa (ADR 0045).
 
 </details>
 
@@ -312,7 +312,7 @@ Porque a rede neuronal é matéria da P10 e a issue pedia que uma rede aprendess
 
 <details><summary>Resposta</summary>
 
-Antes de cada lançamento, a simulação guarda a mesa; o U repõe a do último lançamento do jogador, com a resposta da IA desfeita também (`_undo`, `simulation.py`, linha 346). Um `undo()` em cada comando desfazia a tecla, mas não a física: os choques e as bolas que saíram. Guardar o estado inteiro é o padrão Memento, que não vem nos slides; o pedido continua a ir como um comando, `Undo`, pelo mesmo caminho dos outros (P4 p.7; ADR 0053).
+Antes de cada lançamento, a simulação guarda a mesa; o U repõe a do último lançamento do jogador, com a resposta da IA desfeita também (`_undo`, `simulation.py`, linha 347). Um `undo()` em cada comando desfazia a tecla, mas não a física: os choques e as bolas que saíram. Guardar o estado inteiro é o padrão Memento, que não vem nos slides; o pedido continua a ir como um comando, `Undo`, pelo mesmo caminho dos outros (P4 p.7; ADR 0053).
 
 </details>
 
@@ -320,7 +320,7 @@ Antes de cada lançamento, a simulação guarda a mesa; o U repõe a do último 
 
 <details><summary>Resposta</summary>
 
-No `score_round` (`simulation.py`, linha 79). Quem tem a bola mais perto do bolim tem o ponto e marca um por cada bola sua mais perto do que a melhor bola do outro. Se as duas melhores estão à mesma distância, ou o bolim saiu do campo, ninguém marca. Os pontos entram um a um, e a partida acaba no que chega aos 5 (ADR 0045).
+No `score_round` (`simulation.py`, linha 80). Quem tem a bola mais perto do bolim tem o ponto e marca um por cada bola sua mais perto do que a melhor bola do outro. Se as duas melhores estão à mesma distância, ou o bolim saiu do campo, ninguém marca. Os pontos entram um a um, e a partida acaba no que chega aos 5 (ADR 0045).
 
 </details>
 
