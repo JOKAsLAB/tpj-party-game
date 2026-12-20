@@ -1,6 +1,6 @@
 # Paragem 7: petanca
 
-**Em resumo:** a petanca é o minijogo com mais matéria de IA. A IA procura o melhor lançamento correndo a física à frente: no fácil e no médio com MINIMAX, no difícil com MCTS. Uma rede neuronal pequena, escrita à mão, passa cada ponto escolhido para a mira e a força. Esta paragem mostra o campo e as pedras, as duas procuras, a rede e o desfazer, e responde à pergunta que o júri vai fazer: porque é que o difícil perde ao médio.
+**Em resumo:** a petanca é o minijogo com mais matéria de IA. A IA procura o melhor lançamento correndo a física à frente: no fácil com MCTS, no médio e no difícil com MINIMAX. Uma rede neuronal pequena, escrita à mão, passa cada ponto escolhido para a mira e a força. Esta paragem mostra o campo e as pedras, as duas procuras, a rede e o desfazer, e responde à pergunta que o júri vai fazer: porque é que o MCTS é o fácil.
 
 ## 1. O campo e as pedras
 
@@ -37,7 +37,7 @@ JACK_SPOTS: tuple[tuple[float, float], ...] = (
 - A ronda passa por três fases, `AIMING`, `MOVING` e `ROUND_OVER` (`state.py`, linhas 23 a 30): uma pequena máquina de estados determinista, um DFA (P5 p.8).
 
 <a id="p7-minimax"></a>
-## 2. A procura: MINIMAX, no fácil e no médio
+## 2. A procura: MINIMAX, no médio e no difícil
 
 **Abrir:** `party/matches.py`, linhas 75 a 77; depois `party/minigames/petanque/search.py` (Ctrl+P, `petanque/search`), linhas 168 a 185.
 
@@ -62,21 +62,21 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
     return max(values) if table.thrower == seat else min(values)
 ```
 
-**Dizer:** «Os três níveis da petanca estão no `matches.py`, linhas 75 a 77: o fácil e o médio são MINIMAX, o difícil é MCTS. O MINIMAX está aqui, em `search.py`. Numa mesa, a IA experimenta dez lançamentos: nove à volta do bolim, mais perto, em cima e mais longe, à esquerda, ao meio e à direita; e, se o outro tem uma bola em jogo, um tiro contra a melhor dele. Cada lançamento corre na física verdadeira, numa simulação à parte, e dá a mesa seguinte. A profundidade diz quantos lançamentos olha à frente: o fácil vê só os seus, o médio vê também a resposta do outro a cada um. Nas folhas da árvore, uma função de avaliação dá o valor da mesa. Depois sobe-se: nos lançamentos da IA fica o maior valor, MAX; nos do outro, o menor, MIN, porque o outro escolhe o que é pior para ela. Para mudar a força, muda-se a profundidade, `MEDIUM_DEPTH`, linha 28, ou os pontos que experimenta, `DRAW_ALONG` e `DRAW_ACROSS`, linhas 36 e 37. É a procura da P10, pp.9 a 11.»
+**Dizer:** «Os três níveis da petanca estão no `matches.py`, linhas 75 a 77: o fácil é MCTS, o médio e o difícil são MINIMAX. A ordem é a da força medida em partidas IA contra IA (ADR 0066). O MINIMAX está aqui, em `search.py`. Numa mesa, a IA experimenta dez lançamentos: nove à volta do bolim, mais perto, em cima e mais longe, à esquerda, ao meio e à direita; e, se o outro tem uma bola em jogo, um tiro contra a melhor dele. Cada lançamento corre na física verdadeira, numa simulação à parte, e dá a mesa seguinte. A profundidade diz quantos lançamentos olha à frente: o médio vê só os seus, o difícil vê também a resposta do outro a cada um. Nas folhas da árvore, uma função de avaliação dá o valor da mesa. Depois sobe-se: nos lançamentos da IA fica o maior valor, MAX; nos do outro, o menor, MIN, porque o outro escolhe o que é pior para ela. Para mudar a força, muda-se a profundidade, `HARD_DEPTH`, linha 28, ou os pontos que experimenta, `DRAW_ALONG` e `DRAW_ACROSS`, linhas 36 e 37. É a procura da P10, pp.9 a 11.»
 
 **Perceber:**
 
 - **Agente que resolve problemas** (P10 p.9): o estado é a `Table`, a mesa parada (`simulation.py`, linha 115); os operadores são os `throws` (`search.py`, linha 65); a função sucessora é o `LookAhead.throw` (linha 153), que joga o lançamento com as regras e a física do jogo; o custo são os lançamentos simulados.
 - **A vez não alterna:** lança quem não tem o ponto. Por isso o MINIMAX não troca MAX e MIN a cada nível: vê quem lança em cada mesa (linha 185).
-- **A avaliação** (`evaluate`, linha 113; P10 p.10): os pontos que a mesa daria agora não chegam, porque quem não tem o ponto lança a seguir e tira-o. A avaliação é a «última palavra» (`last_word`, linha 92): o resultado da ronda se todas as bolas que faltam forem bem lançadas, com as regras de quem lança. A avaliação simples perdia 0–10 ao fácil (ADR 0050).
+- **A avaliação** (`evaluate`, linha 113; P10 p.10): os pontos que a mesa daria agora não chegam, porque quem não tem o ponto lança a seguir e tira-o. A avaliação é a «última palavra» (`last_word`, linha 92): o resultado da ronda se todas as bolas que faltam forem bem lançadas, com as regras de quem lança. Com a avaliação simples, a profundidade 2 perdia 0–10 à 1 (ADR 0050).
 - **Bolim fora:** um lançamento que atira o bolim para fora anula a ronda, e a procura deixa-o de fora (`voids`, linha 131). Senão, uma IA que ia a ganhar anulava a ronda vezes sem fim, e a partida não acabava.
 - **O jogo não para enquanto a IA pensa:** a procura é um gerador. Cada `yield` é uma pausa, e a IA dá-lhe um passo por tick, 60 ticks de lançamento simulado, entre 3,5 e 7 ms (`ROLL_TICKS`, linha 26; `THINK_STEPS`, `ai.py`, linha 29). Um gerador é uma função que pode parar a meio e continuar onde ficou ([bases.md, Geradores](../../bases.md#geradores-yield-e-yield-from)).
-- **Custo** (ADR 0050): o fácil simula 10 lançamentos por jogada, 0,21 s; o médio 79 em média e até 110, 1,73 s em média.
+- **Custo** (medido a 20 dez, ADR 0066): o médio simula 10 lançamentos por jogada, 0,21 s; o difícil 81 em média e até 110, 1,76 s em média.
 - **A IA joga o que simulou:** os lançamentos são números inteiros de ticks a rodar e a carregar (`throw_toward`, linha 54), como as teclas os fazem.
 - Sem alpha-beta: não vem nos slides. Dava o mesmo lançamento simulando menos.
 
 <a id="p7-mcts"></a>
-## 3. O difícil: MCTS
+## 3. O fácil: MCTS
 
 **Abrir:** `party/minigames/petanque/mcts.py` (Ctrl+P, `mcts`), linhas 128 a 149.
 
@@ -105,7 +105,7 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
             visited.total += value
 ```
 
-**Dizer:** «O difícil usa outra procura, o MCTS, da P10 p.12, com os mesmos lançamentos e a mesma física do MINIMAX. Em vez de ver tudo até uma profundidade, repete 60 vezes quatro passos. Seleção: desce pela árvore pelo ramo com o melhor UCB1, que soma a média dos resultados a um bónus para os ramos pouco experimentados. Expansão: experimenta um lançamento novo. Simulação: joga a ronda até ao fim com lançamentos ao acaso à volta do bolim, que é o Monte Carlo da p.15. Retropropagação: soma o resultado a todos os nós por onde passou. No fim joga o lançamento que experimentou mais vezes. Com o F3, os pontos verdes são esses lançamentos, maiores quanto mais vezes foram experimentados, e o anel marca o escolhido. Para mudar, `ITERATIONS`, linha 24, e `EXPLORATION`, linha 27.»
+**Dizer:** «O fácil usa outra procura, o MCTS, da P10 p.12, com os mesmos lançamentos e a mesma física do MINIMAX. Em vez de ver tudo até uma profundidade, repete 60 vezes quatro passos. Seleção: desce pela árvore pelo ramo com o melhor UCB1, que soma a média dos resultados a um bónus para os ramos pouco experimentados. Expansão: experimenta um lançamento novo. Simulação: joga a ronda até ao fim com lançamentos ao acaso à volta do bolim, que é o Monte Carlo da p.15. Retropropagação: soma o resultado a todos os nós por onde passou. No fim joga o lançamento que experimentou mais vezes. Com o F3, os pontos verdes são esses lançamentos, maiores quanto mais vezes foram experimentados, e o anel marca o escolhido. Para mudar, `ITERATIONS`, linha 24, e `EXPLORATION`, linha 27.»
 
 **Perceber:**
 
@@ -114,7 +114,7 @@ def minimax(look: LookAhead, table: Table, seat: int, depth: int) -> Generator[N
 - **Lançamentos ao acaso** (`random_throw`, linha 47): para um ponto ao acaso num disco de 60 unidades à volta do bolim (`ROLLOUT_SPREAD`, linha 28). Uma mira e uma força ao acaso a sério quase nunca chegavam perto do bolim, e a simulação não dizia nada da mesa.
 - **Escolhe o mais visitado** (linha 166), e não o de melhor média: uma média alta pode vir de um ou dois rollouts com sorte.
 - **Semente fixa** (`SEED`, linha 29): o acaso do MCTS começa sempre no mesmo número, por isso a mesma partida joga-se da mesma maneira, e um teste pode repeti-la.
-- **Custo** (ADR 0051): 153 lançamentos simulados por jogada em média, até 307, e 3,2 s a pensar em média, até 6,7 s.
+- **Custo** (medido a 20 dez, ADR 0066): 153 lançamentos simulados por jogada em média, até 307, e 3,26 s a pensar em média, até 6,52 s. É o nível que pensa mais, e o mais fraco.
 - **O F3** desenha o `MctsTargets` (linha 79): os pontos que a última procura experimentou a partir da raiz, as visitas de cada um e o escolhido. Como o caminho da Pinta, vai num objeto à parte, e não na fotografia (`app.py`, linha 269; `renderer.py`, linha 123).
 
 <a id="p7-rede"></a>
@@ -213,16 +213,16 @@ As pedras estão em `party/minigames/petanque/stones.json`: cada uma tem o síti
 
 <details><summary>Resposta</summary>
 
-Está em `search.py`, no `minimax` (linha 168). Para a mesa de agora, experimenta dez lançamentos, cada um jogado na física do jogo numa simulação à parte, e vê a mesa a que cada um leva. No fácil fica por aí; no médio, para cada mesa experimenta também as respostas do outro. Nas folhas, a avaliação dá o valor da mesa: o resultado da ronda se todas as bolas que faltam forem bem lançadas. Depois sobe: nas mesas em que a IA lança fica o maior valor, nas do outro o menor. Joga o lançamento com o maior valor. Quem lança em cada mesa vem das regras, porque na petanca lança quem não tem o ponto (P10 pp.9–11; ADR 0050).
+Está em `search.py`, no `minimax` (linha 168). Para a mesa de agora, experimenta dez lançamentos, cada um jogado na física do jogo numa simulação à parte, e vê a mesa a que cada um leva. No médio fica por aí; no difícil, para cada mesa experimenta também as respostas do outro. Nas folhas, a avaliação dá o valor da mesa: o resultado da ronda se todas as bolas que faltam forem bem lançadas. Depois sobe: nas mesas em que a IA lança fica o maior valor, nas do outro o menor. Joga o lançamento com o maior valor. Quem lança em cada mesa vem das regras, porque na petanca lança quem não tem o ponto (P10 pp.9–11; ADR 0050).
 
 </details>
 
-<a id="p7-dificil"></a>
-**★ 3. Porque é que o difícil perde ao médio?**
+<a id="p7-facil"></a>
+**★ 3. Porque é que o MCTS é o fácil?**
 
 <details><summary>Resposta</summary>
 
-Medimos: com a rede, o difícil perde 0–10 ao médio (ADR 0052); com a fórmula, perdia 0–10 ao fácil e 1–9 ao médio (ADR 0051). A razão está nos lançamentos ao acaso do MCTS. Avaliam cada mesa como se os jogadores falhassem muito, e as nossas IAs quase não falham. O MINIMAX avalia com a «última palavra», que supõe que as bolas que faltam são bem lançadas, e é isso que acontece entre as IAs. Experimentámos um prémio pela fração dos pontos e o C = √2: perderam os ensaios contra o médio e não melhoraram com 150 iterações. Uma variante com um só lançamento ao acaso e depois a avaliação do MINIMAX ficava ao nível do médio, mas já não era o MCTS dos slides. Ficou o dos slides, com os mesmos lançamentos e a mesma física do MINIMAX, para que a comparação meça só o método. Contra o NPC simples, o difícil ganha 10–0.
+Porque é o mais fraco, e os níveis do menu seguem a força medida (ADR 0066). Medimos a 20 dez, com a rede, 10 partidas por confronto: o MCTS perde 0–10 ao médio e ao difícil, os dois MINIMAX, e o difícil ganha 8–2 ao médio. Até ao ADR 0066, o MCTS era o difícil. A razão está nos lançamentos ao acaso do MCTS. Avaliam cada mesa como se os jogadores falhassem muito, e as nossas IAs quase não falham. O MINIMAX avalia com a «última palavra», que supõe que as bolas que faltam são bem lançadas, e é isso que acontece entre as IAs. Experimentámos um prémio pela fração dos pontos e o C = √2: perderam os ensaios contra a profundidade 2 e não melhoraram com 150 iterações. Uma variante com um só lançamento ao acaso e depois a avaliação do MINIMAX ficava ao nível da profundidade 2, mas já não era o MCTS dos slides. Ficou o dos slides, com os mesmos lançamentos e a mesma física do MINIMAX, para que a comparação meça só o método. Contra o NPC simples, o MCTS ganha 10–0.
 
 </details>
 
@@ -264,7 +264,7 @@ Porque é a regra da petanca: lança quem não tem o ponto, até o ganhar ou fic
 
 <details><summary>Resposta</summary>
 
-Porque quem não tem o ponto lança a seguir e tira-o. Uma avaliação pelos pontos de agora gostava de mesas que duram um lançamento. No médio, o horizonte acabava na resposta do outro, e a IA anulava a ronda ou desperdiçava bolas: perdia 0–10 ao fácil. A «última palavra» (`last_word`, `search.py`, linha 92) conta as bolas que faltam e quem as lança, e resolveu isto (ADR 0050).
+Porque quem não tem o ponto lança a seguir e tira-o. Uma avaliação pelos pontos de agora gostava de mesas que duram um lançamento. Na profundidade 2, o horizonte acabava na resposta do outro, e a IA anulava a ronda ou desperdiçava bolas: perdia 0–10 à profundidade 1. A «última palavra» (`last_word`, `search.py`, linha 92) conta as bolas que faltam e quem as lança, e resolveu isto (ADR 0050).
 
 </details>
 
@@ -276,11 +276,11 @@ A procura é um gerador: uma função que pode parar a meio, com `yield`, e cont
 
 </details>
 
-**10. E se o médio olhasse três lançamentos à frente?**
+**10. E se o difícil olhasse três lançamentos à frente?**
 
 <details><summary>Resposta</summary>
 
-Mudava-se o `MEDIUM_DEPTH` para 3 (`search.py`, linha 28). O custo cresce depressa: cada nível multiplica por cerca de 10 lançamentos, por isso eram perto de 10 + 100 + 1000 lançamentos simulados por jogada, em vez dos até 110 de agora. A conta diz que a IA pensaria perto de 10 vezes mais, uns 15 a 25 segundos por lançamento; isto não foi medido. É o crescimento exponencial da árvore de jogo.
+Mudava-se o `HARD_DEPTH` para 3 (`search.py`, linha 28). O custo cresce depressa: cada nível multiplica por cerca de 10 lançamentos, por isso eram perto de 10 + 100 + 1000 lançamentos simulados por jogada, em vez dos até 110 de agora. A conta diz que a IA pensaria perto de 10 vezes mais, uns 15 a 25 segundos por lançamento; isto não foi medido. É o crescimento exponencial da árvore de jogo.
 
 </details>
 

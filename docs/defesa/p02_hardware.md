@@ -71,7 +71,7 @@ As medições por tarefa, mais antigas, fizeram-se em mais de um PC, e o README 
 | **(fora dos slides)** A placa de som | Pode ser mono, estéreo, ou não existir | O SDL_mixer converte cada som para os canais que a placa dá, ao carregá-lo; sem placa, o serviço nulo deixa o jogo mudo em vez de parar (ADR 0055) |
 | Várias plataformas (p.11) | O SDL corre em Windows, macOS e Linux (P11 p.14) | Testámos no Windows 11 do PC 1; o sistema do PC 2 ainda não ficou registado |
 
-**A IA não pode gastar o frame inteiro.** A petanca simula lançamentos para escolher o melhor, e um lançamento simulado custa ~3,4 ms. O médio simula 79 por jogada: 0,27 s de seguida congelariam o jogo. Por isso a procura é um **gerador**, uma função que pode parar a meio e continuar depois ([`bases.md`](bases.md#geradores-yield-e-yield-from)). Para a cada 60 ticks da simulação ([`search.md`](codigo/party/minigames/petanque/search.md)):
+**A IA não pode gastar o frame inteiro.** A petanca simula lançamentos para escolher o melhor, e um lançamento simulado custa ~3,4 ms. O difícil simula 81 por jogada: cerca de 0,28 s de seguida congelariam o jogo. Por isso a procura é um **gerador**, uma função que pode parar a meio e continuar depois ([`bases.md`](bases.md#geradores-yield-e-yield-from)). Para a cada 60 ticks da simulação ([`search.md`](codigo/party/minigames/petanque/search.md)):
 
 **Problema:** simular de seguida todos os lançamentos de uma jogada congelava o jogo; a simulação para a cada 60 ticks simulados com um `yield` e continua no frame seguinte.
 
@@ -109,12 +109,12 @@ Em cada tick do jogo, a IA dá-lhe um passo (`THINK_STEPS = 1`) e devolve o cont
 - `return None`: a procura ainda não acabou, e a IA continua a pensar no tick seguinte.
 - É a mesma ideia do *racing the beam*: o trabalho divide-se em pedaços que cabem no tempo que o ecrã dá.
 
-**A 240 Hz, medido (#114).** Segundo o ADR 0050, um passo custava 3,5 a 7 ms: cabia nos 16,67 ms de um frame a 60 Hz, mas não nos 4,17 ms de um frame a 240 Hz. O game loop faz 60 ticks por segundo, por isso, a 240 Hz, um frame em cada quatro corre um tick, e esperava-se que esse frame ficasse dois refreshes no ecrã enquanto a IA pensa. O `measure_vsync` mediu-o com a IA difícil (MCTS), numa janela real do PC 1 (`tools/measure_vsync.py`), e a hipótese não se confirmou:
+**A 240 Hz, medido (#114).** Segundo o ADR 0050, um passo custava 3,5 a 7 ms: cabia nos 16,67 ms de um frame a 60 Hz, mas não nos 4,17 ms de um frame a 240 Hz. O game loop faz 60 ticks por segundo, por isso, a 240 Hz, um frame em cada quatro corre um tick, e esperava-se que esse frame ficasse dois refreshes no ecrã enquanto a IA pensa. O `measure_vsync` mediu-o com a IA do MCTS (hoje o nível fácil, ADR 0066), numa janela real do PC 1 (`tools/measure_vsync.py`), e a hipótese não se confirmou:
 
 - Um passo, cronometrado dentro do frame, levou 2,2 ms de mediana e 6 ms no máximo. Com o resto do frame, cerca de 1 ms, cabe nos 4,17 ms.
 - Com o PC sem outro trabalho, o jogo deu 240 FPS, e nenhum dos 600 frames que pensaram ficou dois refreshes no ecrã (4,16 ms de mediana).
 - Com o PC ocupado, os frames que pensam são os primeiros a atrasar, porque têm menos folga: numa ronda, 73% deles, contra 18% dos outros.
-- Mediram-se só os primeiros 6 s de cada partida. Em partidas inteiras, no PC do António, o tick do difícil chegou aos 6,4 ms no percentil 99: 1 tick em cada 100 da partida passa os 6,4 ms, e o frame dele perde pelo menos um refresh.
+- Mediram-se só os primeiros 6 s de cada partida. Em partidas inteiras, no PC do António, o tick do MCTS chegou aos 6,4 ms no percentil 99: 1 tick em cada 100 da partida passa os 6,4 ms, e o frame dele perde pelo menos um refresh.
 
 **O datagrama não pode passar o MTU.** Um datagrama maior do que o MTU é partido em fragmentos pelo IP (P8 p.7). **(fora dos slides)** Do outro lado, o IP só o entrega com os fragmentos todos: se um se perder, perde-se o datagrama inteiro, e num hotspot as perdas crescem. A Pinta mede o seu antes de mandar ([`codec.md`](codigo/party/minigames/paint/codec.md)):
 
@@ -140,7 +140,7 @@ MAX_PAYLOAD: int = MAX_UDP_PAYLOAD - MATCH_HEADER.size  # what a state may take 
 
 - Um tick, a 3 dez no PC 1: 139,6 a 143,2 µs no hóquei (0,84 a 0,86% do frame a 60 FPS), 93,1 a 96,0 µs na Pinta, 46,5 a 48,5 µs na petanca.
 - A IA da petanca a pensar: o tick fica nos 5,4 ms no percentil 99, um terço do frame a 60 Hz (ADR 0050).
-- A IA difícil a pensar, a 240 Hz com vsync, no PC 1: um passo de 2,2 ms de mediana; com o PC sem outro trabalho, 240 FPS e nenhum frame que pensou com um refresh perdido (#114).
+- O MCTS da petanca a pensar, a 240 Hz com vsync, no PC 1: um passo de 2,2 ms de mediana; com o PC sem outro trabalho, 240 FPS e nenhum frame que pensou com um refresh perdido (#114).
 - Rede: datagramas da Pinta de 300 bytes em média e 1469 no máximo, abaixo dos 1472 (ADR 0048).
 - Memória: o chão da Pinta com Flyweight gasta 1,3 KiB de objetos e 4,7 KiB de píxeis, contra 314 KiB e 1875 KiB com um objeto e um ladrilho por casa (ADR 0042).
 

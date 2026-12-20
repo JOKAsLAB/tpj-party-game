@@ -1,6 +1,7 @@
 # ADR 0051: MCTS no nível difícil da petanca
 
 Data: 2026-12-01. Quem decidiu: António von Hafe, por confirmar pelo grupo no PR.
+Estado: substituído em parte pelo ADR 0066 (níveis do menu).
 
 Contexto: issue #36. O nível difícil usa MCTS (P10 p.12) com rollouts de lançamentos ao acaso (Monte Carlo, P10 p.15), comparado com o MINIMAX (ADR 0050) em jogos IA contra IA. Usa os mesmos operadores, sucessor e mesa do MINIMAX, por isso a comparação mede o método. Os ensaios mostraram que, entre IAs que quase não falham, ganha o lugar que lança em segundo, e que o MCTS com rollouts ao calhas não chega ao médio.
 

@@ -1,12 +1,12 @@
 # `party/minigames/petanque/search.py`
 
-**Em resumo:** é aqui que a IA da petanca pensa. Antes de lançar, experimenta dez lançamentos numa cópia do jogo e vê onde cada bola para. No nível médio, para cada um deles, experimenta também as respostas do adversário, e fica com o lançamento cuja pior resposta é a menos má. Chama-se MINIMAX. A IA pensa um bocadinho em cada tick, para o jogo nunca parar.
+**Em resumo:** é aqui que a IA da petanca pensa. Antes de lançar, experimenta dez lançamentos numa cópia do jogo e vê onde cada bola para. No nível difícil, para cada um deles, experimenta também as respostas do adversário, e fica com o lançamento cuja pior resposta é a menos má. Chama-se MINIMAX. A IA pensa um bocadinho em cada tick, para o jogo nunca parar.
 
 ## A ideia, sem código
 
 Um jogador de xadrez pensa: «se eu jogar isto, ele responde aquilo, e fico assim». Faz o mesmo para cada jogada que tem, e escolhe a que o deixa melhor depois da melhor resposta do outro. Na petanca é igual. As jogadas são lançamentos: pôr a bola à frente do bolim, ao lado, atrás, ou tirar a bola do adversário. Para saber onde a bola para, a IA não adivinha: lança-a numa cópia do jogo, com a física verdadeira e as pedras.
 
-No fácil, a IA só olha para os seus lançamentos. No médio, olha também para a resposta do adversário.
+No médio, a IA só olha para os seus lançamentos. No difícil, olha também para a resposta do adversário. O fácil não usa esta procura: é o MCTS ([`mcts.md`](mcts.md)).
 
 ## O agente da P10 p.9
 
@@ -122,7 +122,7 @@ def target_points(table: Table) -> tuple[tuple[float, float], ...]:
 ```
 
 - **O tiro:** se o adversário tem bolas em jogo, junta-se um alvo para lá da dele mais perto do bolim. O `key=lambda …` diz ao `min` que compare as bolas pela distância ao bolim ([bases: Funções](../../../../bases.md#funções)).
-- São 9 ou 10 operadores. Mais alvos davam uma IA mais fina, mas o médio corre o quadrado: 10 × 10 = 100 lançamentos por jogada.
+- São 9 ou 10 operadores. Mais alvos davam uma IA mais fina, mas o difícil corre o quadrado: 10 × 10 = 100 lançamentos por jogada.
 
 ### `last_word` e `evaluate`: quanto vale uma mesa
 
@@ -175,7 +175,7 @@ def voids(table: Table) -> bool:
     return not table.jack.in_play
 ```
 
-- A procura salta os lançamentos que atiram o bolim para fora, a não ser que todos o façam. Numa partida de ensaio sem isto, o médio anulou 18 rondas em 19, e a partida ficou parada em 0–1.
+- A procura salta os lançamentos que atiram o bolim para fora, a não ser que todos o façam. Numa partida de ensaio sem isto, a profundidade 2 anulou 18 rondas em 19, e a partida ficou parada em 0–1.
 - As duas IAs seguem a mesma regra, por isso o MINIMAX continua a prever bem o adversário.
 
 ### `LookAhead`: o sucessor
@@ -244,7 +244,7 @@ def voids(table: Table) -> bool:
 ```
 
 - A raiz é um nó MAX que guarda o lançamento, e não só o valor. Num empate, fica o primeiro: a procura não tem nada ao calhas, e a mesma mesa dá sempre o mesmo lançamento.
-- O fácil (profundidade 1) avalia a mesa logo depois do seu lançamento: 10 lançamentos. O médio avalia depois da resposta: até 10 + 10 × 10 = 110.
+- O médio (profundidade 1) avalia a mesa logo depois do seu lançamento: 10 lançamentos. O difícil (profundidade 2) avalia depois da resposta: até 10 + 10 × 10 = 110.
 
 ### `release_plan`, `SearchPlanner` e `MinimaxPlanner`: a procura como planeador da IA
 
@@ -275,25 +275,26 @@ def voids(table: Table) -> bool:
 
 ## Números
 
-Medido a 2026-12-01 com `python -m tools.measure_petanque_ai` (`tools/measure_petanque_ai.py`):
+Medido a 2026-12-20 com `python -m tools.measure_petanque_ai` (`tools/measure_petanque_ai.py`), com a rede neuronal, 10 partidas por confronto, com os lados trocados (ADR 0066):
 
-| | Fácil | Médio |
+| | Médio (profundidade 1) | Difícil (profundidade 2) |
 |---|---|---|
-| Lançamentos simulados por jogada | 10 | 79 em média, 110 no máximo |
-| Tempo a pensar | 0,21 s (0,25 s no máximo) | 1,73 s (2,57 s no máximo) |
+| Lançamentos simulados por jogada | 10 | 81 em média, 110 no máximo |
+| Tempo a pensar | 0,21 s (0,25 s no máximo) | 1,76 s (2,53 s no máximo) |
 | Contra o NPC simples | 10–0 | 10–0 |
-| Médio contra fácil | | 10–0 |
+| Contra o fácil (MCTS) | 10–0 | 10–0 |
+| Difícil contra médio | | 8–2 |
 
-- Um lançamento simulado custa 3,4 ms, num campo só com o bolim.
-- O tick do jogo, com a IA a pensar, fica nos 5,4 ms no percentil 99 (99 ticks em 100 ficam abaixo).
-- **A avaliação mudou por causa das medições.** Com «os pontos se a ronda acabasse agora», o médio perdeu 0–10 ao fácil: anulava a ronda ou desperdiçava bolas para ser ele a lançar outra vez. Com um valor por cada bola que falta, o resultado dependia do lugar, e não do nível. Com a «última palavra» e sem o bolim fora, o médio ganha 10–0.
+- Os 8–2 dividem-se em 5–0 com o difícil a lançar em segundo e 3–2 a lançar em primeiro.
+- A 2026-12-01, antes da rede, um lançamento simulado custava 3,4 ms, num campo só com o bolim, e o tick do jogo, com a IA a pensar, ficava nos 5,4 ms no percentil 99 (99 ticks em 100 ficam abaixo). A profundidade 2 ganhava 10–0 à 1.
+- **A avaliação mudou por causa das medições.** Com «os pontos se a ronda acabasse agora», a profundidade 2 perdeu 0–10 à 1: anulava a ronda ou desperdiçava bolas para ser ela a lançar outra vez. Com um valor por cada bola que falta, o resultado dependia do lugar, e não do nível. Com a «última palavra» e sem o bolim fora, a profundidade 2 ganhou 10–0.
 
 ## Porquê assim, e o que ficou de fora
 
 - **Simular, e não fazer contas à mão:** os choques entre bolas, o bolim que foge e as pedras não têm fórmula simples. Correr o jogo verdadeiro dá a resposta exata.
-- **Sem alpha-beta:** cortava ramos que não podem mudar a escolha, e o médio ficaria mais rápido. Não está nos slides. Sem ele, o médio pensa 1,7 s, o que se aguenta.
+- **Sem alpha-beta:** cortava ramos que não podem mudar a escolha, e o difícil ficaria mais rápido. Não está nos slides. Sem ele, o difícil pensa 1,8 s, o que se aguenta.
 - **Um gerador, e não uma thread:** a procura corre no mesmo fio do jogo, um passo por tick. Uma thread obrigava a proteger a simulação partilhada, e o Python só corre uma thread de cada vez (o GIL).
-- **Operadores fixos:** 10 jogadas por mesa. Uma grelha mais fina, ou tiros a todas as bolas, multiplicavam o custo do médio pelo quadrado.
+- **Operadores fixos:** 10 jogadas por mesa. Uma grelha mais fina, ou tiros a todas as bolas, multiplicavam o custo do difícil pelo quadrado.
 
 ## Matéria usada
 
@@ -307,16 +308,16 @@ Medido a 2026-12-01 com `python -m tools.measure_petanque_ai` (`tools/measure_pe
 
 ## O que dizer na defesa
 
-- "A IA da petanca é um agente da P10 p.9: o estado é a mesa, os operadores são dez lançamentos, o sucessor é a física do próprio jogo e o custo são os lançamentos simulados. O fácil olha um lançamento à frente; o médio faz MINIMAX com a resposta do adversário."
-- "A avaliação não podia ser só os pontos de agora: quem não tem o ponto lança a seguir. Avaliamos pela última palavra, e medimos: com os pontos de agora o médio perdia 0–10 ao fácil, com a última palavra ganha 10–0."
+- "A IA da petanca é um agente da P10 p.9: o estado é a mesa, os operadores são dez lançamentos, o sucessor é a física do próprio jogo e o custo são os lançamentos simulados. O médio olha um lançamento à frente; o difícil faz MINIMAX com a resposta do adversário."
+- "A avaliação não podia ser só os pontos de agora: quem não tem o ponto lança a seguir. Avaliamos pela última palavra, e medimos: com os pontos de agora a profundidade 2 perdia 0–10 à 1, com a última palavra ganhava 10–0."
 - "A procura é um gerador: a IA dá-lhe 60 ticks simulados por tick do jogo, e o frame nunca para."
 
 ## Perguntas que o docente pode fazer
 
 1. **Porque é que o MINIMAX não alterna MAX e MIN?** Porque na petanca a vez não alterna: lança quem não tem o ponto. A simulação diz quem lança, e o nó é MAX ou MIN conforme quem é.
 2. **O que é a função de avaliação, aqui?** É a `evaluate`. Estima o resultado da ronda se todas as bolas que faltam forem bem lançadas, mais um desempate pela bola mais perto.
-3. **Porque não os pontos de agora, como dizia a issue?** Medimos. A profundidade 2 acaba sempre na resposta do adversário, e com os pontos de agora essa resposta parece sempre um desastre. O médio preferia anular a ronda ou gastar bolas, e perdeu 0–10 ao fácil. Chama-se efeito de horizonte.
-4. **Quanto custa o médio?** 79 lançamentos por jogada em média, até 110, cerca de 1,7 s a pensar. O tick fica nos 5,4 ms no percentil 99.
-5. **Porque não usaram alpha-beta?** Não está nos slides. Dava o mesmo lançamento com menos nós, e é a melhoria seguinte se o médio for lento.
+3. **Porque não os pontos de agora, como dizia a issue?** Medimos. A profundidade 2 acaba sempre na resposta do adversário, e com os pontos de agora essa resposta parece sempre um desastre. A profundidade 2 preferia anular a ronda ou gastar bolas, e perdeu 0–10 à 1. Chama-se efeito de horizonte.
+4. **Quanto custa o difícil?** 81 lançamentos por jogada em média, até 110, cerca de 1,8 s a pensar (medido a 20 dez). A 1 dez, o tick ficava nos 5,4 ms no percentil 99.
+5. **Porque não usaram alpha-beta?** Não está nos slides. Dava o mesmo lançamento com menos nós, e é a melhoria seguinte se o difícil for lento.
 6. **A IA faz batota?** Lê só o estado, o mesmo que o ecrã mostra. Mas simula a física com exatidão, e nisso é mais certeira do que uma pessoa.
 7. **Porque é que a IA nunca atira o bolim para fora?** Porque recomeçar a ronda valia tanto como jogá-la, e a IA anulava rondas sem fim. A procura salta esses lançamentos.

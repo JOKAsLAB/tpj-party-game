@@ -150,7 +150,7 @@ Medido a 2026-12-01 com `python -m tools.train_petanque_net`, em 500 lançamento
 - A rede erra um pouco mais do que a fórmula, que é exata menos o arredondamento aos ticks. Uma bola tem 24 de diâmetro: os dois erros são menos de um sétimo dela.
 - Uma passagem pela rede custa 28,5 µs. O treino leva 146 s.
 
-Com a rede nos três níveis (#37), medido com `python -m tools.measure_petanque_ai` no mesmo dia: os três ganham 10–0 ao NPC simples, o médio ganha 8–2 ao fácil (10–0 com a fórmula) e o difícil perde 0–10 ao médio (1–9). A rede erra um pouco mais, e os lançamentos da procura ficam um pouco menos certos.
+Com a rede nos três níveis (#37), medido com `python -m tools.measure_petanque_ai` no mesmo dia: os três ganham 10–0 ao NPC simples, a profundidade 2 do MINIMAX ganha 8–2 à 1 (10–0 com a fórmula) e o MCTS perde 0–10 à profundidade 2 (1–9). Os nomes dos níveis seguem esta ordem desde o ADR 0066. A rede erra um pouco mais, e os lançamentos da procura ficam um pouco menos certos.
 
 ## Porquê assim, e o que ficou de fora
 
