@@ -1042,6 +1042,276 @@ def shoot(self, seat: int) -> Shot:
 - **Linhas 8–9:** cada bola nova é um clone do protótipo que o jogador tem. O `Launcher` faz de `Spawner` da p.17, mas guarda o protótipo em vez de o receber em cada chamada.
 - **Porquê:** na p.17 ainda há uma classe por monstro. Os nossos disparos só diferem nos números: são três objetos da classe `Shot`, lidos do `shots.json`, com o que custa calcular feito uma vez.
 
+## FSM do NPC: os modos da IA do hóquei
+
+- **Tipo:** apoio
+- **Aula:** P5 · FSM · NPC (pp.2–8 e 17)
+- **Título:** «Como decide a IA do hóquei o que fazer?»
+- **A ideia:** está sempre num de três modos; em cada tick lê um evento, e uma tabela dá o modo seguinte.
+- **Diagrama:** `fsm_hoquei`: Q, Σ e δ da IA. Um par sem regra deixa o modo como está.
+- **No jogo:** `npc_modes`: IA contra IA; em baixo, o modo da IA da direita.
+- **Ficheiro:** `party/minigames/hockey/ai.py` (`TRANSITIONS`, `step`)
+
+```python
+TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {
+    (Mode.DEFEND, Cue.PUCK_COMING): Mode.DEFEND,
+    (Mode.DEFEND, Cue.PUCK_IN_REACH): Mode.ATTACK,
+    (Mode.ATTACK, Cue.PUCK_AWAY): Mode.RECOVER,
+    (Mode.ATTACK, Cue.PUCK_COMING): Mode.DEFEND,
+    (Mode.RECOVER, Cue.PUCK_COMING): Mode.DEFEND,
+    (Mode.RECOVER, Cue.PUCK_IN_REACH): Mode.ATTACK,
+    (Mode.RECOVER, Cue.AT_HOME): Mode.DEFEND,
+}
+```
+
+## Moore e Mealy: o que o taco faz e o que soa
+
+- **Tipo:** apoio
+- **Aula:** P5 · FSM · Moore e Mealy (pp.14–15)
+- **Título:** «Onde há Moore e onde há Mealy na IA do hóquei?»
+- **A ideia:** o alvo do taco depende só do modo (Moore); o som sai na transição, do modo e do evento (Mealy).
+- **Diagrama:** `fsm_mealy`: de Recuperar a Defender, por «em casa» não soa; por «remate», alarme.
+- **No jogo:** `npc_mealy`: um remate manda a IA defender, e soa o alarme.
+- **Ficheiro:** `party/minigames/hockey/ai.py` (`OUTPUTS`, `step`, `_aim`)
+
+```python
+OUTPUTS: dict[tuple[Mode, Cue], Sound] = {
+    (Mode.DEFEND, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+    (Mode.RECOVER, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+    (Mode.ATTACK, Cue.PUCK_COMING): Sound.AI_ALARM,
+    (Mode.RECOVER, Cue.PUCK_COMING): Sound.AI_ALARM,
+}
+...
+    target = TRANSITIONS.get((mode, cue))
+    if target is not None:
+        return target, OUTPUTS.get((mode, cue))
+```
+
+## Ecrãs: um DFA completo
+
+- **Tipo:** apoio
+- **Aula:** P5 · DFA · ecrãs (pp.7–10 e 16–24)
+- **Título:** «Como passa o jogo de um ecrã para outro?»
+- **A ideia:** cada ecrã é um estado e cada tecla ou aviso um símbolo; uma tabela dá o ecrã seguinte.
+- **Diagrama:** `fsm_ecras`: os 14 ecrãs. Os 238 pares têm destino, e um teste confere-os.
+- **No jogo:** `menus_dfa`: em baixo, o estado do fluxo; no fim, a pausa e o regresso.
+- **Ficheiro:** `party/core/flow.py` (`TRANSITIONS`, `next_screen`, `Flow._change`)
+
+```python
+TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {
+    (ScreenId.MAIN_MENU, FlowEvent.PLAY): ScreenId.CHOOSE_MINIGAME,
+...
+return TRANSITIONS.get((screen, event), screen)
+...
+if target is self._current:
+    return
+self._screens[self._current].exit()
+self._current = target
+self._screens[target].enter()
+```
+
+## Petanca: as três fases da ronda
+
+- **Tipo:** apoio
+- **Aula:** P5 · DFA · petanca (pp.7–8)
+- **Título:** «Como sabe a petanca o que fazer em cada tick?»
+- **A ideia:** a ronda está numa de três fases; só a AIMING lê as teclas, e a MOVING espera que tudo pare.
+- **Diagrama:** `fsm_petanca`: largar a bola na MOVING e o U na AIMING são laços.
+- **No jogo:** `petanque_phases`: em baixo, a fase da ronda.
+- **Ficheiro:** `party/minigames/petanque/simulation.py` (`_play`, `_throw`, `_pass_turn`)
+
+```python
+if self._phase is Phase.AIMING:
+    ...
+        self._aim(intents[self._thrower], dt)
+self._step_physics(dt)
+...
+if self._phase is Phase.MOVING and self._at_rest():
+    self._pass_turn()
+elif self._phase is Phase.ROUND_OVER:
+    self._pause -= 1
+```
+
+## Códigos do menu: um NDFA
+
+- **Tipo:** apoio
+- **Aula:** P5 · NDFA (pp.11–13)
+- **Título:** «Como reconhece o menu os códigos das cores?»
+- **A ideia:** as letras seguem vários caminhos ao mesmo tempo: guarda-se o conjunto dos estados ativos.
+- **Diagrama:** `fsm_ndfa`: depois do C, 4 estados ativos. O fim de um ramo aceita o código.
+- **No jogo:** `codes_coral`: em baixo, os estados ativos; depois, a Pinta com as cores CORAL.
+- **Ficheiro:** `party/core/codes.py` (`build_transitions`, `CodeRecogniser.read`)
+
+```python
+table: dict[tuple[CodeState, str], frozenset[CodeState]] = {
+    (START, symbol): frozenset({START} | {CodeState(code, 1) for code in words if code[0] == symbol})
+    for symbol in ALPHABET
+}
+for code in words:
+    for matched in range(1, len(code)):
+        table[(CodeState(code, matched), code[matched])] = frozenset({CodeState(code, matched + 1)})
+...
+self._active = frozenset().union(*(self._table.get((state, symbol), frozenset()) for state in self._active))
+return tuple(code for code in self._codes if CodeState(code, len(code)) in self._active)
+```
+
+## Newton: o impulso no choque
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · leis de Newton (p.2)
+- **Título:** «Porque é que o disco ressalta e o taco quase não se mexe?»
+- **A ideia:** no choque, os dois levam o mesmo impulso J em sentidos opostos; cada um muda J/m, e o disco pesa 1/10.
+- **Diagrama:** `fis_impulso`: as massas e o ressalto do hóquei. A parede tem 1/m = 0.
+- **No jogo:** `physics_newton`: com o F3, a linha azul-clara é a velocidade do disco.
+- **Ficheiro:** `party/physics/world.py` (`_resolve`, `_apply_friction`)
+
+```python
+closing_speed = (b.vx - a.vx) * normal_x + (b.vy - a.vy) * normal_y
+if closing_speed < 0.0:
+    restitution = min(a.restitution, b.restitution)
+    impulse = -(1.0 + restitution) * closing_speed / inverse_total
+    a.vx -= impulse * inverse_a * normal_x
+    a.vy -= impulse * inverse_a * normal_y
+    b.vx += impulse * inverse_b * normal_x
+    b.vy += impulse * inverse_b * normal_y
+```
+
+## Broad e narrow phase: só os pares perto
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · broad e narrow phase (pp.4–9)
+- **Título:** «Como encontra a física os choques sem testar tudo com tudo?»
+- **A ideia:** a broad phase guarda os pares com caixas na mesma célula; a narrow phase confirma cada um.
+- **Diagrama:** `fis_fases`: 8 peças são 28 pares; seguem só 3, os da mesma célula.
+- **No jogo:** `physics_broad`: com o F3, as caixas a laranja e as células ocupadas.
+- **Ficheiro:** `party/physics/world.py` (`_find_contacts`, `_fill_grid`), `party/physics/broadphase.py` (`UniformGrid.find_pairs`) e `party/physics/collision.py` (`collide`)
+
+```python
+count = self._fill_grid(0.0)
+grid, grounded = self._grid, self._grounded
+first, second = grid.first, grid.second
+for k in range(count):
+    a, b = bodies[grounded[first[k]]], bodies[grounded[second[k]]]
+    if a.is_static and b.is_static:
+        continue
+    hit = collide(a, b)
+    if hit is not None:
+        contacts.append(Contact(a, b, *hit))
+```
+
+## SAT: o eixo que separa
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · SAT (pp.13–15)
+- **Título:** «Como sabe a física se dois polígonos se tocam?»
+- **A ideia:** dois convexos estão separados se as sombras num eixo não se sobrepõem; chega testar as normais.
+- **Diagrama:** `fis_sat`: a tocar, a menor sobreposição dá a normal e a profundidade.
+- **No jogo:** `physics_sat`: a rosa, os eixos do SAT. Não corre: tudo o que se mexe é redondo.
+- **Ficheiro:** `party/physics/collision.py` (`_polygon_polygon`, `_least_overlap`)
+
+```python
+for i in range(count):
+    ax, ay = points[i]
+    bx, by = points[(i + 1) % count]
+    edge_x, edge_y = bx - ax, by - ay
+    ...
+    owner_low, owner_high = _project(owner, owner_polygon, owner_cos, owner_sin, axis_x, axis_y)
+    other_low, other_high = _project(other, other_polygon, other_cos, other_sin, axis_x, axis_y)
+    overlap = min(owner_high, other_high) - max(owner_low, other_low)
+    if overlap <= 0.0:
+        return None
+```
+
+## Convex hull: o L em dois convexos
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · convexo e côncavo (pp.10–12)
+- **Título:** «Como bate o disco num obstáculo côncavo?»
+- **A ideia:** o L é côncavo: testa-se primeiro o hull, que é rápido, e só se ele tocar as duas partes.
+- **Diagrama:** `fis_hull`: cortado no canto de dentro, o L dá dois retângulos.
+- **No jogo:** `physics_hull`: com o F3, o hull a amarelo; o disco bate na ponta e no canto.
+- **Ficheiro:** `party/physics/collision.py` (`_compound`) e `party/physics/concave.py` (`convex_hull`, `convex_parts`)
+
+```python
+if _shapes(body, compound.hull, other, other_shape) is None:
+    return None
+deepest: Hit | None = None
+for part in compound.parts:
+    hit = _shapes(body, part, other, other_shape)
+    if hit is not None and (deepest is None or hit[2] > deepest[2]):
+        deepest = hit
+return deepest
+```
+
+## GJK: a distância da bola à pedra
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · GJK (p.16)
+- **Título:** «Como sabe a física se a bola toca na pedra?»
+- **A ideia:** mede a distância do centro da bola à pedra; se for menor do que o raio, tocam-se.
+- **Diagrama:** `fis_gjk`: o simplex aproxima-se da origem só com pontos de suporte.
+- **No jogo:** `physics_gjk`: a bola vermelha, empurrada contra a pedra, para nela.
+- **Ficheiro:** `party/physics/gjk.py` (`gjk`, `gjk_point`) e `party/physics/collision.py` (`_polygon_circle`)
+
+```python
+vx, vy = support(1.0, 0.0)
+simplex: list[Point] = [(vx, vy)]
+for _ in range(MAX_ITERATIONS):
+    squared = vx * vx + vy * vy
+    ...
+    wx, wy = support(-vx, -vy)
+    if squared - (vx * wx + vy * wy) <= TOLERANCE * squared:
+        return math.sqrt(squared), (vx, vy)
+    simplex.append((wx, wy))
+    nearest = _reduce(simplex)
+```
+
+## Time of impact: o disco não atravessa a barra
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · deteção contínua (pp.17–18)
+- **Título:** «Porque é que o disco rápido não atravessa uma barra fina?»
+- **A ideia:** um círculo rápido só anda até ao instante em que toca: avança distância/velocidade e mede outra vez.
+- **Diagrama:** `fis_toi`: aos passos, atravessava; com o avanço conservador, para no choque.
+- **No jogo:** `physics_toi`: com o F3, o disco rápido bate nas barras finas e ressalta.
+- **Ficheiro:** `party/physics/world.py` (`_impact`) e `party/physics/collision.py` (`time_of_impact`, `_impact`)
+
+```python
+impact = time_of_impact(body, shape.radius, other, dt)
+...
+moment = 0.0
+for _ in range(MAX_TOI_ITERATIONS):
+    moment += distance / speed
+    if moment >= dt:
+        return None
+    ...
+    if distance <= TOI_TOLERANCE:
+        break
+```
+
+## Balística: o voo em arco
+
+- **Tipo:** apoio
+- **Aula:** Ficha da UC · Física · balística
+- **Título:** «Como cai a bola exatamente onde a sombra dizia?»
+- **A ideia:** no ar, a altura só sente a gravidade, uma aceleração constante, e a fórmula exata vale em qualquer passo.
+- **Diagrama:** `fis_arco`: com o Euler, a bola caía um tick antes, 5 px ao lado.
+- **No jogo:** `physics_arc`: na Pinta, as bolas sobem e descem por cima da sombra.
+- **Ficheiro:** `party/physics/world.py` (`_fly`, `time_to_land`)
+
+```python
+gravity = self._gravity
+time = time_to_land(body.z, body.vz, gravity)
+if time > dt:
+    z = body.z + (body.vz - gravity * dt / 2) * dt
+    if z > 0.0:
+        body.z = z
+        body.vz -= gravity * dt
+        return dt
+...
+return (vz + math.sqrt(vz * vz + 2.0 * gravity * z)) / gravity
+```
+
 ## Rede: quem corre o jogo
 
 - **Tipo:** apoio

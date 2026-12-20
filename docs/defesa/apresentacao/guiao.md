@@ -346,6 +346,113 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 - *A cópia é rasa. Não é perigoso?* As direções das gotas são um tuplo, que não muda, e o clone só muda o lugar, que é dele. Um teste confirma que mudar um clone não mexe no protótipo.
 - *O que se poupa por copiar?* O tempo de voo e as direções das gotas calculam-se uma vez, ao ler o ficheiro. Um teste confirma que o clone usa as mesmas direções do protótipo, sem as calcular outra vez.
 
+## FSM do NPC: os modos da IA do hóquei
+
+«Contra a IA, o taco da direita guarda a baliza, vai ao disco quando o tem perto e volta a casa depois de rematar. No GIF, em baixo, está o modo da IA da direita. Está sempre num só modo e muda quando acontece uma coisa no jogo: é uma FSM (P5 pp.2–8). Q são os três modos, e q0 é o Defender. Σ são os quatro eventos que a IA lê no estado do jogo em cada tick: em alcance, remate, longe e em casa. O δ é o dicionário `TRANSITIONS`, com 7 regras: a chave é o par (modo, evento) e o valor é o modo seguinte, como na p.17. O `step` fica com o primeiro evento que tem regra, por uma ordem fixa; se nenhum tiver, o modo fica.»
+
+**Se perguntarem:**
+- *A vossa IA é um DFA?* Sim. Um par que não está na tabela fica no mesmo estado (o `.get`), e isso vale por um laço (P5 p.8).
+- *E se dois eventos valerem no mesmo tick?* Ganha o primeiro com regra, por uma ordem fixa (P5 p.26). O remate vem à frente de tudo, por isso Defender com remate é um laço.
+- *Porque uma tabela e não objetos de estado?* Os três modos só mudam o alvo do taco, e três classes com `enter` e `exit` não acrescentavam nada (ADR 0019).
+
+## Moore e Mealy: o que o taco faz e o que soa
+
+«Quando a IA decide atacar, ouve-se um som a subir; quando um remate a manda defender, ouve-se um alarme. O que o taco faz depende só do modo: a defender guarda a baliza, a atacar vai ao disco, a recuperar volta a casa. Uma saída que depende só do estado é Moore. O som sai na transição, e depende do modo e do evento que a causou: isso é Mealy (P5 pp.14–15). No código, o `OUTPUTS` é a tabela λ, com a mesma chave (modo, evento) do δ, e o `step` devolve juntos o modo seguinte e o som. No diagrama está a prova: de Recuperar a Defender há duas regras; por «em casa» não soa, por «remate» soa o alarme. No GIF, em baixo, o modo e o último som: o alarme soa quando um remate manda a IA defender.»
+
+**Se perguntarem:**
+- *Como provam que o som é Mealy?* Recuperar → Defender tem duas regras: por «em casa» não soa, por «remate» soa o alarme. O estado de chegada é o mesmo e a saída muda.
+- *O alvo do Defender muda com o disco. Não é Mealy?* Não. A entrada da máquina é o evento, e o alvo não depende dele: o disco é um dado que a regra do modo lê.
+- *Onde está o Moore no código?* No `_aim`: um `match` sobre o modo escolhe o alvo do taco.
+
+## Ecrãs: um DFA completo
+
+«No menu escolhe-se o minijogo e o modo, e joga-se; o Esc abre a pausa, e no fim há revanche. Cada ecrã é um estado e cada tecla ou aviso é um símbolo: é um DFA de 14 estados e 17 símbolos, com q0 no menu principal (P5 pp.7–10). O δ é o dicionário `TRANSITIONS`, com 51 regras. O `next_screen` usa o `.get` com o próprio ecrã como resposta por defeito, por isso um par sem regra é um laço e o DFA é completo: os 238 pares têm destino, e um teste confere-os todos. O `_change` é o único sítio que muda de ecrã: chama o `exit` do que sai e o `enter` do que entra (P5 pp.19 e 22); num laço, não chama nenhum. No GIF, em baixo, o estado do fluxo em cada ecrã.»
+
+**Se perguntarem:**
+- *É um DFA completo?* Sim. Os 187 pares fora da tabela dão o próprio estado, e um teste verifica os 238.
+- *Qual é o F?* Não se aplica, porque o fluxo não reconhece palavras. O EXIT é terminal, não de aceitação.
+- *Onde está o padrão State?* Cada ecrã é um objeto com `enter`, `exit`, `update` e `draw`, e o `app.py` chama sempre o ecrã atual, que o `Flow` guarda. A tabela diz para onde se vai; o objeto, o que se faz lá.
+
+## Petanca: as três fases da ronda
+
+«Na petanca aponta-se, a bola voa e rola, e quando tudo para passa a vez. Quando acabam as bolas, mostra-se quem ganhou a ronda. São três fases, uma de cada vez: um DFA com AIMING, MOVING e ROUND_OVER, que começa em AIMING (P5 pp.7–8). No `_play`, a fase decide o que o tick faz: só a AIMING lê a mira e a força, a MOVING só deixa a física mexer as bolas e espera que tudo pare, e a ROUND_OVER conta a pausa até à ronda nova. As mudanças estão no `_throw`, no `_pass_turn`, no `_end_round` e no `_new_round`. No diagrama, largar a bola na MOVING não faz nada, e o U na AIMING repõe a mesa: são dois laços. No GIF, em baixo, a fase da ronda.»
+
+**Se perguntarem:**
+- *Porque não uma tabela, como nos ecrãs?* Cada transição faz trabalho próprio (lançar, passar a vez, dar pontos), e com quatro regras os `if` leem-se de uma vez.
+- *E se o jogador largar a bola durante a MOVING?* Nada acontece, porque só a AIMING lê a intenção. É um laço, e há um teste.
+- *Como sabem que a MOVING acaba?* O atrito leva a velocidade exatamente a 0, e os choques nunca acrescentam energia (ADR 0012).
+
+## Códigos do menu: um NDFA
+
+«No menu principal, escrever "coral", "cobre" ou "ciano" muda as cores da Pinta neste PC. No GIF escreve-se "coral", e em baixo veem-se os estados ativos: depois do C são quatro, porque o C pode começar qualquer dos três códigos. É um NDFA (P5 pp.11–13): a célula (q0, c) tem vários estados seguintes, e há pares sem nenhum. O `build_transitions` faz a tabela: q0 tem um laço em todas as letras, por isso fica sempre ativo, e cada código é um ramo. O `read` simula o NDFA como o exemplo da p.13: cada letra leva cada estado ativo pela tabela, e o conjunto novo é a união de onde vão; os caminhos sem regra morrem. Quando o fim de um ramo está no conjunto, o código é aceite, e a Pinta passa às cores CORAL.»
+
+**Se perguntarem:**
+- *O que faz disto um NDFA?* A célula (q0, c) tem quatro estados seguintes, e há pares sem nenhum (P5 pp.8 e 11).
+- *Podiam ter usado um DFA?* Sim, pela construção dos subconjuntos. A simulação com o conjunto faz isso à medida, só para os conjuntos que aparecem.
+- *Porque um ramo por código, e não uma árvore de prefixos?* A árvore dava um DFA, mas perdia «cocoral»; o laço de q0 recomeça um caminho em cada letra (ADR 0061).
+
+## Newton: o impulso no choque
+
+«O disco desliza no gelo e vai travando. Quando bate no taco, o taco quase não se mexe e o disco ressalta. No GIF, com o F3, a linha azul-clara é a velocidade do disco: muda de sentido em cada choque e encurta com o atrito. Sem forças, a velocidade mantém-se (1.ª lei). No choque, o `_resolve` dá aos dois o mesmo impulso, em sentidos opostos (3.ª lei), e cada um muda de velocidade o impulso a dividir pela massa (2.ª lei). No diagrama, com as massas do hóquei, o disco muda 518 e o taco 52, porque o disco pesa um décimo do taco. A parede tem 1 a dividir pela massa igual a 0: recebe o impulso e não se mexe. É a P6 p.2; a fórmula do impulso não vem nos slides.»
+
+**Se perguntarem:**
+- *Onde está cada lei?* A 1.ª no movimento sem atrito; a 2.ª no impulso vezes 1 a dividir pela massa; a 3.ª no mesmo impulso com sinais opostos.
+- *Porque é que uma parede não se mexe?* Tem massa inversa 0, e o impulso vezes 0 dá 0.
+- *Porquê atrito constante?* Com um fator que multiplica a velocidade, ela nunca chega a 0, e a petanca precisa de saber quando tudo parou (ADR 0012).
+
+## Broad e narrow phase: só os pares perto
+
+«Com o F3, no hóquei, aparecem caixas a laranja à volta de cada peça e as células da grelha que elas ocupam. Testar tudo com tudo custa n(n-1)/2 pares, O(n²): no diagrama, 8 peças são 28 pares. Por isso a física procura os choques em duas fases. Na broad phase, cada corpo põe a sua caixa (AABB) numa grelha uniforme, e só seguem os pares com caixas na mesma célula: no diagrama, 3 (P6 pp.4–8). Na narrow phase, o `collide` confirma cada um com a forma exata e dá a normal e a profundidade (p.9). No `_find_contacts`, um par de dois corpos parados nem se testa.»
+
+**Se perguntarem:**
+- *Quanto se poupa?* Com 1000 bolas, os pares passam de 503 506 para 614 e o passo de 784 para 9,1 ms. A célula de 64 foi a melhor medida.
+- *Como não repetem um par que partilha várias células?* O par só conta na célula do canto onde as caixas começam a sobrepor-se.
+- *Porque grelha e não quadtree?* As peças são parecidas no tamanho e estão espalhadas (ADR 0044). No pior caso, tudo na mesma célula, volta a ser O(n²).
+
+## SAT: o eixo que separa
+
+«Com o F3, no hóquei, veem-se riscos a rosa nas arestas das paredes, das barras e do L: são os eixos que o SAT experimenta. Dois polígonos convexos não se tocam se houver um eixo em que as sombras deles não se sobrepõem, e chega testar as normais das arestas dos dois (P6 pp.13–15). No `_least_overlap`, para cada aresta faz-se a normal, projeta-se cada polígono nela e comparam-se as sombras: mal um eixo separa, sai. Se nenhum separar, a menor sobreposição dá a normal e a profundidade, como no diagrama. No jogo de hoje o SAT não chega a correr, porque tudo o que se mexe é redondo: o disco contra a barra usa o GJK. Fica na física, testado, para dois polígonos.»
+
+**Se perguntarem:**
+- *Porque é que basta testar as normais das arestas?* Para dois convexos, se houver um eixo separador, uma das normais das arestas também separa (P6 p.15).
+- *Se não corre, porque está lá?* É a matéria, e está testado: em 20 000 pares, 4,5 µs, contra 9,5 µs do GJK, com a mesma resposta. Corre assim que houver uma peça poligonal a mexer-se, como um taco retangular.
+
+## Convex hull: o L em dois convexos
+
+«No hóquei há um obstáculo em L. Com o F3, vê-se o L partido em dois retângulos e uma linha amarela à volta, o hull. O L é côncavo, e os testes da física só servem para convexos (P6 p.10). Por isso corta-se no canto de dentro, em dois retângulos, que dão o teste exato (p.12). O hull é o menor convexo à volta do L e é o teste rápido (p.11): no `_compound`, se o hull não toca, não se testam as partes; se toca, fica a parte que entra mais fundo. No GIF, o disco bate na ponta do L e depois no canto de dentro, onde o hull já toca antes da peça e são as partes que decidem.»
+
+**Se perguntarem:**
+- *Para que serve o hull, se as partes já dão a resposta?* Evita testar as partes quando a peça está longe: 4,4 µs contra 11,1 µs.
+- *E quando o hull toca mas a peça não?* Acontece no canto de dentro: o hull diz «talvez» e as partes dizem «não». Há um teste para esse caso.
+- *Como cortam o L?* No canto de dentro, e não por triangulação, para o L dar dois retângulos.
+
+## GJK: a distância da bola à pedra
+
+«Na petanca há pedras no campo, e uma bola a rolar bate nelas. No GIF, a bola vermelha é empurrada contra a pedra e para nela. Para saber se a bola toca na pedra, a física mede a distância do centro da bola à pedra: se for menor do que o raio, tocam-se. Essa distância é a da origem à diferença de Minkowski, a pedra menos o centro. O GJK (P6 p.16) procura o ponto dessa diferença mais perto da origem. Guarda um simplex, de um a três pontos, e em cada volta pede o ponto de suporte, o mais longe na direção da origem; o `_reduce` fica com o ponto do simplex mais perto dela. Quando o suporte já não aproxima, essa é a distância. Só precisa da função de suporte, por isso serve para qualquer forma convexa.»
+
+**Se perguntarem:**
+- *Qual é a diferença entre o GJK e o SAT?* O SAT procura um eixo que separe as formas e dá a profundidade; o GJK dá a distância e os pontos mais próximos, mesmo com as formas afastadas.
+- *E se o centro já estiver dentro da pedra?* O GJK dá distância 0, sem profundidade; a profundidade vem da aresta mais perto. Não há EPA, que não vem nos slides.
+- *Onde mais corre?* Em todos os choques de um círculo com um polígono: as paredes e as barras do hóquei, as pedras da petanca e os blocos da Pinta.
+
+## Time of impact: o disco não atravessa a barra
+
+«O disco chega a quase 700 por segundo e nunca atravessa uma barra fina. No GIF, com o F3, o disco rápido bate nas barras e ressalta. Com a física aos passos, uma coisa rápida podia estar antes da barra num passo e depois dela no seguinte, sem nunca lhe tocar: é o túnel do diagrama. Por isso, um círculo que anda mais de meio raio num passo só avança até ao instante em que toca: é a deteção contínua, e esse instante é o time of impact (P6 pp.17–18). Encontra-se por avanço conservador, que não vem nos slides: avança-se a distância a dividir pela velocidade, o que nunca passa do choque, e mede-se outra vez, até a distância chegar à pele de contacto.»
+
+**Se perguntarem:**
+- *Como encontram o instante do choque?* Salta-se no tempo a distância a dividir pela velocidade relativa e mede-se de novo. A distância não encolhe mais depressa do que a velocidade, por isso nunca se passa o choque.
+- *Porquê só os círculos?* São as peças rápidas. Os tacos andam 6,7 por tick, menos de meio raio, e ficam na deteção discreta.
+- *Quanto custa?* Com o disco a voar, o tick do hóquei passou de 97 para 110 µs, 0,66% do frame.
+
+## Balística: o voo em arco
+
+«Na Pinta e na petanca, a bola sobe e desce num arco, e a sombra no chão mostra onde vai cair. No GIF, as bolas da Pinta sobem e descem por cima da sombra. No ar, a altura só sente a gravidade, uma aceleração constante, por isso há uma fórmula exata: o `_fly` usa z + vz·t − g·t²/2, que dá a altura da parábola em qualquer passo, e o `time_to_land` dá o tempo até ao chão pela raiz positiva. No diagrama, com o Euler, que soma a velocidade passo a passo, a bola caía um tick antes e 5 px ao lado. É a balística, que a ficha da UC junta à física.»
+
+**Se perguntarem:**
+- *Como calculam o ponto de queda?* O tempo no ar pela fórmula resolvente, vezes a velocidade de lado, que no ar não muda.
+- *Uma bola no ar choca com o quê?* Com nada; só choca ao aterrar, porque no ar não entra na grelha.
+- *Porque não o Euler?* Perde g·dt²/2 em cada passo, e a bola caía antes do previsto (ADR 0036).
+
 ## Rede: quem corre o jogo
 
 «Numa partida em rede, só o PC que criou a sala corre o jogo. O outro manda as teclas e desenha o que recebe. No código, o anfitrião tem um `GameLoop` em que o convidado é só mais um controlador, o `NetworkController`. No diagrama, um `Move` com x = 5 sai de [-1, 1], e o anfitrião deita fora o datagrama inteiro: o convidado propõe, o anfitrião decide (P8 Expanded p.30). O GIF foi gravado do jogo com os dois lados no mesmo PC, por loopback: à esquerda o anfitrião, à direita o convidado. O convidado não prevê o próprio taco; a previsão está na Expanded pp.34–35 e ficou de fora.»
