@@ -345,3 +345,56 @@ Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as pe
 **Se perguntarem:**
 - *A cópia é rasa. Não é perigoso?* As direções das gotas são um tuplo, que não muda, e o clone só muda o lugar, que é dele. Um teste confirma que mudar um clone não mexe no protótipo.
 - *O que se poupa por copiar?* O tempo de voo e as direções das gotas calculam-se uma vez, ao ler o ficheiro. Um teste confirma que o clone usa as mesmas direções do protótipo, sem as calcular outra vez.
+
+## NPC do hóquei: prever o disco
+
+«Contra a IA no hóquei, a IA defende onde o disco vai chegar, e não onde ele está. Para o saber, corre a física do próprio jogo num mundo à parte, só com o disco, até ele cruzar a linha de guarda. No diagrama, os pontos amarelos são esse disco simulado: o taco vai para o cruzamento antes de o disco a sério lá chegar. A atacar, remata para o lado da baliza longe do taco do jogador. É um NPC da P10 pp.4–5: percebe o estado, decide e age, com a máquina de estados da P5.»
+
+**Se perguntarem:**
+- *O que é um NPC?* Uma personagem que o computador controla: percebe o estado, decide e age (P10 pp.4–5).
+- *Porque não fazer as contas das reflexões?* Só viam as paredes retas. Correr a física vê tudo o que o jogo vê (ADR 0019).
+- *A IA é justa?* Lê o mesmo estado que o ecrã mostra, mas com exatidão. Não tem erro nem tempo de reação.
+
+## PCG: a arena da Pinta
+
+«Cada partida da Pinta contra a IA tem os blocos noutros sítios. Um gerador de números ao calhas, começado por uma semente, põe três blocos na metade esquerda, com regras: folgas entre eles e longe das partidas. Depois espelha-os na direita. No GIF, gravado do jogo, cada semente dá outra arena, e a linha a tracejado é o espelho. A mesma semente dá a mesma arena em qualquer PC, por isso em rede só viaja a semente. É geração procedural de conteúdo, a PCG da P10 p.6.»
+
+**Se perguntarem:**
+- *O que é uma semente?* O número com que começa a sequência ao calhas. A mesma semente dá a mesma sequência, e por isso a mesma arena.
+- *Como garantem que a arena é jogável?* Pelas folgas: 2 casas entre blocos e 60 unidades longe das partidas. Um flood fill nos testes confirma, em 200 sementes, que o chão fica ligado.
+
+## A*: a IA da Pinta contorna os blocos
+
+«Na Pinta, quando a casa que a IA quer pintar está atrás de um bloco, ela anda pelo A* da P10 p.13. Na grelha, tira sempre da fila a casa com o menor f = g + h: g é o custo desde a partida, h é uma estimativa do que falta. No diagrama, à esquerda, o A* vai direito ao G; à direita, o Dijkstra, que é o mesmo com h = 0, espalha-se em todas as direções. Os dois acham o caminho mais curto, porque a estimativa, a distância octil, nunca exagera. No jogo, com o F3, vê-se o caminho da IA.»
+
+**Se perguntarem:**
+- *O que são g, h e f?* g é o custo desde a partida; h é a estimativa do que falta; f = g + h.
+- *Porque é que o caminho é o mais curto?* A estimativa nunca diz mais do que o custo real: é admissível. Isto não vem do slide.
+- *Porque não a distância de Manhattan?* Com diagonais, exagerava, e o caminho podia não ser o mais curto.
+
+## MINIMAX: a petanca média e difícil
+
+«Na petanca, nos níveis médio e difícil, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta dez lançamentos na física do próprio jogo e avalia a mesa que fica. No diagrama, o médio fica com B, que vale 3 logo a seguir. O difícil simula também o lançamento seguinte: se for do adversário, ele escolhe o pior para nós, e B cai para -1. Por isso o difícil escolhe A. É um agente que resolve problemas (P10 p.9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
+
+**Se perguntarem:**
+- *O que é o MINIMAX?* Numa árvore de jogo, sobe-se das folhas para a raiz. Nos nós nossos fica o maior valor (MAX); nos do adversário, o menor (MIN), porque ele escolhe o pior para nós (P10 p.11).
+- *O que é o efeito de horizonte?* A procura para numa profundidade, e a avaliação não vê o que vem depois. Com a avaliação antiga, a profundidade 2 perdia 0–10 à 1; a «última palavra» resolveu-o.
+- *Como é que a IA não congela o jogo?* A procura é um gerador: avança 60 ticks simulados por tick do jogo.
+
+## MCTS: a petanca fácil
+
+«No fácil, a IA não avalia a mesa com uma fórmula. Para cada lançamento, joga o resto da ronda ao calhas muitas vezes, na física do jogo, e conta quantas vezes ganha. É Monte Carlo (P10 p.15) numa árvore, o MCTS (p.12). No diagrama, uma volta: a seleção desce pela árvore, a expansão junta um lançamento novo, o rollout joga ao calhas até ao fim da ronda, e a retropropagação sobe o resultado e atualiza as contagens. Ao fim de 60 voltas, escolhe o lançamento mais visitado. Medimos que perde 0–10 aos dois MINIMAX, e por isso é o fácil.»
+
+**Se perguntarem:**
+- *Quais são as quatro fases?* Seleção pelo UCB1, expansão de um lançamento novo, rollout ao calhas e retropropagação. As fases não estão no slide: a P10 p.12 só define a árvore.
+- *Porque é que o MCTS é o fácil?* Os rollouts ao calhas imaginam jogadores que falham muito, e o MINIMAX tem uma avaliação feita para o nosso jogo. Os níveis seguem a força medida (ADR 0066).
+- *E contra uma pessoa?* Pode ficar mais forte, porque as pessoas falham mais. Não se mediu: as partidas foram só IA contra IA.
+
+## Rede neuronal: a mira e a força da petanca
+
+«Na petanca, a procura escolhe onde pôr a bola, e uma rede neuronal diz com que mira e força lá chegar. Aprendeu com 3000 lançamentos simulados na física do jogo, ao contrário: do sítio onde a bola parou para o lançamento que a levou lá. No diagrama, a entrada é o sítio onde parar e a saída é a mira e a força. Cada neurónio soma as entradas vezes os pesos, mais o viés, e passa a soma pelo tanh. É um perceptrão multicamada da P10 p.14, escrito à mão, com 2 entradas, duas camadas de 12 e 2 saídas. A fórmula exata do NPC simples erra menos, 1,17 contra 1,61, e fica como referência para medir a rede.»
+
+**Se perguntarem:**
+- *O que é uma rede neuronal?* Neurónios em camadas. Cada um soma as entradas vezes os pesos, mais o viés, e passa a soma por uma função de ativação (P10 p.14).
+- *O que é a retropropagação?* Levar o erro da saída para trás, camada a camada, para saber quanto cada peso contribuiu. Depois cada peso anda um passo contra isso (descida do gradiente).
+- *Porque é que a rede precisa do tanh?* Sem ativação, várias camadas somadas são uma reta. O tanh dobra a soma, e a rede aprende a curva da travagem.

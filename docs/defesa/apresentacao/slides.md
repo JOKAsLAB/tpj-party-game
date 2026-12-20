@@ -1041,3 +1041,97 @@ def shoot(self, seat: int) -> Shot:
 - **Linhas 5–7:** a apanha dá ao `Launcher` outro protótipo, por uns segundos; depois volta o normal.
 - **Linhas 8–9:** cada bola nova é um clone do protótipo que o jogador tem. O `Launcher` faz de `Spawner` da p.17, mas guarda o protótipo em vez de o receber em cada chamada.
 - **Porquê:** na p.17 ainda há uma classe por monstro. Os nossos disparos só diferem nos números: são três objetos da classe `Shot`, lidos do `shots.json`, com o que custa calcular feito uma vez.
+
+## NPC do hóquei: prever o disco
+
+- **Tipo:** problema
+- **Aula:** P10 · IA · NPC (pp.4–5)
+- **Título:** «Como sabe a IA do hóquei onde defender?»
+- **O problema:** o disco bate nas paredes e nos obstáculos. Se a IA fosse para onde o disco está, chegava sempre tarde. Uma conta de reflexões só via as paredes retas.
+- **A ideia:** a IA corre a física do próprio jogo num mundo à parte, só com o disco e a arena, até o disco cruzar a sua linha de guarda, e põe lá o taco. Faz isto uma vez por remate, em 3,7 a 4,8 ms. A atacar, remata para o poste longe do taco do jogador.
+- **No jogo:**
+  - a previsão: `party/minigames/hockey/ai.py` (`LookAhead.crossing_y`)
+  - o NPC, com a máquina de estados da P5: `party/minigames/hockey/ai.py` (`HockeyAI`)
+  - a mesma física e os mesmos corpos da partida: `party/physics/world.py` e `party/minigames/hockey/simulation.py` (`new_puck`, `add_arena`)
+  - a linha de tiro livre, pelo tempo de impacto: `party/physics/collision.py` (`time_of_impact`)
+- **Diagrama:** `ia_hoquei`
+- **Legenda:** a amarelo, o caminho que a IA simulou antes de o disco andar. O taco chega primeiro.
+
+## PCG: a arena da Pinta
+
+- **Tipo:** problema
+- **Aula:** P10 · IA · PCG (p.6)
+- **Título:** «Porque é que cada partida da Pinta tem outra arena?»
+- **O problema:** uma arena desenhada à mão é sempre a mesma, e decora-se. Em rede, mandar os blocos em cada estado custava mais 1200 bytes por pacote.
+- **A ideia:** um gerador de números ao calhas, começado por uma semente, põe três blocos na metade esquerda, com folgas e longe das partidas, e espelha-os na direita. A mesma semente dá a mesma arena em qualquer PC, por isso só a semente viaja: 4 bytes.
+- **No jogo:**
+  - o gerador: `party/minigames/paint/arena.py` (`generate_arena`)
+  - a semente, em todos os estados: `party/minigames/paint/state.py`
+  - os blocos, corpos parados da física: `party/minigames/paint/simulation.py` (`_block_body`)
+  - a semente contra a IA: `party/matches.py`; em rede, tirada pelo anfitrião e mandada no `Start`: `party/net/lobby.py` (`HostLobby.draw_seed`)
+  - o desenho e a IA geram a mesma arena a partir da semente: `party/minigames/paint/renderer.py` e `party/minigames/paint/ai.py`
+- **Diagrama:** `ia_pcg`
+- **Legenda:** o primeiro ecrã da Pinta, gravado do jogo, para as sementes 1 a 8. A tracejado, o espelho.
+
+## A*: a IA da Pinta contorna os blocos
+
+- **Tipo:** problema
+- **Aula:** P10 · IA · A* (p.13)
+- **Título:** «Como contorna a IA da Pinta os blocos?»
+- **O problema:** a IA quer pintar uma casa do outro lado de um bloco. Em linha reta, bate no bloco; experimentar todos os caminhos é caro.
+- **A ideia:** o A* tira sempre da fila a casa com o menor f = g + h: o custo desde a partida mais uma estimativa do que falta. A estimativa, a distância octil, nunca exagera, por isso o caminho é o mais curto. Com h = 0 é o Dijkstra, que procura às cegas, em todas as direções.
+- **No jogo:**
+  - o A*: `party/minigames/paint/pathfinding.py` (`find_path`)
+  - a estimativa: `party/minigames/paint/pathfinding.py` (`octile`)
+  - a IA, que só anda por A* quando a casa está fora de alcance, e recalcula duas vezes por segundo: `party/minigames/paint/ai.py` (`PaintAI`)
+  - o caminho no ecrã, com o F3: `party/minigames/paint/renderer.py` (`PaintRenderer._draw_grid`)
+- **Diagrama:** `ia_astar`
+- **Legenda:** a procura do jogo, numa grelha pequena. Na semente 7 do jogo, o A* tira 36 casas da fila e o Dijkstra 1091.
+
+## MINIMAX: a petanca média e difícil
+
+- **Tipo:** problema
+- **Aula:** P10 · IA · MINIMAX (pp.9–11)
+- **Título:** «Como escolhem a petanca média e a difícil?»
+- **O problema:** a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. O melhor lançamento agora pode deixar ao adversário uma resposta que estraga tudo.
+- **A ideia:** um agente que resolve problemas: experimenta dez lançamentos na física do próprio jogo e avalia a mesa que fica. O médio para aí, na profundidade 1. O difícil simula também o lançamento seguinte: nos nós da IA fica o maior valor (MAX), nos do adversário o menor (MIN). Quem lança a seguir dizem-no as regras.
+- **No jogo:**
+  - o MINIMAX: `party/minigames/petanque/search.py` (`minimax`)
+  - os operadores, dez lançamentos por mesa: `party/minigames/petanque/search.py` (`throws`)
+  - o sucessor, um lançamento na física do jogo: `party/minigames/petanque/search.py` (`LookAhead`)
+  - a avaliação, a «última palavra»: `party/minigames/petanque/search.py` (`last_word`)
+  - os níveis do menu, pela força medida (ADR 0066): `party/matches.py` (`petanque_levels`)
+- **Diagrama:** `ia_minimax`
+- **Legenda:** valores inventados para o desenho. No jogo, o difícil ganha 8–2 ao médio e pensa 1,8 s por jogada; o médio, 0,21 s.
+
+## MCTS: a petanca fácil
+
+- **Tipo:** problema
+- **Aula:** P10 · IA · MCTS (pp.12 e 15)
+- **Título:** «Como escolhe a petanca fácil?»
+- **O problema:** sem uma avaliação feita à mão, como se sabe se um lançamento é bom?
+- **A ideia:** a partir de cada lançamento, jogar o resto da ronda ao calhas muitas vezes e contar as vitórias (Monte Carlo, p.15), numa árvore que cresce para os lançamentos que prometem (MCTS, p.12). Cada volta tem quatro fases; no fim, escolhe-se o lançamento mais visitado. As fases e o UCB1 não vêm nos slides.
+- **No jogo:**
+  - as quatro fases: `party/minigames/petanque/mcts.py` (`grow`)
+  - a seleção, pelo UCB1: `party/minigames/petanque/mcts.py` (`Node.ucb`)
+  - a escolha, o filho mais visitado: `party/minigames/petanque/mcts.py` (`mcts`)
+  - o nível fácil: `party/minigames/petanque/mcts.py` (`MctsPlanner`) e `party/matches.py` (`EASY_PLANNER`)
+  - com o F3, os pontos tentados e um anel no escolhido: `party/minigames/petanque/renderer.py` (`PetanqueRenderer._draw_targets`)
+- **Diagrama:** `ia_mcts`
+- **Legenda:** contagens inventadas para o desenho, em vitórias/visitas. No jogo, 60 voltas e 153 lançamentos simulados por jogada, em 3,3 s; perde 0–10 aos dois MINIMAX.
+
+## Rede neuronal: a mira e a força da petanca
+
+- **Tipo:** problema
+- **Aula:** P10 · IA · rede neuronal (p.14)
+- **Título:** «Com que mira e força se lança, para a bola parar ali?»
+- **O problema:** a procura decide onde pôr a bola, mas um lançamento é mira e força, e a bola trava pelo caminho. Falta passar de «onde parar» para «como lançar».
+- **A ideia:** uma rede neuronal 2-12-12-2, escrita à mão e sem NumPy, aprendeu ao contrário: de 3000 lançamentos simulados, do sítio onde a bola parou para o lançamento que a levou lá. Cada neurónio soma as entradas vezes os pesos, mais o viés, e passa a soma pelo tanh. A alternativa exata é a fórmula do NPC simples, que inverte a travagem, d = r + a·r².
+- **No jogo:**
+  - a passagem para a frente: `party/minigames/petanque/net.py` (`NeuralNet._activations`)
+  - o treino, SGD com retropropagação, que só a ferramenta de treino corre: `party/minigames/petanque/net.py` (`NeuralNet.learn`)
+  - os 218 pesos e vieses: `party/minigames/petanque/net.json`
+  - a rede ao serviço da procura, nos três níveis: `party/minigames/petanque/net.py` (`NET_INVERSE`) e `party/matches.py`
+  - a fórmula do NPC simples: `party/minigames/petanque/ai.py` (`charge_for`) e `party/minigames/petanque/search.py` (`formula_inverse`)
+- **Diagrama:** `ia_rede`
+- **Legenda:** o brilho dos neurónios é um desenho, e não os pesos treinados.
