@@ -13,8 +13,8 @@ the minigames and modes after the other, so that a load on the PC for a while do
 single mode. It needs a real screen: with SDL_VIDEODRIVER=dummy the vsync is accepted and nothing
 waits, so the numbers say nothing.
 
-The petanque plays twice: with two simple NPCs, which do not think ahead, and with the hard AI
-against the simple NPC. A step of the hard AI's search takes 3.5 to 7 ms (ADR 0050), more than a
+The petanque plays twice: with two simple NPCs, which do not think ahead, and with the MCTS AI
+against the simple NPC. A step of the MCTS AI's search takes 3.5 to 7 ms (ADR 0050), more than a
 refresh at 240 Hz, so the frames that ran a step are also reported apart, with how long the
 search took in them; and so are the frames that ran none, which tell the AI's delays from the PC's.
 
@@ -32,7 +32,7 @@ from party.app import MAX_FPS, VSYNC_GUARD_FPS, WINDOW_SIZE
 from party.core.hud import Hud
 from party.core.loop import NANOSECONDS_PER_SECOND, FixedStep, GameLoop
 from party.core.state import Outcome
-from party.matches import HARD_PLANNER
+from party.matches import EASY_PLANNER
 from party.minigames.hockey.ai import HockeyAI
 from party.minigames.hockey.renderer import HockeyRenderer
 from party.minigames.hockey.simulation import HockeySimulation
@@ -85,14 +85,14 @@ class Pacing:
 
 
 class CountedPlanner:
-    """The planner of the game's hard level (MCTS, ADR 0051), timing every step of its search over
+    """The planner of the game's easy level (MCTS, ADR 0051 and 0066), timing every step of its search over
     all its matches, so a frame can say how long it searched. Each resume of the search counts, the
     last one included, since it works too before it gives the throw."""
 
     __slots__ = ("_planner", "search_ns")
 
     def __init__(self) -> None:
-        self._planner: ThrowPlanner = HARD_PLANNER()
+        self._planner: ThrowPlanner = EASY_PLANNER()
         self.search_ns: int = 0
 
     def plan(self, state: PetanqueState) -> Thinking:
@@ -112,7 +112,7 @@ class CountedPlanner:
         return self.search_ns
 
     def match(self) -> GameLoop[PetanqueState]:
-        """The petanque, the hard AI in seat 0 against the simple NPC. It ends when a seat reaches
+        """The petanque, the MCTS AI in seat 0 against the simple NPC. It ends when a seat reaches
         the points to win."""
         return GameLoop(PetanqueSimulation(), (PetanqueAI(0, self), PetanqueAI(1)), FixedStep())
 
@@ -127,12 +127,12 @@ def _never_thinks() -> int:
     return 0
 
 
-HARD_AI: CountedPlanner = CountedPlanner()
+MCTS_AI: CountedPlanner = CountedPlanner()
 # Each minigame, and how many nanoseconds of search its AIs have spent so far.
 ALL_MINIGAMES: tuple[tuple[Measured, Callable[[], int]], ...] = (
     (Measured("hockey, the AI against the AI", _hockey_match, HockeyRenderer), _never_thinks),
     *((minigame, _never_thinks) for minigame in MINIGAMES),
-    (Measured("petanque, the hard AI against the simple NPC", HARD_AI.match, PetanqueRenderer), HARD_AI.thought),
+    (Measured("petanque, the MCTS AI against the simple NPC", MCTS_AI.match, PetanqueRenderer), MCTS_AI.thought),
 )
 
 

@@ -12,7 +12,7 @@ from party.minigames.petanque.search import (
     CHARGE_TICKS,
     DRAW_ACROSS,
     DRAW_ALONG,
-    EASY_DEPTH,
+    HARD_DEPTH,
     MEDIUM_DEPTH,
     RELEASE_EARLY,
     ROLL_TICKS,
@@ -220,12 +220,12 @@ class LookAheadTest(unittest.TestCase):
 class MinimaxTest(unittest.TestCase):
     def test_looking_one_throw_ahead_it_simulates_each_throw_once(self) -> None:
         look = LookAhead()
-        _finish(best_throw(look, BEHIND, EASY_DEPTH))
+        _finish(best_throw(look, BEHIND, MEDIUM_DEPTH))
         self.assertEqual(look.throws, len(throws(BEHIND)))
 
     def test_one_throw_ahead_it_takes_the_point_back(self) -> None:
         look = LookAhead()
-        throw, _ = _finish(best_throw(look, BEHIND, EASY_DEPTH))
+        throw, _ = _finish(best_throw(look, BEHIND, MEDIUM_DEPTH))
         after = _after(look, BEHIND, throw)
         self.assertEqual(score_round(after.jack, after.balls)[0], 0)  # the point was the other seat's
 
@@ -248,7 +248,7 @@ class MinimaxTest(unittest.TestCase):
                 values.append(evaluate(answers[-1], 0))
             else:
                 values.append(max(kept) if after.thrower == 0 else min(kept))
-        value, _ = _finish(minimax(LookAhead(), BEHIND, 0, MEDIUM_DEPTH))
+        value, _ = _finish(minimax(LookAhead(), BEHIND, 0, HARD_DEPTH))
         self.assertEqual(value, max(values))
 
     def test_a_leaf_is_worth_its_evaluation(self) -> None:
@@ -263,17 +263,17 @@ class MinimaxTest(unittest.TestCase):
         best_void = max(evaluate(after, 1) for after in results if voids(after))
         self.assertTrue(kept)
         self.assertGreater(best_void, max(kept))  # the void would be its best throw
-        throw, _ = _finish(best_throw(look, EDGE_TABLE, EASY_DEPTH))
+        throw, _ = _finish(best_throw(look, EDGE_TABLE, MEDIUM_DEPTH))
         self.assertFalse(voids(_after(look, EDGE_TABLE, throw)))
 
     def test_the_same_table_gives_the_same_throw(self) -> None:
-        first, _ = _finish(best_throw(LookAhead(), BEHIND, MEDIUM_DEPTH))
-        second, _ = _finish(best_throw(LookAhead(), BEHIND, MEDIUM_DEPTH))
+        first, _ = _finish(best_throw(LookAhead(), BEHIND, HARD_DEPTH))
+        second, _ = _finish(best_throw(LookAhead(), BEHIND, HARD_DEPTH))
         self.assertEqual(first, second)
 
     def test_a_table_with_the_round_over_has_no_throw_to_choose(self) -> None:
         with self.assertRaises(ValueError):
-            _finish(best_throw(LookAhead(), replace(START, thrower=None), EASY_DEPTH))
+            _finish(best_throw(LookAhead(), replace(START, thrower=None), MEDIUM_DEPTH))
 
 
 class MinimaxPlannerTest(unittest.TestCase):
@@ -283,8 +283,8 @@ class MinimaxPlannerTest(unittest.TestCase):
 
     def test_it_lets_go_half_a_tick_under_the_charge_it_planned(self) -> None:
         simulation = PetanqueSimulation(jack_spots=((JACK.x, JACK.y),))
-        plan, _ = _finish(MinimaxPlanner(EASY_DEPTH).plan(simulation.initial_state()))
-        throw, _ = _finish(best_throw(LookAhead(), START, EASY_DEPTH))
+        plan, _ = _finish(MinimaxPlanner(MEDIUM_DEPTH).plan(simulation.initial_state()))
+        throw, _ = _finish(best_throw(LookAhead(), START, MEDIUM_DEPTH))
         self.assertEqual(plan, (throw[0], (throw[1] - RELEASE_EARLY) / CHARGE_TICKS))
 
     def test_it_works_out_who_started_the_round_on_its_first_throw_of_it(self) -> None:
@@ -294,22 +294,22 @@ class MinimaxPlannerTest(unittest.TestCase):
             (replace(start, balls_left=(BALLS_PER_SEAT, 2), balls=(NEAR_THEIRS,)), 1),  # the other seat has
         ):
             with self.subTest(starter=starter):
-                planner = MinimaxPlanner(EASY_DEPTH)
+                planner = MinimaxPlanner(MEDIUM_DEPTH)
                 _finish(planner.plan(state))
                 self.assertEqual(planner.starter, starter)
                 _finish(planner.plan(replace(state, balls_left=(2, 2))))  # a later throw keeps it
                 self.assertEqual(planner.starter, starter)
 
     def test_its_cost_is_the_throws_it_looked_ahead(self) -> None:
-        planner = MinimaxPlanner(EASY_DEPTH)
+        planner = MinimaxPlanner(MEDIUM_DEPTH)
         _finish(planner.plan(PetanqueSimulation(jack_spots=((JACK.x, JACK.y),)).initial_state()))
         self.assertEqual(planner.cost, len(throws(START)))
 
     def test_the_ai_plays_the_throw_it_looked_ahead(self) -> None:
         look = LookAhead()
-        throw, _ = _finish(best_throw(look, START, EASY_DEPTH))
+        throw, _ = _finish(best_throw(look, START, MEDIUM_DEPTH))
         (looked,) = _after(look, START, throw).balls
-        ai = PetanqueAI(0, MinimaxPlanner(EASY_DEPTH))
+        ai = PetanqueAI(0, MinimaxPlanner(MEDIUM_DEPTH))
         loop = GameLoop(PetanqueSimulation(jack_spots=((JACK.x, JACK.y),)), (ai, Idle()), FixedStep())
         for _ in range(SETTLE_SECONDS * TICK_RATE):
             loop.advance(TICK_NS)
@@ -319,9 +319,9 @@ class MinimaxPlannerTest(unittest.TestCase):
         self.assertAlmostEqual(ball.x, looked.x, places=3)
         self.assertAlmostEqual(ball.y, looked.y, places=3)
 
-    def test_the_easy_level_beats_the_simple_npc(self) -> None:
+    def test_the_medium_level_beats_the_simple_npc(self) -> None:
         loop = GameLoop(
-            PetanqueSimulation(), (PetanqueAI(0), PetanqueAI(1, MinimaxPlanner(EASY_DEPTH))), FixedStep()
+            PetanqueSimulation(), (PetanqueAI(0), PetanqueAI(1, MinimaxPlanner(MEDIUM_DEPTH))), FixedStep()
         )
         while loop.current.outcome is Outcome.PLAYING:
             loop.advance(TICK_NS)

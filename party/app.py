@@ -266,7 +266,7 @@ def run(max_seconds: float | None = None, keys: Sequence[int] = (), tap_to_charg
         # F3 switches their debug drawing, whatever screen is on
         paths = AIPaths()  # the Pinta AI's plan, which its renderer draws in debug
         paint_renderer = PaintRenderer(paths)
-        targets = MctsTargets()  # the petanque's hard AI's last search, which its renderer draws in debug
+        targets = MctsTargets()  # the petanque's easy AI's last search, which its renderer draws in debug
         renderer = MinigameRenderers({
             MinigameId.HOCKEY: HockeyRenderer(), MinigameId.PAINT: paint_renderer,
             MinigameId.PETANQUE: PetanqueRenderer(targets=targets),

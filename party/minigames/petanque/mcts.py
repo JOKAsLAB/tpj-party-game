@@ -1,4 +1,4 @@
-"""The petanque AI's hard level: Monte Carlo Tree Search over the same throws as MINIMAX."""
+"""The petanque AI's easy level: Monte Carlo Tree Search over the same throws as MINIMAX."""
 
 import math
 import random
@@ -170,7 +170,7 @@ def mcts(
 
 
 class MctsPlanner(SearchPlanner):
-    """A planner for `PetanqueAI` for the hard level (P10 p.12, p.15; ADR 0051): MCTS from the
+    """A planner for `PetanqueAI` for the easy level (P10 p.12, p.15; ADR 0051, 0066): MCTS from the
     tick's table, with the same operators and successor as MINIMAX. Its random numbers come from
     its own generator, seeded once: the same match plays the same way, and a test can repeat it.
     Each search goes to `targets`, if given, for the debug view."""

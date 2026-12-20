@@ -24,8 +24,8 @@ from party.minigames.petanque.stones import STONES, Stone
 # A step of the search, which the AI takes once a tick (THINK_STEPS): this many ticks of a throw
 # looked ahead, 3.5 to 7 ms measured (tools/measure_petanque_ai). A throw takes 56 to 150 of them.
 ROLL_TICKS: int = 60
-EASY_DEPTH: int = 1  # the AI's throws only
-MEDIUM_DEPTH: int = 2  # its throws, and the other seat's answer to each
+MEDIUM_DEPTH: int = 1  # the AI's throws only
+HARD_DEPTH: int = 2  # its throws, and the other seat's answer to each
 CHARGE_TICKS: int = round(CHARGE_SECONDS * TICK_RATE)  # ticks of holding that make a full charge: 72
 AIM_STEP: float = AIM_SPEED / TICK_RATE  # radians a tick of turning moves the aim
 # The AI lets go once the charge shown is half a tick under the one planned: the charge adds up a
@@ -243,7 +243,7 @@ class SearchPlanner:
 class MinimaxPlanner(SearchPlanner):
     """A planner for `PetanqueAI` that searches (P10 pp.9-11; ADR 0050): the agent's state is the
     `Table`, its operators the `throws`, its successor function the `LookAhead`, and the cost is
-    the throws simulated. `depth` is the level: EASY_DEPTH or MEDIUM_DEPTH. Each step is
+    the throws simulated. `depth` is the level: MEDIUM_DEPTH or HARD_DEPTH. Each step is
     ROLL_TICKS ticks looked ahead."""
 
     __slots__ = ("_depth",)

@@ -1,6 +1,6 @@
 """The petanque AI's search, measured: what a throw looked ahead costs, how much each level looks
-ahead and thinks, how long a tick takes while it thinks, and how often each level wins: MINIMAX
-(easy and medium) and MCTS (hard), against each other and against the simple NPC.
+ahead and thinks, how long a tick takes while it thinks, and how often each level wins: MCTS
+(easy) and MINIMAX (medium and hard), against each other and against the simple NPC.
 
 Run from the repository root: python -m tools.measure_petanque_ai (5 to 10 minutes, depending on the PC)
 """
@@ -16,7 +16,7 @@ from party.minigames.petanque.ai import THINK_STEPS, PetanqueAI, Thinking
 from party.minigames.petanque.mcts import MctsPlanner
 from party.minigames.petanque.net import NET_INVERSE
 from party.minigames.petanque.search import (
-    EASY_DEPTH,
+    HARD_DEPTH,
     MEDIUM_DEPTH,
     LookAhead,
     MinimaxPlanner,
@@ -32,9 +32,9 @@ PERCENTILE: float = 0.99  # the tick time 99 ticks in 100 stay under
 # A name, and what makes its planner (None: the simple NPC).
 type Level = tuple[str, Callable[[], MinimaxPlanner | MctsPlanner] | None]
 NPC: Level = ("NPC simples", None)
-EASY: Level = ("fácil", partial(MinimaxPlanner, EASY_DEPTH, inverse=NET_INVERSE))
+EASY: Level = ("fácil", partial(MctsPlanner, inverse=NET_INVERSE))
 MEDIUM: Level = ("médio", partial(MinimaxPlanner, MEDIUM_DEPTH, inverse=NET_INVERSE))
-HARD: Level = ("difícil", partial(MctsPlanner, inverse=NET_INVERSE))
+HARD: Level = ("difícil", partial(MinimaxPlanner, HARD_DEPTH, inverse=NET_INVERSE))
 PAIRINGS: tuple[tuple[Level, Level], ...] = (
     (EASY, NPC), (MEDIUM, NPC), (MEDIUM, EASY), (HARD, NPC), (HARD, EASY), (HARD, MEDIUM),
 )

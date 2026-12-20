@@ -27,7 +27,7 @@ from party.minigames.petanque.ai import PetanqueAI, ThrowPlanner
 from party.minigames.petanque.mcts import MctsPlanner, MctsTargets
 from party.minigames.petanque.net import NET_INVERSE
 from party.minigames.petanque.room import ThrowSender
-from party.minigames.petanque.search import EASY_DEPTH, MEDIUM_DEPTH, MinimaxPlanner
+from party.minigames.petanque.search import HARD_DEPTH, MEDIUM_DEPTH, MinimaxPlanner
 from party.minigames.petanque.simulation import PetanqueSimulation
 from party.minigames.petanque.state import PetanqueState
 from party.net.lobby import GuestLobby, HostLobby
@@ -72,19 +72,19 @@ class AIOption:
 
 
 AGAINST_AI_LABEL: str = "Contra a IA"
-EASY_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, EASY_DEPTH, inverse=NET_INVERSE)
+EASY_PLANNER: partial[MctsPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)  # a partial: the debug view adds its targets
 MEDIUM_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, MEDIUM_DEPTH, inverse=NET_INVERSE)
-HARD_PLANNER: partial[MctsPlanner] = partial(MctsPlanner, inverse=NET_INVERSE)  # a partial: the debug view adds its targets
+HARD_PLANNER: Callable[[], ThrowPlanner] = partial(MinimaxPlanner, HARD_DEPTH, inverse=NET_INVERSE)
 
 
 def petanque_levels(targets: MctsTargets | None = None) -> tuple[AIOption, ...]:
-    """The petanque's levels in the mode menu, the easiest first. The hard AI writes its last search
-    into `targets`, for the debug view."""
-    hard: Callable[[], ThrowPlanner] = partial(HARD_PLANNER, targets=targets)
+    """The petanque's levels in the mode menu, the easiest first, by how they fared against each
+    other (ADR 0066). The easy AI, MCTS, writes its last search into `targets`, for the debug view."""
+    easy: Callable[[], ThrowPlanner] = partial(EASY_PLANNER, targets=targets)
     return (
-        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=EASY_PLANNER)),
+        AIOption(f"{AGAINST_AI_LABEL}: fácil", partial(petanque_against_ai, planner=easy)),
         AIOption(f"{AGAINST_AI_LABEL}: médio", partial(petanque_against_ai, planner=MEDIUM_PLANNER)),
-        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=hard)),
+        AIOption(f"{AGAINST_AI_LABEL}: difícil", partial(petanque_against_ai, planner=HARD_PLANNER)),
     )
 
 
@@ -98,7 +98,7 @@ AGAINST_AI: dict[MinigameId, tuple[AIOption, ...]] = {
 
 def clearing_targets[**P, M](targets: MctsTargets, make: Callable[P, M]) -> Callable[P, M]:
     """`make`, which first empties `targets`: every match starts with no search in the debug view,
-    whatever its level or room, and a rematch shows none before the hard AI's first search."""
+    whatever its level or room, and a rematch shows none before the easy AI's first search."""
     def make_clear(*args: P.args, **kwargs: P.kwargs) -> M:
         targets.clear()
         return make(*args, **kwargs)
