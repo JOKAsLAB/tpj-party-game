@@ -1,32 +1,25 @@
-# Deck dos padrões: o que tem cada slide
+# Deck da defesa: o que tem cada slide
 
-**Em resumo:** um deck para quem nunca ouviu falar de padrões de programação. Primeiro mostra como o projeto está arrumado, pasta a pasta e ficheiro a ficheiro, e o caminho de uma tecla pelos ficheiros. Depois ensina os 15 padrões, cada um em dois slides: o problema e a ideia, com um diagrama animado e todos os sítios do jogo onde o padrão trabalha; e um desses sítios no nosso código, linha a linha, com o jogo a mexer. O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado.
+**Em resumo:** o deck da defesa. Os 5 primeiros slides abrem-na, em até 4 min, antes de se jogar: o jogo, onde está cada coisa, o caminho de uma tecla e onde está a matéria. Os outros são de apoio e só se mostram quando a explicação do código não chega: as pastas ficheiro a ficheiro e os 15 padrões, cada um em dois slides (o problema e a ideia, com um diagrama animado e todos os sítios do jogo onde o padrão trabalha; e um desses sítios no nosso código, linha a linha, com o jogo a mexer). O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado; quando se mostra cada slide de apoio, no [`roteiro.md`](roteiro.md).
 
 A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padroes.md). Este ficheiro só diz o que vai no slide.
 
 ## Antes de tudo
 
-- **Para quem.** Para quem nunca ouviu falar de padrões: tudo se explica do zero, com um exemplo do dia a dia, que fica na fala do `guiao.md`. Serve também para estudar.
+- **Abertura e apoio.** Os 5 primeiros slides passam-se seguidos, antes de se jogar. Os outros são de apoio: o `roteiro.md` diz qual mostrar em cada tópico, e no modo de apresentação salta-se para ele escrevendo o número e Enter.
+- **Para quem.** Os slides de apoio são para quem nunca ouviu falar de padrões: tudo se explica do zero, com um exemplo do dia a dia, que fica na fala do `guiao.md`. Servem também para estudar.
 - **Só o jogo.** O deck mostra só a pasta `party/`, o código do jogo. Os testes só aparecem nas listas «No jogo», quando também usam o padrão.
-- **Ordem.** O jogo, as pastas e o caminho de uma tecla; depois os padrões, mais ou menos pela ordem em que a tecla passa por eles: o State, a primeira paragem, fica para depois do Observer. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype).
+- **Ordem.** Na abertura: o jogo, onde está cada coisa, o caminho de uma tecla, onde vive cada padrão e o resto da matéria. No apoio: as pastas ficheiro a ficheiro, a forma de um minijogo e onde se muda cada coisa; depois os padrões, mais ou menos pela ordem em que a tecla passa por eles: o State, a primeira paragem, fica para depois do Observer. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype).
 - **Dois slides por padrão.** O primeiro (tipo `problema`) tem o problema, a ideia, um diagrama animado e, em «No jogo», todos os sítios do jogo onde o padrão trabalha (minijogos, ecrãs, menus, sons, rede, testes), cada um com o ficheiro. Os sítios procuram-se no código, não de memória. O ★ marca o sítio que o slide seguinte mostra, e um `*` num caminho quer dizer «cada um dos três minijogos». O segundo (tipo `codigo`) tem o ficheiro, a árvore de `party/` com esse ficheiro aceso, um excerto curto, cada linha explicada e o jogo a mexer. O excerto copia-se do ficheiro: pode saltar linhas, marcadas com `...`, mas não muda nenhuma.
 - **Os GIFs.** Os do jogo são gravados do próprio jogo; os diagramas são desenhados por código. Num PDF ficam parados: para os ver a mexer, abre-se o `.pptx` em modo de apresentação.
 - **Como se lê este ficheiro.** Cada `##` com o campo **Tipo** é um slide, pela ordem do ficheiro, e o `guiao.md` tem um `##` com o mesmo nome. Um campo sem texto à frente, como «No jogo» ou «Árvore», tem a lista por baixo; na «Árvore», o recuo diz em que pasta está cada ficheiro. Os excertos conferem-se com o código antes de cada versão do deck.
 
-## Capa
-
-- **Tipo:** capa
-- **Título:** Party game
-- **Subtítulo:** Padrões de programação de jogos, explicados no nosso código
-- **Rodapé:** Tópicos de Programação para Jogos · 2026/27
-- **Autores:** Joaquim Martins · @AntoniovonHafe
-- **Visual:** `cover_paint`
-
 ## O jogo
 
 - **Tipo:** jogo
-- **Título:** «Três minijogos, o mesmo motor»
+- **Título:** «Party game: três minijogos, o mesmo motor»
 - **Nota:** Cada um joga-se contra a IA ou em rede, entre dois PCs.
+- **Autores:** Tópicos de Programação para Jogos · 2026/27 · Joaquim Martins · @AntoniovonHafe
 
 | GIF | Minijogo | Como se joga |
 |---|---|---|
@@ -34,13 +27,70 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 | `paint_late` | Pinta a arena | Tempo real. Ganha quem pinta mais chão em 60 s. |
 | `petanque_b` | Petanca | Por turnos. Ganha quem chega a 5 pontos. |
 
-## O que é um padrão
+## Onde está cada coisa
 
-- **Tipo:** texto
-- **Título:** «Antes de tudo: o que é um padrão?»
-- **O que é:** uma forma de arrumar o código que resolve um problema que aparece em muitos jogos. Cada padrão tem um nome, e quem o conhece percebe logo o que o código faz.
-- **No dia a dia:** é como uma receita de cozinha: diz os passos que funcionam, e cada prato põe os seus ingredientes. Um padrão também não se instala nem se copia: escreve-se à medida, no código de cada jogo.
-- **Como vamos ver cada um:** em dois slides. No primeiro, o problema e a ideia, com um desenho animado, e todos os sítios do jogo onde o padrão trabalha. No segundo, um desses sítios: o código linha a linha e o jogo a mexer.
+- **Tipo:** pastas
+- **Título:** «Onde está cada coisa»
+- **Legenda:** os três minijogos têm a mesma forma: quem sabe onde está uma coisa no hóquei sabe onde ela está na Pinta e na petanca. Fora do jogo ficam `tests/`, com os testes, e `tools/`, com as medições.
+- **Árvore:**
+  - `party/`: o código do jogo, e só ele
+    - `__main__.py`: o arranque
+    - `app.py`: a janela, o ciclo e a ligação das peças
+    - `matches.py`: monta a partida de cada minijogo
+    - `core/`: o motor que os três minijogos partilham
+    - `physics/`: a física, sem pygame
+    - `net/`: a rede entre os dois PCs
+    - `screens/`: os ecrãs, um objeto por ecrã
+    - `ui/`: a árvore da interface (scene graph)
+    - `assets/`: as imagens e os sons, feitos por scripts nossos
+    - `minigames/`: um pacote por minijogo, com a mesma forma
+      - `hockey/`: o hóquei
+        - `simulation.py`: as regras, sem pygame
+        - `state.py`: a fotografia de um tick, que já não muda
+        - `renderer.py`: o desenho dessa fotografia
+        - `ai.py`: a IA, que joga como mais um jogador
+        - `obstacles.json`: os tipos de obstáculo e o mapa, em dados
+      - `paint/`: a Pinta a arena, com a mesma forma
+      - `petanque/`: a petanca, com a mesma forma
+
+## O caminho de uma tecla
+
+- **Tipo:** diagrama
+- **Título:** «O caminho de uma tecla, ficheiro a ficheiro»
+- **Diagrama:** `caminho_tecla`
+- **Legenda:** a amarelo, o padrão que trabalha em cada paragem. A IA e a rede entram no mesmo caminho: dão comandos como o teclado; a IA lê a mesma fotografia, e a rede envia-a ao outro PC.
+
+## Onde vive cada padrão
+
+- **Tipo:** tabela
+- **Título:** «Os 15 padrões, e onde vive cada um»
+- **Legenda:** 14 estão no código. O Singleton ficou de fora, de propósito.
+
+| Onde | Padrões |
+|---|---|
+| `core/`, `net/` e `app.py`: o motor | Game Loop, Update Method, Double Buffer, Command, Event Queue, Observer, Service Locator |
+| `screens/`: os ecrãs | State |
+| `core/minigame.py`: a base dos minijogos | Subclass Sandbox |
+| `minigames/hockey/` | Type Object, Bytecode |
+| `minigames/paint/` | Component, Flyweight, Prototype |
+| `minigames/petanque/` | o desfazer do Command |
+| em lado nenhum | Singleton |
+
+## O resto da matéria
+
+- **Tipo:** tabela
+- **Título:** «O resto da matéria, e onde está»
+- **Legenda:** primeiro joga-se. Depois abrimos o código por onde quiserem.
+
+| Aula | O que usamos, e onde |
+|---|---|
+| P5 · Máquinas de estados | a IA do hóquei: FSM, o taco Moore e o som Mealy; ecrãs e ronda da petanca em DFA; códigos do menu em NDFA |
+| P6 · Física | `physics/`, sem pygame: AABB e grelha, SAT, GJK, côncavos em partes, deteção contínua, impulso; o arco vem da ficha |
+| P7 · Eventos | `core/events.py`: o golo e o fim avisam o HUD, os sons e os ecrãs |
+| P8 · Rede | `net/`: salas por multicast, lobby por TCP, partida por UDP com interpolação; a Pinta só envia diferenças |
+| P9 · Arquitetura de engines | scene graph em `ui/`; gotas da Pinta em ECS; pacotes que só dependem para baixo |
+| P10 · IA | hóquei: prevê o disco; Pinta: A* e arena por PCG; petanca: MINIMAX, MCTS e rede neuronal |
+| P2, P3, P11 e ficha | hardware e passo fixo; OOP; engines e bibliotecas; som, imagens e animação |
 
 ## As pastas: o motor
 
@@ -68,6 +118,7 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
       - `mixer_audio.py`: o som verdadeiro, pelo pygame
       - `services.py`: o locator do áudio e das imagens
       - `state.py`: a forma da fotografia de um tick
+      - `window.py`: o tamanho da janela, num sítio só
     - `physics/`: a física, sem pygame
       - `body.py`: os corpos e as suas formas
       - `broadphase.py`: fase larga: que pares se podem tocar
@@ -193,29 +244,6 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 | as teclas | `party/core/keyboard.py` | a `KeyBindings`: `up: int = pygame.K_w`, … |
 | os ticks por segundo | `party/core/loop.py` | `TICK_RATE: int = 60` |
 | um som ou uma imagem | `party/assets/` | troca-se o ficheiro, com o mesmo nome |
-
-## O caminho de uma tecla
-
-- **Tipo:** diagrama
-- **Título:** «O caminho de uma tecla, ficheiro a ficheiro»
-- **Diagrama:** `caminho_tecla`
-- **Legenda:** A amarelo, o padrão que trabalha em cada paragem. São os primeiros que vamos ver.
-
-## Onde vive cada padrão
-
-- **Tipo:** tabela
-- **Título:** «Os 15 padrões, e onde vive cada um»
-- **Legenda:** 14 estão no código. O Singleton ficou de fora, de propósito.
-
-| Onde | Padrões |
-|---|---|
-| `core/`, `net/` e `app.py`: o motor | Game Loop, Update Method, Double Buffer, Command, Event Queue, Observer, Service Locator |
-| `screens/`: os ecrãs | State |
-| `core/minigame.py`: a base dos minijogos | Subclass Sandbox |
-| `minigames/hockey/` | Type Object, Bytecode |
-| `minigames/paint/` | Component, Flyweight, Prototype |
-| `minigames/petanque/` | o desfazer do Command |
-| em lado nenhum | Singleton |
 
 ## Game Loop: o problema
 
@@ -1013,9 +1041,3 @@ def shoot(self, seat: int) -> Shot:
 - **Linhas 5–7:** a apanha dá ao `Launcher` outro protótipo, por uns segundos; depois volta o normal.
 - **Linhas 8–9:** cada bola nova é um clone do protótipo que o jogador tem. O `Launcher` faz de `Spawner` da p.17, mas guarda o protótipo em vez de o receber em cada chamada.
 - **Porquê:** na p.17 ainda há uma classe por monstro. Os nossos disparos só diferem nos números: são três objetos da classe `Shot`, lidos do `shots.json`, com o que custa calcular feito uma vez.
-
-## Fecho
-
-- **Tipo:** fecho
-- **Título:** «Agora abrimos o projeto: por que minijogo começamos?»
-- **Visual:** `closing_hockey`
