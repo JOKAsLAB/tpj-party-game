@@ -28,15 +28,15 @@ A P10 p.9 diz como se descreve um agente que resolve um problema. Na petanca:
 
 ```python
 ROLL_TICKS: int = 60
-EASY_DEPTH: int = 1  # the AI's throws only
-MEDIUM_DEPTH: int = 2  # its throws, and the other seat's answer to each
+MEDIUM_DEPTH: int = 1  # the AI's throws only
+HARD_DEPTH: int = 2  # its throws, and the other seat's answer to each
 CHARGE_TICKS: int = round(CHARGE_SECONDS * TICK_RATE)  # ticks of holding that make a full charge: 72
 AIM_STEP: float = AIM_SPEED / TICK_RATE  # radians a tick of turning moves the aim
 RELEASE_EARLY: float = 0.5
 ```
 
 - **`ROLL_TICKS`:** um passo da procura são 60 ticks de um lançamento simulado, 3,5 a 7 ms medidos. Um lançamento leva 56 a 150 ticks. A IA dá um passo por tick do jogo (`THINK_STEPS`, [`ai.md`](ai.md)), e o frame tem 16,7 ms.
-- **`EASY_DEPTH` e `MEDIUM_DEPTH`:** a profundidade de cada nível, em lançamentos. É a única diferença entre os dois, como diz a issue #35.
+- **`MEDIUM_DEPTH` e `HARD_DEPTH`:** a profundidade de cada nível, em lançamentos. É a única diferença entre os dois, como diz a issue #35. Os nomes seguem o menu: o médio olha 1 lançamento à frente, o difícil 2, e o fácil é o MCTS ([`mcts.md`](mcts.md); ADR 0066).
 - **`CHARGE_TICKS` e `AIM_STEP`:** a carga cheia leva 72 ticks a carregar, e cada tick a rodar move a mira 1/60 rad. A IA só consegue dar cargas e miras que são números inteiros destes passos.
 - **`RELEASE_EARLY`:** a IA larga meio tick antes da carga planeada. A carga soma-se tick a tick em `float`, e uma soma um nada abaixo não pode custar um tick a mais.
 
