@@ -1163,13 +1163,13 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - *Porque é que o caminho é o mais curto?* A heurística nunca diz mais do que o custo real (admissível; isto não vem do slide). Com h = 0, é o Dijkstra.
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «A\*».
 
-### Agente que resolve problemas, árvore de jogo e MINIMAX: a petanca fácil e média (P10 pp.9–11)
+### Agente que resolve problemas, árvore de jogo e MINIMAX: a petanca média e difícil (P10 pp.9–11)
 
-- **Dizer:** «Na petanca, nos níveis fácil e médio, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta dez lançamentos na física do próprio jogo. No médio, experimenta também a melhor resposta do adversário e fica com o lançamento cuja resposta lhe faz menos mal. É um agente que resolve problemas (P10 p.9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
+- **Dizer:** «Na petanca, nos níveis médio e difícil, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta dez lançamentos na física do próprio jogo. No difícil, simula também o lançamento seguinte, que é do adversário se a IA ficou com o ponto, e fica com o lançamento que deixa a melhor mesa no pior caso. É um agente que resolve problemas (P10 p.9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
 - **Abrir:** `party/minigames/petanque/search.py:168` `minimax`: a folha (175) e o `max` ou o `min` conforme quem lança (185). Depois `party/minigames/petanque/search.py:65` `throws`, os operadores, e `party/minigames/petanque/search.py:153` `LookAhead.throw`, o sucessor.
 - **Todos os sítios:**
   - `party/minigames/petanque/simulation.py:115` `Table`: o estado (P10 p.9); o `table` (205) e o `set_table` (214) leem-no e põem-no.
-  - `party/minigames/petanque/search.py:26–28` `ROLL_TICKS`, `EASY_DEPTH` e `MEDIUM_DEPTH`: 60 ticks, profundidade 1 e profundidade 2.
+  - `party/minigames/petanque/search.py:26–28` `ROLL_TICKS`, `MEDIUM_DEPTH` e `HARD_DEPTH`: 60 ticks, profundidade 1 e profundidade 2.
   - `party/minigames/petanque/search.py:36–38` `DRAW_ALONG`, `DRAW_ACROSS` e `SHOOT_PAST`.
   - `party/minigames/petanque/search.py:42` `Inverse` e `:45` `formula_inverse`.
   - `party/minigames/petanque/search.py:54` `throw_toward`.
@@ -1182,9 +1182,9 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - `party/minigames/petanque/search.py:207` `release_plan` e `:214` `SearchPlanner`.
   - `party/minigames/petanque/search.py:243` `MinimaxPlanner` e `:257` `plan`.
   - `party/minigames/petanque/ai.py:65` `ThrowPlanner`, `:91` `PetanqueAI` e `:147` `_think`: um passo da procura por tick.
-  - `party/matches.py:75–76` `EASY_PLANNER` e `MEDIUM_PLANNER`, e `:85–86`: as opções do menu.
-- **Números:** medido a 1 dez, 10 partidas por confronto. O fácil simula 10 lançamentos e pensa 0,21 s; o médio simula 79 em média (110 no máximo) e pensa 1,73 s (2,57 no máximo). Um lançamento simulado custa 3,4 ms; o tick fica nos 5,4 ms no percentil 99. O fácil e o médio ganham 10–0 ao NPC simples; o médio ganha ao fácil 10–0 com a fórmula e 8–2 com a rede. Com a avaliação antiga, o médio perdia 0–10 ao fácil, por efeito de horizonte.
-- **Como se muda:** a profundidade é `party/minigames/petanque/search.py:27–28` `EASY_DEPTH` e `MEDIUM_DEPTH`. Os operadores estão em `throws` e `target_points` (65 e 71); a avaliação, em `last_word` e `evaluate` (92 e 113).
+  - `party/matches.py:76–77` `MEDIUM_PLANNER` e `HARD_PLANNER`, `:80` `petanque_levels` e `:86–87`: as opções do menu, por ordem de força medida (ADR 0066).
+- **Números:** medido a 20 dez, com a rede neuronal, 10 partidas por confronto. O médio simula 10 lançamentos e pensa 0,21 s; o difícil simula 81 em média (110 no máximo) e pensa 1,8 s (2,5 no máximo). Um lançamento simulado custa 3,4 ms; o tick fica nos 5,4 ms no percentil 99 (1 dez). Os dois ganham 10–0 ao NPC simples e ao fácil (MCTS); o difícil ganha 8–2 ao médio: 5–0 quando o médio abre a partida, 3–2 quando a abre o difícil. Com a avaliação antiga, a profundidade 2 perdia 0–10 à 1, por efeito de horizonte.
+- **Como se muda:** a profundidade é `party/minigames/petanque/search.py:27–28` `MEDIUM_DEPTH` e `HARD_DEPTH`. Os operadores estão em `throws` e `target_points` (65 e 71); a avaliação, em `last_word` e `evaluate` (92 e 113).
 - **Porquê assim:** simular e não calcular, porque os choques e as pedras não têm fórmula simples. Não há alpha-beta: não está nos slides.
 - **Perguntas:**
   - *O que é o MINIMAX?* Numa árvore de jogo, sobe-se das folhas para a raiz. Nos nós nossos fica o maior valor (MAX); nos do adversário, o menor (MIN), porque ele escolhe o pior para nós (P10 p.11).
@@ -1192,9 +1192,9 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - *Como é que a IA não congela o jogo?* A procura é um gerador: avança 60 ticks simulados por tick do jogo.
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «Agente que resolve problemas, árvore de jogo e MINIMAX».
 
-### MCTS: a petanca difícil (P10 pp.12 e 15)
+### MCTS: a petanca fácil (P10 pp.12 e 15)
 
-- **Dizer:** «No difícil, a IA não avalia a mesa com uma fórmula. Para cada lançamento possível, joga o resto da ronda ao calhas muitas vezes, na física do jogo, e conta quantas vezes ganha. É Monte Carlo (P10 p.15) numa árvore, o MCTS (P10 p.12). Cada volta da procura tem quatro fases: seleção, expansão, rollout e retropropagação. Medimos que perde 0–10 ao fácil e ao médio, e sabemos porquê.»
+- **Dizer:** «No fácil, a IA não avalia a mesa com uma fórmula. Para cada lançamento possível, joga o resto da ronda ao calhas muitas vezes, na física do jogo, e conta quantas vezes ganha. É Monte Carlo (P10 p.15) numa árvore, o MCTS (P10 p.12). Cada volta da procura tem quatro fases: seleção, expansão, rollout e retropropagação. Medimos que perde 0–10 aos dois MINIMAX, e por isso é o fácil.»
 - **Abrir:** `party/minigames/petanque/mcts.py:111` `grow`: a seleção (130–133), a expansão (134–142), o rollout (143–145) e a retropropagação (147–149).
 - **Todos os sítios:**
   - `party/minigames/petanque/mcts.py:24` `ITERATIONS`, `:27` `EXPLORATION`, `:28` `ROLLOUT_SPREAD` e `:29` `SEED`: 60 iterações, exploração 0,7, dispersão 60 e semente 36.
@@ -1205,16 +1205,17 @@ A FSM do NPC do hóquei está na P5, acima. Aqui fica como ele decide onde defen
   - `party/minigames/petanque/mcts.py:153` `mcts`: escolhe o filho mais visitado (166).
   - `party/minigames/petanque/mcts.py:172` `MctsPlanner`: o `random.Random(seed)` (188) e o `plan` (191).
   - `party/minigames/petanque/search.py:65` `throws` e `:138` `LookAhead`: os mesmos operadores e o mesmo sucessor do MINIMAX.
-  - `party/matches.py:77` `HARD_PLANNER`, `:83` e `:87`: o nível difícil.
+  - `party/matches.py:75` `EASY_PLANNER`, `:83` e `:85`: o nível fácil, que escreve a última procura no `targets`.
   - `party/app.py:269` `MctsTargets`.
-  - `party/minigames/petanque/renderer.py:88`, `:120–121` e `:123` `_draw_targets`: no F3, os pontos tentados e um anel no escolhido. Só o difícil desenha os seus pontos; o fácil e o médio não desenham nada.
-- **Números:** a IA simula 153 lançamentos por jogada (307 no máximo) e pensa 3,2 s (6,7 no máximo). Ganha 10–0 ao NPC simples, perde 0–10 ao fácil e 0–10 ao médio (1–9 com a fórmula). Perde porque os rollouts ao calhas imaginam jogadores que falham muito: as IAs quase não falham, e o MINIMAX sabe, pela última palavra, que ganha quem tem a última bola (ADR 0051).
+  - `party/minigames/petanque/renderer.py:88`, `:120–121` e `:123` `_draw_targets`: no F3, os pontos tentados e um anel no escolhido. Só o fácil desenha os seus pontos; o médio e o difícil não desenham nada.
+- **Números:** a IA simula 153 lançamentos por jogada (307 no máximo) e pensa 3,3 s (6,5 no máximo). Medido a 20 dez, com a rede neuronal: ganha 10–0 ao NPC simples e perde 0–10 ao médio e ao difícil. A 1 dez, com a fórmula, perdia 0–10 à profundidade 1 e 1–9 à 2. Perde porque os rollouts ao calhas imaginam jogadores que falham muito: as IAs quase não falham, e o MINIMAX sabe, pela última palavra, que ganha quem tem a última bola (ADR 0051).
 - **Como se muda:** `party/minigames/petanque/mcts.py:24` `ITERATIONS`, `:27` `EXPLORATION` e `:28` `ROLLOUT_SPREAD`.
-- **Porquê assim:** é o MCTS dos slides, com rollouts ao calhas até ao fim (ADR 0051). A variante que corta o rollout e usa a avaliação do MINIMAX ficava ao nível do médio, mas saía dos slides.
+- **Porquê assim:** é o MCTS dos slides, com rollouts ao calhas até ao fim (ADR 0051). A variante que corta o rollout e usa a avaliação do MINIMAX ficava ao nível da profundidade 2, mas saía dos slides. É o fácil porque os níveis do menu seguem a força medida, e não o método (ADR 0066).
 - **Perguntas:**
   - *O que é o MCTS?* Uma procura em árvore que estima cada jogada pela média de muitos jogos ao calhas, a partir dela.
   - *Quais são as quatro fases?* Seleção (pelo UCB1), expansão de um lançamento novo, rollout ao calhas até ao fim da ronda e retropropagação do resultado. As fases não estão no slide: a P10 p.12 só define a árvore.
-  - *Porque é que o difícil perde ao médio?* Os rollouts ao calhas são jogadores maus, e o MINIMAX tem uma avaliação feita para o nosso jogo.
+  - *Porque é que o MCTS é o fácil?* Perde aos dois MINIMAX. Os rollouts ao calhas são jogadores maus, e o MINIMAX tem uma avaliação feita para o nosso jogo.
+  - *E contra uma pessoa, que falha mais?* Pode ficar mais forte, mas não se mediu: as partidas foram só IA contra IA.
 - **Mais:** [`p10_ia.md`](../p10_ia.md), «MCTS e Monte Carlo».
 
 ### Rede neuronal: a mira e a força da petanca (P10 p.14)
