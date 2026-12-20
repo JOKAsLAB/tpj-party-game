@@ -1,29 +1,48 @@
-# Deck dos padrões: o que dizer
+# Deck da defesa: o que dizer
 
-**Em resumo:** o que se diz em cada slide do deck dos padrões, em voz alta, para quem nunca ouviu falar de padrões, e as perguntas que podem vir a seguir, com uma resposta curta. Cada fala começa pelo que se vê no ecrã e só depois dá o nome da matéria. O que cada slide mostra está no [`slides.md`](slides.md); a explicação completa de cada padrão, no [`p04_padroes.md`](../p04_padroes.md).
+**Em resumo:** o que se diz em cada slide do deck da defesa, em voz alta, e as perguntas que podem vir a seguir, com uma resposta curta. Os 5 primeiros slides abrem a defesa; os outros são de apoio e explicam tudo do zero, para quem nunca ouviu falar da matéria. Cada fala começa pelo que se vê no ecrã e só depois dá o nome da matéria. O que cada slide mostra está no [`slides.md`](slides.md); a explicação completa de cada tópico, no ficheiro da aula (o dos padrões é o [`p04_padroes.md`](../p04_padroes.md)).
 
 ## Como usar
 
 - **Para estudar:** lê a fala em voz alta com o slide à frente e, sem olhar, responde às perguntas. Depois confere. Se a resposta ficou fraca, a secção do padrão no `p04_padroes.md` tem a explicação toda e mais perguntas.
-- **Para apresentar:** cerca de 30 min com o deck todo. Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
+- **Para apresentar:** os 5 primeiros slides abrem a defesa, seguidos, em até 4 min (cerca de 30 s, 40 s, 55 s, 35 s e 50 s; 520 palavras, 3,5 min a 150 palavras por minuto e 4 min a 130). Os outros são de apoio: só se mostram quando a explicação do código não chega, e o [`roteiro.md`](roteiro.md) diz qual. Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
 - **Termos:** os nomes dos padrões ficam em inglês, como nas aulas. Na primeira vez, diz-se também o que o nome quer dizer.
 - Cada `##` tem o nome do slide no `slides.md`.
 
-## Capa
-
-«Este é o nosso party game: três minijogos para dois jogadores. Vamos explicar como está feito por dentro: primeiro como o projeto está arrumado, depois os padrões de programação que usámos, um a um, a partir do zero.»
-
 ## O jogo
 
-«São três minijogos vistos de cima. O hóquei e a Pinta a arena jogam-se em tempo real; a petanca joga-se por turnos. Qualquer um dá para jogar contra a IA ou em rede, entre dois PCs. Os três correm no mesmo motor, o código que têm em comum.»
+«O nosso projeto é um party game: três minijogos para dois jogadores, vistos de cima. O hóquei e a Pinta a arena jogam-se em tempo real: no hóquei ganha quem marca cinco golos, na Pinta quem pinta mais chão num minuto. A petanca joga-se por turnos, até cinco pontos. Cada um joga-se contra a IA ou em rede, entre dois PCs, e os três correm no mesmo motor. Daqui a pouco jogam.»
 
-## O que é um padrão
+## Onde está cada coisa
 
-«Quem faz jogos encontra sempre os mesmos problemas: pôr o jogo a andar à mesma velocidade em qualquer PC, deixar a IA jogar com os controlos do jogador, avisar o som de que houve um golo. Para cada um há uma solução que já se provou, com um nome. A isso chama-se um padrão. É como uma receita: diz os passos, e cada jogo põe os seus ingredientes. Vamos ver 15, cada um em dois slides: primeiro o problema, a ideia e todos os sítios do jogo onde o usamos; depois o código de um desses sítios.»
+«O jogo está todo na pasta `party`. O `app.py` abre a janela e liga as peças, e o `matches.py` monta cada partida. O `core` é o motor que os três minijogos partilham. A física está em `physics`, sem pygame; a rede, em `net`; os ecrãs, em `screens`; e a árvore da interface, em `ui`. Cada minijogo tem a sua pasta, e as três têm a mesma forma: as regras no `simulation.py`, a fotografia de cada tick no `state.py`, o desenho no `renderer.py` e a IA no `ai.py`. Os tipos de coisas e o mapa estão em JSON.»
 
 **Se perguntarem:**
-- *Um padrão é uma biblioteca?* Não se instala: é uma forma de escrever o código, que cada jogo adapta ao seu.
-- *Para que serve saber o nome?* Para falar depressa. Dizer «aqui usamos um Observer» poupa uma explicação inteira a quem conhece o padrão.
+- *Porque é que as regras não usam o pygame?* Para correrem sem janela. A IA pode simular a física para prever o futuro, e o anfitrião de uma partida em rede corre as mesmas regras.
+- *Onde está o mapa do hóquei, e como se muda?* Na lista `arena` do `obstacles.json`: o tipo, a posição e o ângulo de cada obstáculo. Muda-se uma linha e a pista muda, sem tocar no código. O slide de apoio «Se eu quiser mudar» tem os outros casos.
+- *E os testes?* Estão em `tests/`, fora do jogo, com um ficheiro por módulo, e correm sem janela.
+
+## O caminho de uma tecla
+
+«Vamos seguir uma tecla. O jogador carrega no A. O ecrã aberto, a partida, passa-a ao teclado. No tick seguinte, o teclado transforma-a num comando, um `Move` para a esquerda. O ciclo do jogo executa o comando e chama as regras do hóquei, que mexem o taco. Sai uma fotografia nova do jogo, o desenho pinta-a e o ecrã mostra-a toda de uma vez. Se houver golo, os eventos veem-no na fotografia e avisam quem ouve, e o som pede-se a um serviço. A IA e a rede entram neste caminho: dão comandos como o teclado, a IA lê a mesma fotografia e a rede envia-a ao outro PC. Por isso cada minijogo se joga contra a IA e em rede com o mesmo código. A amarelo, o padrão de cada paragem.»
+
+**Se perguntarem:**
+- *Quem chama quem?* A janela, no `app.py`, chama o `update` do ecrã aberto. O ecrã da partida chama o `advance` do ciclo, no `loop.py`, que corre os ticks. Em cada tick, o ciclo pede os comandos aos controladores, executa-os e chama o `update` do minijogo.
+- *Porque é que o teclado não mexe o taco diretamente?* Porque o taco também pode ser mexido pela IA ou pela rede. O teclado só diz o que o jogador quer; o hóquei decide o que isso faz.
+- *Numa partida em rede, quem corre as regras?* O anfitrião, o PC que cria a sala. O convidado manda os comandos por UDP (na petanca, o lançamento vai por TCP) e desenha as fotografias que recebe.
+
+## Onde vive cada padrão
+
+«Dos 15 padrões da P4, 14 estão no código. Sete estão no motor e servem os três minijogos: o Game Loop, o Update Method, o Double Buffer, o Command, o Event Queue, o Observer e o Service Locator. O State está nos ecrãs, e o Subclass Sandbox é a base dos minijogos. Os outros estão no minijogo onde faziam falta: o Type Object e o Bytecode no hóquei; o Component, o Flyweight e o Prototype na Pinta; e o desfazer do Command na petanca. O Singleton ficou de fora, de propósito.»
+
+**Se perguntarem:**
+- *Porque não há Singleton?* Porque esconde a dependência e nunca deixa haver dois: um teste de dois PCs cria duas salas, que falam por uma rede falsa. O único ponto global é o locator do som e das imagens, que deixa criar outro; a sala e os eventos de jogo chegam pelo construtor.
+
+## O resto da matéria
+
+«O resto da matéria também está no jogo. Da P5, a IA do hóquei é uma máquina de estados: o taco é Moore e o som é Mealy; os ecrãs e a ronda da petanca são DFA, e os códigos do menu, um NDFA. Da P6, a física é toda nossa, sem pygame: AABB e grelha, SAT, que só corre nos testes, GJK e deteção contínua. A P7 são os eventos; a P8, as salas por multicast, o lobby por TCP e a partida por UDP; a P9, o scene graph e as gotas da Pinta em ECS. Da P10, o A\* e a arena procedural da Pinta, e o MINIMAX, o MCTS e a rede neuronal da petanca. Agora joguem; depois abrimos o código por onde quiserem.»
+
+Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as perguntas.
 
 ## As pastas: o motor
 
@@ -57,18 +76,6 @@
 - *E se o JSON tiver um erro?* Cada JSON é lido e verificado quando o jogo arranca, pelo `.py` com o mesmo nome. Um erro aparece logo, com a explicação.
 - *Porquê JSON e não código?* Um tipo de obstáculo novo é uma entrada nova em `types`, sem classe nova. É o padrão Type Object, que vem mais à frente.
 - *O jogador pode mudar as teclas?* No jogo, não. No código, sim: uma `KeyBindings` nova, que recusa teclas repetidas e as que o jogo guarda, o Esc e o F3. Para quem não consegue segurar uma tecla, há o `--tap-to-charge`: dois toques em vez de segurar o Espaço.
-
-## O caminho de uma tecla
-
-«Vamos seguir uma tecla. O jogador carrega no A. A tecla vai para o ecrã que está aberto, aqui a partida, que a passa ao teclado do jogador. No tick seguinte, o teclado transforma-a num comando, um `Move` para a esquerda. O ciclo do jogo executa esse comando e chama as regras do hóquei, que mexem o taco. Sai uma fotografia nova do jogo, o desenho pinta-a, e o ecrã mostra a imagem toda de uma vez. Se o disco entrar na baliza, os eventos veem o golo na fotografia e avisam quem está a ouvir, e o som do golo pede-se a um serviço. Cada paragem é um ficheiro, e a amarelo está o padrão que lá trabalha.»
-
-**Se perguntarem:**
-- *Quem chama quem?* A janela, no `app.py`, chama o `update` do ecrã aberto. O ecrã da partida chama o `advance` do ciclo, no `loop.py`, que corre os ticks. Em cada tick, o ciclo pede os comandos aos controladores, executa-os e chama o `update` do minijogo.
-- *Porque é que o teclado não mexe o taco diretamente?* Porque o taco também pode ser mexido pela IA ou pela rede. O teclado só diz o que o jogador quer; o hóquei decide o que isso faz.
-
-## Onde vive cada padrão
-
-«Dos 15 padrões, 14 estão no código. Sete estão no motor e servem os três minijogos. O State está nos ecrãs. O Subclass Sandbox é a base dos minijogos. Os outros estão no minijogo onde faziam falta: dois no hóquei, três na Pinta e o desfazer na petanca. O Singleton ficou de fora, de propósito, e vamos explicar porquê.»
 
 ## Game Loop: o problema
 
@@ -339,6 +346,216 @@
 - *A cópia é rasa. Não é perigoso?* As direções das gotas são um tuplo, que não muda, e o clone só muda o lugar, que é dele. Um teste confirma que mudar um clone não mexe no protótipo.
 - *O que se poupa por copiar?* O tempo de voo e as direções das gotas calculam-se uma vez, ao ler o ficheiro. Um teste confirma que o clone usa as mesmas direções do protótipo, sem as calcular outra vez.
 
-## Fecho
+## FSM do NPC: os modos da IA do hóquei
 
-«Isto é o que os padrões fazem no jogo. Agora abrimos o projeto: por que minijogo querem começar?»
+«Contra a IA, o taco da direita guarda a baliza, vai ao disco quando o tem perto e volta a casa depois de rematar. No GIF, em baixo, está o modo da IA da direita. Está sempre num só modo e muda quando acontece uma coisa no jogo: é uma FSM (P5 pp.2–8). Q são os três modos, e q0 é o Defender. Σ são os quatro eventos que a IA lê no estado do jogo em cada tick: em alcance, remate, longe e em casa. O δ é o dicionário `TRANSITIONS`, com 7 regras: a chave é o par (modo, evento) e o valor é o modo seguinte, como na p.17. O `step` fica com o primeiro evento que tem regra, por uma ordem fixa; se nenhum tiver, o modo fica.»
+
+**Se perguntarem:**
+- *A vossa IA é um DFA?* Sim. Um par que não está na tabela fica no mesmo estado (o `.get`), e isso vale por um laço (P5 p.8).
+- *E se dois eventos valerem no mesmo tick?* Ganha o primeiro com regra, por uma ordem fixa (P5 p.26). O remate vem à frente de tudo, por isso Defender com remate é um laço.
+- *Porque uma tabela e não objetos de estado?* Os três modos só mudam o alvo do taco, e três classes com `enter` e `exit` não acrescentavam nada (ADR 0019).
+
+## Moore e Mealy: o que o taco faz e o que soa
+
+«Quando a IA decide atacar, ouve-se um som a subir; quando um remate a manda defender, ouve-se um alarme. O que o taco faz depende só do modo: a defender guarda a baliza, a atacar vai ao disco, a recuperar volta a casa. Uma saída que depende só do estado é Moore. O som sai na transição, e depende do modo e do evento que a causou: isso é Mealy (P5 pp.14–15). No código, o `OUTPUTS` é a tabela λ, com a mesma chave (modo, evento) do δ, e o `step` devolve juntos o modo seguinte e o som. No diagrama está a prova: de Recuperar a Defender há duas regras; por «em casa» não soa, por «remate» soa o alarme. No GIF, em baixo, o modo e o último som: o alarme soa quando um remate manda a IA defender.»
+
+**Se perguntarem:**
+- *Como provam que o som é Mealy?* Recuperar → Defender tem duas regras: por «em casa» não soa, por «remate» soa o alarme. O estado de chegada é o mesmo e a saída muda.
+- *O alvo do Defender muda com o disco. Não é Mealy?* Não. A entrada da máquina é o evento, e o alvo não depende dele: o disco é um dado que a regra do modo lê.
+- *Onde está o Moore no código?* No `_aim`: um `match` sobre o modo escolhe o alvo do taco.
+
+## Ecrãs: um DFA completo
+
+«No menu escolhe-se o minijogo e o modo, e joga-se; o Esc abre a pausa, e no fim há revanche. Cada ecrã é um estado e cada tecla ou aviso é um símbolo: é um DFA de 14 estados e 17 símbolos, com q0 no menu principal (P5 pp.7–10). O δ é o dicionário `TRANSITIONS`, com 51 regras. O `next_screen` usa o `.get` com o próprio ecrã como resposta por defeito, por isso um par sem regra é um laço e o DFA é completo: os 238 pares têm destino, e um teste confere-os todos. O `_change` é o único sítio que muda de ecrã: chama o `exit` do que sai e o `enter` do que entra (P5 pp.19 e 22); num laço, não chama nenhum. No GIF, em baixo, o estado do fluxo em cada ecrã.»
+
+**Se perguntarem:**
+- *É um DFA completo?* Sim. Os 187 pares fora da tabela dão o próprio estado, e um teste verifica os 238.
+- *Qual é o F?* Não se aplica, porque o fluxo não reconhece palavras. O EXIT é terminal, não de aceitação.
+- *Onde está o padrão State?* Cada ecrã é um objeto com `enter`, `exit`, `update` e `draw`, e o `app.py` chama sempre o ecrã atual, que o `Flow` guarda. A tabela diz para onde se vai; o objeto, o que se faz lá.
+
+## Petanca: as três fases da ronda
+
+«Na petanca aponta-se, a bola voa e rola, e quando tudo para passa a vez. Quando acabam as bolas, mostra-se quem ganhou a ronda. São três fases, uma de cada vez: um DFA com AIMING, MOVING e ROUND_OVER, que começa em AIMING (P5 pp.7–8). No `_play`, a fase decide o que o tick faz: só a AIMING lê a mira e a força, a MOVING só deixa a física mexer as bolas e espera que tudo pare, e a ROUND_OVER conta a pausa até à ronda nova. As mudanças estão no `_throw`, no `_pass_turn`, no `_end_round` e no `_new_round`. No diagrama, largar a bola na MOVING não faz nada, e o U na AIMING repõe a mesa: são dois laços. No GIF, em baixo, a fase da ronda.»
+
+**Se perguntarem:**
+- *Porque não uma tabela, como nos ecrãs?* Cada transição faz trabalho próprio (lançar, passar a vez, dar pontos), e com quatro regras os `if` leem-se de uma vez.
+- *E se o jogador largar a bola durante a MOVING?* Nada acontece, porque só a AIMING lê a intenção. É um laço, e há um teste.
+- *Como sabem que a MOVING acaba?* O atrito leva a velocidade exatamente a 0, e os choques nunca acrescentam energia (ADR 0012).
+
+## Códigos do menu: um NDFA
+
+«No menu principal, escrever "coral", "cobre" ou "ciano" muda as cores da Pinta neste PC. No GIF escreve-se "coral", e em baixo veem-se os estados ativos: depois do C são quatro, porque o C pode começar qualquer dos três códigos. É um NDFA (P5 pp.11–13): a célula (q0, c) tem vários estados seguintes, e há pares sem nenhum. O `build_transitions` faz a tabela: q0 tem um laço em todas as letras, por isso fica sempre ativo, e cada código é um ramo. O `read` simula o NDFA como o exemplo da p.13: cada letra leva cada estado ativo pela tabela, e o conjunto novo é a união de onde vão; os caminhos sem regra morrem. Quando o fim de um ramo está no conjunto, o código é aceite, e a Pinta passa às cores CORAL.»
+
+**Se perguntarem:**
+- *O que faz disto um NDFA?* A célula (q0, c) tem quatro estados seguintes, e há pares sem nenhum (P5 pp.8 e 11).
+- *Podiam ter usado um DFA?* Sim, pela construção dos subconjuntos. A simulação com o conjunto faz isso à medida, só para os conjuntos que aparecem.
+- *Porque um ramo por código, e não uma árvore de prefixos?* A árvore dava um DFA, mas perdia «cocoral»; o laço de q0 recomeça um caminho em cada letra (ADR 0061).
+
+## Newton: o impulso no choque
+
+«O disco desliza no gelo e vai travando. Quando bate no taco, o taco quase não se mexe e o disco ressalta. No GIF, com o F3, a linha azul-clara é a velocidade do disco: muda de sentido em cada choque e encurta com o atrito. Sem forças, a velocidade mantém-se (1.ª lei). No choque, o `_resolve` dá aos dois o mesmo impulso, em sentidos opostos (3.ª lei), e cada um muda de velocidade o impulso a dividir pela massa (2.ª lei). No diagrama, com as massas do hóquei, o disco muda 518 e o taco 52, porque o disco pesa um décimo do taco. A parede tem 1 a dividir pela massa igual a 0: recebe o impulso e não se mexe. É a P6 p.2; a fórmula do impulso não vem nos slides.»
+
+**Se perguntarem:**
+- *Onde está cada lei?* A 1.ª no movimento sem atrito; a 2.ª no impulso vezes 1 a dividir pela massa; a 3.ª no mesmo impulso com sinais opostos.
+- *Porque é que uma parede não se mexe?* Tem massa inversa 0, e o impulso vezes 0 dá 0.
+- *Porquê atrito constante?* Com um fator que multiplica a velocidade, ela nunca chega a 0, e a petanca precisa de saber quando tudo parou (ADR 0012).
+
+## Broad e narrow phase: só os pares perto
+
+«Com o F3, no hóquei, aparecem caixas a laranja à volta de cada peça e as células da grelha que elas ocupam. Testar tudo com tudo custa n(n-1)/2 pares, O(n²): no diagrama, 8 peças são 28 pares. Por isso a física procura os choques em duas fases. Na broad phase, cada corpo põe a sua caixa (AABB) numa grelha uniforme, e só seguem os pares na mesma célula e com as caixas sobrepostas: no diagrama, 3 (P6 pp.4–8). Na narrow phase, o `collide` confirma cada um com a forma exata e dá a normal e a profundidade (p.9). No `_find_contacts`, um par de dois corpos parados nem se testa.»
+
+**Se perguntarem:**
+- *Quanto se poupa?* Com 1000 bolas e as 4 paredes, os pares passam de 503 506 para 614 e o passo de 784 para 9,1 ms. A célula de 64 foi a melhor medida.
+- *Como não repetem um par que partilha várias células?* O par só conta na célula do canto onde as caixas começam a sobrepor-se.
+- *Porque grelha e não quadtree?* As peças são parecidas no tamanho e estão espalhadas (ADR 0044). No pior caso, tudo na mesma célula, volta a ser O(n²).
+
+## SAT: o eixo que separa
+
+«Com o F3, no hóquei, veem-se riscos a rosa nas arestas das paredes, das barras e do L: são os eixos que o SAT experimentaria. Dois polígonos convexos não se tocam se houver um eixo em que as sombras deles não se sobrepõem, e chega testar as normais das arestas dos dois (P6 pp.13–15). No `_least_overlap`, para cada aresta faz-se a normal, projeta-se cada polígono nela e comparam-se as sombras: mal um eixo separa, sai. Se nenhum separar, a menor sobreposição dá a normal e a profundidade, como no diagrama. No jogo de hoje o SAT não chega a correr, porque tudo o que se mexe é redondo: o disco contra a barra usa o GJK. Fica na física, testado, para dois polígonos.»
+
+**Se perguntarem:**
+- *Porque é que basta testar as normais das arestas?* Para dois convexos, se houver um eixo separador, uma das normais das arestas também separa (P6 p.15).
+- *Se não corre, porque está lá?* É a matéria, e está testado: em 20 000 pares, 4,5 µs, contra 9,5 µs do GJK, com a mesma resposta. Corre assim que houver uma peça poligonal a mexer-se, como um taco retangular.
+
+## Convex hull: o L em dois convexos
+
+«No hóquei há um obstáculo em L. Com o F3, vê-se o L partido em dois retângulos e uma linha amarela à volta, o hull. O L é côncavo (P6 p.10), e os testes da física só servem para convexos (pp.13–16). Por isso corta-se no canto de dentro, em dois retângulos, que dão o teste exato (p.12). O hull é o menor convexo à volta do L e é o teste rápido (p.11): no `_compound`, se o hull não toca, não se testam as partes; se toca, fica a parte que entra mais fundo. No GIF, o disco bate na ponta do L e depois no canto de dentro, onde o hull já toca antes da peça e são as partes que decidem.»
+
+**Se perguntarem:**
+- *Para que serve o hull, se as partes já dão a resposta?* Evita testar as partes quando a peça está longe: 4,4 µs contra 11,1 µs.
+- *E quando o hull toca mas a peça não?* Acontece no canto de dentro: o hull diz «talvez» e as partes dizem «não». Há um teste para esse caso.
+- *Como cortam o L?* No canto de dentro, e não por triangulação, para o L dar dois retângulos.
+
+## GJK: a distância da bola à pedra
+
+«Na petanca há pedras no campo, e uma bola a rolar bate nelas. No GIF, a bola vermelha é empurrada contra a pedra e para nela. Para saber se a bola toca na pedra, a física mede a distância do centro da bola à pedra: se for menor do que o raio, tocam-se. Essa distância é a da origem à diferença de Minkowski, a pedra menos o centro. O GJK (P6 p.16) procura o ponto dessa diferença mais perto da origem. Guarda um simplex, de um a três pontos, e em cada volta pede o ponto de suporte, o mais longe na direção da origem; o `_reduce` fica com o ponto do simplex mais perto dela. Quando o suporte já não aproxima, essa é a distância. Só precisa da função de suporte, por isso serve para qualquer forma convexa.»
+
+**Se perguntarem:**
+- *Qual é a diferença entre o GJK e o SAT?* O SAT procura um eixo que separe as formas e dá a profundidade; o GJK dá a distância e os pontos mais próximos, mesmo com as formas afastadas.
+- *E se o centro já estiver dentro da pedra?* O GJK dá distância 0, sem profundidade; a profundidade vem da aresta mais perto. Não há EPA, que não vem nos slides.
+- *Onde mais corre?* Em todos os choques de um círculo com um polígono: as paredes e as barras do hóquei, as pedras da petanca e os blocos da Pinta.
+
+## Time of impact: o disco não atravessa a barra
+
+«O disco chega a quase 700 por segundo e nunca atravessa uma barra fina. No GIF, com o F3, o disco rápido bate nas barras e ressalta. Com a física aos passos, uma coisa rápida podia estar antes da barra num passo e depois dela no seguinte, sem nunca lhe tocar: é o túnel do diagrama. Por isso, um círculo que anda mais de meio raio num passo só avança até ao instante em que toca: é a deteção contínua, e esse instante é o time of impact (P6 pp.17–18). Encontra-se por avanço conservador, que não vem nos slides: avança-se a distância a dividir pela velocidade, o que nunca passa do choque, e mede-se outra vez, até a distância chegar à pele de contacto.»
+
+**Se perguntarem:**
+- *Como encontram o instante do choque?* Salta-se no tempo a distância a dividir pela velocidade relativa e mede-se de novo. A distância não encolhe mais depressa do que a velocidade, por isso nunca se passa o choque.
+- *Porquê só os círculos?* São as peças rápidas. Os tacos andam 6,7 por tick, menos de meio raio, e ficam na deteção discreta.
+- *Quanto custa?* Com o disco a voar, o tick do hóquei passou de 97 para 110 µs, 0,66% do frame.
+
+## Balística: o voo em arco
+
+«Na Pinta e na petanca, a bola sobe e desce num arco, e a sombra no chão mostra onde vai cair. No GIF, as bolas da Pinta sobem e descem por cima da sombra. No ar, a altura só sente a gravidade, uma aceleração constante, por isso há uma fórmula exata: o `_fly` usa z + vz·t − g·t²/2, que dá a altura da parábola em qualquer passo, e o `time_to_land` dá o tempo até ao chão pela raiz positiva. No diagrama, com o Euler semi-implícito, que soma a velocidade passo a passo, a bola caía um tick antes e 5 px ao lado. É a balística, que a ficha da UC junta à física.»
+
+**Se perguntarem:**
+- *Como calculam o ponto de queda?* O tempo no ar pela fórmula resolvente, vezes a velocidade de lado, que no ar não muda.
+- *Uma bola no ar choca com o quê?* Com nada; só choca ao aterrar, porque no ar não entra na grelha.
+- *Porque não o Euler?* O semi-implícito, o do resto da física, perde g·dt²/2 em cada passo, e a bola caía antes do previsto (ADR 0036).
+
+## Rede: quem corre o jogo
+
+«Numa partida em rede, só o PC que criou a sala corre o jogo. O outro manda as teclas e desenha o que recebe. No código, o anfitrião tem um `GameLoop` em que o convidado é só mais um controlador, o `NetworkController`. No diagrama, um `Move` com x = 5 sai de [-1, 1], e o anfitrião deita fora o datagrama inteiro: o convidado propõe, o anfitrião decide (P8 Expanded p.30). O GIF foi gravado do jogo com os dois lados no mesmo PC, por loopback: à esquerda o anfitrião, à direita o convidado. O convidado não prevê o próprio taco; a previsão está na Expanded pp.34–35 e ficou de fora.»
+
+**Se perguntarem:**
+- *O que é a autoridade do servidor?* Só um lado corre as regras. O outro manda pedidos (comandos), e o servidor decide e devolve o resultado (P8 Expanded p.30).
+- *Como sabem que o outro PC saiu, se o UDP não tem ligação?* Pelo silêncio: os dois mandam em todos os ticks, e 3 s sem nada é uma queda.
+- *O convidado pode fazer batota?* Só manda comandos, validados pelo anfitrião, que corre as regras. A porta só aceita o outro PC, mas isto não é autenticação: quem forjar o endereço de origem passa.
+
+## Rede: salas por multicast
+
+«Num PC escolhe-se «Criar sala» e no outro «Procurar sala»: a sala aparece na lista sem ninguém escrever IPs. O anfitrião diz «estou aqui» de meio em meio segundo para um endereço de grupo, num anúncio de 6 bytes. Quem procura entrou nesse grupo e lê o IP do anfitrião no próprio pacote. No GIF, a sala aparece no «Procurar sala» do convidado, e entra-se. É multicast UDP, num grupo de classe D (P8 p.4), com TTL 1 para o anúncio não sair da rede local (p.10).»
+
+**Se perguntarem:**
+- *O que é multicast?* Um envio para um endereço de grupo (classe D), que só recebe quem entrou no grupo. No unicast recebe um PC; no broadcast, todos (P8 p.13).
+- *Para que serve o TTL 1?* Para o anúncio não sair da rede local: o primeiro router deita-o fora (p.10).
+- *Porque é que o `bind` não é ao grupo, como no slide?* No Windows dá `WinError 10049`. Na porta sem endereço funciona, e a entrada no grupo faz o resto.
+
+## Rede: o lobby e os lançamentos por TCP
+
+«Depois de escolher a sala, os dois PCs ligam-se e cada um diz que está pronto. Quando os dois disserem, o anfitrião, que é o árbitro, manda o `Start`, e a partida começa nos dois. Estas mensagens têm de chegar todas e pela ordem, e uns milissegundos de atraso não se notam, por isso vão por TCP. Na petanca, o lançamento do convidado também: tem de chegar uma vez e exato, e vai pela ligação do lobby, num `Throw` de 10 bytes. No GIF, o convidado, a azul, lança duas vezes. O TCP entrega bytes e não mensagens: o primeiro byte é o tipo e dá o tamanho, e o `MessageReader` guarda o resto até a mensagem estar inteira. É o *framing* da Expanded p.25.»
+
+**Se perguntarem:**
+- *Qual é a diferença entre TCP e UDP?* O TCP tem ligação e entrega tudo, pela ordem, como um fluxo de bytes. O UDP manda datagramas soltos, sem garantias, e não espera (P8 p.11).
+- *Como sabe quem recebe onde acaba cada mensagem?* Pelo primeiro byte, o tipo, que dá o tamanho. O `MessageReader` guarda o resto até a mensagem estar inteira.
+- *Porque não a petanca toda por TCP, se é por turnos?* Porque as bolas rolam em tempo real, e um segmento perdido atrasava todos os estados a seguir.
+
+## Rede: comandos por UDP, repetidos
+
+«Quando o convidado mexe o taco, o anfitrião vê-o logo. As teclas vão por UDP, em binário com o `struct`: um `Move` tem 13 bytes, e o estado do hóquei 51, contra 199 em JSON (P8 p.20). Cada pacote repete o `Charge`, o `Release` e o `Neutral` do último segundo, e leva o `Move` e o `Aim` só com o valor atual: no diagrama, perde-se o pacote do tick 41, e o `Release` chega no do 42. Cada comando leva o seu tick, e o anfitrião só aceita os mais novos do que o último que aceitou, por isso um pacote repetido ou fora de ordem não conta duas vezes. O GIF foi gravado com 30% dos pacotes do convidado deitados fora de propósito, e o taco azul joga na mesma. A perda, a duplicação e a troca de ordem estão na P8 Expanded p.3.»
+
+**Se perguntarem:**
+- *Porque UDP, se o UDP perde pacotes?* A repetição em cada datagrama cobre as perdas, e um comando nunca espera por um reenvio.
+- *Como é que o anfitrião não aplica um comando duas vezes?* Pelo tick. Recusa os comandos com tick igual ou mais antigo do que o último que aceitou.
+- *Porque binário e não texto?* A p.20 recomenda-o: 51 bytes contra 199 em JSON, e lê-se sem interpretar texto.
+
+## Rede: interpolação no convidado
+
+«No convidado, o disco anda suave mesmo quando se perdem pacotes. O anfitrião manda uma fotografia do jogo em cada tick. O convidado guarda algumas e desenha 3 ticks atrás da mais recente, a passar suavemente de uma para a seguinte, como um vídeo em direto com reserva. No diagrama, o estado 6 perde-se, e o disco vai do 5 ao 7 sem saltar. O GIF foi gravado com 20% dos estados deitados fora de propósito, e o disco do convidado, à direita, não salta. É a replicação de snapshots com um buffer de interpolação (P8 Expanded p.33).»
+
+**Se perguntarem:**
+- *O que é interpolar?* Desenhar um ponto entre duas posições conhecidas, pela fração do tempo que passou (`lerp`).
+- *Porquê 3 ticks de atraso?* Para aguentar dois estados perdidos seguidos, como recomenda Fiedler, de fora dos slides. Cada tick a mais custa 16,7 ms no taco do convidado.
+- *Isto está nos slides?* Sim: o buffer de interpolação está na P8 Expanded p.33, e a previsão e a reconciliação nas pp.34–35. Estas duas não as fizemos.
+
+## Rede: o chão da Pinta abaixo do MTU
+
+«Na Pinta em rede, o chão do convidado fica igual ao do anfitrião, mesmo com metade dos pacotes perdidos. O chão tem 1200 casas: mandá-lo inteiro em cada tick dava 1468 bytes, quase o limite de um pacote. Por isso vão só as casas que mudaram nos últimos 8 ticks, cerca de 300 bytes, e o chão inteiro uma vez por segundo. No diagrama, a amarelo, as casas que vão no pacote: um pacote perdido não faz falta, porque cada casa vai em mais 7. O GIF foi gravado com 30% dos pacotes perdidos de propósito, e as percentagens dos dois lados ficam iguais. São as diferenças da P8 p.20, sempre abaixo do MTU da p.7.»
+
+**Se perguntarem:**
+- *O que é o MTU?* O maior pacote que a rede passa sem o partir: 1500 bytes na Ethernet. Tirando os cabeçalhos IP (20) e UDP (8), sobram 1472 para os dados (P8 p.7).
+- *Porque não mandar só o que mudou desde o tick anterior?* Se esse pacote se perdesse, o convidado nunca sabia da mudança. Por isso cada mudança vai em 8 pacotes.
+- *Como é que os dois PCs têm a mesma arena?* A semente vai no `Start` do lobby, por TCP, e também em todos os estados (4 bytes). Cada PC gera os mesmos blocos a partir dela.
+
+## NPC do hóquei: prever o disco
+
+«Contra a IA no hóquei, a IA defende onde o disco vai chegar, e não onde ele está. Para o saber, corre a física do próprio jogo num mundo à parte, só com o disco, até ele cruzar a linha de guarda. No diagrama, os pontos amarelos são esse disco simulado: o taco vai para o cruzamento antes de o disco a sério lá chegar. A atacar, remata para o lado da baliza longe do taco do jogador. É um NPC, da P10 pp.4–5, e decide com a máquina de estados da P5.»
+
+**Se perguntarem:**
+- *O que é um NPC?* Uma personagem que o computador controla (P10 pp.4–5). Percebe o estado, decide e age; esta divisão não vem dos slides.
+- *Porque não fazer as contas das reflexões?* Só viam as paredes retas. Correr a física vê tudo o que o jogo vê (ADR 0019).
+- *A IA é justa?* Lê o mesmo estado que o ecrã mostra, mas com exatidão. Não tem erro nem tempo de reação.
+
+## PCG: a arena da Pinta
+
+«Cada partida da Pinta contra a IA tem os blocos noutros sítios. Um gerador de números ao calhas, começado por uma semente, põe três blocos na metade esquerda, com regras: folgas entre eles e longe das partidas. Depois espelha-os na direita. No diagrama, gravado do jogo, cada semente dá outra arena, e a linha a tracejado é o espelho; no GIF, três partidas seguidas dão três arenas. A mesma semente dá a mesma arena em qualquer PC, por isso em rede só viaja a semente. É geração procedural de conteúdo, a PCG da P10 p.6.»
+
+**Se perguntarem:**
+- *O que é uma semente?* O número com que começa a sequência ao calhas. A mesma semente dá a mesma sequência, e por isso a mesma arena.
+- *Como garantem que a arena é jogável?* Pelas folgas: 2 casas entre blocos e 60 unidades longe das partidas. Um flood fill nos testes confirma, em 200 sementes, que o chão fica ligado.
+
+## A*: a IA da Pinta contorna os blocos
+
+«Na Pinta, quando a casa que a IA quer pintar está atrás de um bloco, ela anda pelo A* da P10 p.13. Na grelha, tira sempre da fila a casa com o menor f = g + h: g é o custo desde a partida, h é uma estimativa do que falta. No diagrama, à esquerda, o A* vai direito ao G; à direita, o Dijkstra, que é o mesmo com h = 0, espalha-se em todas as direções. Os dois acham o caminho mais curto, porque a estimativa, a distância octil, nunca exagera. Na arena da semente 7, de um lado ao outro, o A* tira 36 casas da fila e o Dijkstra 1091, para um caminho com o mesmo custo. No jogo, com o F3, vê-se o caminho da IA.»
+
+**Se perguntarem:**
+- *O que são g, h e f?* g é o custo desde a partida; h é a estimativa do que falta; f = g + h.
+- *Porque é que o caminho é o mais curto?* A estimativa nunca diz mais do que o custo real: é admissível. Isto não vem do slide.
+- *Porque não a distância de Manhattan?* Com diagonais, exagerava, e o caminho podia não ser o mais curto.
+
+## MINIMAX: a petanca média e difícil
+
+«Na petanca, nos níveis médio e difícil, a IA escolhe entre aproximar-se do bolim e tirar uma bola do adversário. Experimenta 9 ou 10 lançamentos na física do próprio jogo (9 pontos à volta do bolim e, se o outro tiver bola em jogo, um tiro) e avalia a mesa que fica. No diagrama, o médio fica com B, que vale 3 logo a seguir. O difícil simula também o lançamento seguinte: se for do adversário, ele escolhe o pior para nós, e B cai para -1. Por isso o difícil escolhe A. No GIF, o difícil, a vermelho, tira a bola azul do pé do bolim. É um agente que resolve problemas (P10 pp.8–9), numa árvore de jogo com MINIMAX (p.11) e uma função de avaliação (p.10).»
+
+**Se perguntarem:**
+- *O que é o MINIMAX?* Numa árvore de jogo, sobe-se das folhas para a raiz. Nos nós nossos fica o maior valor (MAX); nos do adversário, o menor (MIN), porque ele escolhe o pior para nós (P10 p.11).
+- *O que é o efeito de horizonte?* Não vem dos slides. A procura para numa profundidade, e a avaliação não vê o que vem depois. Com a avaliação antiga, a profundidade 2 perdia 0–10 à 1; a «última palavra» resolveu-o.
+- *Como é que a IA não congela o jogo?* A procura é um gerador: avança 60 ticks simulados por tick do jogo.
+
+## MCTS: a petanca fácil
+
+«No fácil, a IA não avalia a mesa com uma fórmula. Para cada lançamento, joga o resto da ronda ao calhas muitas vezes, na física do jogo, e conta quantas vezes ganha. É Monte Carlo (P10 p.15) numa árvore, o MCTS (p.12). No diagrama, uma volta: a seleção desce pela árvore, a expansão junta um lançamento novo, o rollout joga ao calhas até ao fim da ronda, e a retropropagação sobe o resultado e atualiza as contagens. Ao fim de 60 voltas, escolhe o lançamento mais visitado. No código, os três pontos escondem a seleção e a expansão; vê-se o rollout e a retropropagação. No GIF, com o F3, veem-se os pontos que tentou, maiores os mais visitados, e o anel no escolhido. Medimos que perde 0–10 aos dois MINIMAX, e por isso é o fácil.»
+
+**Se perguntarem:**
+- *Quais são as quatro fases?* Seleção pelo UCB1, expansão de um lançamento novo, rollout ao calhas e retropropagação. As fases não estão no slide: a P10 p.12 só define a árvore.
+- *Porque é que o MCTS é o fácil?* Os rollouts ao calhas imaginam jogadores que falham muito, e o MINIMAX tem uma avaliação feita para o nosso jogo. Os níveis seguem a força medida (ADR 0066).
+- *E contra uma pessoa?* Pode ficar mais forte, porque as pessoas falham mais. Não se mediu: as partidas foram só IA contra IA.
+
+## Rede neuronal: a mira e a força da petanca
+
+«Na petanca, a procura escolhe onde pôr a bola, e uma rede neuronal diz com que mira e força lá chegar. Aprendeu com 3000 lançamentos simulados na física do jogo, ao contrário: do sítio onde a bola parou para o lançamento que a levou lá. No diagrama, a entrada é o sítio onde parar e a saída é a mira e a força. No GIF, a bola para no anel que a procura escolheu. Cada neurónio soma as entradas vezes os pesos, mais o viés, e, nas camadas escondidas, passa a soma pelo tanh; a saída fica linear. É um perceptrão multicamada, um nome que não vem dos slides (a P10 p.14 só diz que as redes imitam o cérebro e aprendem com dados), escrito à mão, com 2 entradas, duas camadas de 12 e 2 saídas. A fórmula do NPC simples, calculada da física, erra menos: 1,17 contra 1,61 em média, em 500 lançamentos que a rede nunca viu, e fica como referência para medir a rede.»
+
+**Se perguntarem:**
+- *O que é uma rede neuronal?* Neurónios em camadas. Cada um soma as entradas vezes os pesos, mais o viés, e passa a soma por uma função de ativação. A P10 p.14 só diz que as redes imitam o cérebro e aprendem com dados; as contas não vêm dos slides.
+- *O que é a retropropagação?* Levar o erro da saída para trás, camada a camada, para saber quanto cada peso contribuiu. Depois cada peso anda um passo contra isso (descida do gradiente).
+- *Porque é que a rede precisa do tanh?* Sem ativação, várias camadas somadas são uma reta. O tanh dobra a soma, e a rede aprende a curva da travagem.

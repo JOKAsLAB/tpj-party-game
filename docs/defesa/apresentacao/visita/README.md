@@ -1,6 +1,6 @@
 # Visita guiada ao projeto
 
-**Em resumo:** a defesa dura 30 minutos. Primeiro joga-se, depois abre-se o projeto e explica-se tudo, das pastas ao código, com o docente a perguntar «onde está isto e como se muda». Esta pasta é o percurso dessa visita, paragem a paragem, explicado do zero, com muitas perguntas e respostas para treinar.
+**Em resumo:** a defesa dura 30 minutos. Abre com 5 slides, até 4 min (o [`roteiro.md`](../roteiro.md) tem o formato); depois joga-se, e depois abre-se o projeto e explica-se tudo, das pastas ao código, com o docente a perguntar «onde está isto e como se muda». Esta pasta é para estudar: percorre o projeto paragem a paragem, explicado do zero, com muitas perguntas e respostas para treinar.
 
 ## Como usar esta pasta
 
@@ -17,6 +17,8 @@ Cada paragem tem sempre as mesmas partes:
 - **Perguntas:** com a resposta escondida.
 
 ## O percurso e o tempo
+
+Os tempos são de treino, de quando a visita era a defesa. Desde o ADR 0067, a parte do código segue as perguntas do docente e o [`roteiro.md`](../roteiro.md).
 
 | Paragem | Tempo | O que se mostra |
 |---|---|---|

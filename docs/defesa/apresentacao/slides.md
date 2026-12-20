@@ -1,32 +1,26 @@
-# Deck dos padrões: o que tem cada slide
+# Deck da defesa: o que tem cada slide
 
-**Em resumo:** um deck para quem nunca ouviu falar de padrões de programação. Primeiro mostra como o projeto está arrumado, pasta a pasta e ficheiro a ficheiro, e o caminho de uma tecla pelos ficheiros. Depois ensina os 15 padrões, cada um em dois slides: o problema e a ideia, com um diagrama animado e todos os sítios do jogo onde o padrão trabalha; e um desses sítios no nosso código, linha a linha, com o jogo a mexer. O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado.
+**Em resumo:** o deck da defesa. Os 5 primeiros slides abrem-na, em até 4 min, antes de se jogar: o jogo, onde está cada coisa, o caminho de uma tecla e onde está a matéria. Os outros são de apoio e só se mostram quando a explicação do código não chega: as pastas ficheiro a ficheiro; os 15 padrões, cada um em dois slides (o problema e a ideia, com um diagrama animado e todos os sítios do jogo onde o padrão trabalha; e um desses sítios no nosso código, linha a linha, com o jogo a mexer); e um slide por tópico das máquinas de estados (P5), da física (P6), da rede (P8) e da IA (P10). O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado; quando se mostra cada slide de apoio, no [`roteiro.md`](roteiro.md).
 
-A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padroes.md). Este ficheiro só diz o que vai no slide.
+A explicação completa de cada tópico está no ficheiro da aula: [`p04_padroes.md`](../p04_padroes.md), [`p05_fsm.md`](../p05_fsm.md), [`p06_fisica.md`](../p06_fisica.md), [`p08_rede.md`](../p08_rede.md) e [`p10_ia.md`](../p10_ia.md). Este ficheiro só diz o que vai no slide.
 
 ## Antes de tudo
 
-- **Para quem.** Para quem nunca ouviu falar de padrões: tudo se explica do zero, com um exemplo do dia a dia, que fica na fala do `guiao.md`. Serve também para estudar.
+- **Abertura e apoio.** Os 5 primeiros slides passam-se seguidos, antes de se jogar. Os outros são de apoio: o `roteiro.md` diz qual mostrar em cada tópico, e no modo de apresentação salta-se para ele escrevendo o número e Enter.
+- **Para quem.** Os slides de apoio são para quem nunca ouviu falar da matéria: tudo se explica do zero, com um exemplo do dia a dia, que fica na fala do `guiao.md`. Servem também para estudar.
 - **Só o jogo.** O deck mostra só a pasta `party/`, o código do jogo. Os testes só aparecem nas listas «No jogo», quando também usam o padrão.
-- **Ordem.** O jogo, as pastas e o caminho de uma tecla; depois os padrões, mais ou menos pela ordem em que a tecla passa por eles: o State, a primeira paragem, fica para depois do Observer. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype).
+- **Ordem.** Na abertura: o jogo, onde está cada coisa, o caminho de uma tecla, onde vive cada padrão e o resto da matéria. No apoio: as pastas ficheiro a ficheiro, a forma de um minijogo e onde se muda cada coisa; depois os padrões, mais ou menos pela ordem em que a tecla passa por eles: o State, a primeira paragem, fica para depois do Observer. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype). Depois dos padrões, os tópicos das outras aulas, pela ordem do `roteiro.md`: máquinas de estados (P5), física (P6), rede (P8) e IA (P10).
 - **Dois slides por padrão.** O primeiro (tipo `problema`) tem o problema, a ideia, um diagrama animado e, em «No jogo», todos os sítios do jogo onde o padrão trabalha (minijogos, ecrãs, menus, sons, rede, testes), cada um com o ficheiro. Os sítios procuram-se no código, não de memória. O ★ marca o sítio que o slide seguinte mostra, e um `*` num caminho quer dizer «cada um dos três minijogos». O segundo (tipo `codigo`) tem o ficheiro, a árvore de `party/` com esse ficheiro aceso, um excerto curto, cada linha explicada e o jogo a mexer. O excerto copia-se do ficheiro: pode saltar linhas, marcadas com `...`, mas não muda nenhuma.
+- **Um slide por tópico das outras aulas.** Os 24 do fim (tipo `apoio`) têm a aula e as páginas, a pergunta, a ideia numa linha, um diagrama animado, o jogo a mexer, os ficheiros onde o tópico está e um excerto até 10 linhas, copiado do ficheiro como nos slides de código.
 - **Os GIFs.** Os do jogo são gravados do próprio jogo; os diagramas são desenhados por código. Num PDF ficam parados: para os ver a mexer, abre-se o `.pptx` em modo de apresentação.
 - **Como se lê este ficheiro.** Cada `##` com o campo **Tipo** é um slide, pela ordem do ficheiro, e o `guiao.md` tem um `##` com o mesmo nome. Um campo sem texto à frente, como «No jogo» ou «Árvore», tem a lista por baixo; na «Árvore», o recuo diz em que pasta está cada ficheiro. Os excertos conferem-se com o código antes de cada versão do deck.
-
-## Capa
-
-- **Tipo:** capa
-- **Título:** Party game
-- **Subtítulo:** Padrões de programação de jogos, explicados no nosso código
-- **Rodapé:** Tópicos de Programação para Jogos · 2026/27
-- **Autores:** Joaquim Martins · @AntoniovonHafe
-- **Visual:** `cover_paint`
 
 ## O jogo
 
 - **Tipo:** jogo
-- **Título:** «Três minijogos, o mesmo motor»
+- **Título:** «Party game: três minijogos, o mesmo motor»
 - **Nota:** Cada um joga-se contra a IA ou em rede, entre dois PCs.
+- **Autores:** Tópicos de Programação para Jogos · 2026/27 · Joaquim Martins · @AntoniovonHafe
 
 | GIF | Minijogo | Como se joga |
 |---|---|---|
@@ -34,13 +28,70 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 | `paint_late` | Pinta a arena | Tempo real. Ganha quem pinta mais chão em 60 s. |
 | `petanque_b` | Petanca | Por turnos. Ganha quem chega a 5 pontos. |
 
-## O que é um padrão
+## Onde está cada coisa
 
-- **Tipo:** texto
-- **Título:** «Antes de tudo: o que é um padrão?»
-- **O que é:** uma forma de arrumar o código que resolve um problema que aparece em muitos jogos. Cada padrão tem um nome, e quem o conhece percebe logo o que o código faz.
-- **No dia a dia:** é como uma receita de cozinha: diz os passos que funcionam, e cada prato põe os seus ingredientes. Um padrão também não se instala nem se copia: escreve-se à medida, no código de cada jogo.
-- **Como vamos ver cada um:** em dois slides. No primeiro, o problema e a ideia, com um desenho animado, e todos os sítios do jogo onde o padrão trabalha. No segundo, um desses sítios: o código linha a linha e o jogo a mexer.
+- **Tipo:** pastas
+- **Título:** «Onde está cada coisa»
+- **Legenda:** os três minijogos têm a mesma forma: quem sabe onde está uma coisa no hóquei sabe onde ela está na Pinta e na petanca. Fora do jogo ficam `tests/`, com os testes, e `tools/`, com as medições.
+- **Árvore:**
+  - `party/`: o código do jogo, e só ele
+    - `__main__.py`: o arranque
+    - `app.py`: a janela, o ciclo e a ligação das peças
+    - `matches.py`: monta a partida de cada minijogo
+    - `core/`: o motor que os três minijogos partilham
+    - `physics/`: a física, sem pygame
+    - `net/`: a rede entre os dois PCs
+    - `screens/`: os ecrãs, um objeto por ecrã
+    - `ui/`: a árvore da interface (scene graph)
+    - `assets/`: as imagens e os sons, feitos por scripts nossos
+    - `minigames/`: um pacote por minijogo, com a mesma forma
+      - `hockey/`: o hóquei
+        - `simulation.py`: as regras, sem pygame
+        - `state.py`: a fotografia de um tick, que já não muda
+        - `renderer.py`: o desenho dessa fotografia
+        - `ai.py`: a IA, que joga como mais um jogador
+        - `obstacles.json`: os tipos de obstáculo e o mapa, em dados
+      - `paint/`: a Pinta a arena, com a mesma forma
+      - `petanque/`: a petanca, com a mesma forma
+
+## O caminho de uma tecla
+
+- **Tipo:** diagrama
+- **Título:** «O caminho de uma tecla, ficheiro a ficheiro»
+- **Diagrama:** `caminho_tecla`
+- **Legenda:** a amarelo, o padrão que trabalha em cada paragem. A IA e a rede entram no mesmo caminho: dão comandos como o teclado; a IA lê a mesma fotografia, e a rede envia-a ao outro PC.
+
+## Onde vive cada padrão
+
+- **Tipo:** tabela
+- **Título:** «Os 15 padrões, e onde vive cada um»
+- **Legenda:** 14 estão no código. O Singleton ficou de fora, de propósito.
+
+| Onde | Padrões |
+|---|---|
+| `core/`, `net/` e `app.py`: o motor | Game Loop, Update Method, Double Buffer, Command, Event Queue, Observer, Service Locator |
+| `screens/`: os ecrãs | State |
+| `core/minigame.py`: a base dos minijogos | Subclass Sandbox |
+| `minigames/hockey/` | Type Object, Bytecode |
+| `minigames/paint/` | Component, Flyweight, Prototype |
+| `minigames/petanque/` | o desfazer do Command |
+| em lado nenhum | Singleton |
+
+## O resto da matéria
+
+- **Tipo:** tabela
+- **Título:** «O resto da matéria, e onde está»
+- **Legenda:** primeiro joga-se. Depois abrimos o código por onde quiserem.
+
+| Aula | O que usamos, e onde |
+|---|---|
+| P5 · Máquinas de estados | a IA do hóquei: FSM, o taco Moore e o som Mealy; ecrãs e ronda da petanca em DFA; códigos do menu em NDFA |
+| P6 · Física | `physics/`, sem pygame: AABB e grelha, SAT (corre só nos testes), GJK, côncavos em partes, deteção contínua, impulso; o arco vem da ficha |
+| P7 · Eventos | `core/events.py`: o golo e o fim avisam o HUD, os sons e os ecrãs |
+| P8 · Rede | `net/`: salas por multicast, lobby por TCP, partida por UDP com interpolação; a Pinta só envia diferenças |
+| P9 · Arquitetura de engines | scene graph em `ui/`; gotas da Pinta em ECS; pacotes que só dependem para baixo |
+| P10 · IA | hóquei: prevê o disco; Pinta: A* e arena por PCG; petanca: MINIMAX, MCTS e rede neuronal |
+| P2, P3, P11 e ficha | hardware e passo fixo; OOP; engines e bibliotecas; som, imagens e animação |
 
 ## As pastas: o motor
 
@@ -68,6 +119,7 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
       - `mixer_audio.py`: o som verdadeiro, pelo pygame
       - `services.py`: o locator do áudio e das imagens
       - `state.py`: a forma da fotografia de um tick
+      - `window.py`: o tamanho da janela, num sítio só
     - `physics/`: a física, sem pygame
       - `body.py`: os corpos e as suas formas
       - `broadphase.py`: fase larga: que pares se podem tocar
@@ -193,29 +245,6 @@ A explicação completa de cada padrão está no [`p04_padroes.md`](../p04_padro
 | as teclas | `party/core/keyboard.py` | a `KeyBindings`: `up: int = pygame.K_w`, … |
 | os ticks por segundo | `party/core/loop.py` | `TICK_RATE: int = 60` |
 | um som ou uma imagem | `party/assets/` | troca-se o ficheiro, com o mesmo nome |
-
-## O caminho de uma tecla
-
-- **Tipo:** diagrama
-- **Título:** «O caminho de uma tecla, ficheiro a ficheiro»
-- **Diagrama:** `caminho_tecla`
-- **Legenda:** A amarelo, o padrão que trabalha em cada paragem. São os primeiros que vamos ver.
-
-## Onde vive cada padrão
-
-- **Tipo:** tabela
-- **Título:** «Os 15 padrões, e onde vive cada um»
-- **Legenda:** 14 estão no código. O Singleton ficou de fora, de propósito.
-
-| Onde | Padrões |
-|---|---|
-| `core/`, `net/` e `app.py`: o motor | Game Loop, Update Method, Double Buffer, Command, Event Queue, Observer, Service Locator |
-| `screens/`: os ecrãs | State |
-| `core/minigame.py`: a base dos minijogos | Subclass Sandbox |
-| `minigames/hockey/` | Type Object, Bytecode |
-| `minigames/paint/` | Component, Flyweight, Prototype |
-| `minigames/petanque/` | o desfazer do Command |
-| em lado nenhum | Singleton |
 
 ## Game Loop: o problema
 
@@ -1014,8 +1043,535 @@ def shoot(self, seat: int) -> Shot:
 - **Linhas 8–9:** cada bola nova é um clone do protótipo que o jogador tem. O `Launcher` faz de `Spawner` da p.17, mas guarda o protótipo em vez de o receber em cada chamada.
 - **Porquê:** na p.17 ainda há uma classe por monstro. Os nossos disparos só diferem nos números: são três objetos da classe `Shot`, lidos do `shots.json`, com o que custa calcular feito uma vez.
 
-## Fecho
+## FSM do NPC: os modos da IA do hóquei
 
-- **Tipo:** fecho
-- **Título:** «Agora abrimos o projeto: por que minijogo começamos?»
-- **Visual:** `closing_hockey`
+- **Tipo:** apoio
+- **Aula:** P5 · FSM · NPC (pp.2–8 e 17)
+- **Título:** «Como decide a IA do hóquei o que fazer?»
+- **A ideia:** está sempre num de três modos; em cada tick lê um evento, e uma tabela dá o modo seguinte.
+- **Diagrama:** `fsm_hoquei`: Q, Σ e δ da IA. Um par sem regra deixa o modo como está.
+- **No jogo:** `npc_modes`: IA contra IA; em baixo, o modo da IA da direita.
+- **Ficheiro:** `party/minigames/hockey/ai.py` (`TRANSITIONS`, `step`)
+
+```python
+TRANSITIONS: dict[tuple[Mode, Cue], Mode] = {
+    (Mode.DEFEND, Cue.PUCK_COMING): Mode.DEFEND,
+    (Mode.DEFEND, Cue.PUCK_IN_REACH): Mode.ATTACK,
+    (Mode.ATTACK, Cue.PUCK_AWAY): Mode.RECOVER,
+    (Mode.ATTACK, Cue.PUCK_COMING): Mode.DEFEND,
+    (Mode.RECOVER, Cue.PUCK_COMING): Mode.DEFEND,
+    (Mode.RECOVER, Cue.PUCK_IN_REACH): Mode.ATTACK,
+    (Mode.RECOVER, Cue.AT_HOME): Mode.DEFEND,
+}
+```
+
+## Moore e Mealy: o que o taco faz e o que soa
+
+- **Tipo:** apoio
+- **Aula:** P5 · FSM · Moore e Mealy (pp.14–15)
+- **Título:** «Onde há Moore e onde há Mealy na IA do hóquei?»
+- **A ideia:** o alvo do taco depende só do modo (Moore); o som sai na transição, do modo e do evento (Mealy).
+- **Diagrama:** `fsm_mealy`: de Recuperar a Defender, por «em casa» não soa; por «remate», alarme.
+- **No jogo:** `npc_mealy`: um remate manda a IA defender, e soa o alarme.
+- **Ficheiro:** `party/minigames/hockey/ai.py` (`OUTPUTS`, `step`, `_aim`)
+
+```python
+OUTPUTS: dict[tuple[Mode, Cue], Sound] = {
+    (Mode.DEFEND, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+    (Mode.RECOVER, Cue.PUCK_IN_REACH): Sound.AI_ATTACK,
+    (Mode.ATTACK, Cue.PUCK_COMING): Sound.AI_ALARM,
+    (Mode.RECOVER, Cue.PUCK_COMING): Sound.AI_ALARM,
+...
+    target = TRANSITIONS.get((mode, cue))
+    if target is not None:
+        return target, OUTPUTS.get((mode, cue))
+```
+
+## Ecrãs: um DFA completo
+
+- **Tipo:** apoio
+- **Aula:** P5 · DFA · ecrãs (pp.7–10 e 16–24)
+- **Título:** «Como passa o jogo de um ecrã para outro?»
+- **A ideia:** cada ecrã é um estado e cada tecla ou aviso um símbolo; uma tabela dá o ecrã seguinte.
+- **Diagrama:** `fsm_ecras`: os 14 ecrãs. Os 238 pares têm destino, e um teste confere-os.
+- **No jogo:** `menus_dfa`: em baixo, o estado do fluxo; no fim, a pausa e o regresso.
+- **Ficheiro:** `party/core/flow.py` (`TRANSITIONS`, `next_screen`, `Flow._change`)
+
+```python
+TRANSITIONS: dict[tuple[ScreenId, FlowEvent], ScreenId] = {
+    (ScreenId.MAIN_MENU, FlowEvent.PLAY): ScreenId.CHOOSE_MINIGAME,
+...
+return TRANSITIONS.get((screen, event), screen)
+...
+if target is self._current:
+    return
+self._screens[self._current].exit()
+self._current = target
+self._screens[target].enter()
+```
+
+## Petanca: as três fases da ronda
+
+- **Tipo:** apoio
+- **Aula:** P5 · DFA · petanca (pp.7–8)
+- **Título:** «Como sabe a petanca o que fazer em cada tick?»
+- **A ideia:** a ronda está numa de três fases; só a AIMING lê as teclas, e a MOVING espera que tudo pare.
+- **Diagrama:** `fsm_petanca`: largar a bola na MOVING e o U na AIMING são laços.
+- **No jogo:** `petanque_phases`: em baixo, a fase da ronda.
+- **Ficheiro:** `party/minigames/petanque/simulation.py` (`_play`, `_throw`, `_pass_turn`)
+
+```python
+if self._phase is Phase.AIMING:
+    ...
+        self._aim(intents[self._thrower], dt)
+self._step_physics(dt)
+...
+if self._phase is Phase.MOVING and self._at_rest():
+    self._pass_turn()
+elif self._phase is Phase.ROUND_OVER:
+    self._pause -= 1
+```
+
+## Códigos do menu: um NDFA
+
+- **Tipo:** apoio
+- **Aula:** P5 · NDFA (pp.11–13)
+- **Título:** «Como reconhece o menu os códigos das cores?»
+- **A ideia:** as letras seguem vários caminhos ao mesmo tempo: guarda-se o conjunto dos estados ativos.
+- **Diagrama:** `fsm_ndfa`: depois do C, 4 estados ativos. O fim de um ramo aceita o código.
+- **No jogo:** `codes_coral`: em baixo, os estados ativos; depois, a Pinta com as cores CORAL.
+- **Ficheiro:** `party/core/codes.py` (`build_transitions`, `CodeRecogniser.read`)
+
+```python
+table: dict[tuple[CodeState, str], frozenset[CodeState]] = {
+    (START, symbol): frozenset({START} | {CodeState(code, 1) for code in words if code[0] == symbol})
+    for symbol in ALPHABET
+}
+for code in words:
+    for matched in range(1, len(code)):
+        table[(CodeState(code, matched), code[matched])] = frozenset({CodeState(code, matched + 1)})
+...
+self._active = frozenset().union(*(self._table.get((state, symbol), frozenset()) for state in self._active))
+return tuple(code for code in self._codes if CodeState(code, len(code)) in self._active)
+```
+
+## Newton: o impulso no choque
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · leis de Newton (p.2)
+- **Título:** «Porque é que o disco ressalta e o taco quase não se mexe?»
+- **A ideia:** no choque, os dois levam o mesmo impulso J em sentidos opostos; cada um muda J/m, e o disco pesa 1/10.
+- **Diagrama:** `fis_impulso`: as massas e o ressalto do hóquei. A parede tem 1/m = 0.
+- **No jogo:** `physics_newton`: com o F3, a linha azul-clara é a velocidade do disco.
+- **Ficheiro:** `party/physics/world.py` (`_resolve`, `_apply_friction`)
+
+```python
+closing_speed = (b.vx - a.vx) * normal_x + (b.vy - a.vy) * normal_y
+if closing_speed < 0.0:
+    restitution = min(a.restitution, b.restitution)
+    impulse = -(1.0 + restitution) * closing_speed / inverse_total
+    a.vx -= impulse * inverse_a * normal_x
+    a.vy -= impulse * inverse_a * normal_y
+    b.vx += impulse * inverse_b * normal_x
+    b.vy += impulse * inverse_b * normal_y
+```
+
+## Broad e narrow phase: só os pares perto
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · broad e narrow phase (pp.4–9)
+- **Título:** «Como encontra a física os choques sem testar tudo com tudo?»
+- **A ideia:** a broad phase guarda os pares na mesma célula com as caixas sobrepostas; a narrow confirma cada um.
+- **Diagrama:** `fis_fases`: 8 peças são 28 pares; seguem só 3: mesma célula, caixas sobrepostas.
+- **No jogo:** `physics_broad`: com o F3, as caixas a laranja e as células ocupadas.
+- **Ficheiro:** `party/physics/world.py` (`_find_contacts`, `_fill_grid`), `party/physics/broadphase.py` (`UniformGrid.find_pairs`) e `party/physics/collision.py` (`collide`)
+
+```python
+count = self._fill_grid(0.0)
+grid, grounded = self._grid, self._grounded
+first, second = grid.first, grid.second
+for k in range(count):
+    a, b = bodies[grounded[first[k]]], bodies[grounded[second[k]]]
+    if a.is_static and b.is_static:
+        continue
+    hit = collide(a, b)
+    if hit is not None:
+        contacts.append(Contact(a, b, *hit))
+```
+
+## SAT: o eixo que separa
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · SAT (pp.13–15)
+- **Título:** «Como sabe a física se dois polígonos se tocam?»
+- **A ideia:** dois convexos estão separados se as sombras num eixo não se sobrepõem; chega testar as normais.
+- **Diagrama:** `fis_sat`: a tocar, a menor sobreposição dá a normal e a profundidade.
+- **No jogo:** `physics_sat`: a rosa, os eixos do SAT. Não corre: tudo o que se mexe é redondo.
+- **Ficheiro:** `party/physics/collision.py` (`_polygon_polygon`, `_least_overlap`)
+
+```python
+for i in range(count):
+    ax, ay = points[i]
+    bx, by = points[(i + 1) % count]
+    edge_x, edge_y = bx - ax, by - ay
+    ...
+    owner_low, owner_high = _project(owner, owner_polygon, owner_cos, owner_sin, axis_x, axis_y)
+    other_low, other_high = _project(other, other_polygon, other_cos, other_sin, axis_x, axis_y)
+    overlap = min(owner_high, other_high) - max(owner_low, other_low)
+    if overlap <= 0.0:
+        return None
+```
+
+## Convex hull: o L em dois convexos
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · convexo e côncavo (pp.10–12)
+- **Título:** «Como bate o disco num obstáculo côncavo?»
+- **A ideia:** o L é côncavo: testa-se primeiro o hull, que é rápido, e só se ele tocar as duas partes.
+- **Diagrama:** `fis_hull`: cortado no canto de dentro, o L dá dois retângulos.
+- **No jogo:** `physics_hull`: com o F3, o hull a amarelo; o disco bate na ponta e no canto.
+- **Ficheiro:** `party/physics/collision.py` (`_compound`) e `party/physics/concave.py` (`convex_hull`, `convex_parts`)
+
+```python
+if _shapes(body, compound.hull, other, other_shape) is None:
+    return None
+deepest: Hit | None = None
+for part in compound.parts:
+    hit = _shapes(body, part, other, other_shape)
+    if hit is not None and (deepest is None or hit[2] > deepest[2]):
+        deepest = hit
+return deepest
+```
+
+## GJK: a distância da bola à pedra
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · GJK (p.16)
+- **Título:** «Como sabe a física se a bola toca na pedra?»
+- **A ideia:** mede a distância do centro da bola à pedra; se for menor do que o raio, tocam-se.
+- **Diagrama:** `fis_gjk`: o simplex aproxima-se da origem só com pontos de suporte.
+- **No jogo:** `physics_gjk`: a bola vermelha, empurrada contra a pedra, para nela.
+- **Ficheiro:** `party/physics/gjk.py` (`gjk`, `gjk_point`) e `party/physics/collision.py` (`_polygon_circle`)
+
+```python
+vx, vy = support(1.0, 0.0)
+simplex: list[Point] = [(vx, vy)]
+for _ in range(MAX_ITERATIONS):
+    squared = vx * vx + vy * vy
+    ...
+    wx, wy = support(-vx, -vy)
+    if squared - (vx * wx + vy * wy) <= TOLERANCE * squared:
+        return math.sqrt(squared), (vx, vy)
+    simplex.append((wx, wy))
+    nearest = _reduce(simplex)
+```
+
+## Time of impact: o disco não atravessa a barra
+
+- **Tipo:** apoio
+- **Aula:** P6 · Física · deteção contínua (pp.17–18)
+- **Título:** «Porque é que o disco rápido não atravessa uma barra fina?»
+- **A ideia:** um círculo rápido só anda até ao instante em que toca: avança distância/velocidade e mede outra vez.
+- **Diagrama:** `fis_toi`: aos passos, atravessava; com o avanço conservador, para no choque.
+- **No jogo:** `physics_toi`: com o F3, o disco rápido bate nas barras finas e ressalta.
+- **Ficheiro:** `party/physics/world.py` (`_impact`) e `party/physics/collision.py` (`time_of_impact`, `_impact`)
+
+```python
+impact = time_of_impact(body, shape.radius, other, dt)
+...
+moment = 0.0
+for _ in range(MAX_TOI_ITERATIONS):
+    moment += distance / speed
+    if moment >= dt:
+        return None
+    ...
+    if distance <= TOI_TOLERANCE:
+        break
+```
+
+## Balística: o voo em arco
+
+- **Tipo:** apoio
+- **Aula:** Ficha da UC · Física · balística
+- **Título:** «Como cai a bola exatamente onde a sombra dizia?»
+- **A ideia:** no ar, a altura só sente a gravidade, uma aceleração constante, e a fórmula exata vale em qualquer passo.
+- **Diagrama:** `fis_arco`: com o Euler semi-implícito, caía um tick antes, 5 px ao lado.
+- **No jogo:** `physics_arc`: na Pinta, as bolas sobem e descem por cima da sombra.
+- **Ficheiro:** `party/physics/world.py` (`_fly`, `time_to_land`)
+
+```python
+gravity = self._gravity
+time = time_to_land(body.z, body.vz, gravity)
+if time > dt:
+    z = body.z + (body.vz - gravity * dt / 2) * dt
+    if z > 0.0:
+        body.z = z
+        body.vz -= gravity * dt
+        return dt
+...
+return (vz + math.sqrt(vz * vz + 2.0 * gravity * z)) / gravity
+```
+
+## Rede: quem corre o jogo
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · autoridade (Expanded p.30)
+- **Título:** «Numa partida em rede, quem corre o jogo?»
+- **A ideia:** só o PC que criou a sala corre o jogo; o outro manda as teclas e desenha os estados que recebe.
+- **Diagrama:** `rede_autoridade`: o convidado propõe, o anfitrião decide. Um `Move` fora de [-1, 1] vai fora.
+- **No jogo:** `net_match`: os dois lados no mesmo PC, por loopback, gravados do jogo.
+- **Ficheiro:** `party/net/remote_match.py` (`HostMatch.advance`) e `party/matches.py` (`room_match`)
+
+```python
+self._loop: GameLoop[S] = GameLoop(simulation, (keyboard, self._guest), FixedStep())
+...
+received = self._port.receive()
+for datagram in received:
+    self._guest.receive(datagram)
+...
+ticks = self._loop.advance(frame_ns)
+for state in self._loop.frame_states:
+    self._port.send(self._sender.datagram(state))
+```
+
+## Rede: salas por multicast
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · multicast (pp.4, 10 e 13)
+- **Título:** «Como aparece a sala sem escrever IPs?»
+- **A ideia:** o anfitrião anuncia a sala a um grupo multicast; quem procura entrou no grupo e lê o IP na origem do pacote.
+- **Diagrama:** `rede_multicast`: o grupo 239.255.42.99. Com TTL 1, o anúncio não passa do router.
+- **No jogo:** `net_rooms`: o «Procurar sala» do convidado.
+- **Ficheiro:** `party/net/rooms.py` (`RoomAnnouncer`, `RoomFinder`) e `party/screens/rooms.py` (`FindRoomScreen`)
+
+```python
+sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, TTL)
+...
+self._sock.sendto(self._datagram, (GROUP, PORT))
+...
+sock.bind(("", PORT))
+...
+sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, group + interface)
+...
+size, (ip, _) = self._sock.recvfrom_into(self._buffer)
+```
+
+## Rede: o lobby e os lançamentos por TCP
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · TCP (pp.11 e 14–17; Expanded p.25)
+- **Título:** «O que vai por TCP, e porquê?»
+- **A ideia:** o que tem de chegar uma vez e pela ordem vai por TCP: o lobby e o lançamento da petanca.
+- **Diagrama:** `rede_tcp`: as mensagens do lobby e o `Throw` da petanca, com os bytes.
+- **No jogo:** `net_throw`: o convidado (azul) lança duas vezes, cada uma num `Throw`.
+- **Ficheiro:** `party/net/lobby.py` (`MessageReader.feed`), `party/net/link.py` (`TcpLink`) e `party/minigames/petanque/room.py` (`ThrowSender`)
+
+```python
+pending += data
+messages: list[Message] = []
+offset = 0
+while offset < len(pending):
+    size = message_size(pending[offset])
+    if len(pending) - offset < size:
+        break  # the rest of this message comes in a later recv
+    messages.append(unpack_from(pending, offset))
+    offset += size
+del pending[:offset]
+```
+
+## Rede: comandos por UDP, repetidos
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · UDP (pp.11 e 20; Expanded p.3)
+- **Título:** «O que vai por UDP, e se um pacote se perder?»
+- **A ideia:** as teclas vão por UDP; cada pacote repete os toques do último segundo, e o anfitrião só aceita ticks novos.
+- **Diagrama:** `rede_udp`: perde-se o pacote do tick 41, e o `Release` chega no do 42.
+- **No jogo:** `net_commands_lost`: 30% dos pacotes do convidado perdidos de propósito.
+- **Ficheiro:** `party/net/remote_commands.py` (`CommandSender.datagram`) e `party/core/commands.py` (`Move`)
+
+```python
+RESEND_TICKS: int = TICK_RATE
+...
+for _, packed in self._recent:
+    parts.append(packed)
+...
+floor = self._newest_tick
+for command in unpacked:
+    if command.tick > floor:
+        self._commands.append(command)
+```
+
+## Rede: interpolação no convidado
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · interpolação (Expanded p.33)
+- **Título:** «Porque é que o disco não salta no convidado?»
+- **A ideia:** o convidado desenha 3 ticks atrás do estado mais novo, entre dois estados, por isso um estado perdido não se vê.
+- **Diagrama:** `rede_interpolacao`: o estado 6 perdeu-se; o disco vai do 5 ao 7 sem saltar.
+- **No jogo:** `net_states_lost`: 20% dos estados deitados fora de propósito. O disco do convidado não salta.
+- **Ficheiro:** `party/net/remote_state.py` (`RemoteStates.frame`) e `party/core/interpolation.py` (`lerp`)
+
+```python
+PLAYOUT_DELAY_TICKS: int = 3
+...
+first = buffer[0]
+if len(buffer) == 1 or first.tick > self._playout:
+    return first, first, 0.0
+second = buffer[1]
+drawn = self._playout + alpha * self._rate
+return first, second, (drawn - first.tick) / (second.tick - first.tick)
+```
+
+## Rede: o chão da Pinta abaixo do MTU
+
+- **Tipo:** apoio
+- **Aula:** P8 · Rede · MTU e diferenças (pp.7 e 20)
+- **Título:** «Como cabe o chão da Pinta num pacote?»
+- **A ideia:** vão só as casas que mudaram nos últimos 8 ticks, e o chão inteiro a cada segundo: ~300 bytes em vez de 1468.
+- **Diagrama:** `rede_pinta`: em ponto pequeno; o do jogo tem 40 × 30 casas. Os bytes são medidos.
+- **No jogo:** `net_paint_floor`: 30% dos pacotes perdidos de propósito. Os dois chãos ficam iguais.
+- **Ficheiro:** `party/minigames/paint/codec.py` (`PaintCodec.encode`) e `party/minigames/paint/state.py` (`PaintState`)
+
+```python
+MAX_UDP_PAYLOAD: int = 1472
+MAX_PAYLOAD: int = MAX_UDP_PAYLOAD - MATCH_HEADER.size
+REPEAT_TICKS: int = 8
+KEYFRAME_TICKS: int = 60
+...
+    return _KIND.pack(KEYFRAME) + head + floor
+changes = b"".join(_CHANGE.pack(cell, floor[cell]) for cell in cells)
+return _KIND.pack(CHANGES) + head + _COUNT.pack(len(cells)) + changes
+```
+
+## NPC do hóquei: prever o disco
+
+- **Tipo:** apoio
+- **Aula:** P10 · IA · NPC (pp.4–5)
+- **Título:** «Como sabe a IA do hóquei onde defender?»
+- **A ideia:** corre a física do jogo num mundo à parte, só com o disco, e põe o taco onde ele vai cruzar.
+- **Diagrama:** `ia_hoquei`: a amarelo, o caminho que a IA simulou. O taco chega primeiro.
+- **No jogo:** `hockey_obstacles`: IA contra IA, gravado do jogo.
+- **Ficheiro:** `party/minigames/hockey/ai.py` (`LookAhead.crossing_y`), `party/physics/world.py` (`PhysicsWorld.step`) e `party/minigames/hockey/simulation.py` (`add_arena`)
+
+```python
+def crossing_y(self, puck: PuckState, line_x: float, toward: float) -> float | None:
+    body = self._puck
+    body.x, body.y, body.vx, body.vy = puck.x, puck.y, puck.vx, puck.vy
+    for _ in range(LOOK_AHEAD_STEPS):
+        self._world.step(STEP)
+        if (body.x - line_x) * toward >= 0:
+            return body.y
+    return None
+```
+
+## PCG: a arena da Pinta
+
+- **Tipo:** apoio
+- **Aula:** P10 · IA · PCG (p.6)
+- **Título:** «Porque é que cada partida da Pinta tem outra arena?»
+- **A ideia:** números ao calhas, a partir de uma semente, põem três blocos à esquerda e espelham-nos na direita.
+- **Diagrama:** `ia_pcg`: as sementes 1 a 8, gravadas do jogo. A tracejado, o espelho.
+- **No jogo:** `pcg_arenas`: três partidas seguidas contra a IA, três arenas.
+- **Ficheiro:** `party/minigames/paint/arena.py` (`generate_arena`) e `party/matches.py` (`paint_against_ai`)
+
+```python
+chance = random.Random(seed)
+for _ in range(MAX_TRIES):
+    ...
+    column = chance.randint(MIN_GAP, HALF_COLUMNS - MIN_GAP // 2 - width)
+    row = chance.randint(MIN_GAP, ROWS - MIN_GAP - height)
+    block = Block(column, row, width, height)
+    if _clear(block) and all(block.apart_from(kept) for kept in left):
+        left.append(block)
+blocks = tuple(left) + tuple(block.mirrored() for block in left)
+```
+
+## A*: a IA da Pinta contorna os blocos
+
+- **Tipo:** apoio
+- **Aula:** P10 · IA · A* (p.13)
+- **Título:** «Como contorna a IA da Pinta os blocos?»
+- **A ideia:** tira sempre da fila a casa com menor f = g + h; como h nunca exagera, o caminho é o mais curto.
+- **Diagrama:** `ia_astar`: em ponto pequeno. No jogo, o A* tira 36 casas da fila; o Dijkstra, 1091.
+- **No jogo:** `astar_path`: com o F3, a linha até ao alvo é o caminho do A*.
+- **Ficheiro:** `party/minigames/paint/pathfinding.py` (`find_path`) e `party/minigames/paint/ai.py` (`PaintAI`)
+
+```python
+while frontier:
+    _f, cost, cell = heapq.heappop(frontier)
+    ...
+    for d_row, d_column in STEPS:
+        ...
+        step_cost = cost + (DIAGONAL if diagonal else STRAIGHT)
+        if step_cost < best.get(nxt, math.inf):
+            best[nxt] = step_cost
+            came_from[nxt] = cell
+            heapq.heappush(frontier, (step_cost + octile(nxt, goal), step_cost, nxt))
+```
+
+## MINIMAX: a petanca média e difícil
+
+- **Tipo:** apoio
+- **Aula:** P10 · IA · MINIMAX (pp.9–11)
+- **Título:** «Como escolhem a petanca média e a difícil?»
+- **A ideia:** experimenta 9 ou 10 lançamentos na física do jogo; o difícil vê também o seguinte (MIN, se for do outro).
+- **Diagrama:** `ia_minimax`: valores inventados. No jogo, o difícil ganha 8–2 ao médio.
+- **No jogo:** `minimax_shot`: o difícil (vermelho) tira a bola azul do pé do bolim.
+- **Ficheiro:** `party/minigames/petanque/search.py` (`minimax`) e `party/matches.py` (`petanque_levels`)
+
+```python
+if depth == 0 or table.thrower is None:
+    return evaluate(table, seat)
+values: list[float] = []
+after = table
+for throw in throws(table, look.inverse):
+    after = yield from look.throw(table, throw)
+    if not voids(after):
+        values.append((yield from minimax(look, after, seat, depth - 1)))
+...
+return max(values) if table.thrower == seat else min(values)
+```
+
+## MCTS: a petanca fácil
+
+- **Tipo:** apoio
+- **Aula:** P10 · IA · MCTS (pp.12 e 15)
+- **Título:** «Como escolhe a petanca fácil?»
+- **A ideia:** joga o resto da ronda ao calhas muitas vezes, numa árvore, e escolhe o lançamento mais visitado.
+- **Diagrama:** `ia_mcts`: uma volta, as quatro fases. Contagens inventadas, em vitórias/visitas.
+- **No jogo:** `mcts_search`: com o F3, os pontos tentados e o anel no escolhido.
+- **Ficheiro:** `party/minigames/petanque/mcts.py` (`grow`) e `party/minigames/petanque/renderer.py` (`PetanqueRenderer._draw_targets`)
+
+```python
+for _ in range(iterations):
+    leaf, path = root, [root]
+    ...
+    end = leaf.table
+    while end.thrower is not None:
+        end = yield from look.throw(end, random_throw(end, chance, look.inverse))
+    value = reward(end, seat)
+    for visited in path:
+        visited.visits += 1
+        visited.total += value
+```
+
+## Rede neuronal: a mira e a força da petanca
+
+- **Tipo:** apoio
+- **Aula:** P10 · IA · rede neuronal (p.14)
+- **Título:** «Com que mira e força se lança, para a bola parar ali?»
+- **A ideia:** uma rede 2-12-12-2, treinada com 3000 lançamentos simulados, dá a mira e a força para a bola parar ali.
+- **Diagrama:** `ia_rede`: o brilho dos neurónios é um desenho, e não os pesos treinados.
+- **No jogo:** `net_aim`: a IA roda, carrega e larga; a bola para no anel que a procura escolheu.
+- **Ficheiro:** `party/minigames/petanque/net.py` (`NeuralNet._activations`) e `party/minigames/petanque/net.json`
+
+```python
+def _activations(self, inputs: Sequence[float]) -> list[list[float]]:
+    values = [list(inputs)]
+    last = len(self._weights) - 1
+    for index, (weights, biases) in enumerate(zip(self._weights, self._biases)):
+        before = values[-1]
+        sums = [sum(w * x for w, x in zip(row, before)) + bias for row, bias in zip(weights, biases)]
+        values.append(sums if index == last else [math.tanh(total) for total in sums])
+    return values
+```
