@@ -1,4 +1,4 @@
-"""The petanque AI's hard level: Monte Carlo Tree Search over the same throws as MINIMAX."""
+"""The petanque AI's easy level: Monte Carlo Tree Search over the same throws as MINIMAX."""
 
 import math
 import random
@@ -21,7 +21,7 @@ from party.minigames.petanque.simulation import Table, score_round
 from party.minigames.petanque.state import PetanqueState
 from party.minigames.petanque.stones import STONES, Stone
 
-ITERATIONS: int = 60  # rounds of the four phases a plan runs: 3.2 s of thinking on average, measured
+ITERATIONS: int = 60  # rounds of the four phases a plan runs: 3.3 s of thinking on average, measured
 # UCB1's constant: how much a child seldom tried is worth trying again. Under the usual √2: with 60
 # iterations for 10 throws, a search that explores more tries each throw about the same.
 EXPLORATION: float = 0.7
@@ -170,7 +170,7 @@ def mcts(
 
 
 class MctsPlanner(SearchPlanner):
-    """A planner for `PetanqueAI` for the hard level (P10 p.12, p.15; ADR 0051): MCTS from the
+    """A planner for `PetanqueAI` for the easy level (P10 p.12, p.15; ADR 0051, 0066): MCTS from the
     tick's table, with the same operators and successor as MINIMAX. Its random numbers come from
     its own generator, seeded once: the same match plays the same way, and a test can repeat it.
     Each search goes to `targets`, if given, for the debug view."""

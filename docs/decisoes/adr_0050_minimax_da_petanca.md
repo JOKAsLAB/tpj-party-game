@@ -1,6 +1,7 @@
 # ADR 0050: MINIMAX na petanca, com a avaliação pela última bola
 
 Data: 2026-12-01. Quem decidiu: António von Hafe, por confirmar pelo grupo no PR.
+Estado: substituído em parte pelo ADR 0066 (níveis do menu).
 
 Contexto: issue #35. A IA da petanca passa a procurar (P10 pp.9–11): fácil e médio diferem na profundidade. Cada nó corre um lançamento na física verdadeira, 2,6 a 13 ms em Python, e o médio corre até 110 por jogada; o jogo não pode parar enquanto a IA pensa. Na petanca, a vez não alterna: lança quem não tem o ponto (ADR 0045).
 

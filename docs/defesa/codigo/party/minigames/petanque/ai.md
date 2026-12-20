@@ -111,7 +111,7 @@ class ThrowPlanner(Protocol):
 
 - É um **controlador** (Command, P4 pp.3–7): o game loop pede-lhe os comandos de cada tick, como ao teclado. O minijogo não sabe se joga uma pessoa ou a IA.
 - É um **NPC** (P10 pp.4–5): percebe o mundo (o estado), decide (o planeador) e age (os comandos).
-- **O planeador entra pelo construtor.** Sem nenhum, é o `PointingPlanner`. O `matches.py` dá-lhe um `MinimaxPlanner` com a profundidade do nível, ou um `MctsPlanner` no difícil ([`matches.md`](../../matches.md)).
+- **O planeador entra pelo construtor.** Sem nenhum, é o `PointingPlanner`. O `matches.py` dá-lhe um `MctsPlanner` no fácil, ou um `MinimaxPlanner` com a profundidade do nível no médio e no difícil ([`matches.md`](../../matches.md)).
 - Guarda o plano a ser pensado, o plano pronto, o tick a partir do qual joga, se está a carregar e o último `Aim` que mandou.
 
 ### `poll`: os comandos de um tick
@@ -135,7 +135,7 @@ class ThrowPlanner(Protocol):
 - **Não é a sua vez:** não faz nada e esquece o plano. Quando a vez voltar, faz um plano novo, porque as bolas podem ter empurrado o bolim.
 - **Se a vez lhe foi tirada a meio** (o jogador desfez o seu lançamento enquanto a IA rodava ou carregava, #38), manda um `Neutral`: a intenção dela tinha a carga ou a rotação ligadas, e ficavam ligadas até à vez seguinte. Quando a vez acaba com o seu próprio lançamento, já não está a carregar nem a rodar, e não manda nada.
 - **Chegou a sua vez:** pede o plano ao planeador e marca a espera de meio segundo.
-- **Enquanto pensa:** o `_think` corre `THINK_STEPS` passos por tick. Só joga quando o plano está pronto e a espera passou. O fácil acaba antes da espera; o médio pensa 1,7 s em média.
+- **Enquanto pensa:** o `_think` corre `THINK_STEPS` passos por tick. Só joga quando o plano está pronto e a espera passou. O médio acaba antes da espera; o difícil pensa 1,8 s em média e o fácil, o MCTS, 3,3 s.
 
 **Problema:** a procura pode precisar de muitos ticks, e o jogo não pode parar à espera; este bloco corre só alguns passos do plano por tick e devolve o plano quando ele acaba, ou nada se ainda está a pensar.
 
@@ -194,8 +194,8 @@ Medido a 30 nov (`tests/test_petanque_ai.py` e uma corrida à parte):
 - **A inversa exata, e não tentativa e erro:** a física do lançamento tem uma fórmula fechada, por isso a IA calcula a carga de uma vez. A rede neuronal do `design.md` (P10 p.14) vai aprender esta mesma relação a partir de lançamentos simulados, e esta fórmula serve para a comparar.
 - **Erros num ciclo fixo, e não ao acaso:** os testes e as medições repetem-se. Com `random`, a IA contra IA dava um resultado diferente em cada corrida.
 - **O NPC simples só aponta:** não escolhe entre apontar e atirar às bolas do outro, nem vê bolas no caminho. Escolher a jogada é a procura ([`search.md`](search.md)).
-- **Um planeador pelo construtor, e não uma subclasse por nível:** a parte das mãos (rodar, carregar, largar) é a mesma em todos os níveis, e só a cabeça muda. O MCTS do difícil é outro planeador ([`mcts.md`](mcts.md)).
-- **Pensar aos bocados, e não de uma vez:** o médio simula até 110 lançamentos, perto de 0,5 s de CPU. De uma vez, o jogo parava esse tempo.
+- **Um planeador pelo construtor, e não uma subclasse por nível:** a parte das mãos (rodar, carregar, largar) é a mesma em todos os níveis, e só a cabeça muda. O MCTS do fácil é outro planeador ([`mcts.md`](mcts.md)).
+- **Pensar aos bocados, e não de uma vez:** o difícil simula até 110 lançamentos, perto de 0,5 s de CPU. De uma vez, o jogo parava esse tempo.
 
 ## Matéria usada
 
