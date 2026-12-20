@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from party.core.commands import PlayerIntent
 from party.core.minigame import PLAYERS, Minigame
 from party.core.state import Outcome
+from party.core.window import WINDOW_HEIGHT, WINDOW_WIDTH
 from party.minigames.hockey.state import (
     NO_POWERUP,
     NO_POWERUP_STATE,
@@ -21,8 +22,8 @@ from party.minigames.hockey.powerups import POWERUPS, PowerUpSchedule
 from party.physics.body import Body, Circle, Polygon
 from party.physics.world import Contact
 
-ARENA_WIDTH: float = 800.0  # world units; the left half is the first player's, the right the second's
-ARENA_HEIGHT: float = 600.0
+ARENA_WIDTH: float = float(WINDOW_WIDTH)  # the rink fills the window; the left half is the first player's
+ARENA_HEIGHT: float = float(WINDOW_HEIGHT)
 PUCK_RADIUS: float = 12.0
 PADDLE_RADIUS: float = 30.0  # world units: two and a half pucks, a tenth of the arena's height across
 PADDLE_WALL_GAP: float = 1.0  # world units the paddle keeps off the walls, so the physics never pushes it

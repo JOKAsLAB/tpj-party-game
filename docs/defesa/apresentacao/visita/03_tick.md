@@ -26,7 +26,7 @@
  comando .................... party/core/commands.py, Move, linha 75
    │  Move(x=1, y=0) escreve na intenção do jogador: «quero ir para a direita»
    ▼
- regras ..................... party/minigames/hockey/simulation.py, _play, linha 249
+ regras ..................... party/minigames/hockey/simulation.py, _play, linha 250
    │  o taco ganha velocidade, a física move tudo, verifica-se o golo
    ▼
  fotografia ................. HockeyState: o estado do tick, que nunca muda
@@ -184,7 +184,7 @@ class Move(Command):
 
 ## 6. As regras do hóquei
 
-**Abrir:** `party/core/minigame.py`, linhas 48 a 56; depois `party/minigames/hockey/simulation.py`, linhas 249 a 268 e 174 a 180.
+**Abrir:** `party/core/minigame.py`, linhas 48 a 56; depois `party/minigames/hockey/simulation.py`, linhas 250 a 269 e 175 a 181.
 
 ```python
 def update(self, tick: int, intents: Sequence[PlayerIntent], dt: float) -> S:
@@ -206,13 +206,13 @@ def update(self, intent: PlayerIntent, dt: float) -> None:
     body.vy = _stop_at_edge(intent.move_y * speed, body.y, self._min_y, self._max_y, dt)
 ```
 
-**Dizer:** «O `update` é igual para os três minijogos e está na classe base, `Minigame`. Se a partida ainda está a ser jogada, chama o `_play`, que é onde cada minijogo escreve as suas regras, e no fim tira a fotografia. Isto é o **Subclass Sandbox** da P4: a base dá as operações (juntar corpos, correr a física, dar um ponto) e cada minijogo usa-as no seu `_play`. No hóquei, o `_play` dá a cada taco a velocidade da sua intenção, corre a física, mantém os tacos na sua metade, verifica o golo e os power-ups. O taco anda a `PADDLE_SPEED`, 400 unidades por segundo, na linha 30. Para um taco mais rápido, sobe-se esse valor. Na diagonal não anda mais depressa: divide-se pelo comprimento da direção, na linha 178.»
+**Dizer:** «O `update` é igual para os três minijogos e está na classe base, `Minigame`. Se a partida ainda está a ser jogada, chama o `_play`, que é onde cada minijogo escreve as suas regras, e no fim tira a fotografia. Isto é o **Subclass Sandbox** da P4: a base dá as operações (juntar corpos, correr a física, dar um ponto) e cada minijogo usa-as no seu `_play`. No hóquei, o `_play` dá a cada taco a velocidade da sua intenção, corre a física, mantém os tacos na sua metade, verifica o golo e os power-ups. O taco anda a `PADDLE_SPEED`, 400 unidades por segundo, na linha 31. Para um taco mais rápido, sobe-se esse valor. Na diagonal não anda mais depressa: divide-se pelo comprimento da direção, na linha 179.»
 
 **Perceber:**
 
 - `math.hypot(x, y)` é o comprimento da seta (x, y): na diagonal, (1, 1), dá 1,41. Sem a divisão, o taco andava 41% mais depressa na diagonal.
 - `body.vx` e `body.vy` são a velocidade do corpo da física, em cada eixo. Quem o move é a física, no `_step_physics` (paragem 9).
-- Uma **unidade** do mundo é um píxel: a pista tem 800 × 600 unidades e a janela 800 × 600 píxeis (`app.py`, linha 59).
+- Uma **unidade** do mundo é um píxel: a pista tem 800 × 600 unidades e a janela 800 × 600 píxeis. O tamanho está escrito num só sítio, `party/core/window.py`, linhas 5 e 6: a `app.py` abre a janela com ele (linha 59), e os três minijogos tiram dali o tamanho do campo.
 
 ## 7. A fotografia
 
@@ -258,7 +258,7 @@ def lerp(start: float, end: float, alpha: float) -> float:
 
 ## Experimenta
 
-1. **Um taco mais rápido.** Em `party/minigames/hockey/simulation.py`, linha 30: `PADDLE_SPEED: float = 600.0`. O teu taco e o da IA andam 50% mais depressa, porque os dois usam a mesma regra.
+1. **Um taco mais rápido.** Em `party/minigames/hockey/simulation.py`, linha 31: `PADDLE_SPEED: float = 600.0`. O teu taco e o da IA andam 50% mais depressa, porque os dois usam a mesma regra.
 2. **Desenhar a 60 frames por segundo.** Em `party/app.py`, linha 60: `MAX_FPS: int = 60`. Sem vsync, o jogo desenha menos vezes; as regras continuam a 60 ticks, por isso a partida dura o mesmo. Com vsync ligado, esta linha não conta, porque quem manda é o monitor.
 3. **30 ticks por segundo.** Em `party/core/loop.py`, linha 11: `TICK_RATE: int = 30`. O jogo corre, e o tempo da Pinta continua a ser 60 segundos, porque se conta em `MATCH_SECONDS * TICK_RATE` ticks. Mas cerca de vinte testes deixam de passar, entre eles os que confirmam que a IA do hóquei marca golos: a física e a IA foram afinadas a 60 ticks por segundo, e com passos duas vezes maiores o disco anda o dobro em cada tick. Com 120, falham uns 25, pela mesma razão. É a prova de que mudar o `TICK_RATE` não é uma mudança de afinação: muda a precisão da simulação.
 
@@ -287,7 +287,7 @@ As regras avançam sempre em ticks de 1/60 s, seja qual for o número de frames 
 
 <details><summary>Resposta</summary>
 
-Depende do que se quer dizer com isso. Para os objetos andarem mais depressa, sobem-se as velocidades: o taco é `PADDLE_SPEED`, na linha 30 de `hockey/simulation.py`. O `TICK_RATE` (`loop.py`, linha 11) não muda a velocidade do jogo, porque as regras correm sempre em tempo real; muda quantas vezes por segundo se calcula. Se se mudar, a física e a IA, que foram afinadas a 60, comportam-se de outra maneira, e uns vinte testes falham.
+Depende do que se quer dizer com isso. Para os objetos andarem mais depressa, sobem-se as velocidades: o taco é `PADDLE_SPEED`, na linha 31 de `hockey/simulation.py`. O `TICK_RATE` (`loop.py`, linha 11) não muda a velocidade do jogo, porque as regras correm sempre em tempo real; muda quantas vezes por segundo se calcula. Se se mudar, a física e a IA, que foram afinadas a 60, comportam-se de outra maneira, e uns vinte testes falham.
 
 </details>
 
@@ -352,7 +352,7 @@ Em dois sítios. No ecrã: desenha-se numa imagem escondida e o `pygame.display.
 
 <details><summary>Resposta</summary>
 
-`PADDLE_SPEED`, em `party/minigames/hockey/simulation.py`, linha 30: 400 unidades por segundo. Uma unidade é um píxel. Muda-se o valor e o teu taco e o da IA mudam juntos, porque usam a mesma regra (`Paddle.update`, linha 174).
+`PADDLE_SPEED`, em `party/minigames/hockey/simulation.py`, linha 31: 400 unidades por segundo. Uma unidade é um píxel. Muda-se o valor e o teu taco e o da IA mudam juntos, porque usam a mesma regra (`Paddle.update`, linha 175).
 
 </details>
 
@@ -360,7 +360,7 @@ Em dois sítios. No ecrã: desenha-se numa imagem escondida e o `pygame.display.
 
 <details><summary>Resposta</summary>
 
-Na diagonal, a direção é (1, 1), com comprimento de 1,41. Na linha 178 de `hockey/simulation.py`, se o comprimento passar de 1, a velocidade divide-se por ele, e a velocidade total fica igual à de andar a direito.
+Na diagonal, a direção é (1, 1), com comprimento de 1,41. Na linha 179 de `hockey/simulation.py`, se o comprimento passar de 1, a velocidade divide-se por ele, e a velocidade total fica igual à de andar a direito.
 
 </details>
 

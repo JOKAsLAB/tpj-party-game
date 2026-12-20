@@ -18,7 +18,7 @@ Aqui, o contrarregra é a `app.py`, o guião é a tabela do fluxo e os atores s�
 
 ```python
 WINDOW_TITLE: str = "Party game"
-WINDOW_SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))  # one world unit per pixel
+WINDOW_SIZE: tuple[int, int] = (WINDOW_WIDTH, WINDOW_HEIGHT)  # one world unit per pixel
 MAX_FPS: int = 120  # cap on drawing without vsync; the simulation keeps its own tick rate
 VSYNC_GUARD_FPS: int = 500  # with vsync, above common screens (up to 360 Hz): it only stops a driver that never waits
 NO_FAST_RENDERER: str = "no fast renderer available"  # pygame's warning when SDL draws without a graphics card
@@ -27,7 +27,7 @@ IMAGES_NOT_LOADED: str = (
 )
 ```
 
-- A janela tem o tamanho da arena, com uma unidade do mundo por píxel. A arena da Pinta tem o mesmo tamanho (800 × 600), e um teste confirma-o. Se um dia a janela mudar de tamanho, a escala entra no desenho, e a física não muda.
+- O tamanho da janela vem do [`core/window.py`](core/window.md), o único sítio onde está escrito, e os três minijogos tiram de lá o tamanho do campo. Uma unidade do mundo é um píxel. Até à #173, a `app.py` tirava-o da pista do hóquei, e a Pinta e a petanca repetiam o 800 × 600 à mão. O que acontece quando a janela muda está em [`window.md`](core/window.md).
 - `MAX_FPS` limita o desenho quando não há vsync: sem ele, o loop desenhava milhares de frames por segundo e gastava um núcleo do processador para nada. A simulação corre a 60 ticks por segundo seja qual for este valor, por causa do acumulador.
 - `VSYNC_GUARD_FPS` é o limite quando há vsync. Aí quem marca o ritmo é o ecrã; os 500 só travam um driver que aceita o vsync e não espera (o bloco seguinte).
 - `NO_FAST_RENDERER` é o texto do aviso que o pygame dá quando o SDL desenha sem placa gráfica. Tem nome porque o `open_window` o procura.

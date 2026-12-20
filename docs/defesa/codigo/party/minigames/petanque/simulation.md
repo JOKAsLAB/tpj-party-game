@@ -13,13 +13,14 @@ Numa petanca a sério, ninguém lança enquanto há bolas a rolar. Quando param,
 **Problema:** a física e as regras precisam de números com nome: o tamanho do campo, das bolas, o atrito, a força do lançamento.
 
 ```python
-FIELD_WIDTH: float = 800.0  # world units, as the hockey's rink: the same window
-FIELD_HEIGHT: float = 600.0
+FIELD_WIDTH: float = float(WINDOW_WIDTH)  # world units: the field fills the window, as the hockey's rink
+FIELD_HEIGHT: float = float(WINDOW_HEIGHT)
 CIRCLE_X: float = FIELD_WIDTH / 2  # the throwing circle, where every ball leaves from
 CIRCLE_Y: float = 540.0  # near the bottom edge, with the field ahead of it
 ```
 
-- O campo tem o tamanho da janela, como a pista do hóquei. O círculo de lançamento fica ao centro, em baixo.
+- O campo tem o tamanho da janela, como a pista do hóquei: as duas medidas vêm do [`core/window.py`](../../core/window.md), 800 × 600. O `float(...)` passa os píxeis, inteiros, a unidades do mundo. Até à #173, o 800 × 600 estava escrito aqui à mão.
+- O círculo de lançamento fica ao centro, em baixo. O `CIRCLE_X` acompanha a janela, porque é metade da largura; o `CIRCLE_Y` é um número fixo, por isso numa janela mais alta o círculo deixava de estar junto à borda de baixo.
 
 **Problema:** a física precisa das massas, do ressalto e do atrito, e o voo de um tempo igual em todos os lançamentos.
 

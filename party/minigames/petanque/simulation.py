@@ -8,6 +8,7 @@ from typing import Protocol
 from party.core.commands import PlayerIntent
 from party.core.loop import TICK_RATE
 from party.core.minigame import PLAYERS, Minigame
+from party.core.window import WINDOW_HEIGHT, WINDOW_WIDTH
 from party.minigames.petanque.state import (
     BALLS_PER_SEAT,
     BallState,
@@ -21,8 +22,8 @@ from party.physics.body import Body, Circle
 from party.physics.gjk import gjk_point
 from party.physics.world import GRAVITY, time_to_land
 
-FIELD_WIDTH: float = 800.0  # world units, as the hockey's rink: the same window
-FIELD_HEIGHT: float = 600.0
+FIELD_WIDTH: float = float(WINDOW_WIDTH)  # world units: the field fills the window, as the hockey's rink
+FIELD_HEIGHT: float = float(WINDOW_HEIGHT)
 CIRCLE_X: float = FIELD_WIDTH / 2  # the throwing circle, where every ball leaves from
 CIRCLE_Y: float = 540.0  # near the bottom edge, with the field ahead of it
 CIRCLE_RADIUS: float = 25.0  # world units, as the renderer draws it; the rules use only its centre

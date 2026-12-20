@@ -21,6 +21,7 @@ from party.core.loop import NANOSECONDS_PER_SECOND
 from party.core.mixer_audio import SOUNDS_DIR, MixerAudio, ask_for_mixer
 from party.core.services import Audio, Images, Sound, services
 from party.core.state import MinigameId
+from party.core.window import WINDOW_HEIGHT, WINDOW_WIDTH
 from party.matches import (
     AGAINST_AI,
     AGAINST_AI_LABEL,
@@ -36,7 +37,6 @@ from party.matches import (
     room_match,
 )
 from party.minigames.hockey.renderer import HockeyRenderer
-from party.minigames.hockey.simulation import ARENA_HEIGHT, ARENA_WIDTH
 from party.minigames.hockey.sounds import HockeySounds
 from party.minigames.paint.ai import AIPaths
 from party.minigames.paint.renderer import PaintRenderer
@@ -56,7 +56,7 @@ from party.screens.screen import Screen
 from party.screens.texts import MINIGAME_NAMES
 
 WINDOW_TITLE: str = "Party game"
-WINDOW_SIZE: tuple[int, int] = (int(ARENA_WIDTH), int(ARENA_HEIGHT))  # one world unit per pixel
+WINDOW_SIZE: tuple[int, int] = (WINDOW_WIDTH, WINDOW_HEIGHT)  # one world unit per pixel
 MAX_FPS: int = 120  # cap on drawing without vsync; the simulation keeps its own tick rate
 VSYNC_GUARD_FPS: int = 500  # with vsync, above common screens (up to 360 Hz): it only stops a driver that never waits
 NO_FAST_RENDERER: str = "no fast renderer available"  # pygame's warning when SDL draws without a graphics card

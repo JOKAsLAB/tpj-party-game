@@ -27,7 +27,7 @@ party_game/
 ├── docs/
 │   ├── design.md             o jogo: os três minijogos e onde entra cada tópico da matéria
 │   ├── ROADMAP.md            marcos, datas e regras de trabalho
-│   └── decisoes/             63 ADR, uma decisão por ficheiro
+│   └── decisoes/             65 ADR, uma decisão por ficheiro
 ├── README.md                 a montra: o que é, como correr, arquitetura, medições, créditos
 └── requirements.txt          a biblioteca de que o jogo precisa: pygame-ce 2.5.8
 ```

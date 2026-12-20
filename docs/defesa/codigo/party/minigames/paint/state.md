@@ -40,7 +40,7 @@ def paint_of(seat: int) -> int:
     return seat + 1
 ```
 
-- **A grelha:** 40 × 30 = 1200 casas. Cada casa tem 20 × 20 unidades do mundo, por isso a grelha cobre a arena de 800 × 600, a mesma janela do hóquei (`simulation.py`).
+- **A grelha:** 40 × 30 = 1200 casas. O lado de cada casa sai da janela: 800 ÷ 40 = 20 unidades do mundo (`cell_size`, em [`arena.md`](arena.md)), por isso a grelha cobre a arena de 800 × 600. Numa janela de outro tamanho, muda o lado das casas, e o número de casas, e de bytes, fica.
 - **Um byte por casa:** 0 é limpa, 1 é a tinta do lugar 0, 2 a do lugar 1. `paint_of` faz a conta num sítio só.
 - **As bolas no ar:** no máximo 4 por jogador. O `simulation.py` garante-o com o intervalo entre disparos, e um teste prende essa relação.
 - **As gotas no ar:** no máximo 16. É o que cabe: com 16 gotas de 6 bytes, os tipos de disparo e a marca no chão (#29), o estado fica em 1463 bytes; com a semente da arena (#30), em 1467, abaixo dos 1472 de um datagrama (bloco do `PaintState`).

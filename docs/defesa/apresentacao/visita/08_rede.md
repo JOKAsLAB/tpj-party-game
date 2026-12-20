@@ -160,7 +160,7 @@ ONLY_TYPE: struct.Struct = struct.Struct("!B")  # READY and LEAVE: the type says
 - O convidado precisa da semente antes da primeira fotografia, para montar a fotografia do tick 0 (`paint_in_room`, `matches.py`, linha 246). Depois, cada fotografia leva a semente também, e o desenho gera os blocos a partir dela.
 - Contra a IA, a semente sorteia-se noutro sítio: `matches.py`, linha 50.
 - O `ThrowSender` embrulha o teclado do convidado. As teclas continuam a ir por UDP, para o anfitrião ver a mira a rodar e a carga a subir; ao largar, vai também o `THROW` pelo lobby, um por vez.
-- No anfitrião, o lançamento entra numa fila, a `ThrowInbox` (`lobby.py`, linha 221), e a simulação tira um por tick. Lá, o `Release` do convidado não lança nada (`petanque/simulation.py`, linha 313).
+- No anfitrião, o lançamento entra numa fila, a `ThrowInbox` (`lobby.py`, linha 221), e a simulação tira um por tick. Lá, o `Release` do convidado não lança nada (`petanque/simulation.py`, linha 314).
 - Um `THROW` de uma partida anterior ignora-se, porque leva o número da partida (`lobby.py`, linha 487).
 - Em rede, a petanca não tem desfazer: os dois PCs teriam de concordar (`matches.py`, linha 260; ADR 0054).
 

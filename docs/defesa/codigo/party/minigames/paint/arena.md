@@ -10,21 +10,49 @@ Isto chama-se **geração procedural** (PCG, *procedural content generation*, P1
 
 ## O código, bloco a bloco
 
-### As medidas da arena e as partidas
+### O lado das casas, as medidas da arena e as partidas
+
+**Problema:** o chão tem de encher a janela, mas é uma grelha com um número fixo de casas, 40 × 30 (`state.py`). O que se ajusta é o lado de cada casa, e há janelas em que a conta não dá certo.
+
+```python
+def cell_size(width: int, height: int) -> float:
+    ...
+    size, left_over = divmod(width, COLUMNS)
+    if size < 1 or left_over or size * ROWS != height:
+        raise ValueError(f"a {COLUMNS} x {ROWS} grid has no square cells of whole pixels in a {width} x {height} window")
+    return float(size)
+
+
+CELL_SIZE: float = cell_size(WINDOW_WIDTH, WINDOW_HEIGHT)  # world units per cell of the floor's grid: 20
+```
+
+- **Porque é a casa que muda, e não o número de casas.** O número de casas é o formato do estado: um byte por casa, 1200 bytes, que vão pela rede ([`state.md`](state.md)). Se a janela mudasse o número de casas, mudava a mensagem; com 80 × 60 casas, o chão inteiro tinha 4800 bytes e já não cabia num datagrama de 1472 ([`codec.md`](codec.md)). Por isso a janela muda só o lado da casa, e os bytes ficam.
+- **`divmod(width, COLUMNS)`** dá duas respostas de uma vez: quantas vezes o 40 cabe na largura e quanto sobra. `divmod(800, 40)` dá `(20, 0)`: casas de 20, e não sobra nada.
+- **As três condições do `if`.** O jogo para se as casas tiverem 0 de lado (`size < 1`), se sobrarem píxeis à direita (`left_over`), ou se as 30 filas não derem a altura (`size * ROWS != height`), porque aí as casas não seriam quadradas. Passo a passo:
+
+| Janela | `divmod(largura, 40)` | 30 filas × lado | Resultado |
+|---|---|---|---|
+| 800 × 600 | (20, 0) | 30 × 20 = 600 | casas de 20 |
+| 1000 × 750 | (25, 0) | 30 × 25 = 750 | casas de 25 |
+| 1000 × 600 | (25, 0) | 30 × 25 = 750, não 600 | `ValueError`: as casas não saíam quadradas |
+| 810 × 600 | (20, 10) | — | `ValueError`: sobravam 10 píxeis, uma faixa sem casas |
+| 0 × 0 | (0, 0) | — | `ValueError`: casas sem lado |
+
+- **Parar ao carregar** (`raise ValueError`): a função corre quando o ficheiro se importa, ao abrir o jogo. Uma janela errada aparece logo, com a mensagem a dizer porquê, e não a meio de uma partida, com o chão cortado. É o mesmo que o `check_spots` faz a um pick-up fora do chão ([`simulation.md`](simulation.md)). Os píxeis têm de ser inteiros porque o desenho faz um quadrado de imagem por casa, com `int(CELL_SIZE)` píxeis de lado ([`renderer.md`](renderer.md)).
+- **A alternativa que ficou de lado:** deixar a casa com 20 e verificar só que 40 × 20 dá a janela. Também parava o jogo numa janela errada, mas parava em todas as janelas diferentes de 800 × 600, até alguém mudar o 20 à mão. Assim, a Pinta acompanha a janela sempre que a conta dá.
 
 **Problema:** o gerador precisa de saber o tamanho da arena e onde os jogadores começam, e o `simulation.py`, que importa o gerador, também.
 
 ```python
-CELL_SIZE: float = 20.0  # world units per cell of the floor's grid
-ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # 800, as the hockey's: the same window
-ARENA_HEIGHT: float = ROWS * CELL_SIZE  # 600
+ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # the window's: the floor fills it
+ARENA_HEIGHT: float = ROWS * CELL_SIZE
 START: tuple[tuple[float, float, float], tuple[float, float, float]] = (
     (ARENA_WIDTH / 4, ARENA_HEIGHT / 2, 0.0),
     (ARENA_WIDTH * 3 / 4, ARENA_HEIGHT / 2, math.pi),
 )
 ```
 
-- **A arena sai da grelha:** 40 casas de 20 dão 800, e 30 dão 600, o tamanho da janela do hóquei, por isso a mesma janela serve os três minijogos.
+- **A arena sai da grelha:** 40 casas de 20 dão 800, e 30 dão 600. Com a verificação do `cell_size`, isto é sempre o tamanho da janela ([`core/window.md`](../../core/window.md)), a mesma dos três minijogos.
 - **`START`:** o lugar 0 começa a um quarto da largura, a apontar para a direita; o 1 a três quartos, a apontar para a esquerda (π radianos).
 - Estavam no `simulation.py` até à #30. Passaram para aqui porque o `simulation.py` importa este ficheiro; se este importasse o `simulation.py`, os dois ficavam à espera um do outro (importação circular). O `simulation.py` importa-os daqui, e quem os lia de lá continua a lê-los.
 
@@ -148,7 +176,7 @@ Gerar uma arena custa cerca de 50 µs (o mais rápido de 5 corridas de 1000 seme
 | PCG: conteúdo gerado a partir de uma semente | P10 | `generate_arena`, com `random.Random(seed)` |
 | Protocolo binário: só a semente viaja | P8 p.20 | a semente em 4 bytes, no estado ([`state.md`](state.md)) |
 
-Fora dos slides: o gerador com semente do Python (`random.Random`), o espelho para a arena ser justa, a folga que dispensa procurar caminhos, a distância de um ponto a um retângulo.
+Fora dos slides: o gerador com semente do Python (`random.Random`), o espelho para a arena ser justa, a folga que dispensa procurar caminhos, a distância de um ponto a um retângulo, o lado das casas tirado da janela e verificado ao carregar.
 
 ## O que dizer na defesa
 
@@ -162,5 +190,6 @@ Fora dos slides: o gerador com semente do Python (`random.Random`), o espelho pa
 3. **Como sabem que nenhum bloco fecha uma parte do chão?** Por construção: entre dois blocos, e entre um bloco e a borda, há sempre 2 casas, mais do que o jogador. Os testes confirmam-no em 200 sementes com um flood fill, que conta as casas a que se chega a partir de uma.
 4. **Porque em espelho?** Para os dois lugares terem a mesma arena; senão, uma semente podia ajudar um dos dois.
 5. **E se o gerador não conseguir pôr os blocos?** Ao fim de 200 tentativas para, e a arena fica com menos blocos. Como as tentativas vêm da semente, essa arena é sempre igual: continua fixa.
+6. **E se eu mudar o tamanho da janela?** As casas mudam de lado: com 1000 × 750, ficam com 25. Se a janela não der casas quadradas de píxeis inteiros, como 1000 × 600, o jogo não arranca e o `ValueError` diz porquê. O número de casas não muda, porque é o formato do estado e da rede. Os sítios dos pick-ups (`shots.json`) estão em unidades fixas e não acompanham.
 
 Testes: `tests/test_paint_arena.py`.

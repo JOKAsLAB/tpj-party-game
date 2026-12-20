@@ -8,8 +8,10 @@ from party.minigames.paint.arena import (
     MIN_GAP,
     OPEN_SEED,
     Block,
+    cell_size,
     generate_arena,
 )
+from party.minigames.paint.player import PLAYER_RADIUS
 from party.minigames.paint.shots import SHOTS
 from party.minigames.paint.simulation import CELL_SIZE, START
 from party.minigames.paint.state import CELLS, COLUMNS, ROWS
@@ -84,6 +86,9 @@ class GenerateArenaTest(unittest.TestCase):
                         )
                         self.assertTrue(apart, other)
 
+    def test_the_gap_between_blocks_lets_a_player_through(self) -> None:
+        self.assertGreater(MIN_GAP * CELL_SIZE, 2 * PLAYER_RADIUS)  # the cells follow the window, the player does not
+
     def test_the_starts_and_the_pick_up_spots_stay_clear(self) -> None:
         points = [(x, y) for x, y, _aim in START] + list(SHOTS.spots)
         for seed in SEEDS:
@@ -106,3 +111,14 @@ class GenerateArenaTest(unittest.TestCase):
         }
         self.assertEqual({cell for cell, blocked in enumerate(arena.blocked) if blocked}, cells)
         self.assertEqual(arena.paintable, CELLS - len(cells))
+
+
+class CellSizeTest(unittest.TestCase):
+    def test_the_grid_fills_the_window_with_square_cells(self) -> None:
+        self.assertEqual(cell_size(800, 600), 20.0)
+        self.assertEqual(cell_size(1000, 750), 25.0)
+
+    def test_a_window_with_no_square_cells_of_whole_pixels_stops_the_game(self) -> None:
+        for width, height in ((1280, 720), (810, 600), (800, 610), (0, 0)):
+            with self.subTest(width=width, height=height), self.assertRaises(ValueError):
+                cell_size(width, height)

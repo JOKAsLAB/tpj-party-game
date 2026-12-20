@@ -4,7 +4,7 @@
 
 ## 1. A arena gerada pela semente
 
-**Abrir:** `party/minigames/paint/arena.py` (Ctrl+P, `paint/arena`), linhas 18 a 23; depois as linhas 84 a 98.
+**Abrir:** `party/minigames/paint/arena.py` (Ctrl+P, `paint/arena`), linhas 31 a 36; depois as linhas 97 a 111.
 
 ```python
 BLOCKS_PER_SIDE: int = 3  # each one has its mirror on the other side
@@ -37,7 +37,7 @@ MAX_TRIES: int = 200  # blocks tried for one side; a seed that places fewer has 
 
 **Perceber:**
 
-- O chão é uma grelha de 40 × 30 casas (`state.py`, linhas 12 e 13), cada uma com 20 unidades de lado (`CELL_SIZE`, `arena.py`, linha 10). Por isso a arena tem 800 × 600, como o hóquei. Os blocos são retângulos de casas inteiras.
+- O chão é uma grelha de 40 × 30 casas (`state.py`, linhas 12 e 13), cada uma com 20 unidades de lado (`CELL_SIZE`, `arena.py`, linha 23). O lado sai da janela, que está em `party/core/window.py`: 800 ÷ 40 = 20. Por isso a arena tem 800 × 600, como o hóquei. Os blocos são retângulos de casas inteiras.
 - `random.Random(seed)` é um gerador de números «ao acaso» só da arena. Não é acaso a sério: é uma conta que, a partir do mesmo número inicial, dá sempre a mesma sequência. Chama-se pseudoaleatório, e é isso que deixa a semente repetir a arena.
 - A folga entre blocos e às bordas é de 2 casas, 40 unidades (`MIN_GAP`), e um jogador tem 36 de largura (`PLAYER_RADIUS = 18`, `player.py`, linha 10). Por isso nenhum bloco fecha uma parte do chão. A arena é jogável **por construção**: não é preciso confirmar depois com uma procura (ADR 0046).
 - O sorteio tenta 200 vezes no máximo (`MAX_TRIES`). Uma semente com azar pode ficar com menos blocos, mas sempre os mesmos.
@@ -186,7 +186,7 @@ Cada mudança faz-se, corre-se o jogo, joga-se a Pinta contra a IA e desfaz-se, 
 
 1. **Partidas de 30 s.** Em `simulation.py`, linha 34: `MATCH_SECONDS: int = 30`. O relógio começa nos 30. O tempo conta-se em ticks, e o `MATCH_TICKS` da linha 35 acompanha sozinho. Falha 1 teste, o que confirma os 60 s.
 2. **Sempre a mesma arena.** Em `matches.py`, linha 50: `seed = 7`. Todas as partidas contra a IA têm os mesmos seis blocos: volta ao menu, entra outra vez, e a arena repete-se. Todos os testes passam.
-3. **Mais blocos.** Em `arena.py`, linha 18: `BLOCKS_PER_SIDE: int = 5`. A arena passa a ter dez blocos, cinco de cada lado, em espelho. Com o F3, vê-se a IA a contorná-los. Falha 1 teste da IA, que conta com o sítio dos blocos de uma semente.
+3. **Mais blocos.** Em `arena.py`, linha 31: `BLOCKS_PER_SIDE: int = 5`. A arena passa a ter dez blocos, cinco de cada lado, em espelho. Com o F3, vê-se a IA a contorná-los. Falha 1 teste da IA, que conta com o sítio dos blocos de uma semente.
 4. **Um disparo novo.** Em `shots.json`, põe uma vírgula no fim da linha 8 e junta por baixo:
 
    ```json
@@ -206,7 +206,7 @@ Cada mudança faz-se, corre-se o jogo, joga-se a Pinta contra a IA e desfaz-se, 
 
 <details><summary>Resposta</summary>
 
-A Pinta não tem um ficheiro de mapa: a arena é gerada a partir de uma semente, em `party/minigames/paint/arena.py`, no `generate_arena` (linha 74). Muda-se de duas maneiras. Para mudar o tipo de arena, mudam-se as constantes do topo (linhas 18 a 23): quantos blocos de cada lado, de que tamanho e com que folgas. Para jogar sempre na mesma arena, fixa-se a semente em `matches.py`, linha 50, que hoje sorteia uma em cada partida. A semente 0 dá o chão sem blocos. As marcas e os disparos estão no `shots.json`.
+A Pinta não tem um ficheiro de mapa: a arena é gerada a partir de uma semente, em `party/minigames/paint/arena.py`, no `generate_arena` (linha 87). Muda-se de duas maneiras. Para mudar o tipo de arena, mudam-se as constantes do topo (linhas 31 a 36): quantos blocos de cada lado, de que tamanho e com que folgas. Para jogar sempre na mesma arena, fixa-se a semente em `matches.py`, linha 50, que hoje sorteia uma em cada partida. A semente 0 dá o chão sem blocos. As marcas e os disparos estão no `shots.json`.
 
 </details>
 
@@ -215,7 +215,7 @@ A Pinta não tem um ficheiro de mapa: a arena é gerada a partir de uma semente,
 
 <details><summary>Resposta</summary>
 
-É o número com que começa o gerador de números ao acaso da arena (`random.Random(seed)`, linha 86). O gerador não é acaso a sério: o mesmo número inicial dá sempre a mesma sequência, por isso a mesma semente dá sempre os mesmos blocos. Em rede, o anfitrião sorteia a semente e manda-a quando a partida começa; cada PC gera a arena sozinho. A fotografia de cada tick leva a semente em 4 bytes. Mandar os blocos custava mais 1200 bytes por fotografia, e ela deixava de caber num datagrama UDP (ADR 0046).
+É o número com que começa o gerador de números ao acaso da arena (`random.Random(seed)`, linha 99). O gerador não é acaso a sério: o mesmo número inicial dá sempre a mesma sequência, por isso a mesma semente dá sempre os mesmos blocos. Em rede, o anfitrião sorteia a semente e manda-a quando a partida começa; cada PC gera a arena sozinho. A fotografia de cada tick leva a semente em 4 bytes. Mandar os blocos custava mais 1200 bytes por fotografia, e ela deixava de caber num datagrama UDP (ADR 0046).
 
 </details>
 
@@ -250,7 +250,7 @@ A física tem altura: cada corpo tem `z` e `vz`. A bola sai do chão com uma vel
 
 <details><summary>Resposta</summary>
 
-Para ser justa. Os dois jogadores começam em sítios simétricos (`START`, `arena.py`, linha 14), e com os blocos em espelho cada um tem à frente a mesma arena que o outro. O sorteio só faz a metade esquerda; o `mirrored` (linha 36) faz a direita.
+Para ser justa. Os dois jogadores começam em sítios simétricos (`START`, `arena.py`, linha 27), e com os blocos em espelho cada um tem à frente a mesma arena que o outro. O sorteio só faz a metade esquerda; o `mirrored` (linha 49) faz a direita.
 
 </details>
 
@@ -322,7 +322,7 @@ A simulação guarda quantas casas tem cada jogador e atualiza-as no `_splat` (`
 
 <details><summary>Resposta</summary>
 
-Mudava-se o `COLUMNS` e o `ROWS` em `state.py` (linhas 12 e 13) e o `CELL_SIZE` em `arena.py` (linha 10), para a arena continuar com 800 × 600. A rede já manda só as casas que mudaram (P8 p.20; `codec.py`, ADR 0048), mas uma vez por segundo vai o chão inteiro, um byte por casa, para emendar o que se perdeu. Com 80 × 60 casas eram 4800 bytes, mais do que os 1472 de um datagrama: era preciso partir essa fotografia completa em vários datagramas.
+Mudava-se o `COLUMNS` e o `ROWS` em `state.py` (linhas 12 e 13). O `CELL_SIZE` acompanha sozinho, porque sai da janela (`arena.py`, linha 23, com a função `cell_size` da linha 12): com 80 × 60 casas, cada uma fica com 10 de lado, e a arena continua com 800 × 600. O `MIN_GAP` conta em casas, por isso 2 casas passavam a ser 20 unidades, menos do que a largura de um jogador (36): tinha de subir para 4. A rede já manda só as casas que mudaram (P8 p.20; `codec.py`, ADR 0048), mas uma vez por segundo vai o chão inteiro, um byte por casa, para emendar o que se perdeu. Com 80 × 60 casas eram 4800 bytes, mais do que os 1472 de um datagrama: era preciso partir essa fotografia completa em vários datagramas.
 
 </details>
 

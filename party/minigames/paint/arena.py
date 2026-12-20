@@ -4,12 +4,25 @@ import math
 import random
 from dataclasses import dataclass
 
+from party.core.window import WINDOW_HEIGHT, WINDOW_WIDTH
 from party.minigames.paint.shots import SHOTS
 from party.minigames.paint.state import CELLS, COLUMNS, MAX_SEED, OPEN_SEED, ROWS
 
-CELL_SIZE: float = 20.0  # world units per cell of the floor's grid
-ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # 800, as the hockey's: the same window
-ARENA_HEIGHT: float = ROWS * CELL_SIZE  # 600
+
+def cell_size(width: int, height: int) -> float:
+    """The side of a floor cell, in world units, for the COLUMNS x ROWS grid to fill a window of this
+    size exactly. The grid is the state's format, a byte per cell on the network, so the cells follow
+    the window and the bytes stay. A window the grid cannot fill with square cells of whole pixels
+    stops the game while it loads, instead of a floor cut short or a strip with no cells."""
+    size, left_over = divmod(width, COLUMNS)
+    if size < 1 or left_over or size * ROWS != height:
+        raise ValueError(f"a {COLUMNS} x {ROWS} grid has no square cells of whole pixels in a {width} x {height} window")
+    return float(size)
+
+
+CELL_SIZE: float = cell_size(WINDOW_WIDTH, WINDOW_HEIGHT)  # world units per cell of the floor's grid: 20
+ARENA_WIDTH: float = COLUMNS * CELL_SIZE  # the window's: the floor fills it
+ARENA_HEIGHT: float = ROWS * CELL_SIZE
 # Where each seat starts, and where it aims: x, y and the angle (radians, clockwise on screen from the right).
 START: tuple[tuple[float, float, float], tuple[float, float, float]] = (
     (ARENA_WIDTH / 4, ARENA_HEIGHT / 2, 0.0),
