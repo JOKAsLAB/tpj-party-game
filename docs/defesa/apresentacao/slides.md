@@ -1,17 +1,18 @@
 # Deck da defesa: o que tem cada slide
 
-**Em resumo:** o deck da defesa. Os 5 primeiros slides abrem-na, em até 4 min, antes de se jogar: o jogo, onde está cada coisa, o caminho de uma tecla e onde está a matéria. Os outros são de apoio e só se mostram quando a explicação do código não chega: as pastas ficheiro a ficheiro; os 15 padrões, cada um em dois slides (o problema e a ideia, com um diagrama animado e todos os sítios do jogo onde o padrão trabalha; e um desses sítios no nosso código, linha a linha, com o jogo a mexer); e um slide por tópico das máquinas de estados (P5), da física (P6), da rede (P8) e da IA (P10). O que se diz em cada slide está no [`guiao.md`](guiao.md), ao lado; quando se mostra cada slide de apoio, no [`roteiro.md`](roteiro.md).
+**Em resumo:** o deck da defesa. Os 5 primeiros slides abrem-na, em até 4 min: o jogo, contra a IA ou em rede, o caminho de uma tecla, a matéria no jogo e, por fim, «Hora de jogar», com as teclas. Os outros são de apoio e só se mostram quando a explicação do código não chega: as pastas; os 15 padrões, cada um em dois slides (o diagrama animado da ideia; depois o código, com a árvore e o jogo a mexer); e um slide por tópico das máquinas de estados (P5), da física (P6), da rede (P8) e da IA (P10). Nos slides vão o título, os GIFs e o código; o resto de cada secção deste ficheiro vai para as notas do orador, por baixo do que se diz, que está no [`guiao.md`](guiao.md). Quando se mostra cada slide de apoio diz o [`roteiro.md`](roteiro.md).
 
 A explicação completa de cada tópico está no ficheiro da aula: [`p04_padroes.md`](../p04_padroes.md), [`p05_fsm.md`](../p05_fsm.md), [`p06_fisica.md`](../p06_fisica.md), [`p08_rede.md`](../p08_rede.md) e [`p10_ia.md`](../p10_ia.md). Este ficheiro só diz o que vai no slide.
 
 ## Antes de tudo
 
-- **Abertura e apoio.** Os 5 primeiros slides passam-se seguidos, antes de se jogar. Os outros são de apoio: o `roteiro.md` diz qual mostrar em cada tópico, e no modo de apresentação salta-se para ele escrevendo o número e Enter.
+- **Abertura e apoio.** Os 5 primeiros slides passam-se seguidos; o último, «Hora de jogar», fica no ecrã enquanto se joga. Os outros são de apoio: o `roteiro.md` diz qual mostrar em cada tópico, e no modo de apresentação salta-se para ele escrevendo o número e Enter.
+- **Pouco texto.** No slide vão o título, os GIFs, o código, as árvores de pastas (só os nomes) e as tabelas. Os outros campos (o problema, a ideia, os sítios do jogo, as legendas, o que faz cada linha, o porquê, o que faz cada ficheiro) vão para as notas do orador, por baixo da fala do `guiao.md`: quem apresenta vê-os no modo de apresentação, e servem para estudar.
 - **Para quem.** Os slides de apoio são para quem nunca ouviu falar da matéria: tudo se explica do zero, com um exemplo do dia a dia, que fica na fala do `guiao.md`. Servem também para estudar.
 - **Só o jogo.** O deck mostra só a pasta `party/`, o código do jogo. Os testes só aparecem nas listas «No jogo», quando também usam o padrão.
-- **Ordem.** Na abertura: o jogo, onde está cada coisa, o caminho de uma tecla, onde vive cada padrão e o resto da matéria. No apoio: as pastas ficheiro a ficheiro, a forma de um minijogo e onde se muda cada coisa; depois os padrões, mais ou menos pela ordem em que a tecla passa por eles: o State, a primeira paragem, fica para depois do Observer. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype). Depois dos padrões, os tópicos das outras aulas, pela ordem do `roteiro.md`: máquinas de estados (P5), física (P6), rede (P8) e IA (P10).
-- **Dois slides por padrão.** O primeiro (tipo `problema`) tem o problema, a ideia, um diagrama animado e, em «No jogo», todos os sítios do jogo onde o padrão trabalha (minijogos, ecrãs, menus, sons, rede, testes), cada um com o ficheiro. Os sítios procuram-se no código, não de memória. O ★ marca o sítio que o slide seguinte mostra, e um `*` num caminho quer dizer «cada um dos três minijogos». O segundo (tipo `codigo`) tem o ficheiro, a árvore de `party/` com esse ficheiro aceso, um excerto curto, cada linha explicada e o jogo a mexer. O excerto copia-se do ficheiro: pode saltar linhas, marcadas com `...`, mas não muda nenhuma.
-- **Um slide por tópico das outras aulas.** Os 24 do fim (tipo `apoio`) têm a aula e as páginas, a pergunta, a ideia numa linha, um diagrama animado, o jogo a mexer, os ficheiros onde o tópico está e um excerto até 10 linhas, copiado do ficheiro como nos slides de código.
+- **Ordem.** Na abertura: o jogo, contra a IA ou em rede, o caminho de uma tecla, a matéria no jogo e hora de jogar. No apoio: as pastas ficheiro a ficheiro, a forma de um minijogo e onde se muda cada coisa; depois os padrões, mais ou menos pela ordem em que a tecla passa por eles: o State, a primeira paragem, fica para depois do Observer. O Subclass Sandbox vem logo a seguir ao Update Method, porque o `update` da base chama o `_play` de cada minijogo; o Desfazer, logo a seguir ao Command, de que faz parte (P4 p.7); o Singleton, logo a seguir ao Service Locator, que é o que mais se parece com ele. No fim, os padrões que só um minijogo usa: os do hóquei (Type Object e Bytecode) e os da Pinta (Component, Flyweight e Prototype). Depois dos padrões, os tópicos das outras aulas, pela ordem do `roteiro.md`: máquinas de estados (P5), física (P6), rede (P8) e IA (P10).
+- **Dois slides por padrão.** O primeiro (tipo `problema`) mostra a pergunta e o diagrama animado da ideia, em grande. Nas notas ficam o problema, a ideia e, em «No jogo», todos os sítios do jogo onde o padrão trabalha (minijogos, ecrãs, menus, sons, rede, testes), cada um com o ficheiro. Os sítios procuram-se no código, não de memória. O ★ marca o sítio que o slide seguinte mostra, e um `*` num caminho quer dizer «cada um dos três minijogos». O segundo (tipo `codigo`) mostra o excerto em letra grande, a árvore de `party/` com esse ficheiro aceso e o jogo a mexer; o que faz cada linha e o porquê ficam nas notas. O excerto copia-se do ficheiro: pode saltar linhas, marcadas com `...`, mas não muda nenhuma.
+- **Um slide por tópico das outras aulas.** Os 24 do fim (tipo `apoio`) mostram a aula e as páginas, a pergunta, um diagrama animado, o jogo a mexer, os ficheiros onde o tópico está e um excerto até 10 linhas, copiado do ficheiro como nos slides de código. A ideia numa linha e as legendas dos GIFs ficam nas notas.
 - **Os GIFs.** Os do jogo são gravados do próprio jogo; os diagramas são desenhados por código. Num PDF ficam parados: para os ver a mexer, abre-se o `.pptx` em modo de apresentação.
 - **Como se lê este ficheiro.** Cada `##` com o campo **Tipo** é um slide, pela ordem do ficheiro, e o `guiao.md` tem um `##` com o mesmo nome. Um campo sem texto à frente, como «No jogo» ou «Árvore», tem a lista por baixo; na «Árvore», o recuo diz em que pasta está cada ficheiro. Os excertos conferem-se com o código antes de cada versão do deck.
 
@@ -19,7 +20,6 @@ A explicação completa de cada tópico está no ficheiro da aula: [`p04_padroes
 
 - **Tipo:** jogo
 - **Título:** «Party game: três minijogos, o mesmo motor»
-- **Nota:** Cada um joga-se contra a IA ou em rede, entre dois PCs.
 - **Autores:** Tópicos de Programação para Jogos · 2026/27 · Joaquim Martins · @AntoniovonHafe
 
 | GIF | Minijogo | Como se joga |
@@ -28,31 +28,15 @@ A explicação completa de cada tópico está no ficheiro da aula: [`p04_padroes
 | `paint_late` | Pinta a arena | Tempo real. Ganha quem pinta mais chão em 60 s. |
 | `petanque_b` | Petanca | Por turnos. Ganha quem chega a 5 pontos. |
 
-## Onde está cada coisa
+## Contra a IA ou em rede
 
-- **Tipo:** pastas
-- **Título:** «Onde está cada coisa»
-- **Legenda:** os três minijogos têm a mesma forma: quem sabe onde está uma coisa no hóquei sabe onde ela está na Pinta e na petanca. Fora do jogo ficam `tests/`, com os testes, e `tools/`, com as medições.
-- **Árvore:**
-  - `party/`: o código do jogo, e só ele
-    - `__main__.py`: o arranque
-    - `app.py`: a janela, o ciclo e a ligação das peças
-    - `matches.py`: monta a partida de cada minijogo
-    - `core/`: o motor que os três minijogos partilham
-    - `physics/`: a física, sem pygame
-    - `net/`: a rede entre os dois PCs
-    - `screens/`: os ecrãs, um objeto por ecrã
-    - `ui/`: a árvore da interface (scene graph)
-    - `assets/`: as imagens e os sons, feitos por scripts nossos
-    - `minigames/`: um pacote por minijogo, com a mesma forma
-      - `hockey/`: o hóquei
-        - `simulation.py`: as regras, sem pygame
-        - `state.py`: a fotografia de um tick, que já não muda
-        - `renderer.py`: o desenho dessa fotografia
-        - `ai.py`: a IA, que joga como mais um jogador
-        - `obstacles.json`: os tipos de obstáculo e o mapa, em dados
-      - `paint/`: a Pinta a arena, com a mesma forma
-      - `petanque/`: a petanca, com a mesma forma
+- **Tipo:** jogo
+- **Título:** «Contra a IA ou em rede, com o mesmo código»
+
+| GIF | Modo | O que se vê |
+|---|---|---|
+| `hockey_ai` | Contra a IA | As duas IA do hóquei jogam com os mesmos comandos do teclado. |
+| `net_match` | Em rede | Uma partida em rede: o anfitrião e o convidado, lado a lado. |
 
 ## O caminho de uma tecla
 
@@ -61,37 +45,38 @@ A explicação completa de cada tópico está no ficheiro da aula: [`p04_padroes
 - **Diagrama:** `caminho_tecla`
 - **Legenda:** a amarelo, o padrão que trabalha em cada paragem. A IA e a rede entram no mesmo caminho: dão comandos como o teclado; a IA lê a mesma fotografia, e a rede envia-a ao outro PC.
 
-## Onde vive cada padrão
+## A matéria no jogo
 
 - **Tipo:** tabela
-- **Título:** «Os 15 padrões, e onde vive cada um»
-- **Legenda:** 14 estão no código. O Singleton ficou de fora, de propósito.
+- **Título:** «A matéria toda, no jogo»
+- **Legenda:** dos 15 padrões, 14 estão no código: sete no motor (`core/`, `net/` e `app.py`), o State nos ecrãs, o Subclass Sandbox na base dos minijogos (`core/minigame.py`), o Type Object e o Bytecode no hóquei, o Component, o Flyweight e o Prototype na Pinta, e o desfazer do Command na petanca. O Singleton ficou de fora, de propósito.
 
-| Onde | Padrões |
+| Aula | O que usamos |
 |---|---|
-| `core/`, `net/` e `app.py`: o motor | Game Loop, Update Method, Double Buffer, Command, Event Queue, Observer, Service Locator |
-| `screens/`: os ecrãs | State |
-| `core/minigame.py`: a base dos minijogos | Subclass Sandbox |
-| `minigames/hockey/` | Type Object, Bytecode |
-| `minigames/paint/` | Component, Flyweight, Prototype |
-| `minigames/petanque/` | o desfazer do Command |
-| em lado nenhum | Singleton |
+| P4 · Padrões | Game Loop · Update Method · Double Buffer · Command e desfazer · Event Queue · Observer · Service Locator · State · Subclass Sandbox · Type Object · Bytecode · Component · Flyweight · Prototype |
+| P5 · Máquinas de estados | FSM da IA do hóquei · taco Moore, som Mealy · DFA dos ecrãs e da ronda · NDFA dos códigos |
+| P6 · Física | `physics/`, sem pygame · AABB e grelha · SAT (só nos testes) · GJK · côncavos em partes · deteção contínua · impulso |
+| P7 · Eventos | `core/events.py` · o golo e o fim avisam o HUD, os sons e os ecrãs |
+| P8 · Rede | salas por multicast · lobby por TCP · partida por UDP · interpolação · a Pinta só envia diferenças |
+| P9 · Arquitetura de engines | scene graph em `ui/` · gotas da Pinta em ECS · pacotes que só dependem para baixo |
+| P10 · IA | hóquei: prevê o disco · Pinta: A* e arena por PCG · petanca: MINIMAX, MCTS, rede neuronal |
+| P2, P3, P11 e ficha | hardware e passo fixo · OOP · engines e bibliotecas · a balística do arco · som, imagens e animação |
 
-## O resto da matéria
+## Hora de jogar
 
-- **Tipo:** tabela
-- **Título:** «O resto da matéria, e onde está»
-- **Legenda:** primeiro joga-se. Depois abrimos o código por onde quiserem.
+- **Tipo:** jogar
+- **Título:** «Hora de jogar»
+- **No jogo:** `menus_play`: do menu à partida, com a pausa pelo meio.
 
-| Aula | O que usamos, e onde |
+| Tecla | O que faz |
 |---|---|
-| P5 · Máquinas de estados | a IA do hóquei: FSM, o taco Moore e o som Mealy; ecrãs e ronda da petanca em DFA; códigos do menu em NDFA |
-| P6 · Física | `physics/`, sem pygame: AABB e grelha, SAT (corre só nos testes), GJK, côncavos em partes, deteção contínua, impulso; o arco vem da ficha |
-| P7 · Eventos | `core/events.py`: o golo e o fim avisam o HUD, os sons e os ecrãs |
-| P8 · Rede | `net/`: salas por multicast, lobby por TCP, partida por UDP com interpolação; a Pinta só envia diferenças |
-| P9 · Arquitetura de engines | scene graph em `ui/`; gotas da Pinta em ECS; pacotes que só dependem para baixo |
-| P10 · IA | hóquei: prevê o disco; Pinta: A* e arena por PCG; petanca: MINIMAX, MCTS e rede neuronal |
-| P2, P3, P11 e ficha | hardware e passo fixo; OOP; engines e bibliotecas; som, imagens e animação |
+| `W` `A` `S` `D` | mexer o taco ou o jogador |
+| `Q` `E` | rodar a pontaria (Pinta e petanca) |
+| `Espaço` | segurar para carregar, largar para lançar |
+| `U` | desfazer o lançamento (petanca contra a IA) |
+| `F3` | modo de debug |
+| `Esc` | pausa; em rede, o menu, sem parar |
+| `↑` `↓` `Enter` | escolher nos menus |
 
 ## As pastas: o motor
 
