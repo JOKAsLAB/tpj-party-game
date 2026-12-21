@@ -5,7 +5,7 @@
 ## Como usar
 
 - **Para estudar:** lê a fala em voz alta com o slide à frente e, sem olhar, responde às perguntas. Depois confere. Se a resposta ficou fraca, a secção do padrão no `p04_padroes.md` tem a explicação toda e mais perguntas.
-- **Para apresentar:** os 5 primeiros slides abrem a defesa, seguidos, em até 4 min (cerca de 20 s, 30 s, 55 s, 70 s e 15 s; 462 palavras, 3,1 min a 150 palavras por minuto e 3,6 min a 130), e o último, «Hora de jogar», fica no ecrã enquanto se joga. Os outros são de apoio: só se mostram quando a explicação do código não chega, e o [`roteiro.md`](roteiro.md) diz qual. Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
+- **Para apresentar:** os 5 primeiros slides abrem a defesa, seguidos, em até 4 min (cerca de 20 s, 30 s, 65 s, 70 s e 15 s; 492 palavras, 3,3 min a 150 palavras por minuto e 3,8 min a 130), e o último, «Hora de jogar», fica no ecrã enquanto se joga. Os outros são de apoio: só se mostram quando a explicação do código não chega, e o [`roteiro.md`](roteiro.md) diz qual. Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
 - **Termos:** os nomes dos padrões ficam em inglês, como nas aulas. Na primeira vez, diz-se também o que o nome quer dizer.
 - Cada `##` tem o nome do slide no `slides.md`. No deck, as notas do orador de cada slide têm a fala e as perguntas daqui e, por baixo, o que o `slides.md` diz do slide e não vai no ecrã.
 
@@ -23,9 +23,11 @@
 
 ## O caminho de uma tecla
 
-«Vamos seguir uma tecla. O jogador carrega no A. O ecrã aberto, a partida, passa-a ao teclado. No tick seguinte, o teclado transforma-a num comando, um `Move` para a esquerda. O ciclo do jogo executa o comando e chama as regras do hóquei, que mexem o taco. Sai uma fotografia nova do jogo, o desenho pinta-a e o ecrã mostra-a toda de uma vez. Se houver golo, os eventos veem-no na fotografia e avisam quem ouve, e o som pede-se a um serviço. A IA e a rede entram neste caminho: dão comandos como o teclado, a IA lê a mesma fotografia e a rede envia-a ao outro PC. Por isso cada minijogo se joga contra a IA e em rede com o mesmo código. A amarelo, o padrão de cada paragem.»
+«Vamos seguir uma tecla. O jogo é um ciclo, no `app.py`, que dá uma volta por imagem: eventos, atualizar, desenhar. O jogador carrega no A. Nos eventos, a janela tira o A da fila do pygame e dá-o ao ecrã aberto, a partida, que o passa ao teclado. Ao atualizar, o ciclo da partida junta o tempo da imagem num acumulador e corre os ticks que couberem, sessenta por segundo. Em cada tick, o teclado transforma o A num comando, um `Move` para a esquerda, e as regras do hóquei mexem o taco. Sai uma fotografia nova do jogo, que já não muda. Ao desenhar, o desenho pinta-a e o `flip` mostra a imagem toda de uma vez. Se houver golo, os eventos põem-no na fila, e na volta seguinte quem ouve recebe-o; o som pede-se a um serviço. A IA e a rede dão comandos como o teclado, por isso usam o mesmo caminho. A amarelo, o padrão de cada paragem.»
 
 **Se perguntarem:**
+- *Porque é que o som do golo vem uma imagem depois?* O golo vai para a fila do pygame e só é entregue no início da volta seguinte, cerca de 17 ms depois a 60 imagens por segundo. Quem publica não espera por quem ouve: é a Event Queue (P4 pp.34–35; P7 p.13).
+- *O que faz o acumulador?* Junta o tempo real de cada imagem, dá os ticks inteiros que couberem e guarda o resto para a imagem seguinte; esse resto dá o alpha com que o desenho fica entre as duas últimas fotografias. O acumulador não vem nos slides; o Game Loop está na P4 p.24.
 - *Quem chama quem?* A janela, no `app.py`, chama o `update` do ecrã aberto. O ecrã da partida chama o `advance` do ciclo, no `loop.py`, que corre os ticks. Em cada tick, o ciclo pede os comandos aos controladores, executa-os e chama o `update` do minijogo.
 - *Porque é que o teclado não mexe o taco diretamente?* Porque o taco também pode ser mexido pela IA ou pela rede. O teclado só diz o que o jogador quer; o hóquei decide o que isso faz.
 - *Numa partida em rede, quem corre as regras?* O anfitrião, o PC que cria a sala. O convidado manda os comandos por UDP (na petanca, o lançamento vai por TCP) e desenha as fotografias que recebe.

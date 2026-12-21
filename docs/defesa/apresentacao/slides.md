@@ -43,7 +43,21 @@ A explicação completa de cada tópico está no ficheiro da aula: [`p04_padroes
 - **Tipo:** diagrama
 - **Título:** «O caminho de uma tecla, ficheiro a ficheiro»
 - **Diagrama:** `caminho_tecla`
-- **Legenda:** a amarelo, o padrão que trabalha em cada paragem. A IA e a rede entram no mesmo caminho: dão comandos como o teclado; a IA lê a mesma fotografia, e a rede envia-a ao outro PC.
+- **Legenda:** em cima, o ciclo da janela, uma volta por imagem; por baixo de cada passo, as paragens da tecla, numeradas pela ordem em que ela passa. A amarelo, o padrão que trabalha em cada paragem. A IA e a rede entram no mesmo caminho: dão comandos como o teclado; a IA lê a mesma fotografia, e a rede envia-a ao outro PC.
+- **Onde está:**
+  - O ciclo: `party/app.py:296-303` (eventos, 297 e 229-238; atualizar, 299 e 241-247; desenhar, 301-303).
+  - 1: `party/screens/match.py:123-128`, chamado pelo `party/app.py:221-224`.
+  - 2: `party/core/keyboard.py:73-77`.
+  - 3: `party/core/loop.py:47-55` e `:125-131`.
+  - 4: `party/core/loop.py:146-148`, `party/core/keyboard.py:115-134` e `party/core/commands.py:88-90`.
+  - 5: `party/core/minigame.py:48-56` e `party/minigames/hockey/simulation.py:261-263`.
+  - 6: `party/core/minigame.py:56`, `party/core/state.py:63-66` e `party/core/loop.py:152`.
+  - 7: `party/screens/match.py:139` e `party/core/events.py:92-104`.
+  - 8: `party/screens/match.py:145` e `party/minigames/hockey/renderer.py:111-143`.
+  - 9: `party/app.py:302`.
+  - 10: `party/app.py:237`, `party/core/events.py:52-63`, `party/app.py:156-160` e `:172` (o som) e `party/screens/match.py:114` (o HUD).
+  - 11: `party/core/services.py:111-113`.
+  - 12: `party/core/mixer_audio.py:57-61`.
 
 ## A matéria no jogo
 
