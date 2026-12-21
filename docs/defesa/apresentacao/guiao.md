@@ -5,22 +5,21 @@
 ## Como usar
 
 - **Para estudar:** lê a fala em voz alta com o slide à frente e, sem olhar, responde às perguntas. Depois confere. Se a resposta ficou fraca, a secção do padrão no `p04_padroes.md` tem a explicação toda e mais perguntas.
-- **Para apresentar:** os 5 primeiros slides abrem a defesa, seguidos, em até 4 min (cerca de 30 s, 40 s, 55 s, 35 s e 50 s; 520 palavras, 3,5 min a 150 palavras por minuto e 4 min a 130). Os outros são de apoio: só se mostram quando a explicação do código não chega, e o [`roteiro.md`](roteiro.md) diz qual. Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
+- **Para apresentar:** os 5 primeiros slides abrem a defesa, seguidos, em até 4 min (cerca de 20 s, 30 s, 55 s, 70 s e 15 s; 462 palavras, 3,1 min a 150 palavras por minuto e 3,6 min a 130), e o último, «Hora de jogar», fica no ecrã enquanto se joga. Os outros são de apoio: só se mostram quando a explicação do código não chega, e o [`roteiro.md`](roteiro.md) diz qual. Quem fala cada slide combina-se entre os dois; cada um explica de preferência o que o outro fez.
 - **Termos:** os nomes dos padrões ficam em inglês, como nas aulas. Na primeira vez, diz-se também o que o nome quer dizer.
-- Cada `##` tem o nome do slide no `slides.md`.
+- Cada `##` tem o nome do slide no `slides.md`. No deck, as notas do orador de cada slide têm a fala e as perguntas daqui e, por baixo, o que o `slides.md` diz do slide e não vai no ecrã.
 
 ## O jogo
 
-«O nosso projeto é um party game: três minijogos para dois jogadores, vistos de cima. O hóquei e a Pinta a arena jogam-se em tempo real: no hóquei ganha quem marca cinco golos, na Pinta quem pinta mais chão num minuto. A petanca joga-se por turnos, até cinco pontos. Cada um joga-se contra a IA ou em rede, entre dois PCs, e os três correm no mesmo motor. Daqui a pouco jogam.»
+«O nosso projeto é um party game: três minijogos para dois jogadores, vistos de cima. O hóquei e a Pinta a arena jogam-se em tempo real: no hóquei ganha quem marca cinco golos, na Pinta quem pinta mais chão num minuto. A petanca joga-se por turnos, até cinco pontos.»
 
-## Onde está cada coisa
+## Contra a IA ou em rede
 
-«O jogo está todo na pasta `party`. O `app.py` abre a janela e liga as peças, e o `matches.py` monta cada partida. O `core` é o motor que os três minijogos partilham. A física está em `physics`, sem pygame; a rede, em `net`; os ecrãs, em `screens`; e a árvore da interface, em `ui`. Cada minijogo tem a sua pasta, e as três têm a mesma forma: as regras no `simulation.py`, a fotografia de cada tick no `state.py`, o desenho no `renderer.py` e a IA no `ai.py`. Os tipos de coisas e o mapa estão em JSON.»
+«Cada minijogo joga-se de duas maneiras: contra a IA, num PC só, ou em rede, entre dois PCs. À esquerda, as duas IA do hóquei jogam uma contra a outra, com os mesmos comandos que o teclado dá. À direita, uma partida em rede: o PC que cria a sala, o anfitrião, corre as regras; o outro, o convidado, manda os seus comandos e desenha o que recebe. Os três minijogos correm no mesmo motor.»
 
 **Se perguntarem:**
 - *Porque é que as regras não usam o pygame?* Para correrem sem janela. A IA pode simular a física para prever o futuro, e o anfitrião de uma partida em rede corre as mesmas regras.
-- *Onde está o mapa do hóquei, e como se muda?* Na lista `arena` do `obstacles.json`: o tipo, a posição e o ângulo de cada obstáculo. Muda-se uma linha e a pista muda, sem tocar no código. O slide de apoio «Se eu quiser mudar» tem os outros casos.
-- *E os testes?* Estão em `tests/`, fora do jogo, com um ficheiro por módulo, e correm sem janela.
+- *A IA vê mais do que o jogador?* Não. Lê a mesma fotografia do jogo que o desenho mostra e dá comandos como o teclado.
 
 ## O caminho de uma tecla
 
@@ -31,26 +30,30 @@
 - *Porque é que o teclado não mexe o taco diretamente?* Porque o taco também pode ser mexido pela IA ou pela rede. O teclado só diz o que o jogador quer; o hóquei decide o que isso faz.
 - *Numa partida em rede, quem corre as regras?* O anfitrião, o PC que cria a sala. O convidado manda os comandos por UDP (na petanca, o lançamento vai por TCP) e desenha as fotografias que recebe.
 
-## Onde vive cada padrão
+## A matéria no jogo
 
-«Dos 15 padrões da P4, 14 estão no código. Sete estão no motor e servem os três minijogos: o Game Loop, o Update Method, o Double Buffer, o Command, o Event Queue, o Observer e o Service Locator. O State está nos ecrãs, e o Subclass Sandbox é a base dos minijogos. Os outros estão no minijogo onde faziam falta: o Type Object e o Bytecode no hóquei; o Component, o Flyweight e o Prototype na Pinta; e o desfazer do Command na petanca. O Singleton ficou de fora, de propósito.»
+«Dos 15 padrões da P4, 14 estão no código. Sete estão no motor e servem os três minijogos; o State está nos ecrãs, e o Subclass Sandbox é a base dos minijogos. Os outros estão no minijogo onde faziam falta, e o Singleton ficou de fora, de propósito. O resto da matéria também está no jogo. Da P5, a IA do hóquei é uma máquina de estados: o taco é Moore e o som é Mealy; os ecrãs e a ronda da petanca são DFA, e os códigos do menu, um NDFA. Da P6, a física é toda nossa, sem pygame: AABB e grelha, SAT, que só corre nos testes, GJK e deteção contínua. A P7 são os eventos; a P8, as salas por multicast, o lobby por TCP e a partida por UDP; a P9, o scene graph e as gotas da Pinta em ECS. Da P10, o A\* e a arena procedural da Pinta, e o MINIMAX, o MCTS e a rede neuronal da petanca.»
 
 **Se perguntarem:**
 - *Porque não há Singleton?* Porque esconde a dependência e nunca deixa haver dois: um teste de dois PCs cria duas salas, que falam por uma rede falsa. O único ponto global é o locator do som e das imagens, que deixa criar outro; a sala e os eventos de jogo chegam pelo construtor.
 
-## O resto da matéria
-
-«O resto da matéria também está no jogo. Da P5, a IA do hóquei é uma máquina de estados: o taco é Moore e o som é Mealy; os ecrãs e a ronda da petanca são DFA, e os códigos do menu, um NDFA. Da P6, a física é toda nossa, sem pygame: AABB e grelha, SAT, que só corre nos testes, GJK e deteção contínua. A P7 são os eventos; a P8, as salas por multicast, o lobby por TCP e a partida por UDP; a P9, o scene graph e as gotas da Pinta em ECS. Da P10, o A\* e a arena procedural da Pinta, e o MINIMAX, o MCTS e a rede neuronal da petanca. Agora joguem; depois abrimos o código por onde quiserem.»
-
 Cada tópico tem, no [`roteiro.md`](roteiro.md), o que dizer, onde está e as perguntas.
+
+## Hora de jogar
+
+«Agora joguem. As teclas estão aqui: W, A, S e D mexem; Q e E rodam a pontaria; o Espaço carrega e, ao largar, lança. O F3 mostra o modo de debug. Depois abrimos o código por onde quiserem.»
+
+**Se perguntarem:**
+- *E quem não consegue segurar uma tecla?* Corre-se o jogo com `--tap-to-charge`: o primeiro toque no Espaço começa a carregar e o segundo lança.
 
 ## As pastas: o motor
 
-«Antes dos padrões, onde está cada coisa. O jogo está todo na pasta `party`, e aqui está cada ficheiro, com o que faz. O `__main__.py` é por onde o jogo arranca; o `app.py` abre a janela, liga as peças e tem o ciclo principal; o `matches.py` monta cada partida. O `core` é o motor que os três minijogos partilham: o ciclo de jogo, os comandos, o teclado, os eventos, o som e a base dos minijogos. A física está em `physics`, sem pygame: os corpos, o mundo e as colisões. A rede está em `net`: as salas por multicast, o lobby por TCP e a partida por UDP. Os ecrãs estão em `screens`, um objeto por ecrã, e os painéis da interface em `ui`.»
+«Antes dos padrões, onde está cada coisa. O jogo está todo na pasta `party`, e aqui está cada ficheiro. O `__main__.py` é por onde o jogo arranca; o `app.py` abre a janela, liga as peças e tem o ciclo principal; o `matches.py` monta cada partida. O `core` é o motor que os três minijogos partilham: o ciclo de jogo, os comandos, o teclado, os eventos, o som e a base dos minijogos. A física está em `physics`, sem pygame: os corpos, o mundo e as colisões. A rede está em `net`: as salas por multicast, o lobby por TCP e a partida por UDP. Os ecrãs estão em `screens`, um objeto por ecrã, e os painéis da interface em `ui`.»
 
 **Se perguntarem:**
 - *O `core` sabe que minijogos há?* Só pelo número. O `core` nunca importa um minijogo; conhece apenas o número de cada um, o `MinigameId` em `core/state.py`, que vai no cabeçalho de cada estado pela rede. Um minijogo novo acrescenta lá uma linha, e o resto do motor fica igual.
 - *O que é um pacote?* Uma pasta com ficheiros de Python e um `__init__.py`, que aqui está vazio. Cada ficheiro `.py` é um módulo.
+- *E os testes?* Estão em `tests/`, fora do jogo, com um ficheiro por módulo, e correm sem janela.
 
 ## As pastas: os minijogos
 
